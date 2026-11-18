@@ -116,6 +116,7 @@ pub fn dispatch(rt: &Runtime, method: &str, p: Value) -> Result<Value, String> {
             project: p["context"]["project"].as_str().map(str::to_owned),
             thread: p["context"]["thread"].as_str().map(str::to_owned),
         })),
+        m if crate::connectors::is_host_command(m) => crate::connectors::host_call(&rt.root_dir(), m, &p)?,
         m if crate::commander::is_host_command(m) => crate::commander::host_call(rt, m, &p)?,
         m if crate::google::triggers::is_host_command(m) => crate::google::triggers::host_call(rt, m, &p)?,
         m if crate::google::is_host_command(m) => crate::google::host_call(&rt.root_dir(), m, &p)?,

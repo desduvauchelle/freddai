@@ -6,12 +6,14 @@ import { GoogleTriggersPanel, useGoogleTriggers } from "./GoogleTriggers";
 import { GOOGLE_HOST_OUTDATED_NOTICE, errorText } from "../google";
 import type { GoogleCommand, GoogleConfig } from "../google";
 import type { DeliveryData } from "./DeliveryControls";
+import { ConnectedServicesPanel } from "./ConnectedServices";
+import { tauriConnectorsApi, type ConnectorsApi } from "../connectors-client";
 
 /** Tauri command names match the host operations; arguments are camelCase on the JS side. */
 export const desktopGoogleCommand: GoogleCommand = (operation, input) => invoke(operation, input);
 
-export function ConnectedAccountsSettings({ db, native, command = desktopGoogleCommand, openExternal = openUrl, pollMs }: {
-  db: DeliveryData; native: boolean; command?: GoogleCommand; openExternal?: (url: string) => Promise<void>; pollMs?: number;
+export function ConnectedAccountsSettings({ db, native, command = desktopGoogleCommand, openExternal = openUrl, pollMs, connectorsApi = tauriConnectorsApi }: {
+  db: DeliveryData; native: boolean; command?: GoogleCommand; openExternal?: (url: string) => Promise<void>; pollMs?: number; connectorsApi?: ConnectorsApi;
 }) {
   const [config, setConfig] = useState<GoogleConfig | null>(null), [configError, setConfigError] = useState("");
   const support = useGoogleHostSupport(command, native);
@@ -34,5 +36,6 @@ export function ConnectedAccountsSettings({ db, native, command = desktopGoogleC
     <GoogleAccountsPanel command={command} native={native} accounts={accounts} error={accountsError} onChanged={refreshAll}
       connect={{ canConnect: saved, blockedReason: "Save a Google client ID above before connecting an account.", openExternal, pollMs }} />
     <GoogleTriggersPanel command={command} native={native} accounts={accounts} db={db} triggers={triggers} error={triggersError} reload={reloadTriggers} />
+    <ConnectedServicesPanel api={connectorsApi} native={native} openExternal={openExternal} pollMs={pollMs} />
   </div>;
 }

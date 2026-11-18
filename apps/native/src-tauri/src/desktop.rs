@@ -1195,6 +1195,34 @@ pub(crate) fn configure_start_at_login(h: &Host, enabled: bool) -> Result<(), St
         }
         return Ok(());
     }
+async fn connectors_status(h: State<'_, Host>) -> Result<Value, String> {
+    rpc(h.inner().clone(), "connectors_status", json!({})).await
+}
+#[tauri::command]
+async fn connectors_set_credential(h: State<'_, Host>, value: Option<String>) -> Result<Value, String> {
+    rpc(h.inner().clone(), "connectors_set_credential", json!({"value":value})).await
+}
+#[tauri::command]
+async fn connectors_connect(h: State<'_, Host>, toolkit: String) -> Result<Value, String> {
+    rpc(h.inner().clone(), "connectors_connect", json!({"toolkit":toolkit})).await
+}
+#[tauri::command]
+async fn connectors_disconnect(h: State<'_, Host>, id: String) -> Result<Value, String> {
+    rpc(h.inner().clone(), "connectors_disconnect", json!({"id":id})).await
+}
+#[tauri::command]
+async fn connectors_refresh(h: State<'_, Host>) -> Result<Value, String> {
+    rpc(h.inner().clone(), "connectors_refresh", json!({})).await
+}
+#[tauri::command]
+async fn connectors_provider(h: State<'_, Host>) -> Result<Value, String> {
+    rpc(h.inner().clone(), "connectors_provider", json!({})).await
+}
+#[tauri::command]
+async fn connectors_set_provider(h: State<'_, Host>, provider: String) -> Result<Value, String> {
+    rpc(h.inner().clone(), "connectors_set_provider", json!({"provider":provider})).await
+}
+#[tauri::command]
     fn xml(s: &str) -> String {
         s.replace('&', "&amp;")
             .replace('<', "&lt;")
@@ -1685,6 +1713,13 @@ mod host_cache_tests {
 
 #[cfg(test)]
 mod upgrade_retry_tests {
+            connectors_status,
+            connectors_set_credential,
+            connectors_connect,
+            connectors_disconnect,
+            connectors_refresh,
+            connectors_provider,
+            connectors_set_provider,
     use super::*;
 
     #[test]
