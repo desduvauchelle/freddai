@@ -14,7 +14,7 @@
     "@growth-engine/sdk-client": "github:recursive-solutions-ai/growth-engine-sdk-client#v0.1.178",
     "@growth-engine/sdk-server": "github:recursive-solutions-ai/growth-engine-sdk-server#v0.1.178",
     "daisyui": "^5.7.50",
-    "next": "^16.0.0",
+    "next": "^16.4.6",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },
