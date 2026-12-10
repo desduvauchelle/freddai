@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Freddai · 03b Split + Pinned Follow-Through Shelf</title>
+<style>
+:root{
+  --bg:#F4F5F8;
+  --card:#FFFFFF;
+  --surface:#F8F9FC;
+  --ink:#14161D;
+  --muted:#5E6575;
+  --soft:#8C93A4;
+  --border:#E2E5EE;
+  --border-strong:#CFD5E2;
+  --blue:#3B6EF6;
+  --blue-soft:#EEF3FF;
+  --green:#169868;
+  --green-soft:#E7F8F1;
+  --gold:#C5800F;
+  --gold-soft:#FFF8EA;
+  --gold-border:#F2DBAB;
+  --font-sans:-apple-system,BlinkMacSystemFont,"Inter","SF Pro Text","Segoe UI",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.45 var(--font-sans);-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+svg{width:15px;height:15px;display:block;flex:none}
+
+.app{display:grid;grid-template-rows:52px 1fr;height:100vh;overflow:hidden}
+.topbar{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:0 18px;background:var(--card);border-bottom:1px solid var(--border);
+}
+.brand{display:flex;align-items:center;gap:9px;text-decoration:none;color:var(--ink);font-weight:680;font-size:15px}
+.brand-mark{width:26px;height:26px;display:grid;place-items:center}
+.brand-mark svg{width:26px;height:26px}
+.tag-pill{font-size:12px;font-weight:500;color:var(--muted);background:var(--surface);border:1px solid var(--border);padding:2px 9px;border-radius:999px}
+.top-right{display:flex;align-items:center;gap:8px}
+.top-btn{
+  display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:9px;
+  border:1px solid var(--border);background:var(--card);font-size:12.5px;font-weight:560;text-decoration:none;color:var(--ink);
+}
+.top-btn:hover{background:var(--surface)}
+.dot-g{width:7px;height:7px;border-radius:50%;background:var(--green)}
+
+.split{display:grid;grid-template-columns:minmax(340px,37%) minmax(0,1fr);min-height:0;overflow:hidden}
+
+/* LEFT: MASTER CHIEF */
+.chief-pane{
+  background:var(--card);border-right:1px solid var(--border);
+  display:flex;flex-direction:column;min-height:0;
+}
+.chief-head{
+  padding:14px 18px;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+}
+.chief-id{display:flex;align-items:center;gap:11px}
+.chief-pic{
+  width:44px;height:44px;border-radius:14px;background:linear-gradient(145deg,#FFF7E8,#EDE0CC);
+  border:1px solid rgba(132,80,57,.18);padding:4px;display:grid;place-items:center;
+}
+.chief-pic svg{width:100%;height:100%}
+.chief-pic.listening{box-shadow:0 0 0 4px rgba(59,110,246,.22)}
+.chief-name{font-size:15px;font-weight:680}
+.chief-sub{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;margin-top:2px}
+.call-btn{
+  display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:9px;
+  border:1px solid var(--border);background:var(--surface);font-size:12.5px;font-weight:600;
+}
+.call-btn:hover{background:var(--ink);color:#fff;border-color:var(--ink)}
+
+.stream{flex:1;overflow-y:auto;padding:16px 18px;display:flex;flex-direction:column;gap:14px}
+.msg{display:flex;flex-direction:column;gap:6px;max-width:95%}
+.msg-user{align-self:flex-end;align-items:flex-end}
+.bubble{padding:10px 13px;border-radius:14px;font-size:13.5px;line-height:1.45}
+.msg-chief .bubble{background:var(--surface);border:1px solid var(--border);border-top-left-radius:4px}
+.msg-user .bubble{background:var(--ink);color:#fff;border-top-right-radius:4px}
+.msg-meta{font-size:11px;color:var(--soft)}
+
+.dispatch-stack{display:flex;flex-direction:column;gap:6px;width:100%}
+.dispatch-card{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:8px 10px;border-radius:11px;border:1px solid var(--border);background:#fff;
+}
+.dispatch-btn{flex:1;min-width:0;border:0;background:transparent;padding:0;text-align:left;display:flex;align-items:center;gap:8px}
+.dispatch-title{display:block;font-size:12.5px;font-weight:620;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dispatch-proj{display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--muted)}
+.pdot{width:7px;height:7px;border-radius:50%;flex:none}
+
+.composer-wrap{padding:12px 14px 14px;border-top:1px solid var(--border);background:var(--card)}
+.sugg-scroll{display:flex;gap:6px;overflow-x:auto;margin-bottom:9px;scrollbar-width:none}
+.sugg-scroll::-webkit-scrollbar{display:none}
+.sugg-chip{
+  white-space:nowrap;padding:5px 10px;border-radius:999px;border:1px solid var(--border);
+  background:var(--surface);color:var(--muted);font-size:12px;font-weight:500;
+}
+.sugg-chip:hover{background:#fff;color:var(--ink);border-color:var(--border-strong)}
+.composer{
+  display:flex;align-items:center;gap:7px;padding:6px 7px 6px 13px;
+  border-radius:14px;border:1px solid var(--border-strong);background:var(--surface);
+}
+.composer:focus-within{background:#fff;border-color:var(--blue);box-shadow:0 0 0 3px rgba(59,110,246,.12)}
+.composer input{flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:14px}
+.mic-btn{
+  display:inline-flex;align-items:center;gap:6px;padding:8px 13px;border-radius:10px;border:0;
+  background:var(--ink);color:#fff;font-size:12.5px;font-weight:600;
+}
+.mic-btn.listening{background:var(--blue)}
+.send-btn{width:34px;height:34px;border-radius:9px;border:1px solid var(--border);background:#fff;display:grid;place-items:center}
+.send-btn:hover{background:var(--ink);color:#fff;border-color:var(--ink)}
+
+/* RIGHT: PINNED FOLLOW-THROUGH SHELF → OFFICE → ALL PROJECTS */
+.right-pane{overflow-y:auto;padding:16px 20px 28px;display:flex;flex-direction:column;gap:16px;min-width:0}
+
+.pinned-shelf{
+  background:var(--card);border:1px solid var(--gold-border);border-radius:16px;padding:13px 15px;
+  box-shadow:0 2px 10px rgba(197,128,15,.06);flex:none;
+}
+.shelf-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.shelf-title{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:680;color:#8E5B08}
+.shelf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
+.pin-card{
+  background:var(--gold-soft);border:1px solid var(--gold-border);border-radius:12px;
+  padding:10px 11px;display:flex;flex-direction:column;gap:5px;position:relative;
+  transition:border-color .15s, background .15s;
+}
+.pin-card:hover{background:#FFF3DB;border-color:#E5C27D}
+.pin-card.just-arrived{background:var(--blue-soft);border-color:var(--blue);animation:arrivePulse 1.6s ease}
+@keyframes arrivePulse{0%{transform:scale(.98);box-shadow:0 0 0 4px rgba(59,110,246,.22)}100%{transform:scale(1);box-shadow:none}}
+.pin-card-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.project-pill{
+  display:inline-flex;align-items:center;gap:5px;padding:2px 8px 2px 6px;border-radius:999px;
+  border:1px solid var(--border);background:#fff;font-size:11px;font-weight:620;
+}
+.pin-card-btn{border:0;background:transparent;padding:0;text-align:left;width:100%}
+.pin-card-title{font-size:13px;font-weight:630;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pin-card-state{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted);margin-top:3px}
+.pin-card-state.loading{color:var(--green);font-weight:580}
+
+/* Middle: Office */
+.office-card{background:var(--card);border:1px solid var(--border);border-radius:16px;overflow:hidden;flex:none}
+.office-bar{padding:9px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between}
+.office-title{font-size:13px;font-weight:650;display:flex;align-items:center;gap:8px}
+.campus-box{height:230px;width:100%;position:relative;background:#cdeef7}
+
+/* Bottom: Clean Project Accordion / Rows */
+.projects-panel{background:var(--card);border:1px solid var(--border);border-radius:16px;overflow:hidden;flex:none}
+.pp-head{
+  padding:11px 15px;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+}
+.pp-head strong{font-size:13.5px}
+.proj-group{border-bottom:1px solid var(--border)}
+.proj-group:last-child{border-bottom:0}
+.pg-bar{
+  padding:9px 15px;background:var(--surface);
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+}
+.pg-name-btn{border:0;background:transparent;padding:0;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:680}
+.pg-rows{padding:4px 8px 8px;display:flex;flex-direction:column;gap:2px}
+.trow{
+  display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:9px;
+}
+.trow:hover{background:var(--surface)}
+.trow.just-arrived{background:var(--blue-soft)}
+.trow-open{flex:1;min-width:0;border:0;background:transparent;padding:0;text-align:left;display:flex;align-items:center;gap:9px}
+.trow-title{font-size:13px;font-weight:560;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.trow-status{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.trow-status.loading{color:var(--green);font-weight:580}
+
+.mini-spin{
+  width:13px;height:13px;border-radius:50%;
+  border:2px solid rgba(22,152,104,.22);border-top-color:var(--green);
+  animation:spin .75s linear infinite;display:inline-block;flex:none;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+.st-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+.st-updated{background:var(--blue);box-shadow:0 0 0 3px rgba(59,110,246,.16)}
+.st-done{background:var(--border-strong)}
+.st-working,.st-starting{background:var(--green)}
+
+.pin-icon-btn{
+  width:25px;height:25px;border-radius:7px;border:0;background:transparent;
+  color:var(--soft);display:grid;place-items:center;flex:none;opacity:.45;
+}
+.trow:hover .pin-icon-btn,.pin-card:hover .pin-icon-btn{opacity:1}
+.pin-icon-btn.pinned{opacity:1;color:var(--gold)}
+
+/* Popover & Drawer */
+.popover-wrap{position:relative}
+.popover{position:absolute;right:0;top:calc(100% + 8px);width:260px;background:#fff;border:1px solid var(--border);border-radius:14px;padding:14px;box-shadow:0 16px 36px rgba(15,23,42,.12);display:none;z-index:40}
+.popover.open{display:block}
+.q-item{margin-bottom:9px;font-size:12.5px}
+.q-bar{height:5px;border-radius:999px;background:var(--surface);margin-top:4px;overflow:hidden}
+.q-fill{height:100%;background:var(--green)}
+
+.drawer-backdrop{position:fixed;inset:0;z-index:50;background:rgba(18,20,26,.28);backdrop-filter:blur(3px);opacity:0;pointer-events:none;transition:opacity .2s;display:flex;justify-content:flex-end}
+.drawer-backdrop.open{opacity:1;pointer-events:auto}
+.drawer-sheet{width:min(460px,94vw);height:100%;background:#fff;border-left:1px solid var(--border);padding:20px 22px;overflow-y:auto;transform:translateX(24px);transition:transform .2s;display:flex;flex-direction:column}
+.drawer-backdrop.open .drawer-sheet{transform:translateX(0)}
+.drawer-content{display:flex;flex-direction:column;min-height:100%}
+.drawer-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.drawer-kicker{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;color:var(--muted)}
+.drawer-state-pill{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;background:var(--surface);font-size:11.5px;color:var(--muted)}
+.drawer-state-pill.is-loading{background:var(--green-soft);color:var(--green)}
+.pin-action-btn{display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:9px;border:1px solid var(--border);background:var(--surface);font-size:12.5px;font-weight:600;color:var(--muted)}
+.pin-action-btn.pinned{background:var(--gold-soft);border-color:var(--gold-border);color:var(--gold)}
+.icon-btn{width:32px;height:32px;border-radius:9px;border:1px solid var(--border);background:var(--surface);display:grid;place-items:center}
+.drawer-title{font-size:19px;font-weight:680;margin:0 0 6px}
+.drawer-sub{font-size:13.5px;color:var(--muted);margin:0 0 16px}
+.drawer-msgs{display:flex;flex-direction:column;gap:8px;flex:1;margin-bottom:14px}
+.dmsg{padding:10px 13px;border-radius:12px;font-size:13.5px}
+.dmsg-agent{background:var(--surface);border:1px solid var(--border)}
+.dmsg-user{background:var(--ink);color:#fff;align-self:flex-end;max-width:85%}
+.dmsg-who{font-size:11px;font-weight:650;opacity:.65;margin-bottom:3px;text-transform:uppercase}
+.drawer-form{display:flex;gap:8px;padding:6px 6px 6px 12px;border-radius:12px;border:1px solid var(--border);background:var(--surface)}
+.drawer-form input{flex:1;border:0;outline:0;background:transparent}
+.drawer-form button{width:34px;height:34px;border-radius:9px;border:0;background:var(--ink);color:#fff;display:grid;place-items:center}
+.drawer-section-label{font-size:11px;font-weight:680;text-transform:uppercase;color:var(--soft);margin:8px 0}
+.drawer-list{display:flex;flex-direction:column;gap:6px}
+.drawer-row{display:flex;align-items:center;gap:6px;padding:8px 10px;border-radius:10px;border:1px solid var(--border);background:var(--surface)}
+.drawer-row-btn{flex:1;min-width:0;border:0;background:transparent;padding:0;text-align:left;display:flex;align-items:flex-start;gap:9px}
+.drawer-row-main{flex:1;min-width:0}
+.drawer-row-main strong{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drawer-row-main small{display:block;font-size:12px;color:var(--muted)}
+.drawer-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}
+.dstat{padding:12px;border-radius:10px;background:var(--surface)}
+.dstat b{display:block;font-size:20px}
+.dstat span{font-size:11.5px;color:var(--muted)}
+.drawer-bullets{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:8px;font-size:13.5px}
+
+@media (max-width:920px){
+  .app{height:auto;overflow:visible}
+  .split{grid-template-columns:minmax(0,1fr);overflow:visible}
+  .split > *{min-width:0}
+  .chief-pane{border-right:0;border-bottom:1px solid var(--border)}
+  .tag-pill,#quotaBtn{display:none}
+  .trow-status{display:none}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <a class="brand" href="index.html">
+      <span class="brand-mark" id="brandLogo"></span>
+      <span>freddai</span>
+      <span class="tag-pill">03b · Split + Pinned Follow-Through Shelf</span>
+    </a>
+    <div class="top-right">
+      <button class="top-btn" id="snapBtn" type="button"><span id="fileIcon"></span> Snapshot</button>
+      <div class="popover-wrap">
+        <button class="top-btn" id="quotaBtn" type="button"><span class="dot-g"></span> Models</button>
+        <div class="popover" id="quotaPop">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--soft);margin-bottom:10px">Routing &amp; Capacity</div>
+          <div id="quotaList"></div>
+        </div>
+      </div>
+      <a class="top-btn" href="index.html">All 4</a>
+    </div>
+  </header>
+
+  <div class="split">
+    <section class="chief-pane" aria-label="Master Chief">
+      <div class="chief-head">
+        <div class="chief-id">
+          <div class="chief-pic" id="chiefPic"></div>
+          <div>
+            <div class="chief-name">Master Chief</div>
+            <div class="chief-sub"><span class="dot-g"></span><span id="chiefSub">3 running · 5 pinned</span></div>
+          </div>
+        </div>
+        <button class="call-btn" id="callBtn" type="button"><span id="phoneIcon"></span> Call</button>
+      </div>
+
+      <div class="stream" id="chatStream"></div>
+
+      <div class="composer-wrap">
+        <div class="sugg-scroll" id="suggRow"></div>
+        <form class="composer" id="commandForm">
+          <input id="commandInput" type="text" placeholder="Tell Master Chief what to start…" autocomplete="off" />
+          <button class="mic-btn" id="voiceBtn" type="button"><span id="micIcon"></span><span id="voiceLabel">Talk</span></button>
+          <button class="send-btn" id="sendBtn" type="submit" aria-label="Send"></button>
+        </form>
+      </div>
+    </section>
+
+    <section class="right-pane" aria-label="Pinned, Office, and Projects">
+      <!-- TOP: PINNED FOLLOW-THROUGH SHELF -->
+      <div class="pinned-shelf">
+        <div class="shelf-head">
+          <div class="shelf-title"><span id="shelfPin"></span> Following through <span id="shelfCount">(5)</span></div>
+          <span style="font-size:12px;color:var(--muted)">Your pinned threads across every project</span>
+        </div>
+        <div class="shelf-grid" id="shelfGrid"></div>
+      </div>
+
+      <!-- MIDDLE: VIRTUAL OFFICE -->
+      <div class="office-card">
+        <div class="office-bar">
+          <div class="office-title"><span class="dot-g"></span> Virtual Office <span style="font-weight:500;color:var(--muted)" id="officeMeta">· 3 working</span></div>
+          <span style="font-size:12px;color:var(--soft)">Click any room or agent</span>
+        </div>
+        <div class="campus-box" id="campusBox"></div>
+      </div>
+
+      <!-- BOTTOM: ALL PROJECTS & THREADS -->
+      <div class="projects-panel">
+        <div class="pp-head">
+          <strong>Projects &amp; threads</strong>
+          <span style="font-size:12px;color:var(--soft)">Pin any thread to add it above</span>
+        </div>
+        <div id="projectGroups"></div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div class="drawer-backdrop" id="drawer" aria-hidden="true">
+  <aside class="drawer-sheet" role="dialog" aria-modal="true">
+    <div class="drawer-content"></div>
+  </aside>
+</div>
+
+<!--inline:dormouse-->
+<!--inline:campus-->
+<!--inline:shared-->
+<script>
+(function(){
+  const { ICONS, createStore, escapeHtml, mountCampusSync, renderSlideOver } = window.FREDDAI_SPLIT;
+  const store = createStore();
+
+  document.getElementById("brandLogo").innerHTML = window.FREDDAI_DORMOUSE_SVG;
+  document.getElementById("chiefPic").innerHTML = window.FREDDAI_DORMOUSE_SVG;
+  document.getElementById("fileIcon").innerHTML = ICONS.file;
+  document.getElementById("phoneIcon").innerHTML = ICONS.phone;
+  document.getElementById("micIcon").innerHTML = ICONS.mic;
+  document.getElementById("sendBtn").innerHTML = ICONS.send;
+  document.getElementById("shelfPin").innerHTML = ICONS.pinFilled;
+
+  mountCampusSync(document.getElementById("campusBox"), store);
+
+  const drawer = document.getElementById("drawer");
+  drawer.addEventListener("click", (e) => { if (e.target === drawer) store.closePanel(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") store.closePanel(); });
+
+  document.getElementById("snapBtn").addEventListener("click", () => store.openPanel("page", "pg1"));
+  const qBtn = document.getElementById("quotaBtn"), qPop = document.getElementById("quotaPop");
+  qBtn.addEventListener("click", (e) => { e.stopPropagation(); qPop.classList.toggle("open"); });
+  document.addEventListener("click", () => qPop.classList.remove("open"));
+  qPop.addEventListener("click", (e) => e.stopPropagation());
+  document.getElementById("quotaList").innerHTML = store.state.quotas.map((q) => `
+    <div class="q-item">
+      <div style="display:flex;justify-content:space-between"><strong>${escapeHtml(q.name)}</strong><span style="color:var(--muted)">${escapeHtml(q.detail)}</span></div>
+      <div class="q-bar"><div class="q-fill" style="width:${q.pct}%"></div></div>
+    </div>
+  `).join("");
+
+  document.getElementById("suggRow").innerHTML = store.state.suggestions.map((s, i) => `
+    <button class="sugg-chip" type="button" data-sugg="${i}">${escapeHtml(s.label)}</button>
+  `).join("");
+  document.querySelectorAll("[data-sugg]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const s = store.state.suggestions[Number(b.dataset.sugg)];
+      store.dispatchCommand(s.text, s.projectId, true);
+    });
+  });
+
+  document.getElementById("voiceBtn").addEventListener("click", () => store.toggleVoice());
+  document.getElementById("callBtn").addEventListener("click", () => store.toggleVoice());
+  document.getElementById("commandForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const inp = document.getElementById("commandInput");
+    if (inp.value.trim()) { store.dispatchCommand(inp.value, null, true); inp.value = ""; }
+  });
+
+  function render() {
+    const c = store.getCounts();
+    document.getElementById("chiefSub").textContent = `${c.working} running · ${c.pinned} pinned`;
+    document.getElementById("officeMeta").textContent = `· ${c.working} working right now`;
+    document.getElementById("shelfCount").textContent = `(${c.pinned})`;
+
+    document.getElementById("chiefPic").classList.toggle("listening", store.state.listening);
+    document.getElementById("voiceBtn").classList.toggle("listening", store.state.listening);
+    document.getElementById("voiceLabel").textContent = store.state.listening ? "Listening…" : "Talk";
+
+    // Left stream
+    const stream = document.getElementById("chatStream");
+    stream.innerHTML = store.state.conversations.map((m) => {
+      const linked = (m.linkedThreadIds || []).map((id) => store.state.threads.find((t) => t.id === id)).filter(Boolean);
+      return `
+        <div class="msg ${m.role === "user" ? "msg-user" : "msg-chief"}">
+          <div class="bubble">${escapeHtml(m.text)}</div>
+          ${linked.length ? `<div class="dispatch-stack">${linked.map((t) => {
+            const p = store.getProject(t.projectId);
+            const loading = t.status === "working" || t.status === "starting";
+            return `
+              <div class="dispatch-card">
+                <button class="dispatch-btn" type="button" data-open="${t.id}">
+                  ${loading ? '<span class="mini-spin"></span>' : `<span class="st-dot st-${t.status}"></span>`}
+                  <span style="min-width:0;flex:1">
+                    <span class="dispatch-title">${escapeHtml(t.title)}</span>
+                    <span class="dispatch-proj"><span class="pdot" style="background:${p.color}"></span>${escapeHtml(p.name)} · ${loading ? "Working" : t.status === "updated" ? "Updated" : "Done"}</span>
+                  </span>
+                </button>
+                <button class="pin-icon-btn ${t.pinned ? "pinned" : ""}" style="opacity:1" type="button" data-pin="${t.id}">
+                  ${t.pinned ? ICONS.pinFilled : ICONS.pin}
+                </button>
+              </div>
+            `;
+          }).join("")}</div>` : ""}
+          <span class="msg-meta">${m.role === "user" ? "You" : "Master Chief"} · ${escapeHtml(m.time)}</span>
+        </div>
+      `;
+    }).join("");
+    stream.scrollTop = stream.scrollHeight;
+    stream.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => store.openPanel("thread", b.dataset.open)));
+    stream.querySelectorAll("[data-pin]").forEach((b) => b.addEventListener("click", () => store.togglePin(b.dataset.pin)));
+
+    // Pinned shelf
+    const pinned = store.state.threads.filter((t) => t.pinned);
+    const sg = document.getElementById("shelfGrid");
+    sg.innerHTML = pinned.length ? pinned.map((t) => {
+      const p = store.getProject(t.projectId);
+      const loading = t.status === "working" || t.status === "starting";
+      const arrived = t.id === store.state.justArrivedId;
+      return `
+        <div class="pin-card ${arrived ? "just-arrived" : ""}">
+          <div class="pin-card-top">
+            <span class="project-pill"><span class="pdot" style="background:${p.color}"></span>${escapeHtml(p.name)}</span>
+            <button class="pin-icon-btn pinned" type="button" data-pin="${t.id}" title="Unpin">${ICONS.pinFilled}</button>
+          </div>
+          <button class="pin-card-btn" type="button" data-open="${t.id}">
+            <div class="pin-card-title">${escapeHtml(t.title)}</div>
+            <div class="pin-card-state ${loading ? "loading" : ""}">
+              ${loading ? '<span class="mini-spin" style="width:11px;height:11px;border-width:1.7px"></span>' : `<span class="st-dot st-${t.status}"></span>`}
+              <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(t.progress)}</span>
+            </div>
+          </button>
+        </div>
+      `;
+    }).join("") : `<div style="font-size:13px;color:var(--muted);padding:6px 2px">No pinned threads yet — click the pin on any project thread below to follow through here.</div>`;
+    sg.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => store.openPanel("thread", b.dataset.open)));
+    sg.querySelectorAll("[data-pin]").forEach((b) => b.addEventListener("click", () => store.togglePin(b.dataset.pin)));
+
+    // Project groups
+    const pgEl = document.getElementById("projectGroups");
+    pgEl.innerHTML = store.state.projects.map((p) => {
+      const pts = store.sortThreadsForProject(store.state.threads.filter((t) => t.projectId === p.id));
+      const running = pts.filter((t) => t.status === "working" || t.status === "starting").length;
+      return `
+        <div class="proj-group">
+          <div class="pg-bar">
+            <button class="pg-name-btn" type="button" data-proj="${p.id}">
+              <span class="pdot" style="background:${p.color};width:9px;height:9px"></span>
+              <span>${escapeHtml(p.name)}</span>
+            </button>
+            <span style="font-size:11.5px;color:${running ? "var(--green)" : "var(--soft)"};font-weight:${running ? "620" : "500"}">
+              ${running ? `${running} loading` : `${pts.length} threads`}
+            </span>
+          </div>
+          <div class="pg-rows">
+            ${pts.map((t) => {
+              const loading = t.status === "working" || t.status === "starting";
+              const arrived = t.id === store.state.justArrivedId;
+              return `
+                <div class="trow ${arrived ? "just-arrived" : ""}">
+                  <button class="trow-open" type="button" data-open="${t.id}">
+                    ${loading ? '<span class="mini-spin"></span>' : `<span class="st-dot st-${t.status}"></span>`}
+                    <span class="trow-title">${escapeHtml(t.title)}</span>
+                    <span class="trow-status ${loading ? "loading" : ""}">${loading ? "Loading…" : escapeHtml(t.updated)}</span>
+                  </button>
+                  <button class="pin-icon-btn ${t.pinned ? "pinned" : ""}" type="button" data-pin="${t.id}" title="${t.pinned ? "Unpin" : "Pin"}">
+                    ${t.pinned ? ICONS.pinFilled : ICONS.pin}
+                  </button>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        </div>
+      `;
+    }).join("");
+    pgEl.querySelectorAll("[data-proj]").forEach((b) => b.addEventListener("click", () => store.openPanel("project", b.dataset.proj)));
+    pgEl.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => store.openPanel("thread", b.dataset.open)));
+    pgEl.querySelectorAll("[data-pin]").forEach((b) => b.addEventListener("click", () => store.togglePin(b.dataset.pin)));
+
+    renderSlideOver(drawer, store);
+  }
+
+  store.subscribe(render);
+  render();
+})();
+</script>
+</body>
+</html>

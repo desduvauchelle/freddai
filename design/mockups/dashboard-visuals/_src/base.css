@@ -1,0 +1,145 @@
+/* Shared foundation reset & interactive widget invariants */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; min-height: 100vh; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+button, input { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; }
+svg { display: block; width: 16px; height: 16px; flex-shrink: 0; }
+ul, ol { margin: 0; padding: 0; list-style: none; }
+h1, h2, h3, h4, p, dl, dd, dt { margin: 0; }
+
+/* ProjectPill shared recipe: bordered pill, color dot on left, name */
+.project-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px 3px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--pill-border, var(--border));
+  background: var(--pill-bg, var(--card));
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--fg);
+  white-space: nowrap;
+  flex-shrink: 0;
+  line-height: 1.3;
+}
+.project-pill-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+.spin-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--review, #4f7bff);
+  margin-right: 5px;
+  animation: fd-pulse 1.3s ease-in-out infinite;
+}
+@keyframes fd-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.82); }
+}
+
+.fd-toast {
+  position: fixed;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%) translateY(14px);
+  background: var(--fg);
+  color: var(--bg);
+  padding: 9px 16px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 500;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .18s ease, transform .18s ease;
+  z-index: 999;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
+}
+.fd-toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* Variation switcher pill (subtle, unobtrusive, top bar) */
+.var-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 11px;
+}
+.var-nav a {
+  text-decoration: none;
+  color: var(--muted);
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-weight: 500;
+  transition: background .15s, color .15s;
+}
+.var-nav a:hover { color: var(--fg); }
+.var-nav a.is-cur {
+  background: var(--card);
+  color: var(--fg);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.office-expanded [data-slot="campus-stage"] {
+  height: 620px !important;
+}
+
+.sidebar-collapsed .app-sidebar {
+  display: none !important;
+}
+
+/* Heatmap semantic ramp (adapts cleanly to light & dark) */
+.hm-cell[data-level="0"], .hm-key[data-level="0"] { fill: var(--hm-0); background: var(--hm-0); }
+.hm-cell[data-level="1"], .hm-key[data-level="1"] { fill: var(--hm-1); background: var(--hm-1); }
+.hm-cell[data-level="2"], .hm-key[data-level="2"] { fill: var(--hm-2); background: var(--hm-2); }
+.hm-cell[data-level="3"], .hm-key[data-level="3"] { fill: var(--hm-3); background: var(--hm-3); }
+.hm-cell[data-level="4"], .hm-key[data-level="4"] { fill: var(--hm-4); background: var(--hm-4); }
+
+/* Pixel-perfect sidebar search icon centering */
+.sb-search [data-icon="search"] {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  pointer-events: none;
+  color: var(--muted);
+}
+.sb-search [data-icon="search"] svg {
+  position: static !important;
+  width: 14px;
+  height: 14px;
+}
+
+/* Inline code chips inside Needs You prompts */
+.inline-code {
+  font-family: var(--font-mono, ui-monospace, Menlo, monospace);
+  font-size: 0.9em;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--fg);
+}

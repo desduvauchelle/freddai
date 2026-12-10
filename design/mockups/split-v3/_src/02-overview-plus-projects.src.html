@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Freddai · 02 Dual-Layer (Live Overview + Grouped Projects)</title>
+<style>
+:root{
+  --bg:#F4F5F8;
+  --card:#FFFFFF;
+  --surface:#F8F9FC;
+  --ink:#13161D;
+  --muted:#5E6575;
+  --soft:#8D94A4;
+  --border:#E2E5EE;
+  --border-strong:#CFD5E2;
+  --blue:#3B6EF6;
+  --blue-soft:#EEF3FF;
+  --green:#169868;
+  --green-soft:#E7F8F1;
+  --gold:#C5800F;
+  --gold-soft:#FFF8EA;
+  --gold-border:#F2DBAB;
+  --font-sans:-apple-system,BlinkMacSystemFont,"Inter","SF Pro Text","Segoe UI",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.45 var(--font-sans);-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+svg{width:15px;height:15px;display:block;flex:none}
+
+.app{display:grid;grid-template-rows:52px 1fr;height:100vh;overflow:hidden}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 18px;background:var(--card);border-bottom:1px solid var(--border)}
+.brand{display:flex;align-items:center;gap:9px;text-decoration:none;color:var(--ink);font-weight:680;font-size:15px}
+.brand-mark{width:26px;height:26px;display:grid;place-items:center}
+.brand-mark svg{width:26px;height:26px}
+.tag-pill{font-size:12px;font-weight:500;color:var(--muted);background:var(--surface);border:1px solid var(--border);padding:2px 9px;border-radius:999px}
+.top-right{display:flex;align-items:center;gap:8px}
+.top-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:9px;border:1px solid var(--border);background:var(--card);font-size:12.5px;font-weight:560;text-decoration:none;color:var(--ink)}
+.dot-g{width:7px;height:7px;border-radius:50%;background:var(--green)}
+
+.split{display:grid;grid-template-columns:minmax(340px,35%) minmax(0,1fr);min-height:0;overflow:hidden}
+
+/* LEFT: MASTER CHIEF */
+.chief-pane{background:var(--card);border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0}
+.chief-head{padding:14px 18px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:10px}
+.chief-id{display:flex;align-items:center;gap:11px}
+.chief-pic{width:44px;height:44px;border-radius:14px;background:linear-gradient(145deg,#FFF7E8,#EDE0CC);border:1px solid rgba(132,80,57,.18);padding:4px;display:grid;place-items:center}
+.chief-pic svg{width:100%;height:100%}
+.chief-pic.listening{box-shadow:0 0 0 4px rgba(59,110,246,.22)}
+.chief-name{font-size:15px;font-weight:680}
+.chief-sub{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;margin-top:2px}
+.call-btn{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:9px;border:1px solid var(--border);background:var(--surface);font-size:12.5px;font-weight:600}
+
+.stream{flex:1;overflow-y:auto;padding:16px 18px;display:flex;flex-direction:column;gap:14px}
+.msg{display:flex;flex-direction:column;gap:6px;max-width:95%}
+.msg-user{align-self:flex-end;align-items:flex-end}
+.bubble{padding:10px 13px;border-radius:14px;font-size:13.5px;line-height:1.45}
+.msg-chief .bubble{background:var(--surface);border:1px solid var(--border);border-top-left-radius:4px}
+.msg-user .bubble{background:var(--ink);color:#fff;border-top-right-radius:4px}
+.msg-meta{font-size:11px;color:var(--soft)}
+
+.dispatch-stack{display:flex;flex-direction:column;gap:6px;width:100%}
+.dispatch-card{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:11px;border:1px solid var(--border);background:#fff}
+.dispatch-btn{flex:1;min-width:0;border:0;background:transparent;padding:0;text-align:left;display:flex;align-items:center;gap:8px}
+.dispatch-title{display:block;font-size:12.5px;font-weight:620;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dispatch-proj{display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--muted)}
+.pdot{width:7px;height:7px;border-radius:50%;flex:none}
+
+.composer-wrap{padding:12px 14px 14px;border-top:1px solid var(--border);background:var(--card)}
+.sugg-scroll{display:flex;gap:6px;overflow-x:auto;margin-bottom:9px;scrollbar-width:none}
+.sugg-scroll::-webkit-scrollbar{display:none}
+.sugg-chip{white-space:nowrap;padding:5px 10px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--muted);font-size:12px}
+.sugg-chip:hover{background:#fff;color:var(--ink)}
+.composer{display:flex;align-items:center;gap:7px;padding:6px 7px 6px 13px;border-radius:14px;border:1px solid var(--border-strong);background:var(--surface)}
+.composer:focus-within{background:#fff;border-color:var(--blue);box-shadow:0 0 0 3px rgba(59,110,246,.12)}
+.composer input{flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:14px}
+.mic-btn{display:inline-flex;align-items:center;gap:6px;padding:8px 13px;border-radius:10px;border:0;background:var(--ink);color:#fff;font-size:12.5px;font-weight:600}
+.mic-btn.listening{background:var(--blue)}
+.send-btn{width:34px;height:34px;border-radius:9px;border:1px solid var(--border);background:#fff;display:grid;place-items:center}
+
+/* RIGHT: DUAL-LAYER (TOP: OFFICE + OVERVIEW RADAR SIDE BY SIDE · BOTTOM: GROUPED BY PROJECT) */
+.right-pane{overflow-y:auto;padding:16px 20px 28px;display:flex;flex-direction:column;gap:16px;min-width:0}
+
+.top-duo{display:grid;grid-template-columns:1.05fr .95fr;gap:14px;flex:none;align-items:stretch}
+.office-card{background:var(--card);border:1px solid var(--border);border-radius:16px;overflow:hidden;display:flex;flex-direction:column}
+.card-bar{padding:9px 13px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;font-size:12.5px;font-weight:660}
+.campus-box{flex:1;min-height:245px;width:100%;position:relative;background:#cdeef7}
+
+/* Live Cross-Project Overview Radar */
+.radar-card{background:var(--card);border:1px solid var(--border);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;max-height:290px}
+.radar-list{overflow-y:auto;padding:6px 8px;display:flex;flex-direction:column;gap:4px}
+.radar-row{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:10px;border:1px solid transparent}
+.radar-row:hover{background:var(--surface);border-color:var(--border)}
+.radar-row.is-pinned{background:var(--gold-soft);border-color:var(--gold-border)}
+.radar-row.just-arrived{background:var(--blue-soft);border-color:var(--blue)}
+.radar-btn{flex:1;min-width:0;border:0;background:transparent;padding:0;text-align:left;display:flex;align-items:center;gap:8px}
+.radar-main{flex:1;min-width:0}
+.radar-title{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.radar-meta{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);margin-top:2px}
+
+.ws-chip{display:inline-flex;align-items:center;padding:1px 6px;border-radius:5px;font-size:10px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;flex:none}
+
+/* Bottom: Grouped into Projects (always visible below!) */
+.section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
+.section-head h2{font-size:13.5px;font-weight:700;margin:0}
+.section-head span{font-size:12px;color:var(--muted)}
+
+.columns-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start;flex:none}
+.proj-col{background:var(--card);border:1px solid var(--border);border-radius:15px;overflow:hidden;transition:border-color .2s, box-shadow .2s}
+.proj-col.highlight{border-color:var(--blue);box-shadow:0 0 0 3px rgba(59,110,246,.15)}
+.proj-col-head{padding:10px 12px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:4px}
+.proj-head-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.proj-col-id{border:0;background:transparent;padding:0;display:flex;align-items:center;gap:7px;min-width:0;font-size:13px;font-weight:680}
+.proj-col-id span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.running-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;background:var(--green-soft);color:var(--green);font-size:11px;font-weight:650}
+
+.thread-list{padding:7px;display:flex;flex-direction:column;gap:3px}
+.thread-row{display:flex;align-items:flex-start;gap:7px;padding:7px 8px;border-radius:10px;border:1px solid transparent}
+.thread-row:hover{background:var(--surface);border-color:var(--border)}
+.thread-row.is-pinned{background:var(--gold-soft);border-color:var(--gold-border)}
+.thread-row.just-arrived{background:var(--blue-soft);border-color:var(--blue)}
+.thread-open{flex:1;min-width:0;border:0;background:transparent;padding:0;text-align:left;display:flex;align-items:flex-start;gap:8px}
+.state-slot{width:15px;height:15px;margin-top:2px;display:grid;place-items:center;flex:none}
+.thread-body{min-width:0;flex:1}
+.thread-title{display:block;font-size:12.8px;font-weight:580;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.thread-sub{display:block;font-size:11.5px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.thread-sub.loading{color:var(--green);font-weight:560}
+
+.mini-spin{width:13px;height:13px;border-radius:50%;border:2px solid rgba(22,152,104,.22);border-top-color:var(--green);animation:spin .75s linear infinite;display:inline-block;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+.st-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+.st-updated{background:var(--blue);box-shadow:0 0 0 3px rgba(59,110,246,.16)}
+.st-done{background:var(--border-strong)}
+.st-working,.st-starting{background:var(--green)}
+.pin-icon-btn{width:24px;height:24px;border-radius:7px;border:0;background:transparent;color:var(--soft);display:grid;place-items:center;flex:none;opacity:.45}
+.thread-row:hover .pin-icon-btn,.radar-row:hover .pin-icon-btn{opacity:1}
+.pin-icon-btn.pinned{opacity:1;color:var(--gold)}
+
+/* Popover & Drawer */
+.popover-wrap{position:relative}
+.popover{position:absolute;right:0;top:calc(100% + 8px);width:260px;background:#fff;border:1px solid var(--border);border-radius:14px;padding:14px;box-shadow:0 16px 36px rgba(15,23,42,.12);display:none;z-index:40}
+.popover.open{display:block}
+.q-item{margin-bottom:9px;font-size:12.5px}
+.q-bar{height:5px;border-radius:999px;background:var(--surface);margin-top:4px;overflow:hidden}
+.q-fill{height:100%;background:var(--green)}
+.drawer-backdrop{position:fixed;inset:0;z-index:50;background:rgba(18,20,26,.28);backdrop-filter:blur(3px);opacity:0;pointer-events:none;transition:opacity .2s;display:flex;justify-content:flex-end}
+.drawer-backdrop.open{opacity:1;pointer-events:auto}
+.drawer-sheet{width:min(460px,94vw);height:100%;background:#fff;border-left:1px solid var(--border);padding:20px 22px;overflow-y:auto;transform:translateX(24px);transition:transform .2s;display:flex;flex-direction:column}
+.drawer-backdrop.open .drawer-sheet{transform:translateX(0)}
+.drawer-content{display:flex;flex-direction:column;min-height:100%}
+.drawer-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.drawer-kicker{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;color:var(--muted)}
+.drawer-state-pill{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;background:var(--surface);font-size:11.5px;color:var(--muted)}
+.drawer-state-pill.is-loading{background:var(--green-soft);color:var(--green)}
+.pin-action-btn{display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:9px;border:1px solid var(--border);background:var(--surface);font-size:12.5px;font-weight:600;color:var(--muted)}
+.pin-action-btn.pinned{background:var(--gold-soft);border-color:var(--gold-border);color:var(--gold)}
+.icon-btn{width:32px;height:32px;border-radius:9px;border:1px solid var(--border);background:var(--surface);display:grid;place-items:center}
+.drawer-title{font-size:19px;font-weight:680;margin:0 0 6px}
+.drawer-sub{font-size:13.5px;color:var(--muted);margin:0 0 16px}
+.drawer-msgs{display:flex;flex-direction:column;gap:8px;flex:1;margin-bottom:14px}
+.dmsg{padding:10px 13px;border-radius:12px;font-size:13.5px}
+.dmsg-agent{background:var(--surface);border:1px solid var(--border)}
+.dmsg-user{background:var(--ink);color:#fff;align-self:flex-end;max-width:85%}
+.dmsg-who{font-size:11px;font-weight:650;opacity:.65;margin-bottom:3px;text-transform:uppercase}
+.drawer-form{display:flex;gap:8px;padding:6px 6px 6px 12px;border-radius:12px;border:1px solid var(--border);background:var(--surface)}
+.drawer-form input{flex:1;border:0;outline:0;background:transparent}
+.drawer-form button{width:34px;height:34px;border-radius:9px;border:0;background:var(--ink);color:#fff;display:grid;place-items:center}
+.drawer-section-label{font-size:11px;font-weight:680;text-transform:uppercase;color:var(--soft);margin:8px 0}
+.drawer-list{display:flex;flex-direction:column;gap:6px}
+.drawer-row{display:flex;align-items:center;gap:6px;padding:8px 10px;border-radius:10px;border:1px solid var(--border);background:var(--surface)}
+.drawer-row-btn{flex:1;min-width:0;border:0;background:transparent;padding:0;text-align:left;display:flex;align-items:flex-start;gap:9px}
+.drawer-row-main{flex:1;min-width:0}
+.drawer-row-main strong{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drawer-row-main small{display:block;font-size:12px;color:var(--muted)}
+.drawer-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}
+.dstat{padding:12px;border-radius:10px;background:var(--surface)}
+.dstat b{display:block;font-size:20px}
+.dstat span{font-size:11.5px;color:var(--muted)}
+.drawer-bullets{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:8px;font-size:13.5px}
+
+@media (max-width:1180px){.columns-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:960px){
+  .app{height:auto;overflow:visible}
+  .split,.top-duo,.columns-grid{grid-template-columns:minmax(0,1fr);overflow:visible}
+  .split > *{min-width:0}
+  .chief-pane{border-right:0;border-bottom:1px solid var(--border)}
+  .tag-pill,#quotaBtn{display:none}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <a class="brand" href="index.html">
+      <span class="brand-mark" id="brandLogo"></span>
+      <span>freddai</span>
+      <span class="tag-pill">02 · Live Overview + Grouped Projects</span>
+    </a>
+    <div class="top-right">
+      <button class="top-btn" id="snapBtn" type="button"><span id="fileIcon"></span> Snapshot</button>
+      <div class="popover-wrap">
+        <button class="top-btn" id="quotaBtn" type="button"><span class="dot-g"></span> Models</button>
+        <div class="popover" id="quotaPop">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--soft);margin-bottom:10px">Routing &amp; Capacity</div>
+          <div id="quotaList"></div>
+        </div>
+      </div>
+      <a class="top-btn" href="index.html">All 3</a>
+    </div>
+  </header>
+
+  <div class="split">
+    <section class="chief-pane" aria-label="Master Chief">
+      <div class="chief-head">
+        <div class="chief-id">
+          <div class="chief-pic" id="chiefPic"></div>
+          <div>
+            <div class="chief-name">Master Chief</div>
+            <div class="chief-sub"><span class="dot-g"></span><span id="chiefSub">4 running · 6 pinned</span></div>
+          </div>
+        </div>
+        <button class="call-btn" id="callBtn" type="button"><span id="phoneIcon"></span> Call</button>
+      </div>
+
+      <div class="stream" id="chatStream"></div>
+
+      <div class="composer-wrap">
+        <div class="sugg-scroll" id="suggRow"></div>
+        <form class="composer" id="commandForm">
+          <input id="commandInput" type="text" placeholder="Tell Master Chief what to start…" autocomplete="off" />
+          <button class="mic-btn" id="voiceBtn" type="button"><span id="micIcon"></span><span id="voiceLabel">Talk</span></button>
+          <button class="send-btn" id="sendBtn" type="submit" aria-label="Send"></button>
+        </form>
+      </div>
+    </section>
+
+    <section class="right-pane" aria-label="Office, Overview, and Projects">
+      <!-- TOP DUO: VIRTUAL OFFICE + CROSS-PROJECT OVERVIEW RADAR ALWAYS VISIBLE TOGETHER -->
+      <div class="top-duo">
+        <div class="office-card">
+          <div class="card-bar">
+            <span style="display:flex;align-items:center;gap:7px"><span class="dot-g"></span> Virtual Office</span>
+            <span style="font-weight:500;color:var(--muted)" id="officeMeta">4 working</span>
+          </div>
+          <div class="campus-box" id="campusBox"></div>
+        </div>
+
+        <div class="radar-card">
+          <div class="card-bar">
+            <span>Overview · Pinned &amp; Loading</span>
+            <span style="font-weight:500;color:var(--muted)" id="radarCount">6 threads</span>
+          </div>
+          <div class="radar-list" id="radarList"></div>
+        </div>
+      </div>
+
+      <!-- BOTTOM: ALL PROJECTS WITH WORKSPACE TAG ON EVERY CARD -->
+      <div class="section-head">
+        <h2>Grouped by project</h2>
+        <span>Every project card marks its workspace</span>
+      </div>
+      <div class="columns-grid" id="columnsGrid"></div>
+    </section>
+  </div>
+</div>
+
+<div class="drawer-backdrop" id="drawer" aria-hidden="true">
+  <aside class="drawer-sheet" role="dialog" aria-modal="true"><div class="drawer-content"></div></aside>
+</div>
+
+<!--inline:dormouse-->
+<!--inline:campus-->
+<!--inline:shared-->
+<script>
+(function(){
+  const { ICONS, createStore, escapeHtml, mountCampusSync, renderSlideOver } = window.FREDDAI_V3;
+  const store = createStore();
+
+  document.getElementById("brandLogo").innerHTML = window.FREDDAI_DORMOUSE_SVG;
+  document.getElementById("chiefPic").innerHTML = window.FREDDAI_DORMOUSE_SVG;
+  document.getElementById("fileIcon").innerHTML = ICONS.file;
+  document.getElementById("phoneIcon").innerHTML = ICONS.phone;
+  document.getElementById("micIcon").innerHTML = ICONS.mic;
+  document.getElementById("sendBtn").innerHTML = ICONS.send;
+
+  mountCampusSync(document.getElementById("campusBox"), store);
+
+  const drawer = document.getElementById("drawer");
+  drawer.addEventListener("click", (e) => { if (e.target === drawer) store.closePanel(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") store.closePanel(); });
+
+  document.getElementById("snapBtn").addEventListener("click", () => store.openPanel("page", "pg1"));
+  const qBtn = document.getElementById("quotaBtn"), qPop = document.getElementById("quotaPop");
+  qBtn.addEventListener("click", (e) => { e.stopPropagation(); qPop.classList.toggle("open"); });
+  document.addEventListener("click", () => qPop.classList.remove("open"));
+  qPop.addEventListener("click", (e) => e.stopPropagation());
+  document.getElementById("quotaList").innerHTML = store.state.quotas.map((q) => `
+    <div class="q-item">
+      <div style="display:flex;justify-content:space-between"><strong>${escapeHtml(q.name)}</strong><span style="color:var(--muted)">${escapeHtml(q.detail)}</span></div>
+      <div class="q-bar"><div class="q-fill" style="width:${q.pct}%"></div></div>
+    </div>
+  `).join("");
+
+  document.getElementById("suggRow").innerHTML = store.state.suggestions.map((s, i) => `
+    <button class="sugg-chip" type="button" data-sugg="${i}">${escapeHtml(s.label)}</button>
+  `).join("");
+  document.querySelectorAll("[data-sugg]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const s = store.state.suggestions[Number(b.dataset.sugg)];
+      store.dispatchCommand(s.text, s.projectId, true);
+    });
+  });
+
+  document.getElementById("voiceBtn").addEventListener("click", () => store.toggleVoice());
+  document.getElementById("callBtn").addEventListener("click", () => store.toggleVoice());
+  document.getElementById("commandForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const inp = document.getElementById("commandInput");
+    if (inp.value.trim()) { store.dispatchCommand(inp.value, null, true); inp.value = ""; }
+  });
+
+  function render() {
+    const c = store.getCounts();
+    document.getElementById("chiefSub").textContent = `${c.working} running · ${c.pinned} pinned`;
+    document.getElementById("officeMeta").textContent = `${c.working} working`;
+    document.getElementById("chiefPic").classList.toggle("listening", store.state.listening);
+    document.getElementById("voiceBtn").classList.toggle("listening", store.state.listening);
+    document.getElementById("voiceLabel").textContent = store.state.listening ? "Listening…" : "Talk";
+
+    const stream = document.getElementById("chatStream");
+    stream.innerHTML = store.state.conversations.map((m) => {
+      const linked = (m.linkedThreadIds || []).map((id) => store.state.threads.find((t) => t.id === id)).filter(Boolean);
+      return `
+        <div class="msg ${m.role === "user" ? "msg-user" : "msg-chief"}">
+          <div class="bubble">${escapeHtml(m.text)}</div>
+          ${linked.length ? `<div class="dispatch-stack">${linked.map((t) => {
+            const p = store.getProject(t.projectId);
+            const ws = store.getWorkspace(p.workspaceId);
+            const loading = t.status === "working" || t.status === "starting";
+            return `
+              <div class="dispatch-card">
+                <button class="dispatch-btn" type="button" data-open="${t.id}">
+                  ${loading ? '<span class="mini-spin"></span>' : `<span class="st-dot st-${t.status}"></span>`}
+                  <span style="min-width:0;flex:1">
+                    <span class="dispatch-title">${escapeHtml(t.title)}</span>
+                    <span class="dispatch-proj"><span class="pdot" style="background:${p.color}"></span>${escapeHtml(p.name)} · ${escapeHtml(ws.name)}</span>
+                  </span>
+                </button>
+                <button class="pin-icon-btn ${t.pinned ? "pinned" : ""}" style="opacity:1" type="button" data-pin="${t.id}">
+                  ${t.pinned ? ICONS.pinFilled : ICONS.pin}
+                </button>
+              </div>
+            `;
+          }).join("")}</div>` : ""}
+          <span class="msg-meta">${m.role === "user" ? "You" : "Master Chief"} · ${escapeHtml(m.time)}</span>
+        </div>
+      `;
+    }).join("");
+    stream.scrollTop = stream.scrollHeight;
+    stream.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => store.openPanel("thread", b.dataset.open)));
+    stream.querySelectorAll("[data-pin]").forEach((b) => b.addEventListener("click", () => store.togglePin(b.dataset.pin)));
+
+    // Overview radar list (pinned + loading)
+    const radarItems = store.sortThreads(store.state.threads.filter((t) => t.pinned || t.status === "working" || t.status === "starting"));
+    document.getElementById("radarCount").textContent = `${radarItems.length} threads`;
+    const rl = document.getElementById("radarList");
+    rl.innerHTML = radarItems.map((t) => {
+      const p = store.getProject(t.projectId);
+      const ws = store.getWorkspace(p.workspaceId);
+      const loading = t.status === "working" || t.status === "starting";
+      const arrived = t.id === store.state.justArrivedId;
+      return `
+        <div class="radar-row ${t.pinned ? "is-pinned" : ""} ${arrived ? "just-arrived" : ""}">
+          <button class="radar-btn" type="button" data-open="${t.id}">
+            ${loading ? '<span class="mini-spin"></span>' : `<span class="st-dot st-${t.status}"></span>`}
+            <span class="radar-main">
+              <div class="radar-title">${escapeHtml(t.title)}</div>
+              <div class="radar-meta">
+                <span class="ws-chip" style="color:${ws.color};background:${ws.bg}">${escapeHtml(ws.name)}</span>
+                <span>${escapeHtml(p.name)}</span>
+              </div>
+            </span>
+          </button>
+          <button class="pin-icon-btn ${t.pinned ? "pinned" : ""}" type="button" data-pin="${t.id}">${t.pinned ? ICONS.pinFilled : ICONS.pin}</button>
+        </div>
+      `;
+    }).join("");
+    rl.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => store.openPanel("thread", b.dataset.open)));
+    rl.querySelectorAll("[data-pin]").forEach((b) => b.addEventListener("click", () => store.togglePin(b.dataset.pin)));
+
+    // Grouped by Project
+    const arrivedThread = store.state.justArrivedId ? store.state.threads.find((x) => x.id === store.state.justArrivedId) : null;
+    const grid = document.getElementById("columnsGrid");
+    grid.innerHTML = store.state.projects.map((p) => {
+      const ws = store.getWorkspace(p.workspaceId);
+      const pts = store.sortThreads(store.state.threads.filter((t) => t.projectId === p.id));
+      const running = pts.filter((t) => t.status === "working" || t.status === "starting").length;
+      const hi = arrivedThread && arrivedThread.projectId === p.id;
+      return `
+        <article class="proj-col ${hi ? "highlight" : ""}">
+          <div class="proj-col-head">
+            <div class="proj-head-top">
+              <button class="proj-col-id" type="button" data-proj="${p.id}">
+                <span class="pdot" style="background:${p.color};width:8px;height:8px"></span>
+                <span>${escapeHtml(p.name)}</span>
+              </button>
+              ${running ? `<span class="running-chip"><span class="mini-spin" style="width:10px;height:10px;border-width:1.7px"></span>${running}</span>` : ""}
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between">
+              <span class="ws-chip" style="color:${ws.color};background:${ws.bg}">${escapeHtml(ws.name)}</span>
+              <span style="font-size:11px;color:var(--soft)">${pts.length} threads</span>
+            </div>
+          </div>
+          <div class="thread-list">
+            ${pts.map((t) => {
+              const loading = t.status === "working" || t.status === "starting";
+              const arrived = t.id === store.state.justArrivedId;
+              return `
+                <div class="thread-row ${t.pinned ? "is-pinned" : ""} ${arrived ? "just-arrived" : ""}">
+                  <button class="thread-open" type="button" data-open="${t.id}">
+                    <span class="state-slot">${loading ? '<span class="mini-spin"></span>' : `<span class="st-dot st-${t.status}"></span>`}</span>
+                    <span class="thread-body">
+                      <span class="thread-title">${escapeHtml(t.title)}</span>
+                      <span class="thread-sub ${loading ? "loading" : ""}">${escapeHtml(t.progress)}</span>
+                    </span>
+                  </button>
+                  <button class="pin-icon-btn ${t.pinned ? "pinned" : ""}" type="button" data-pin="${t.id}">
+                    ${t.pinned ? ICONS.pinFilled : ICONS.pin}
+                  </button>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        </article>
+      `;
+    }).join("");
+    grid.querySelectorAll("[data-proj]").forEach((b) => b.addEventListener("click", () => store.openPanel("project", b.dataset.proj)));
+    grid.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => store.openPanel("thread", b.dataset.open)));
+    grid.querySelectorAll("[data-pin]").forEach((b) => b.addEventListener("click", () => store.togglePin(b.dataset.pin)));
+
+    renderSlideOver(drawer, store);
+  }
+
+  store.subscribe(render);
+  render();
+})();
+</script>
+</body>
+</html>

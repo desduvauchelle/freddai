@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard concepts</title>
+<style>
+:root{--bg:#fafafa;--card:#fff;--surface:#f0f0f3;--border:#d8d8e0;--text:#24242a;--muted:#62626d;--tint:#666b89}
+html[data-theme="dark"]{--bg:#18191c;--card:#1d1e22;--surface:#25262b;--border:#383940;--text:#dedee3;--muted:#a0a1ac;--tint:#858ba5}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;overflow-x:hidden}
+main{max-width:680px;margin:0 auto;padding:24px 20px 48px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.label{font:10.5px ui-monospace,SFMono-Regular,monospace;letter-spacing:.6px;text-transform:uppercase;color:var(--muted)}
+h1{font-size:24px;line-height:1.2;margin:6px 0 8px;font-weight:650}
+p{margin:0 0 10px;color:var(--muted)}
+button{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--border);border-radius:999px;min-height:44px;padding:0 16px;cursor:pointer}
+ol{list-style:none;margin:22px 0 0;padding:0;display:grid;gap:12px}
+a.card{display:block;text-decoration:none;color:inherit;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px 18px}
+a.card:hover,a.card:focus-visible{border-color:var(--tint);outline:none}
+.n{font:10.5px ui-monospace,SFMono-Regular,monospace;letter-spacing:.6px;color:var(--tint);text-transform:uppercase}
+.t{font-size:17px;font-weight:600;margin:2px 0 4px}
+.d{color:var(--muted);font-size:14px}
+.note{margin-top:26px;padding:14px 16px;border:1px dashed var(--border);border-radius:12px;background:var(--surface);font-size:13.5px;color:var(--muted)}
+.note b{color:var(--text);font-weight:600}
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <span class="label">Concepts · plain HTML files, not in the app</span>
+    <button id="themeToggle" type="button">Dark</button>
+  </div>
+  <h1>Dashboard directions</h1>
+  <p>Five ways to lay out the real dashboard around the virtual office. Each uses the app's actual office and plays the same moment: you ask Master Chief, a new agent appears in its building, works, then needs you.</p>
+  <ol>
+    <li><a class="card" href="01-stage.html"><div class="n">Direction 1</div><div class="t">The office is the dashboard</div><div class="d">Office edge to edge. Master Chief in a floating dock, needs-you pinned to the buildings, pages on a shelf.</div></a></li>
+    <li><a class="card" href="02-sidebyside.html"><div class="n">Direction 2</div><div class="t">Talk and watch</div><div class="d">The Master Chief conversation beside the office. Each order becomes a live card linked to its character.</div></a></li>
+    <li><a class="card" href="03-lanes.html"><div class="n">Direction 3</div><div class="t">Calm today</div><div class="d">Today's dashboard, tidied: one Master Chief row, the office, then Needs you / Working / Done lanes.</div></a></li>
+    <li><a class="card" href="04-widgets.html"><div class="n">Direction 4</div><div class="t">Office + my pages</div><div class="d">The office as the hero tile, with your Pages as live widgets around it.</div></a></li>
+    <li><a class="card" href="05-focus.html"><div class="n">Direction 5</div><div class="t">One thing at a time</div><div class="d">Master Chief, the office and a single needs-you card. Everything else is one tap away.</div></a></li>
+    <li><a class="card" href="00-current.html"><div class="n">Baseline</div><div class="t">Today's dashboard</div><div class="d">A replica of the current dashboard, for comparison.</div></a></li>
+  </ol>
+  <div class="note"><b>In every direction</b> the dashboard stays put: threads, pages and projects slide in over it and Escape (or close) returns you to the same place. Use Replay to run the moment again; light, dark and tints are under the "⋯" or palette button.</div>
+</main>
+<script>
+(function(){
+  var root=document.documentElement,btn=document.getElementById('themeToggle');
+  var dark=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;
+  function apply(){root.setAttribute('data-theme',dark?'dark':'light');btn.textContent=dark?'Light':'Dark';}
+  btn.addEventListener('click',function(){dark=!dark;apply();});
+  apply();
+})();
+</script>
+</body>
+</html>

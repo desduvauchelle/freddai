@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Freddai · 03 Executive Split-Screen</title>
+<style>
+:root{
+  --bg:#F4F5F7;
+  --card:#FFFFFF;
+  --surface:#F8F9FB;
+  --ink:#111318;
+  --muted:#5E6473;
+  --soft:#8B91A0;
+  --border:#E3E6EC;
+  --border-strong:#CFD5E0;
+  --indigo:#4F46E5;
+  --indigo-soft:#EEF2FF;
+  --green:#159A69;
+  --green-soft:#E7F8F1;
+  --amber:#C87609;
+  --amber-soft:#FFF5E3;
+  --font-sans:-apple-system,BlinkMacSystemFont,"Inter","SF Pro Text","Segoe UI",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14.5px/1.48 var(--font-sans);-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+svg{width:16px;height:16px;display:block;flex:none}
+
+.app-frame{
+  display:grid;grid-template-rows:54px 1fr;height:100vh;overflow:hidden;
+}
+
+/* Slim crisp header */
+.topbar{
+  display:flex;align-items:center;justify-content:space-between;gap:16px;
+  padding:0 20px;background:var(--card);border-bottom:1px solid var(--border);
+}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);font-weight:650}
+.brand-mark{width:26px;height:26px;display:grid;place-items:center}
+.brand-mark svg{width:26px;height:26px}
+.dir-pill{font-size:12px;font-weight:500;color:var(--muted);background:var(--surface);border:1px solid var(--border);padding:2px 9px;border-radius:999px}
+.top-right{display:flex;align-items:center;gap:8px}
+.top-btn{
+  display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:9px;
+  border:1px solid var(--border);background:var(--card);font-size:13px;font-weight:550;
+  text-decoration:none;color:var(--ink);
+}
+.top-btn:hover{background:var(--surface)}
+
+/* Two-Pane Split: Left Commander (42%) · Right Live Studio & Projects (58%) */
+.split{
+  display:grid;grid-template-columns:minmax(360px, 42%) 1fr;min-height:0;overflow:hidden;
+}
+
+/* LEFT PANE: MASTER CHIEF CONVERSATION (PRIMARY) */
+.commander-pane{
+  background:var(--card);border-right:1px solid var(--border);
+  display:flex;flex-direction:column;min-height:0;
+}
+.chief-header{
+  padding:16px 20px;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+}
+.chief-id{display:flex;align-items:center;gap:12px}
+.chief-pic{
+  width:46px;height:46px;border-radius:14px;background:linear-gradient(145deg,#FFF7E8,#EDE0CC);
+  border:1px solid rgba(132,80,57,.18);padding:4px;display:grid;place-items:center;
+}
+.chief-pic svg{width:100%;height:100%}
+.chief-pic.listening{box-shadow:0 0 0 4px rgba(79,70,229,.2)}
+.chief-name{font-size:15.5px;font-weight:680;line-height:1.2}
+.chief-role{font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:6px;margin-top:2px}
+.dot-live{width:7px;height:7px;border-radius:50%;background:var(--green)}
+.call-btn{
+  display:inline-flex;align-items:center;gap:6px;padding:8px 13px;border-radius:10px;
+  border:1px solid var(--border);background:var(--surface);font-size:13px;font-weight:600;
+}
+.call-btn:hover{background:var(--ink);color:#fff;border-color:var(--ink)}
+
+.stream{
+  flex:1;overflow-y:auto;padding:18px 20px;display:flex;flex-direction:column;gap:14px;
+}
+.msg{display:flex;flex-direction:column;gap:6px;max-width:94%}
+.msg-user{align-self:flex-end;align-items:flex-end}
+.msg-bubble{
+  padding:11px 14px;border-radius:15px;font-size:14px;line-height:1.48;
+}
+.msg-chief .msg-bubble{background:var(--surface);border:1px solid var(--border);border-top-left-radius:5px}
+.msg-user .msg-bubble{background:var(--ink);color:#fff;border-top-right-radius:5px}
+.msg-meta{font-size:11.5px;color:var(--soft)}
+
+/* Inline linked task status card inside Chief's conversation */
+.inline-links{display:flex;flex-direction:column;gap:6px;margin-top:2px;width:100%}
+.inline-task{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:9px 12px;border-radius:11px;border:1px solid var(--border);background:#fff;
+  text-align:left;width:100%;transition:border-color .15s;
+}
+.inline-task:hover{border-color:var(--indigo)}
+.inline-task-left{display:flex;align-items:center;gap:8px;min-width:0}
+.inline-task-title{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.status-chip{font-size:11px;font-weight:650;padding:2px 8px;border-radius:999px;flex:none}
+.sc-working,.sc-starting{background:var(--green-soft);color:var(--green)}
+.sc-needs-you{background:var(--amber-soft);color:var(--amber)}
+.sc-done,.sc-idle{background:var(--surface);color:var(--muted)}
+
+/* Inline Needs-You Banner inside Commander stream */
+.needs-inline-box{
+  margin-top:4px;padding:12px 14px;border-radius:14px;
+  background:var(--amber-soft);border:1px solid #F3D9A4;
+  display:flex;flex-direction:column;gap:9px;
+}
+.needs-inline-head{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#935708;display:flex;justify-content:space-between}
+.needs-inline-row{
+  background:#fff;border:1px solid rgba(200,118,9,.2);border-radius:11px;
+  padding:10px 11px;display:flex;align-items:center;justify-content:space-between;gap:10px;
+}
+.needs-inline-row strong{display:block;font-size:13px;font-weight:600}
+.needs-inline-row small{display:block;font-size:12px;color:var(--muted)}
+.btn-ok{
+  display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:8px;border:0;
+  background:var(--green);color:#fff;font-size:12px;font-weight:600;flex:none;
+}
+
+/* Sticky Composer at bottom of Left Pane */
+.composer-zone{
+  padding:12px 16px 16px;border-top:1px solid var(--border);background:var(--card);
+}
+.quick-row{display:flex;gap:6px;overflow-x:auto;margin-bottom:10px;scrollbar-width:none}
+.quick-row::-webkit-scrollbar{display:none}
+.q-chip{
+  white-space:nowrap;padding:5px 11px;border-radius:999px;border:1px solid var(--border);
+  background:var(--surface);color:var(--muted);font-size:12px;font-weight:500;
+}
+.q-chip:hover{background:#fff;color:var(--ink);border-color:var(--border-strong)}
+.composer-box{
+  display:flex;align-items:center;gap:8px;padding:7px 8px 7px 14px;
+  border-radius:16px;border:1px solid var(--border-strong);background:var(--surface);
+  transition:border-color .16s, background .16s;
+}
+.composer-box:focus-within{background:#fff;border-color:var(--indigo);box-shadow:0 0 0 3px rgba(79,70,229,.12)}
+.composer-box input{flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:14.5px}
+.mic-pill{
+  display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:11px;border:0;
+  background:var(--ink);color:#fff;font-size:13px;font-weight:600;
+}
+.mic-pill.listening{background:var(--indigo)}
+.send-sq{
+  width:36px;height:36px;border-radius:10px;border:1px solid var(--border);background:#fff;
+  display:grid;place-items:center;
+}
+.send-sq:hover{background:var(--ink);color:#fff;border-color:var(--ink)}
+
+/* RIGHT PANE: LIVE STUDIO & PROJECT ACTIVITY (SECONDARY) */
+.studio-pane{
+  overflow-y:auto;padding:18px 22px 28px;display:flex;flex-direction:column;gap:18px;
+}
+.office-card{
+  background:var(--card);border:1px solid var(--border);border-radius:18px;overflow:hidden;
+}
+.office-head{
+  padding:11px 16px;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+}
+.office-head-title{font-size:13.5px;font-weight:650;display:flex;align-items:center;gap:8px}
+.campus-wrap{height:310px;width:100%;position:relative;background:#cdeef7}
+
+.projects-card{
+  background:var(--card);border:1px solid var(--border);border-radius:18px;padding:16px;
+}
+.filter-bar{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap;
+}
+.filter-tabs{display:flex;gap:4px;background:var(--surface);padding:3px;border-radius:10px;border:1px solid var(--border)}
+.ftab{border:0;background:transparent;padding:5px 11px;border-radius:7px;font-size:12.5px;font-weight:600;color:var(--muted)}
+.ftab.active{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.06)}
+
+.proj-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.pcard{
+  text-align:left;padding:13px 14px;border-radius:13px;border:1px solid var(--border);
+  background:var(--surface);display:flex;flex-direction:column;gap:6px;
+  transition:border-color .15s, background .15s;
+}
+.pcard:hover{background:#fff;border-color:var(--border-strong)}
+.pcard-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.project-pill{
+  display:inline-flex;align-items:center;gap:6px;padding:2px 9px 2px 7px;border-radius:999px;
+  border:1px solid var(--border);background:#fff;font-size:12px;font-weight:620;
+}
+.pdot{width:8px;height:8px;border-radius:50%;flex:none}
+.pcard-title{font-size:13.5px;font-weight:600;color:var(--ink)}
+.pcard-sub{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Popover */
+.popover-wrap{position:relative}
+.popover{
+  position:absolute;right:0;top:calc(100% + 8px);width:265px;background:#fff;
+  border:1px solid var(--border);border-radius:14px;padding:14px;
+  box-shadow:0 16px 36px rgba(15,23,42,.12);display:none;z-index:40;
+}
+.popover.open{display:block}
+.q-item{margin-bottom:9px;font-size:12.5px}
+.q-bar{height:5px;border-radius:999px;background:var(--surface);margin-top:4px;overflow:hidden}
+.q-fill{height:100%;background:var(--green)}
+
+/* Drawer */
+.drawer-backdrop{position:fixed;inset:0;z-index:50;background:rgba(17,19,24,.28);backdrop-filter:blur(3px);opacity:0;pointer-events:none;transition:opacity .2s;display:flex;justify-content:flex-end}
+.drawer-backdrop.open{opacity:1;pointer-events:auto}
+.drawer-sheet{width:min(460px,94vw);height:100%;background:#fff;border-left:1px solid var(--border);padding:22px;overflow-y:auto;transform:translateX(24px);transition:transform .2s;display:flex;flex-direction:column}
+.drawer-backdrop.open .drawer-sheet{transform:translateX(0)}
+.drawer-content{display:flex;flex-direction:column;min-height:100%}
+.drawer-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.drawer-kicker{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--muted)}
+.icon-btn{width:34px;height:34px;border-radius:9px;border:1px solid var(--border);background:var(--surface);display:grid;place-items:center}
+.drawer-title{font-size:20px;font-weight:680;margin:0 0 6px}
+.drawer-sub{font-size:13.5px;color:var(--muted);margin:0 0 16px}
+.drawer-action-bar{display:flex;gap:8px;margin-bottom:16px}
+.btn-approve{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:9px;border:0;background:var(--green);color:#fff;font-size:13px;font-weight:600}
+.btn-ghost{padding:8px 12px;border-radius:9px;border:1px solid var(--border);background:#fff;color:var(--muted);font-size:13px}
+.drawer-msgs{display:flex;flex-direction:column;gap:8px;flex:1;margin-bottom:14px}
+.dmsg{padding:11px 13px;border-radius:12px;font-size:13.5px}
+.dmsg-agent{background:var(--surface);border:1px solid var(--border)}
+.dmsg-user{background:var(--ink);color:#fff;align-self:flex-end;max-width:85%}
+.dmsg-who{font-size:11px;font-weight:650;opacity:.65;margin-bottom:3px;text-transform:uppercase}
+.drawer-form{display:flex;gap:8px;padding:6px 6px 6px 12px;border-radius:12px;border:1px solid var(--border);background:var(--surface)}
+.drawer-form input{flex:1;border:0;outline:0;background:transparent}
+.drawer-form button{width:34px;height:34px;border-radius:9px;border:0;background:var(--ink);color:#fff;display:grid;place-items:center}
+.drawer-section-label{font-size:11.5px;font-weight:650;text-transform:uppercase;color:var(--muted);margin:8px 0}
+.drawer-list{display:flex;flex-direction:column;gap:7px}
+.drawer-row{width:100%;text-align:left;display:flex;gap:10px;padding:10px 12px;border-radius:11px;border:1px solid var(--border);background:var(--surface)}
+.drawer-row-main{flex:1;min-width:0}
+.drawer-row-main strong{display:block;font-size:13.5px}
+.drawer-row-main small{display:block;font-size:12px;color:var(--muted)}
+.drawer-row-time{font-size:11.5px;color:var(--soft)}
+.st-dot{width:8px;height:8px;border-radius:50%;margin-top:5px;flex:none}
+.st-working,.st-starting{background:var(--green)}
+.st-needs-you{background:var(--amber)}
+.st-done,.st-idle{background:var(--soft)}
+.drawer-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}
+.dstat{padding:12px;border-radius:11px;background:var(--surface)}
+.dstat b{display:block;font-size:20px}
+.dstat span{font-size:11.5px;color:var(--muted)}
+.drawer-bullets{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:8px;font-size:13.5px}
+
+@media (max-width:960px){
+  .app-frame{height:auto;overflow:visible}
+  .split{grid-template-columns:minmax(0,1fr);overflow:visible}
+  .split > *{min-width:0}
+  .commander-pane{border-right:0;border-bottom:1px solid var(--border)}
+  .proj-cards{grid-template-columns:minmax(0,1fr)}
+  .topbar{padding:8px 12px;height:auto;flex-wrap:wrap}
+  .dir-pill,#quotaBtn{display:none}
+  .studio-pane{padding:14px}
+}
+</style>
+</head>
+<body>
+<div class="app-frame">
+  <header class="topbar">
+    <a class="brand" href="index.html">
+      <span class="brand-mark" id="brandLogo"></span>
+      <span>freddai</span>
+      <span class="dir-pill">03 · Executive Split</span>
+    </a>
+    <div class="top-right">
+      <button class="top-btn" id="snapBtn" type="button"><span id="fileIcon"></span> Today's Snapshot</button>
+      <div class="popover-wrap">
+        <button class="top-btn" id="quotaBtn" type="button"><span class="dot-live"></span> Capacity</button>
+        <div class="popover" id="quotaPop">
+          <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:var(--muted);margin-bottom:10px">AI Routing &amp; Capacity</div>
+          <div id="quotaList"></div>
+        </div>
+      </div>
+      <a class="top-btn" href="index.html">All 5</a>
+    </div>
+  </header>
+
+  <div class="split">
+    <!-- PRIMARY LEFT: TALK TO MASTER CHIEF -->
+    <section class="commander-pane" aria-label="Master Chief conversation">
+      <div class="chief-header">
+        <div class="chief-id">
+          <div class="chief-pic" id="chiefPic"></div>
+          <div>
+            <div class="chief-name">Master Chief</div>
+            <div class="chief-role"><span class="dot-live"></span><span id="chiefSub">Ready · 3 teams moving</span></div>
+          </div>
+        </div>
+        <button class="call-btn" id="headerVoiceBtn" type="button"><span id="phoneIcon"></span> Voice call</button>
+      </div>
+
+      <div class="stream" id="chatStream"></div>
+
+      <div class="composer-zone">
+        <div class="quick-row" id="quickRow"></div>
+        <form class="composer-box" id="commandForm">
+          <input id="commandInput" type="text" placeholder="Tell Master Chief what to delegate…" autocomplete="off" />
+          <button class="mic-pill" id="voiceBtn" type="button"><span id="micIcon"></span><span id="voiceLabel">Talk</span></button>
+          <button class="send-sq" id="sendBtn" type="submit" aria-label="Send"></button>
+        </form>
+      </div>
+    </section>
+
+    <!-- SECONDARY RIGHT: LIVE STUDIO FLOOR & PROJECT ACTIVITY -->
+    <section class="studio-pane" aria-label="Studio floor and project activity">
+      <div class="office-card">
+        <div class="office-head">
+          <div class="office-head-title"><span class="dot-live"></span> Live Virtual Office</div>
+          <span style="font-size:12.5px;color:var(--muted)" id="officeMeta">3 working · 3 waiting</span>
+        </div>
+        <div class="campus-wrap" id="campusBox"></div>
+      </div>
+
+      <div class="projects-card">
+        <div class="filter-bar">
+          <div class="filter-tabs" id="rightTabs">
+            <button class="ftab active" data-tab="projects" type="button">Projects</button>
+            <button class="ftab" data-tab="active" type="button">Active tasks</button>
+            <button class="ftab" data-tab="pages" type="button">Pages &amp; Briefs</button>
+          </div>
+          <span style="font-size:12.5px;color:var(--muted)">Click any card to open</span>
+        </div>
+        <div class="proj-cards" id="rightGrid"></div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div class="drawer-backdrop" id="drawer" aria-hidden="true">
+  <aside class="drawer-sheet" role="dialog" aria-modal="true">
+    <div class="drawer-content"></div>
+  </aside>
+</div>
+
+<!--inline:dormouse-->
+<!--inline:campus-->
+<!--inline:shared-->
+<script>
+(function(){
+  const { ICONS, createStore, escapeHtml, mountCampusSync, renderSlideOver } = window.FREDDAI_DEMO;
+  const store = createStore();
+  let rightTab = "projects";
+
+  document.getElementById("brandLogo").innerHTML = window.FREDDAI_DORMOUSE_SVG;
+  document.getElementById("chiefPic").innerHTML = window.FREDDAI_DORMOUSE_SVG;
+  document.getElementById("fileIcon").innerHTML = ICONS.file;
+  document.getElementById("phoneIcon").innerHTML = ICONS.phone;
+  document.getElementById("micIcon").innerHTML = ICONS.mic;
+  document.getElementById("sendBtn").innerHTML = ICONS.send;
+
+  mountCampusSync(document.getElementById("campusBox"), store, { orientation: "landscape" });
+
+  const drawer = document.getElementById("drawer");
+  drawer.addEventListener("click", (e) => { if (e.target === drawer) store.closePanel(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") store.closePanel(); });
+
+  document.getElementById("snapBtn").addEventListener("click", () => store.openPanel("page", "pg1"));
+  const qBtn = document.getElementById("quotaBtn"), qPop = document.getElementById("quotaPop");
+  qBtn.addEventListener("click", (e) => { e.stopPropagation(); qPop.classList.toggle("open"); });
+  document.addEventListener("click", () => qPop.classList.remove("open"));
+  qPop.addEventListener("click", (e) => e.stopPropagation());
+  document.getElementById("quotaList").innerHTML = store.state.quotas.map((q) => `
+    <div class="q-item">
+      <div style="display:flex;justify-content:space-between"><strong>${escapeHtml(q.name)}</strong><span style="color:var(--muted)">${escapeHtml(q.detail)}</span></div>
+      <div class="q-bar"><div class="q-fill" style="width:${q.pct}%"></div></div>
+    </div>
+  `).join("");
+
+  document.getElementById("quickRow").innerHTML = store.state.suggestions.map((s, i) => `
+    <button class="q-chip" type="button" data-sugg="${i}">${escapeHtml(s.label)}</button>
+  `).join("");
+  document.querySelectorAll("[data-sugg]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const s = store.state.suggestions[Number(b.dataset.sugg)];
+      store.dispatchCommand(s.text, s.projectId);
+    });
+  });
+
+  document.getElementById("voiceBtn").addEventListener("click", () => store.toggleVoice());
+  document.getElementById("headerVoiceBtn").addEventListener("click", () => store.toggleVoice());
+  document.getElementById("commandForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const inp = document.getElementById("commandInput");
+    if (inp.value.trim()) { store.dispatchCommand(inp.value); inp.value = ""; }
+  });
+
+  document.querySelectorAll("#rightTabs .ftab").forEach((b) => {
+    b.addEventListener("click", () => {
+      rightTab = b.dataset.tab;
+      document.querySelectorAll("#rightTabs .ftab").forEach((x) => x.classList.toggle("active", x === b));
+      render();
+    });
+  });
+
+  function render() {
+    const c = store.getCounts();
+    document.getElementById("chiefSub").textContent = `Ready · ${c.working} active, ${c.needs} waiting`;
+    document.getElementById("officeMeta").textContent = `${c.working} working · ${c.needs} waiting · ${c.done} done`;
+
+    document.getElementById("chiefPic").classList.toggle("listening", store.state.listening);
+    document.getElementById("voiceBtn").classList.toggle("listening", store.state.listening);
+    document.getElementById("voiceLabel").textContent = store.state.listening ? "Listening…" : "Talk";
+
+    const stream = document.getElementById("chatStream");
+    const needs = store.state.threads.filter((t) => t.state === "needs-you");
+    stream.innerHTML = store.state.conversations.map((m) => {
+      const linked = (m.linkedThreadIds || []).map((id) => store.state.threads.find((t) => t.id === id)).filter(Boolean);
+      return `
+        <div class="msg ${m.role === "user" ? "msg-user" : "msg-chief"}">
+          <div class="msg-bubble">${escapeHtml(m.text)}</div>
+          ${linked.length ? `<div class="inline-links">${linked.map((t) => {
+            const p = store.getProject(t.projectId);
+            return `
+              <button class="inline-task" type="button" data-open="${t.id}">
+                <span class="inline-task-left">
+                  <span class="pdot" style="background:${p.color}"></span>
+                  <span class="inline-task-title">${escapeHtml(t.title)}</span>
+                </span>
+                <span class="status-chip sc-${t.state}">${escapeHtml(t.badge)}</span>
+              </button>
+            `;
+          }).join("")}</div>` : ""}
+          <span class="msg-meta">${m.role === "user" ? "You" : "Master Chief"} · ${escapeHtml(m.time)}</span>
+        </div>
+      `;
+    }).join("") + (needs.length ? `
+      <div class="needs-inline-box">
+        <div class="needs-inline-head"><span>Needs your call (${needs.length})</span><span>1-click approve</span></div>
+        ${needs.slice(0, 3).map((t) => {
+          const p = store.getProject(t.projectId);
+          return `
+            <div class="needs-inline-row">
+              <div style="min-width:0;cursor:pointer" data-open="${t.id}">
+                <strong>${escapeHtml(t.title)}</strong>
+                <small>${escapeHtml(p.name)} · ${escapeHtml(t.updated)}</small>
+              </div>
+              <button class="btn-ok" type="button" data-approve="${t.id}">${ICONS.check} Approve</button>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    ` : "");
+
+    stream.scrollTop = stream.scrollHeight;
+    stream.querySelectorAll("[data-open]").forEach((el) => el.addEventListener("click", () => store.openPanel("thread", el.dataset.open)));
+    stream.querySelectorAll("[data-approve]").forEach((el) => el.addEventListener("click", () => store.resolveThread(el.dataset.approve, "done")));
+
+    const rg = document.getElementById("rightGrid");
+    if (rightTab === "projects") {
+      rg.innerHTML = store.state.projects.map((p) => {
+        const pts = store.state.threads.filter((t) => t.projectId === p.id);
+        const active = pts.filter((t) => t.state === "working" || t.state === "starting").length;
+        const wait = pts.filter((t) => t.state === "needs-you").length;
+        const top = pts[0];
+        return `
+          <button class="pcard" type="button" data-proj="${p.id}">
+            <div class="pcard-top">
+              <span class="project-pill"><span class="pdot" style="background:${p.color}"></span>${escapeHtml(p.name)}</span>
+              <span class="status-chip ${wait ? "sc-needs-you" : active ? "sc-working" : "sc-done"}">${wait ? wait + " waiting" : active ? active + " active" : "Quiet"}</span>
+            </div>
+            <div class="pcard-title">${escapeHtml(top ? top.title : p.desc)}</div>
+            <div class="pcard-sub">${escapeHtml(top ? top.summary : "No open tasks")}</div>
+          </button>
+        `;
+      }).join("");
+    } else if (rightTab === "active") {
+      const list = store.state.threads.filter((t) => t.state !== "idle").slice(0, 6);
+      rg.innerHTML = list.map((t) => {
+        const p = store.getProject(t.projectId);
+        return `
+          <button class="pcard" type="button" data-open="${t.id}">
+            <div class="pcard-top">
+              <span class="project-pill"><span class="pdot" style="background:${p.color}"></span>${escapeHtml(p.name)}</span>
+              <span class="status-chip sc-${t.state}">${escapeHtml(t.badge)}</span>
+            </div>
+            <div class="pcard-title">${escapeHtml(t.title)}</div>
+            <div class="pcard-sub">${escapeHtml(t.summary)}</div>
+          </button>
+        `;
+      }).join("");
+    } else {
+      rg.innerHTML = store.state.pages.map((pg) => `
+        <button class="pcard" type="button" data-page="${pg.id}">
+          <div class="pcard-top">
+            <span class="project-pill">${ICONS.file} ${escapeHtml(pg.scope)}</span>
+            <span style="font-size:11.5px;color:var(--soft)">${escapeHtml(pg.updated)}</span>
+          </div>
+          <div class="pcard-title">${escapeHtml(pg.title)}</div>
+          <div class="pcard-sub">${escapeHtml(pg.bullets[0])}</div>
+        </button>
+      `).join("");
+    }
+
+    rg.querySelectorAll("[data-proj]").forEach((b) => b.addEventListener("click", () => store.openPanel("project", b.dataset.proj)));
+    rg.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => store.openPanel("thread", b.dataset.open)));
+    rg.querySelectorAll("[data-page]").forEach((b) => b.addEventListener("click", () => store.openPanel("page", b.dataset.page)));
+
+    renderSlideOver(drawer, store);
+  }
+
+  store.subscribe(render);
+  render();
+})();
+</script>
+</body>
+</html>

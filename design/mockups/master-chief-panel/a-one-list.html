@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A. One list | Master Chief panel</title>
+<style>:root {
+  --bg: #fafafa; --fg: #252525; --muted: #f4f4f4; --mfg: #595959; --card: #ffffff; --border: #e6e6e6; --border-strong: #cfcfcf;
+  --accent: #f1f1f1; --primary: #252525; --primary-fg: #fafafa; --ring: #7a7a7a; --danger: #c4262e;
+  --attn: #a85a00; --attn-bg: #fff3e0; --attn-line: #f0c98a; --ok: #1f7a46; --ok-bg: #e8f5ee; --run: #3558b8;
+  --stage: #e9e9ea; --shadow: 0 10px 34px rgba(0,0,0,.12);
+  --font: system-ui, -apple-system, "Segoe UI", sans-serif; --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: light;
+}
+html[data-theme="dark"] {
+  --bg: #1b1b1c; --fg: #f0f0f0; --muted: #262627; --mfg: #a6a6a6; --card: #242425; --border: #38383a; --border-strong: #4c4c4f;
+  --accent: #2d2d2f; --primary: #f0f0f0; --primary-fg: #1b1b1c; --ring: #9a9a9a; --danger: #ff7a80;
+  --attn: #f3b660; --attn-bg: #3a2c14; --attn-line: #6b4d1c; --ok: #5cc98b; --ok-bg: #16301f; --run: #8aa8ff;
+  --stage: #101011; --shadow: 0 10px 34px rgba(0,0,0,.5);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; font: 13px/1.45 var(--font); color: var(--fg); background: var(--stage); min-height: 100dvh; display: flex; flex-direction: column; }
+button { font: inherit; color: inherit; cursor: pointer; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 6px; }
+code { font: 11.5px var(--mono); background: var(--muted); border: 1px solid var(--border); padding: 0 4px; border-radius: 4px; }
+strong { font-weight: 650; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Top strip (outside the panel) */
+.strip { position: sticky; top: 0; z-index: 50; background: var(--card); border-bottom: 1px solid var(--border); padding: 10px 20px; display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1fr) auto; gap: 8px 28px; align-items: center; }
+.strip h1 { margin: 0; font-size: 14px; font-weight: 700; }
+.strip h1 span { color: var(--mfg); font-weight: 500; }
+.strip p { margin: 2px 0 0; color: var(--mfg); font-size: 12.5px; }
+.strip dl { margin: 0; display: grid; gap: 1px; font-size: 12px; }
+.strip dl div { display: flex; gap: 6px; }
+.strip dt { flex: none; width: 66px; white-space: nowrap; font-weight: 650; color: var(--mfg); text-transform: uppercase; font-size: 10px; letter-spacing: .06em; padding-top: 2px; }
+.strip dd { margin: 0; }
+.strip nav { display: flex; align-items: center; gap: 4px; }
+.strip nav a, .tbtn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--fg); text-decoration: none; font-size: 12px; }
+.strip nav a:hover, .tbtn:hover { background: var(--accent); }
+.tbtn { width: 30px; padding: 0; }
+
+.stage { flex: 1; min-height: 0; display: flex; justify-content: center; padding: 20px; }
+.panel { container-type: inline-size; width: 460px; max-width: 100%; height: calc(100dvh - var(--strip-h, 92px) - 40px); max-height: 820px; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; position: relative; }
+.panel.wide { width: 860px; }
+.pbody { flex: 1; min-height: 0; min-width: 0; overflow-x: hidden; overflow-y: auto; padding: 12px; }
+.phead { display: flex; align-items: center; justify-content: space-between; gap: 4px; border-bottom: 1px solid var(--border); padding: 4px 6px; background: var(--bg); }
+
+/* Tabs, like the real tools panel */
+.tabs { display: flex; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.tab { flex: none; min-height: 32px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--mfg); font-size: 12.5px; display: inline-flex; gap: 6px; align-items: center; }
+.tab:hover { background: var(--accent); }
+.tab[aria-selected="true"] { background: var(--accent); color: var(--fg); font-weight: 600; }
+.tab b { font-size: 10px; min-width: 16px; text-align: center; padding: 0 5px; border-radius: 999px; background: var(--primary); color: var(--primary-fg); font-weight: 600; }
+.iconbtn { width: 32px; height: 32px; flex: none; border-radius: 8px; border: 0; background: transparent; color: var(--mfg); display: grid; place-items: center; }
+.iconbtn:hover { background: var(--accent); color: var(--fg); }
+.iconbtn[aria-pressed="true"], .iconbtn[aria-selected="true"] { background: var(--accent); color: var(--fg); }
+
+/* One project pill, used identically everywhere */
+.pill { display: inline-flex; align-items: center; gap: 5px; height: 20px; max-width: 128px; padding: 0 8px 0 6px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--fg); font-size: 11px; line-height: 1; white-space: nowrap; flex: 0 1 auto; min-width: 0; vertical-align: middle; }
+.pill i { flex: none; width: 7px; height: 7px; border-radius: 50%; }
+.pill span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+/* Status glyphs */
+.g { flex: none; width: 16px; height: 16px; display: grid; place-items: center; }
+.g svg { width: 15px; height: 15px; display: block; }
+.g[data-s="needs"] { color: var(--attn); }
+.g[data-s="running"] { color: var(--run); }
+.g[data-s="sent"] { color: var(--run); }
+.g[data-s="done"], .g[data-s="auto"] { color: var(--ok); }
+.g[data-s="stale"] { color: var(--mfg); }
+.g[data-s="running"] svg { animation: spin 1.4s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* One-line rows */
+.rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.rowwrap { border-radius: 9px; min-width: 0; }
+
+.row { width: 100%; min-height: 34px; display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 0; border-radius: 9px; background: transparent; text-align: left; color: var(--fg); font-size: 12.5px; }
+.row:hover { background: var(--accent); }
+.row .t { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row[data-s="stale"] .t { color: var(--mfg); }
+.row .age { flex: none; width: 30px; text-align: right; color: var(--mfg); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.row .pill { max-width: 110px; }
+.chev { flex: none; width: 12px; height: 12px; color: var(--mfg); transition: transform .15s; }
+[aria-expanded="true"] > .chev, .chev[data-open="true"] { transform: rotate(90deg); }
+@container (max-width: 400px) { .row .pill { max-width: 84px; } }
+
+/* Section headers */
+.sec { margin: 0; }
+.sech { width: 100%; display: flex; align-items: center; gap: 7px; min-height: 30px; padding: 2px 6px; border: 0; background: transparent; border-radius: 8px; color: var(--mfg); font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; text-align: left; }
+.sech:hover { background: var(--accent); }
+.sech .n { font-weight: 600; color: var(--fg); background: var(--accent); border-radius: 999px; padding: 0 7px; min-width: 20px; text-align: center; letter-spacing: 0; }
+.sech .n[data-hot="true"] { background: var(--primary); color: var(--primary-fg); }
+.sech .hint { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 11.5px; }
+
+/* Compact detail card */
+.dcard { margin: 2px 4px 8px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--card); display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+.dcard.hot { margin: 2px 4px 8px; border-color: var(--attn-line); }
+.wl { font-size: 10px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--mfg); display: block; margin-bottom: 1px; }
+.dcard .ask { margin: 0; font-size: 12.5px; color: var(--mfg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dcard .q { margin: 0; font-size: 14px; font-weight: 650; line-height: 1.35; }
+.dcard .out { margin: 0; font-size: 12.5px; }
+.proof { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 12.5px; }
+.proof li { display: flex; gap: 7px; align-items: flex-start; }
+.proof li svg { flex: none; width: 13px; height: 13px; margin-top: 3px; color: var(--ok); }
+.tests { display: inline-flex; align-items: center; gap: 6px; font: 11.5px var(--mono); color: var(--mfg); }
+.tests b { color: var(--ok); font-weight: 600; }
+.caveat { margin: 0; padding: 6px 9px; border-radius: 8px; background: var(--attn-bg); border: 1px solid var(--attn-line); color: var(--fg); font-size: 12px; }
+.actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--card); color: var(--fg); font-size: 12px; font-weight: 500; }
+.btn:hover { background: var(--accent); }
+.btn.primary { background: var(--primary); color: var(--primary-fg); border-color: transparent; }
+.btn.primary:hover { opacity: .88; }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--mfg); }
+.btn.ghost:hover { background: var(--accent); color: var(--fg); }
+.btn kbd { font: 10.5px var(--mono); opacity: .7; border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; line-height: 15px; }
+.link { border: 0; background: transparent; padding: 2px 4px; color: var(--mfg); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; }
+.link:hover { color: var(--fg); }
+.sendback { display: grid; gap: 6px; }
+.sendback textarea { width: 100%; min-height: 54px; resize: vertical; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--bg); color: var(--fg); font: inherit; font-size: 12.5px; }
+.empty { color: var(--mfg); font-size: 12.5px; padding: 8px; }
+.thumb { border: 1px solid var(--border); border-radius: 9px; background: var(--muted); overflow: hidden; width: 148px; flex: none; }
+.thumb .bar { height: 14px; background: var(--accent); border-bottom: 1px solid var(--border); display: flex; gap: 3px; align-items: center; padding: 0 5px; }
+.thumb .bar i { width: 5px; height: 5px; border-radius: 50%; background: var(--border-strong); }
+.thumb .body { display: grid; grid-template-columns: 34px 1fr; height: 62px; }
+.thumb .side { border-right: 1px solid var(--border); padding: 5px 4px; display: grid; gap: 3px; align-content: start; }
+.thumb .side u, .thumb .main u { display: block; height: 4px; border-radius: 2px; background: var(--border-strong); }
+.thumb .main { padding: 6px; display: grid; gap: 4px; align-content: start; }
+.thumb .main u:nth-child(1) { width: 70%; } .thumb .main u:nth-child(2) { width: 90%; } .thumb .main u:nth-child(3) { width: 55%; background: var(--attn-line); }
+.thumb figcaption { font: 10px var(--mono); color: var(--mfg); padding: 3px 6px; border-top: 1px solid var(--border); }
+figure.thumb { margin: 0; }
+
+.toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: var(--primary); color: var(--primary-fg); padding: 8px 14px; border-radius: 10px; font-size: 12.5px; max-width: calc(100vw - 32px); box-shadow: var(--shadow); z-index: 90; }
+.toast[hidden] { display: none; }
+
+@media (max-width: 900px) { .strip { grid-template-columns: 1fr auto; } .strip dl { grid-column: 1 / -1; } }
+@media (max-width: 640px) {
+  body { display: block; }
+  .strip { position: static; padding: 10px 12px; }
+  .strip nav a span { display: none; }
+  .stage { padding: 0; display: block; }
+  .panel, .panel.wide { width: 100%; height: auto; max-height: none; border-radius: 0; border-left: 0; border-right: 0; box-shadow: none; overflow: visible; }
+  .pbody { overflow: visible; }
+  .thumb { width: 120px; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+.tag { flex: none; font-size: 10px; color: var(--mfg); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; line-height: 14px; }
+.row .age { width: 28px; }
+.stalebar { margin: 2px 6px 6px; padding: 8px 10px; border: 1px dashed var(--border-strong); border-radius: 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--mfg); }
+.stalebar span { flex: 1 1 180px; }
+.ev { display: flex; gap: 10px; align-items: baseline; padding: 7px 8px; border-bottom: 1px solid var(--border); font-size: 12.5px; }
+.ev time { flex: none; width: 34px; color: var(--mfg); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.ev span { min-width: 0; }
+.note { padding: 9px 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); margin-bottom: 8px; }
+.note b { display: block; font-size: 12.5px; } .note p { margin: 2px 0 0; color: var(--mfg); font-size: 12.5px; }
+.set { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); margin-bottom: 8px; }
+.set p { margin: 0; color: var(--mfg); font-size: 12px; } .set label { font-weight: 600; }
+.set select { min-height: 30px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--bg); color: var(--fg); padding: 0 8px; font: inherit; font-size: 12px; }
+.sw { appearance: none; width: 34px; height: 20px; border-radius: 999px; background: var(--border-strong); position: relative; cursor: pointer; flex: none; margin: 0; }
+.sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.sw:checked { background: var(--ok); } .sw:checked::after { transform: translateX(14px); }
+</style></head><body>
+<header class="strip"><div><h1>A. One list <span>of 5 directions</span></h1><p>Three tabs, one list: everything is a single line, and only what needs you opens up by itself.</p></div>
+<dl><div><dt>Best for</dt><dd>People who want the smallest possible change from today.</dd></div><div><dt>Trade-off</dt><dd>Stale and Done are folded away, so you lose some at-a-glance scanning by project.</dd></div></dl>
+<nav aria-label="Variations"><a href="e-command-table.html" aria-label="Previous: Command table">&larr;<span> Command table</span></a><a href="index.html">Index</a><a href="b-decision-queue.html" aria-label="Next: Decision queue"><span>Decision queue </span>&rarr;</a><button class="tbtn" id="theme" type="button"></button></nav></header>
+<main class="stage"><div class="panel" id="panel">
+<div class="phead"><div class="tabs" role="tablist" aria-label="Master Chief panel" id="tabs"></div><button class="iconbtn" id="gear" aria-label="Settings" aria-pressed="false"></button></div>
+<div class="pbody" id="body" role="tabpanel"></div>
+
+</div></main>
+<div class="toast" id="toast" role="status" hidden></div>
+<script>
+/* ---- Shared data (copied into every mockup) ---- */
+var PROJECTS = {
+  "freddai": "#d99a1b", "livecaseplus-server": "#5b5bd6", "recursive-sales": "#e5489b", "rascal-moto": "#2ea1e0",
+  "tally-studio": "#2fa862", "my-little-paris": "#8a63e8", "LC - Agent": "#b94fd1", "Personal Agent Home": "#9a948b"
+};
+/* state: needs | running | sent (sent back by Master Chief, running again) | done (you accepted) | auto (Master Chief accepted) | stale. Times in minutes. */
+var DATA = [
+  { id: "t1", title: "Freddai multi-account Gmail access", project: "freddai", state: "needs", u: 12, a: 190,
+    ask: "Let me use more than one Gmail account inside Freddai.",
+    q: "Install the new build now?", opts: [["Install now", 1], ["Not yet", 0]],
+    caveat: "The proof comes from an isolated build, not the app you have installed.",
+    outcome: "Two Gmail accounts work side by side. Replies are drafted from the account you pick, and **nothing is sent** without you.",
+    proof: ["Signed in **two accounts** and listed both inboxes", "Drafted a reply from the second account, **not sent**", "Ran in a throwaway build, **not** your installed app"],
+    tests: "mail: 41 passed", thumb: "accounts-switcher.png" },
+  { id: "t2", title: "Use computer control to allow the heygen provider in OpenRouter", project: "livecaseplus-server", state: "needs", u: 47, a: 95,
+    ask: "Allow the HeyGen provider in OpenRouter so avatar videos can run.",
+    q: "HeyGen retains prompts. Keep it enabled?", opts: [["Keep enabled", 1], ["Turn it off", 0]],
+    caveat: "Decision needed: the toggle is already on, because the thread had to turn it on to test.",
+    outcome: "The **HeyGen** provider is switched on in OpenRouter, and a test render worked.",
+    proof: ["Found the provider toggle with computer control and **enabled it**", "OpenRouter docs say HeyGen **keeps prompts** for 30 days", "Zero-retention routing is **not** offered for this model"],
+    tests: "", thumb: "openrouter-providers.png" },
+  { id: "r1", title: "Tucky website accessibility", project: "recursive-sales", state: "running", u: 4, a: 300, pct: 40, note: "Fixing contrast on **12 of 31** pages",
+    ask: "Make the Tucky website pass WCAG AA.", outcome: "Audit found 31 pages with contrast or label issues. **12** fixed so far.", proof: [] },
+  { id: "r2", title: "LinkedIn Lead Nurturing Automation Pilot", project: "recursive-sales", state: "running", u: 20, a: 1500, pct: 25, note: "Waiting on **sandbox account** approval",
+    ask: "Pilot an automated nurture sequence for warm LinkedIn leads.", outcome: "Sequence drafted. Needs a sandbox account before sending anything.", proof: [] },
+  { id: "r3", title: "Freddai Pages system", project: "freddai", state: "running", u: 1, a: 840, pct: 65, note: "Writing the page **refresh scheduler**",
+    ask: "Let threads publish live pages that refresh on a schedule.", outcome: "Create, update and refresh work. The scheduler is the last piece.", proof: [] },
+  { id: "r4", title: "Freddai dashboard design mockups", project: "freddai", state: "running", u: 9, a: 70, pct: 60, note: "Rendering screenshots for **3 of 5** variants",
+    ask: "Explore five dashboard layouts for the home screen.", outcome: "Three of five variants rendered.", proof: [] },
+  { id: "r5", title: "Multi-stop trip planning by voice", project: "rascal-moto", state: "running", u: 31, a: 410, pct: 50, note: "Parses stops, now testing **6-stop** trips",
+    ask: "Plan a motorbike trip with several stops by talking to it.", outcome: "Voice parsing handles up to 4 stops cleanly.", proof: [] },
+  { id: "r6", title: "Local Dublin voice real-time feel", project: "freddai", state: "running", u: 120, a: 600, pct: 35, note: "Measuring **first-audio latency**",
+    ask: "Make the voice call feel real-time on an Irish connection.", outcome: "Baseline first-audio latency is **1.4 s**. Target is under 0.8 s.", proof: [] },
+  { id: "s0", title: "Voice-to-text model accuracy comparison", project: "freddai", state: "sent", u: 80, a: 360, retry: "1 of 2", note: "Sent back: the table was missing the **noisy-room** set",
+    ask: "Compare speech-to-text models on accuracy.", outcome: "Master Chief read the proof and sent it back once: the **noisy-room** test set was missing.", proof: ["Compared 4 models on the quiet-room set", "Noisy-room set missing"] },
+  { id: "d1", title: "iPhone show and tell recording options", project: "freddai", state: "auto", u: 38, a: 150,
+    ask: "Find ways to record a show and tell on iPhone.", outcome: "Three ways to record. Recommends **in-app capture** with `ReplayKit`.",
+    proof: ["Compared `ReplayKit`, the system recorder and `AVCapture`", "Prototype recorded a 20 s walk at **30 fps**", "Findings are written up in the thread"], tests: "" },
+  { id: "d2", title: "Freddai PDF viewer fit-to-width and pagination", project: "freddai", state: "auto", u: 62, a: 200,
+    ask: "Make PDFs open fit to width and let me page through them.", outcome: "PDFs now **fit to width** and page with `Space` and `Shift+Space`.",
+    proof: ["Opened a 40-page PDF and paged through it", "Fit-to-width holds after resizing the window", "Screenshot attached in the thread"], tests: "viewer: 18 passed" },
+  { id: "d3", title: "Needs you card Redo button", project: "freddai", state: "auto", u: 105, a: 240,
+    ask: "Add a Redo button to Needs you cards.", outcome: "Cards have a **Redo** button that re-runs the thread with your note.",
+    proof: ["Clicked Redo on a test card and the thread restarted", "Your note appears as the first message", "Existing card actions unchanged"], tests: "commander: 63 passed" },
+  { id: "d4", title: "LiveCase pending bug reports", project: "livecaseplus-server", state: "auto", u: 150, a: 330,
+    ask: "Go through the pending bug reports and sort them out.", outcome: "**14** reports triaged: 9 duplicates closed, 5 filed as tickets.",
+    proof: ["All 14 reports opened and read", "Duplicates linked to the original", "5 tickets created with repro steps"], tests: "" },
+  { id: "d5", title: "Stripe webhook retry test", project: "livecaseplus-server", state: "auto", u: 190, a: 260,
+    ask: "Check that failed Stripe webhooks recover.", outcome: "Retry test added. **5 of 5** retries recover after a server error.",
+    proof: ["Forced a 500 five times", "Every retry succeeded within 3 attempts"], tests: "billing: 12 passed" },
+  { id: "d6", title: "Export Q3 leads to CSV", project: "recursive-sales", state: "auto", u: 230, a: 300,
+    ask: "Export Q3 leads with no duplicates.", outcome: "**212 leads** exported to `q3-leads.csv`, duplicates removed.",
+    proof: ["Row count matches the CRM (212)", "No duplicate emails in the file"], tests: "" },
+  { id: "d7", title: "Tally Studio logo kerning pass", project: "tally-studio", state: "auto", u: 280, a: 340,
+    ask: "Fix the kerning in the Tally Studio wordmark.", outcome: "Kerning fixed in **both** wordmark files.",
+    proof: ["Before and after images attached", "Both SVG and PNG regenerated"], tests: "" },
+  { id: "d8", title: "Restaurant Guru award preview", project: "my-little-paris", state: "done", u: 300, a: 420,
+    ask: "Preview the Restaurant Guru award badge on the site.", outcome: "Badge preview is ready in **3 sizes**, light and dark.",
+    proof: ["Rendered all 3 sizes", "Checked on a phone-width screenshot"], tests: "" },
+  { id: "d9", title: "Cancel LiveCase Figma Professional subscription", project: "LC - Agent", state: "done", u: 360, a: 460,
+    ask: "Cancel the Figma Professional subscription.", outcome: "Subscription **cancelled**. Access ends on `2 Jan`. Receipt saved.",
+    proof: ["Confirmation email received", "Billing page shows the plan as ending"], tests: "" }
+];
+(function () {
+  var stale = [
+    ["Rename Freddai Project to Tally Studio", "tally-studio", 7200, "Waiting for you to confirm the new name."],
+    ["Verify Stripe webhook retries in staging", "livecaseplus-server", 2880], ["Verify iOS TestFlight build 1.0.3 installs", "freddai", 4320],
+    ["Verify Resend domain DKIM records", "recursive-sales", 5760], ["Verify Cloudflare cache rules on rascal-moto.com", "rascal-moto", 5760],
+    ["Verify Android share sheet intent", "freddai", 8640], ["Verify LinkedIn sequence send limits", "recursive-sales", 10080],
+    ["Verify tally-studio invoice PDF fonts", "tally-studio", 11520], ["Verify Paris menu translations", "my-little-paris", 12960],
+    ["Verify Figma seat count after cancellation", "LC - Agent", 15840], ["Verify OpenRouter spend alerts fire", "livecaseplus-server", 17280],
+    ["Verify calendar sync after timezone change", "Personal Agent Home", 20160], ["Verify push notification deep links", "freddai", 28800],
+    ["Draft changelog for 1.0.2", "freddai", 2900], ["Audit unused npm dependencies", "freddai", 4400], ["Compare Whisper and Parakeet latency", "freddai", 4500],
+    ["Tidy Notes tab empty state", "freddai", 5900], ["Research Dublin moto insurance quotes", "rascal-moto", 7300], ["Export March leads to CSV", "recursive-sales", 7400],
+    ["Rewrite onboarding email 2", "recursive-sales", 8700], ["Check Sentry noise from show-and-tell", "freddai", 8800], ["Review Tally Studio brand colours", "tally-studio", 10100],
+    ["Collect Left Bank bakery photos", "my-little-paris", 10200], ["Renew domain livecaseplus.app", "livecaseplus-server", 12900], ["Archive old LC intake forms", "LC - Agent", 14500],
+    ["Summarise Q3 expenses", "Personal Agent Home", 17300], ["Retry failed Slack digest", "LC - Agent", 18700], ["Spike: offline mode for threads list", "freddai", 21600],
+    ["Clean up old Tauri build artefacts", "freddai", 23000], ["Rascal Moto helmet size guide", "rascal-moto", 25900], ["Plan Lisbon offsite", "Personal Agent Home", 27400]
+  ];
+  stale.forEach(function (s, i) {
+    DATA.push({ id: "z" + i, title: s[0], project: s[1], state: "stale", u: s[2], a: s[2] + 120 + (i % 5) * 60,
+      ask: s[0] + ".", outcome: s[3] || "No movement for " + Math.round(s[2] / 1440) + " days. Last message: waiting on a build to finish.", proof: [] });
+  });
+})();
+var EVENTS = [
+  [12, "**Freddai multi-account Gmail access** needs you", "proof is from an isolated build"],
+  [38, "Auto-accepted **iPhone show and tell recording options**", "DONE, proof matched the ask"],
+  [62, "Auto-accepted **Freddai PDF viewer fit-to-width**", "DONE, 18 tests passed"],
+  [80, "Sent **Voice-to-text model accuracy comparison** back", "noisy-room set missing, retry 1 of 2"],
+  [105, "Auto-accepted **Needs you card Redo button**", "DONE, 63 tests passed"],
+  [150, "Auto-accepted **LiveCase pending bug reports**", "14 triaged, 5 tickets filed"],
+  [190, "Started **Multi-stop trip planning by voice**", "in rascal-moto"],
+  [300, "You accepted **Restaurant Guru award preview**", "from the Done list"],
+  [360, "Swept **31 threads** into Stale", "no movement for 2+ days, offered to close"]
+];
+
+/* ---- Helpers ---- */
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+function md(s) { return esc(s).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>"); }
+function plain(s) { return String(s).replace(/`|\*\*/g, ""); }
+function fmt(m) { return m < 60 ? Math.max(1, Math.round(m)) + "m" : m < 1440 ? Math.round(m / 60) + "h" : Math.round(m / 1440) + "d"; }
+function pill(p) { return '<span class="pill" title="' + esc(p) + '"><i style="background:' + (PROJECTS[p] || "#999") + '" aria-hidden="true"></i><span>' + esc(p) + "</span></span>"; }
+var SVG = {
+  chev: '<svg class="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 2.5 8 6 4.5 9.5"/></svg>',
+  check: '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 7.5 5.5 10.5 11.5 3.5"/></svg>',
+  gear: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/></svg>',
+  search: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3.5 3.5"/></svg>',
+  x: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+  sun: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.3M8 13.2v1.3M1.5 8h1.3M13.2 8h1.3M3.4 3.4l.9.9M11.7 11.7l.9.9M3.4 12.6l.9-.9M11.7 4.3l.9-.9"/></svg>',
+  moon: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 9.6A5.8 5.8 0 0 1 6.4 2.5a5.8 5.8 0 1 0 7.1 7.1Z"/></svg>'
+};
+var GL = {
+  needs: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="2.4" fill="currentColor" stroke="none"/></svg>',
+  running: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6" opacity=".25"/><path d="M8 2a6 6 0 0 1 6 6"/></svg>',
+  sent: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M12.6 1.8v2.8H9.8"/></svg>',
+  done: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="m5.3 8.2 1.9 1.9 3.5-3.9"/></svg>',
+  stale: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.2 2.2" aria-hidden="true"><circle cx="8" cy="8" r="6"/></svg>'
+};
+GL.auto = GL.done;
+var STATE_LABEL = { needs: "Needs you", running: "Running", sent: "Sent back", done: "Done", auto: "Auto-accepted", stale: "Stale" };
+function glyph(s) { return '<span class="g" data-s="' + s + '" role="img" aria-label="' + STATE_LABEL[s] + '">' + GL[s] + "</span>"; }
+function byId(id) { return DATA.filter(function (d) { return d.id === id; })[0]; }
+function group(it) { return it.state === "auto" || it.state === "done" ? "done" : it.state === "sent" ? "running" : it.state; }
+function list(g) { return DATA.filter(function (d) { return group(d) === g; }).sort(function (x, y) { return x.u - y.u; }); }
+function count(g) { return list(g).length; }
+function autoCount() { return DATA.filter(function (d) { return d.state === "auto"; }).length; }
+
+/* Compact detail used by several variations */
+function proofList(it) { return it.proof.length ? '<ul class="proof">' + it.proof.map(function (p) { return "<li>" + SVG.check + "<span>" + md(p) + "</span></li>"; }).join("") + "</ul>" : ""; }
+function testsLine(it) { return it.tests ? '<span class="tests"><b>&#10003;</b> tests: ' + esc(it.tests.split(": ")[1]) + " (" + esc(it.tests.split(": ")[0]) + ")</span>" : ""; }
+function sendbackForm(it) {
+  return '<div class="sendback"><label class="wl" for="sb-' + it.id + '">What should change?</label><textarea id="sb-' + it.id + '" data-fk="sb-' + it.id + '" placeholder="Short note for the thread"></textarea>' +
+    '<div class="actions"><button class="btn primary" data-act="sbgo" data-id="' + it.id + '">Send back</button><button class="btn ghost" data-act="sbno" data-id="' + it.id + '">Cancel</button></div></div>';
+}
+function detailHTML(it, sb) {
+  var h = '<div class="dcard' + (it.state === "needs" ? " hot" : "") + '">';
+  h += '<div><span class="wl">You asked</span><p class="ask" title="' + esc(it.ask) + '">' + esc(it.ask) + "</p></div>";
+  if (it.state === "needs") {
+    h += '<p class="q">' + esc(it.q) + "</p>" + (it.caveat ? '<p class="caveat">' + esc(it.caveat) + "</p>" : "");
+    h += '<div><span class="wl">Proof</span>' + proofList(it) + (it.tests ? '<div style="margin-top:5px">' + testsLine(it) + "</div>" : "") + "</div>";
+    h += sb === it.id ? sendbackForm(it) : '<div class="actions"><button class="btn primary" data-act="approve" data-id="' + it.id + '" data-fk="ap-' + it.id + '">Approve</button><button class="btn" data-act="sbopen" data-id="' + it.id + '">Send back&hellip;</button><button class="btn ghost" data-act="open" data-id="' + it.id + '">Open thread</button></div>';
+  } else {
+    h += '<div><span class="wl">' + (it.state === "stale" ? "Last news" : it.state === "running" || it.state === "sent" ? "So far" : "Result") + '</span><p class="out">' + md(it.outcome) + "</p></div>";
+    if (it.proof.length) h += '<div><span class="wl">Proof</span>' + proofList(it) + (it.tests ? '<div style="margin-top:5px">' + testsLine(it) + "</div>" : "") + "</div>";
+    if (it.state === "auto") h += '<p class="out" style="color:var(--mfg)">Auto-accepted by Master Chief: DONE and the proof satisfied the ask.</p>';
+    h += '<div class="actions">' + (it.state === "stale" ? '<button class="btn" data-act="close" data-id="' + it.id + '">Close thread</button>' : "") + '<button class="btn ghost" data-act="open" data-id="' + it.id + '">Open thread</button></div>';
+  }
+  return h + "</div>";
+}
+
+/* ---- Actions on the shared store ---- */
+function approve(id) { var it = byId(id); it.state = "done"; it.u = 0; it.note = "You approved"; toast("Approved: " + plain(it.title)); }
+function sendBack(id, note) { var it = byId(id); it.state = "sent"; it.u = 0; it.retry = "1 of 2"; it.note = "Sent back by you" + (note ? ": " + note : ""); toast("Sent back to the thread"); }
+function answer(id, idx) { var it = byId(id), o = it.opts[idx]; it.state = "done"; it.u = 0; toast("Answered: " + o[0]); }
+function closeThread(id) { var i = DATA.indexOf(byId(id)); DATA.splice(i, 1); toast("Closed"); }
+
+/* ---- Theme, toast, focus-preserving render ---- */
+(function () {
+  var q = /[?&]theme=(dark|light)/.exec(location.search), saved = null;
+  try { saved = localStorage.getItem("mc-theme"); } catch (e) {}
+  var t = q ? q[1] : saved || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  document.documentElement.setAttribute("data-theme", t);
+})();
+function setupTheme() {
+  var b = document.getElementById("theme");
+  function paint() { var d = document.documentElement.getAttribute("data-theme") === "dark"; b.innerHTML = d ? SVG.sun : SVG.moon; b.setAttribute("aria-label", d ? "Switch to light theme" : "Switch to dark theme"); b.setAttribute("aria-pressed", d); }
+  b.addEventListener("click", function () { var n = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark"; document.documentElement.setAttribute("data-theme", n); try { localStorage.setItem("mc-theme", n); } catch (e) {} paint(); });
+  paint();
+  var s = document.querySelector(".strip"); if (!s) return;
+  function h() { document.documentElement.style.setProperty("--strip-h", s.offsetHeight + "px"); }
+  h(); addEventListener("resize", h);
+}
+var toastT;
+function toast(msg) { var t = document.getElementById("toast"); if (!t) return; t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(function () { t.hidden = true; }, 2200); }
+function keepFocus(fn) {
+  var a = document.activeElement, k = a && a.getAttribute && a.getAttribute("data-fk"), sy = null, sc = document.querySelector(".pbody");
+  if (sc) sy = sc.scrollTop;
+  fn();
+  if (sc && sy != null) sc.scrollTop = sy;
+  if (k) { var n = document.querySelector('[data-fk="' + k + '"]'); if (n) n.focus(); }
+}
+
+setupTheme();
+var S = { tab: "work", open: { needs: true, running: true, done: true, stale: false }, exp: {}, closedNeeds: {}, sb: null };
+var $ = function (i) { return document.getElementById(i); };
+function isOpen(it) { return it.state === "needs" ? !S.closedNeeds[it.id] : !!S.exp[it.id]; }
+function row(it) {
+  var o = isOpen(it);
+  return '<li class="rowwrap" data-open="' + o + '"><button class="row" data-s="' + it.state + '" data-act="toggle" data-id="' + it.id + '" data-fk="r-' + it.id + '" aria-expanded="' + o + '">' + glyph(it.state) +
+    '<span class="t" title="' + esc(it.title) + '">' + esc(it.title) + "</span>" + (it.state === "auto" ? '<span class="tag" title="Auto-accepted by Master Chief">auto</span>' : "") + pill(it.project) + '<span class="age">' + fmt(it.u) + "</span></button>" +
+    (o ? detailHTML(it, S.sb) : "") + "</li>";
+}
+function section(key, label, g, hint) {
+  var items = list(g), o = S.open[key];
+  var h = '<section class="sec"><h2 style="margin:0;font:inherit"><button class="sech" data-act="sec" data-key="' + key + '" data-fk="s-' + key + '" aria-expanded="' + o + '">' + SVG.chev + label + ' <span class="n" data-hot="' + (key === "needs" && items.length > 0) + '">' + items.length + "</span>" + (hint ? '<span class="hint">' + hint + "</span>" : "") + "</button></h2>";
+  if (o) {
+    if (key === "stale" && items.length) h += '<div class="stalebar"><span>No movement for 2+ days. Master Chief can close these for you.</span><button class="btn" data-act="closeall">Close all ' + items.length + "</button></div>";
+    h += items.length ? '<ul class="rows">' + items.map(row).join("") + "</ul>" : '<p class="empty">Nothing here.</p>';
+  }
+  return h + "</section>";
+}
+function render() {
+  var n = count("needs");
+  $("tabs").innerHTML = [["work", "Work", n], ["activity", "Activity", 0], ["notes", "Notes", 0]].map(function (t) {
+    return '<button class="tab" role="tab" data-act="tab" data-tab="' + t[0] + '" aria-selected="' + (S.tab === t[0]) + '">' + t[1] + (t[2] ? "<b>" + t[2] + "</b>" : "") + "</button>"; }).join("");
+  $("gear").innerHTML = SVG.gear; $("gear").setAttribute("aria-pressed", S.tab === "settings");
+  var b = "";
+  if (S.tab === "work") {
+    b = section("needs", "Needs you", "needs") + section("running", "Running", "running") + section("done", "Done today", "done", autoCount() + " auto-accepted by Master Chief") + section("stale", "Stale", "stale", "Master Chief offers to close");
+    if (!n) b = '<p class="empty" style="padding:4px 8px 10px">Nothing needs you. Master Chief auto-accepted ' + autoCount() + " results.</p>" + b;
+  } else if (S.tab === "activity") {
+    b = '<ul class="rows" style="gap:0">' + EVENTS.map(function (e) { return '<li class="ev"><time>' + fmt(e[0]) + "</time><span>" + md(e[1]) + ' <span style="color:var(--mfg)">&middot; ' + esc(e[2]) + "</span></span></li>"; }).join("") + "</ul>";
+  } else if (S.tab === "notes") {
+    b = [["Release rhythm", "Ship the desktop build on Fridays; mobile follows on Monday."], ["Voice", "Prefer short spoken updates. No emoji."], ["Retry rule", "Send a thread back at most twice, then ask me."]].map(function (x) { return '<div class="note"><b>' + x[0] + "</b><p>" + x[1] + "</p></div>"; }).join("");
+  } else {
+    b = '<div class="set"><div><label for="s1">Auto-accept verified results</label><p>DONE plus proof that satisfies the ask needs no card.</p></div><input id="s1" class="sw" type="checkbox" checked></div>' +
+      '<div class="set"><div><label for="s2">Stale after</label><p>No movement before a thread is swept aside.</p></div><select id="s2"><option>2 days</option><option>5 days</option></select></div>' +
+      '<div class="set"><div><label for="s3">Send back at most</label><p>Then Master Chief asks you instead.</p></div><select id="s3"><option>2 times</option><option>1 time</option></select></div>';
+  }
+  $("body").innerHTML = b;
+}
+$("panel").addEventListener("click", function (e) {
+  var t = e.target.closest("[data-act]"); if (!t) return; var a = t.dataset.act, id = t.dataset.id, it = id && byId(id);
+  keepFocus(function () {
+    if (a === "tab") { S.tab = t.dataset.tab; }
+    else if (a === "gear") S.tab = S.tab === "settings" ? "work" : "settings";
+    else if (a === "sec") S.open[t.dataset.key] = !S.open[t.dataset.key];
+    else if (a === "toggle") { if (it.state === "needs") S.closedNeeds[id] = !S.closedNeeds[id]; else S.exp[id] = !S.exp[id]; }
+    else if (a === "approve") approve(id);
+    else if (a === "sbopen") S.sb = id;
+    else if (a === "sbno") S.sb = null;
+    else if (a === "sbgo") { sendBack(id, ($("sb-" + id).value || "").trim()); S.sb = null; }
+    else if (a === "open") toast("Would open thread: " + plain(it.title));
+    else if (a === "close") closeThread(id);
+    else if (a === "closeall") { DATA.filter(function (d) { return d.state === "stale"; }).forEach(function (d) { DATA.splice(DATA.indexOf(d), 1); }); toast("Closed all stale threads"); }
+    render();
+  });
+  if (a === "sbopen") { var ta = $("sb-" + id); if (ta) ta.focus(); }
+});
+$("gear").setAttribute("data-act", "gear");
+render();
+
+</script></body></html>

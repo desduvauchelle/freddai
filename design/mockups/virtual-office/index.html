@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Freddai Virtual Office — 3 Design Inspirations</title>
+  <style>
+    :root {
+      --bg: #f6f3ec;
+      --card: #ffffff;
+      --ink: #1f222a;
+      --muted: #626775;
+      --border: #dfd9cd;
+      --accent: #3b82f6;
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #11131a; --card: #191d28; --ink: #eceef4; --muted: #98a0b3; --border: #2a3042; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: var(--font); background: var(--bg); color: var(--ink); line-height: 1.5; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 48px 24px 64px; }
+    .eyebrow { font: 700 11px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+    h1 { margin: 10px 0 8px; font-size: clamp(26px, 4vw, 38px); letter-spacing: -0.02em; }
+    .lead { margin: 0 0 32px; max-width: 68ch; color: var(--muted); font-size: 15px; }
+    .note { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; background: var(--card); border: 1px solid var(--border); font-size: 12.5px; color: var(--muted); margin-bottom: 28px; }
+    .note strong { color: var(--ink); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+    .card { display: flex; flex-direction: column; text-decoration: none; color: inherit; background: var(--card); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease; }
+    .card:hover { transform: translateY(-3px); box-shadow: 0 14px 32px rgba(0,0,0,0.12); border-color: var(--ink); }
+    .thumb { height: 180px; position: relative; overflow: hidden; border-bottom: 1px solid var(--border); display: grid; place-items: center; }
+    .thumb-towers { background: linear-gradient(180deg, #cfe6fb 0%, #eaf3fb 55%, #fdf5e8 100%); }
+    .thumb-transit { background: #f8f5ee; background-image: linear-gradient(to right, rgba(32,37,50,0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(32,37,50,0.06) 1px, transparent 1px); background-size: 20px 20px; }
+    .thumb-orbits { background: radial-gradient(circle at 30% 25%, #192440 0%, #0d1222 65%, #070a14 100%); }
+    .body { padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+    .num { font: 700 11px/1 var(--mono); color: var(--muted); letter-spacing: 0.08em; }
+    .title { font-size: 20px; font-weight: 700; margin: 0; }
+    .desc { margin: 0; font-size: 13.5px; color: var(--muted); flex: 1; }
+    .cta { margin-top: 10px; font-size: 13px; font-weight: 600; color: var(--accent); }
+    /* Mini vector previews */
+    .mini-towers { display: flex; align-items: flex-end; gap: 12px; height: 132px; }
+    .mt { width: 72px; border-radius: 6px 6px 0 0; background: #fffaf0; border: 2px solid #d5cdc0; overflow: hidden; box-shadow: 0 6px 14px rgba(0,0,0,0.1); }
+    .mt-top { height: 14px; background: #272a36; border-top: 3px solid var(--c); }
+    .mt-fl { height: 24px; border-bottom: 2px solid #d0c7b8; display: flex; align-items: center; justify-content: space-between; padding: 0 7px; }
+    .mt-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--d); }
+    .mini-transit { width: 82%; display: flex; flex-direction: column; gap: 16px; }
+    .ml { position: relative; height: 8px; border-radius: 999px; background: var(--c); display: flex; align-items: center; justify-content: space-around; }
+    .mn { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 3.5px solid var(--c); }
+    .mini-orbits { position: relative; width: 150px; height: 150px; display: grid; place-items: center; }
+    .mo-r { position: absolute; inset: 16px; border-radius: 50%; border: 1.5px dashed rgba(160,185,240,0.35); }
+    .mo-s { width: 18px; height: 18px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff, #8b5cf6 70%); box-shadow: 0 0 18px #8b5cf6; }
+    .mo-p { position: absolute; width: 14px; height: 14px; border-radius: 50%; background: var(--c); box-shadow: 0 0 10px var(--c); }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <div class="eyebrow">Freddai · Virtual Office Exploration</div>
+    <h1>Three Living Virtual Office Concepts</h1>
+    <p class="lead">
+      Three distinct workspace-first ways to see projects moving, working, and asking for attention at a glance —
+      built both as standalone interactive HTML inspirations here and wired directly into Freddai’s live Virtual Office switcher (<strong>Towers</strong>, <strong>Transit</strong>, <strong>Orbits</strong>).
+    </p>
+    <div class="note">
+      <strong>Tip:</strong> Every page includes a Light / Dark toggle, live simulation buttons, and clickable agents.
+    </div>
+
+    <div class="grid">
+      <a class="card" href="./01-towers.html">
+        <div class="thumb thumb-towers">
+          <div class="mini-towers">
+            <div class="mt" style="--c:#3b82f6"><div class="mt-top"></div><div class="mt-fl"><span class="mt-dot" style="--d:#22c55e"></span></div><div class="mt-fl"><span class="mt-dot" style="--d:#f59e0b"></span></div><div class="mt-fl"></div></div>
+            <div class="mt" style="--c:#8b5cf6"><div class="mt-top"></div><div class="mt-fl"><span class="mt-dot" style="--d:#22c55e"></span></div><div class="mt-fl"><span class="mt-dot" style="--d:#22c55e"></span></div><div class="mt-fl"><span class="mt-dot" style="--d:#34d399"></span></div><div class="mt-fl"></div></div>
+            <div class="mt" style="--c:#10b981"><div class="mt-top"></div><div class="mt-fl"><span class="mt-dot" style="--d:#22c55e"></span></div><div class="mt-fl"></div></div>
+          </div>
+        </div>
+        <div class="body">
+          <span class="num">CONCEPT 01 · ARCHITECTURAL CUTAWAY</span>
+          <h2 class="title">Towers</h2>
+          <p class="desc">Each workspace is its own modern cutaway building with a rooftop beacon and gliding glass elevator. Each project is a lit floor populated by animated studio workers.</p>
+          <span class="cta">Open interactive preview →</span>
+        </div>
+      </a>
+
+      <a class="card" href="./02-transit.html">
+        <div class="thumb thumb-transit">
+          <div class="mini-transit">
+            <div class="ml" style="--c:#3b82f6"><span class="mn"></span><span class="mn"></span><span class="mn"></span></div>
+            <div class="ml" style="--c:#8b5cf6"><span class="mn"></span><span class="mn"></span><span class="mn"></span></div>
+            <div class="ml" style="--c:#10b981"><span class="mn"></span><span class="mn"></span></div>
+          </div>
+        </div>
+        <div class="body">
+          <span class="num">CONCEPT 02 · LIVING METRO FLOW</span>
+          <h2 class="title">Transit</h2>
+          <p class="desc">Vignelli-inspired kinetic transit diagram. Each workspace is a colored metro line, each project is a station, and active agents glide across the rails as luminous express trains.</p>
+          <span class="cta">Open interactive preview →</span>
+        </div>
+      </a>
+
+      <a class="card" href="./03-orbits.html">
+        <div class="thumb thumb-orbits">
+          <div class="mini-orbits">
+            <span class="mo-r"></span>
+            <span class="mo-s"></span>
+            <span class="mo-p" style="--c:#38bdf8; top: 10px; left: 68px;"></span>
+            <span class="mo-p" style="--c:#f59e0b; bottom: 20px; left: 22px;"></span>
+            <span class="mo-p" style="--c:#22c55e; bottom: 24px; right: 20px;"></span>
+          </div>
+        </div>
+        <div class="body">
+          <span class="num">CONCEPT 03 · CONSTELLATION OBSERVATORY</span>
+          <h2 class="title">Orbits</h2>
+          <p class="desc">Each workspace is a star system (brushed-brass astrolabe in light mode, velvet observatory in dark). Projects sit as planets while working agents orbit as glowing firefly moons.</p>
+          <span class="cta">Open interactive preview →</span>
+        </div>
+      </a>
+    </div>
+  </main>
+</body>
+</html>

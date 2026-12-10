@@ -1,0 +1,18 @@
+/* Freddai tokens (from packages/app/src/appearance/appearance.css, default "freddai" theme). */
+:root{
+  --bg:#fafafa; --fg:#24242a; --card:#ffffff; --surface:#f0f0f3; --muted:#62626d;
+  --border:#d8d8e0; --primary:#393947; --primary-fg:#ffffff; --accent:#e9e9ef; --ring:#666b89;
+  --needs:#f5a524; --working:#2fb36d; --review:#4f7bff; --failed:#e5484d; --done:#8a8fa3;
+  --radius:8px; --radius-sm:6px; --radius-pill:999px;
+  --font-sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+[data-theme="dark"]{
+  --bg:#18191c; --fg:#dedee3; --card:#1d1e22; --surface:#25262b; --muted:#a0a1ac;
+  --border:#383940; --primary:#e1e1e7; --primary-fg:#202126; --accent:#2d2e35; --ring:#858ba5;
+  color-scheme:dark;
+}
+[data-tint="parchment"]:not([data-theme="dark"]){ --bg:#f5f1ea; }
+[data-tint="mist"]:not([data-theme="dark"]){ --bg:#eef2f6; }
+html,body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--font-sans);}

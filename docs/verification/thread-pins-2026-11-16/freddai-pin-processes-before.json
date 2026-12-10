@@ -1,0 +1,38 @@
+[
+  {
+    "pid": 5146,
+    "role": "window"
+  },
+  {
+    "pid": 11706,
+    "role": "companion"
+  },
+  {
+    "pid": 12524,
+    "role": "host"
+  },
+  {
+    "pid": 13121,
+    "role": "window"
+  },
+  {
+    "pid": 13122,
+    "role": "watcher"
+  },
+  {
+    "pid": 13135,
+    "role": "window"
+  },
+  {
+    "pid": 13693,
+    "role": "window"
+  },
+  {
+    "pid": 13694,
+    "role": "watcher"
+  },
+  {
+    "pid": 13747,
+    "role": "window"
+  }
+]

@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Freddai · 5 Production Design Directions</title>
+<style>
+:root{
+  --bg:#F7F6F3;
+  --card:#FFFFFF;
+  --ink:#18181B;
+  --muted:#63636E;
+  --border:#E4E2DC;
+  --accent:#C85A32;
+  --font-serif:"Iowan Old Style","Palatino Linotype",Georgia,serif;
+  --font-sans:-apple-system,BlinkMacSystemFont,"Inter","SF Pro Text","Segoe UI",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--font-sans);-webkit-font-smoothing:antialiased}
+main{max-width:1040px;margin:0 auto;padding:44px 24px 72px}
+.kicker{font-size:12px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin-bottom:10px}
+h1{font-family:var(--font-serif);font-size:40px;font-weight:400;line-height:1.12;letter-spacing:-.02em;margin:0 0 12px}
+.lead{font-size:16.5px;color:var(--muted);max-width:720px;margin:0 0 32px}
+.principles{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:36px;
+}
+.prin{background:rgba(255,255,255,.72);border:1px solid var(--border);border-radius:16px;padding:16px 18px}
+.prin strong{display:block;font-size:14px;margin-bottom:4px}
+.prin span{font-size:13.5px;color:var(--muted)}
+
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.card{
+  display:flex;flex-direction:column;gap:10px;text-decoration:none;color:inherit;
+  background:var(--card);border:1px solid var(--border);border-radius:20px;padding:22px 24px;
+  transition:border-color .18s, transform .18s, box-shadow .18s;
+}
+.card:hover{border-color:#B7B3A8;transform:translateY(-2px);box-shadow:0 12px 32px rgba(24,24,27,.07)}
+.card-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.num{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.vibe{font-size:12px;padding:3px 10px;border-radius:999px;background:var(--bg);border:1px solid var(--border);color:var(--muted);font-weight:550}
+.card h2{font-size:21px;font-weight:680;letter-spacing:-.015em;margin:0}
+.card p{margin:0;color:var(--muted);font-size:14.5px;flex:1}
+.bullets{margin:4px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--ink)}
+.bullets li::before{content:"→ ";color:var(--accent);font-weight:700}
+.cta{margin-top:8px;font-size:13.5px;font-weight:650;color:var(--ink)}
+
+.card-dark{background:#141720;color:#F3F5FA;border-color:#262C3C}
+.card-dark p,.card-dark .num{color:#9AA2B5}
+.card-dark .vibe{background:#1D2230;border-color:#2C3346;color:#C8CFDF}
+.card-dark .bullets{color:#E4E8F2}
+.card-dark .cta{color:#F5A623}
+
+@media (max-width:780px){
+  .principles,.grid{grid-template-columns:1fr}
+  h1{font-size:30px}
+}
+</style>
+</head>
+<body>
+<main>
+  <div class="kicker">Freddai · Throwaway Interactive Explorations</div>
+  <h1>Five production-ready directions</h1>
+  <p class="lead">Each standalone HTML prototype uses Freddai's real animated Virtual Office and Master Chief mascot, redesigned for everyday people: <strong>talking to Master Chief is always the unmistakable #1 action</strong>, while project activity and the living studio serve as calm, scannable proof underneath. Try typing, clicking <em>Talk</em>, clicking a suggestion chip, or approving a decision in any of them.</p>
+
+  <div class="principles">
+    <div class="prin">
+      <strong>1. Commander-first</strong>
+      <span>One clear voice + text bar to talk to Master Chief instead of 3 cryptic icon buttons around an avatar.</span>
+    </div>
+    <div class="prin">
+      <strong>2. Human language, zero dev chrome</strong>
+      <span>Human project names (LiveCase, Growthinator) and plain-English status; raw model quotas tucked cleanly in a status popover.</span>
+    </div>
+    <div class="prin">
+      <strong>3. Calm secondary activity</strong>
+      <span>See what's waiting on your nod, watch agents spin up live in the real Campus, and slide into details without leaving home.</span>
+    </div>
+  </div>
+
+  <div class="grid">
+    <a class="card" href="01-concierge-canvas.html">
+      <div class="card-top"><span class="num">Direction 01</span><span class="vibe">Warm · Editorial · Consumer</span></div>
+      <h2>Warm Editorial Concierge</h2>
+      <p>Feels like an inviting human studio assistant (warm paper palette, editorial serif greeting). Centered Master Chief voice &amp; text hero at top, 1-click "Waiting on you" cards next, and a serene Living Office + Project Pulse split below.</p>
+      <ul class="bullets">
+        <li>Most approachable &amp; consumer-ready first impression</li>
+        <li>Clear top-to-bottom priority: Ask → Decide → Observe</li>
+      </ul>
+      <span class="cta">Open 01-concierge-canvas.html →</span>
+    </a>
+
+    <a class="card" href="02-command-dock.html">
+      <div class="card-top"><span class="num">Direction 02</span><span class="vibe">Spatial · Apple Glass · Immersive</span></div>
+      <h2>Spatial Desk</h2>
+      <p>The living Virtual Office fills the entire window like a calm desktop world. Talking to Master Chief lives in an always-ready frosted-glass Command Dock anchored at bottom-center, paired with a compact floating Activity Rail.</p>
+      <ul class="bullets">
+        <li>Turns Freddai's unique Virtual Office into the signature canvas</li>
+        <li>Zero page scrolling; watch agents spin up right above your dock</li>
+      </ul>
+      <span class="cta">Open 02-command-dock.html →</span>
+    </a>
+
+    <a class="card" href="03-studio-split.html">
+      <div class="card-top"><span class="num">Direction 03</span><span class="vibe">Split-Screen · Executive · Live</span></div>
+      <h2>Executive Split-Screen</h2>
+      <p>Like having your Chief of Staff right across the desk while looking out at the studio floor. Left pane is a persistent Master Chief conversation with inline task cards and approvals; right pane shows the live Campus and clean project cards.</p>
+      <ul class="bullets">
+        <li>Best if you have multi-turn back-and-forth with Master Chief</li>
+        <li>Immediate cause-and-effect between your order (left) and the office (right)</li>
+      </ul>
+      <span class="cta">Open 03-studio-split.html →</span>
+    </a>
+
+    <a class="card" href="04-morning-briefing.html">
+      <div class="card-top"><span class="num">Direction 04</span><span class="vibe">Nordic · Things 3 · Calm</span></div>
+      <h2>Calm Daily Briefing</h2>
+      <p>Designed to cure notification fatigue. A quiet left sidebar holds Projects and Pages; the main canvas opens with a warm Commander briefing bar, a crisp 1-click decision inbox, and the studio floor + moving tasks beneath.</p>
+      <ul class="bullets">
+        <li>Lowest cognitive load for managing 5+ projects cleanly</li>
+        <li>Familiar productivity mental model that scales effortlessly</li>
+      </ul>
+      <span class="cta">Open 04-morning-briefing.html →</span>
+    </a>
+
+    <a class="card card-dark" href="05-midnight-cockpit.html" style="grid-column:1 / -1">
+      <div class="card-top"><span class="num">Direction 05</span><span class="vibe">Obsidian Dark · Raycast · Focused</span></div>
+      <h2>Dark Studio Cockpit</h2>
+      <p>High-focus dark mode where Master Chief's warm golden glow and the sunlit Virtual Office pop like a miniature terrarium inside obsidian glass. Features a ⌘K-ready Commander Palette hero over a tight Bento grid of the studio floor, decisions, and projects.</p>
+      <ul class="bullets">
+        <li>Distinct prosumer aesthetic — sleek without feeling like a raw terminal</li>
+        <li>Turns the sunlit Campus into a jewel-like focal centerpiece</li>
+      </ul>
+      <span class="cta">Open 05-midnight-cockpit.html →</span>
+    </a>
+  </div>
+</main>
+</body>
+</html>

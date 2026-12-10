@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 · Orbits — Freddai Virtual Office Inspiration</title>
+  <style>
+    :root {
+      --bg: radial-gradient(circle at 25% 18%, #fdfbf5 0%, #f1eadc 60%, #e5dccb 100%);
+      --ink: #22201c; --muted: #6c6455; --border: rgba(128,102,60,0.22); --card: rgba(255,252,245,0.72);
+      --top: #ffffff; --ring: rgba(128,102,60,0.28); --spoke: rgba(128,102,60,0.22); --lbl: rgba(255,252,245,0.9);
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    html[data-theme="dark"] {
+      --bg: radial-gradient(circle at 25% 18%, #161f38 0%, #0d1222 58%, #080b16 100%);
+      --ink: #eef2ff; --muted: #98a3be; --border: rgba(160,185,240,0.16); --card: rgba(255,255,255,0.035);
+      --top: #121728; --ring: rgba(160,185,240,0.24); --spoke: rgba(160,185,240,0.18); --lbl: rgba(12,16,30,0.88);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: var(--font); background: var(--bg); color: var(--ink); min-height: 100vh; display: flex; flex-direction: column; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 12px 20px; border-bottom: 1px solid var(--border); background: var(--top); }
+    .nav { display: flex; gap: 6px; }
+    .nav a, .btn { text-decoration: none; font: 600 12px/1 var(--font); color: var(--ink); padding: 7px 11px; border-radius: 8px; border: 1px solid var(--border); background: transparent; cursor: pointer; }
+    .nav a.active { background: var(--ink); color: var(--top); border-color: var(--ink); }
+    .controls { display: flex; gap: 6px; }
+    .stage { position: relative; flex: 1; padding: 66px 24px 32px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 24px; }
+    .hud { position: absolute; top: 16px; left: 24px; display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; background: var(--lbl); border: 1px solid var(--border); font-size: 12px; font-weight: 600; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 10px #22c55e; animation: pulse 2s ease-in-out infinite; }
+    .system { position: relative; width: 312px; height: 246px; border-radius: 20px; background: var(--card); border: 1px solid var(--border); }
+    .rings { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    .ring { fill: none; stroke: var(--ring); stroke-width: 1.3; stroke-dasharray: 4 4; }
+    .spoke { stroke: var(--spoke); stroke-width: 1.1; }
+    .star { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 5px; pointer-events: none; }
+    .corona { position: absolute; top: -10px; width: 42px; height: 42px; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--ws) 46%, transparent) 0%, transparent 72%); animation: pulse 2.6s ease-in-out infinite; }
+    .core { position: relative; width: 18px; height: 18px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff 0%, var(--ws) 68%); box-shadow: 0 0 16px var(--ws); }
+    .sname { font: 700 10.5px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; }
+    .pwrap { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; }
+    .pwrap:hover .track { animation-play-state: paused; }
+    .planet { position: relative; width: 32px; height: 32px; border: 0; background: transparent; display: grid; place-items: center; cursor: pointer; }
+    .halo { position: absolute; inset: -4px; border-radius: 50%; border: 1.8px solid transparent; }
+    .pwrap[data-s="working"] .halo { border-color: color-mix(in srgb, var(--p) 60%, transparent); animation: ripple 2.4s ease-out infinite; }
+    .pwrap[data-s="needs"] .halo { border-color: #f59e0b; animation: ripple 1.4s ease-out infinite; }
+    .pwrap[data-s="failed"] .halo { border-color: #ef4444; animation: ripple 1.2s ease-out infinite; }
+    .sphere { width: 22px; height: 22px; border-radius: 50%; background: radial-gradient(circle at 32% 28%, color-mix(in srgb, var(--p) 40%, #fff 60%) 0%, var(--p) 58%, color-mix(in srgb, var(--p) 65%, #000 35%) 100%); box-shadow: 0 4px 12px color-mix(in srgb, var(--p) 50%, transparent); }
+    .pwrap[data-s="idle"] .sphere { opacity: 0.65; }
+    .plbl { position: relative; z-index: 5; margin-top: 7px; padding: 2px 7px; border-radius: 5px; background: var(--lbl); font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+    .track { position: absolute; top: 16px; left: 50%; width: 0; height: 0; pointer-events: none; transform: rotate(var(--deg)); }
+    .track.orb { animation: orbit var(--dur) linear infinite; }
+    .sat { position: absolute; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid #fff; background: var(--sc); color: #111827; font: 800 8px/1 var(--mono); display: grid; place-items: center; transform: translate(-50%,-50%) translateX(var(--r)) rotate(calc(-1 * var(--deg))); box-shadow: 0 0 10px var(--sc); pointer-events: auto; cursor: pointer; }
+    .sat.needs, .sat.failed { width: 17px; height: 17px; font-size: 9px; }
+    .sat.failed { color: #fff; }
+    .toast { position: fixed; bottom: 20px; right: 20px; padding: 10px 14px; border-radius: 10px; background: var(--top); border: 1px solid var(--border); box-shadow: 0 10px 26px rgba(0,0,0,0.3); font-size: 12.5px; opacity: 0; transform: translateY(8px); transition: all 180ms ease; pointer-events: none; }
+    .toast.show { opacity: 1; transform: translateY(0); }
+    @keyframes pulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.65; transform: scale(1.16); } }
+    @keyframes ripple { 0% { transform: scale(0.85); opacity: 0.85; } 100% { transform: scale(1.75); opacity: 0; } }
+    @keyframes orbit { from { transform: rotate(var(--deg)); } to { transform: rotate(calc(var(--deg) + 360deg)); } }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <nav class="nav">
+      <a href="./index.html">← All 3</a>
+      <a href="./01-towers.html">01 Towers</a>
+      <a href="./02-transit.html">02 Transit</a>
+      <a class="active" href="./03-orbits.html">03 Orbits</a>
+    </nav>
+    <div class="controls">
+      <button class="btn" id="themeBtn">Switch to Light Astrolabe</button>
+      <button class="btn" id="burstBtn">Solar Flare</button>
+    </div>
+  </header>
+  <main class="stage" id="stage"></main>
+  <div class="toast" id="toast"></div>
+  <script>
+    const DATA = [
+      { name: "LiveCase", color: "#3b82f6", projects: [
+        { name: "LiveCasePlus", color: "#3b82f6", agents: [{ title: "CI pipeline fix", state: "working" }, { title: "Avatar sync", state: "needs" }] },
+        { name: "LC - Agent", color: "#0ea5e9", agents: [{ title: "Author discovery", state: "done" }] },
+        { name: "Skill-Co", color: "#6366f1", agents: [] }
+      ]},
+      { name: "AI Juicing", color: "#8b5cf6", projects: [
+        { name: "Freddai", color: "#8b5cf6", agents: [{ title: "Virtual Office", state: "working" }, { title: "Studio polish", state: "working" }, { title: "Call test", state: "done" }] },
+        { name: "Tally-Studio", color: "#ec4899", agents: [{ title: "iPhone composer", state: "working" }] },
+        { name: "Skills", color: "#f97316", agents: [] }
+      ]},
+      { name: "Lucy", color: "#10b981", projects: [
+        { name: "Recursive-Engine", color: "#10b981", agents: [{ title: "404 triage", state: "working" }, { title: "Listing check", state: "failed" }] },
+        { name: "Recursive-Sales", color: "#14b8a6", agents: [{ title: "Lead pilot", state: "needs" }] }
+      ]}
+    ];
+    let state = structuredClone(DATA);
+    const toast = document.getElementById("toast");
+    let tmr;
+    function showToast(m) { toast.textContent = m; toast.classList.add("show"); clearTimeout(tmr); tmr = setTimeout(() => toast.classList.remove("show"), 2200); }
+    const sc = { working: "#22c55e", needs: "#f59e0b", failed: "#ef4444", done: "#10b981" };
+    function render() {
+      let working = 0, needs = 0;
+      const html = state.map(ws => {
+        const cx = 156, cy = 123, rx = 98, ry = 76;
+        const coords = ws.projects.map((_, i) => {
+          const a = -Math.PI/2 + (i / ws.projects.length) * Math.PI * 2;
+          return { x: cx + Math.cos(a)*rx, y: cy + Math.sin(a)*ry };
+        });
+        const spokes = coords.map(c => `<line class="spoke" x1="${cx}" y1="${cy}" x2="${c.x}" y2="${c.y}"/>`).join("");
+        const planets = ws.projects.map((p, i) => {
+          const c = coords[i];
+          let ps = "idle";
+          p.agents.forEach(a => {
+            if (a.state === "working") { working++; if (ps === "idle") ps = "working"; }
+            if (a.state === "needs") { needs++; if (ps !== "failed") ps = "needs"; }
+            if (a.state === "failed") ps = "failed";
+          });
+          const sats = p.agents.map((a, ai) => `<span class="track ${a.state==="working"?"orb":""}" style="--deg:${Math.round((ai/Math.max(1,p.agents.length))*360)}deg;--dur:${(3.4+ai*0.9).toFixed(1)}s;--r:${23+(ai%2)*6}px;--sc:${sc[a.state]}"><button class="sat ${a.state}" onclick="event.stopPropagation();showToast('${p.name}: ${a.title} (${a.state})')">${a.state==="needs"?"?":a.state==="failed"?"!":a.state==="done"?"✓":""}</button></span>`).join("");
+          return `<div class="pwrap" data-s="${ps}" style="left:${(c.x/312*100).toFixed(1)}%;top:${(c.y/246*100).toFixed(1)}%;--p:${p.color}">${sats}<button class="planet" onclick="showToast('Select planet ${p.name}')"><span class="halo"></span><span class="sphere"></span></button><span class="plbl">${p.name}</span></div>`;
+        }).join("");
+        return `<section class="system" style="--ws:${ws.color}"><svg class="rings" viewBox="0 0 312 246"><ellipse class="ring" cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}"/>${spokes}</svg><div class="star"><span class="corona"></span><span class="core"></span><span class="sname">${ws.name}</span></div>${planets}</section>`;
+      }).join("");
+      document.getElementById("stage").innerHTML = `<div class="hud"><span class="dot"></span><span>${working} orbiting · ${needs} needs you · hover a planet to pause orbit</span></div>` + html;
+    }
+    document.getElementById("themeBtn").onclick = (e) => {
+      const dark = document.documentElement.dataset.theme === "dark";
+      document.documentElement.dataset.theme = dark ? "light" : "dark";
+      e.target.textContent = dark ? "Switch to Dark Observatory" : "Switch to Light Astrolabe";
+    };
+    document.getElementById("burstBtn").onclick = () => { state = structuredClone(DATA); state[0].projects[2].agents.push({ title: "New orbital task", state: "working" }); state[1].projects[2].agents.push({ title: "Sync prompts", state: "working" }); render(); };
+    render();
+  </script>
+</body>
+</html>

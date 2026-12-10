@@ -1,0 +1,9 @@
+{
+  "pid": 24805,
+  "mapped_executables": [
+    "/Applications/Freddai.app/Contents/MacOS/freddai-native"
+  ],
+  "installed_sha256": "79654c951a993e25f2786060b623e61c88c81f03551989b49053740730abab2a",
+  "built_sha256": "79654c951a993e25f2786060b623e61c88c81f03551989b49053740730abab2a",
+  "background_processes_surviving_initial_restart": "12524 06:14\n13122 05:28\n13694 05:14"
+}

@@ -24,7 +24,7 @@ name the provider, HTTP status and a body excerpt. Nothing falls back silently.
 If the active connector is configured, `mcp_server(access)` is appended to every thread's MCP list
 (Claude `--mcp-config` http entry, Codex `mcp_servers.services.url/http_headers`, ACP http entry).
 If it errors, the thread launch fails with that text and logs `connectors.mcp_unavailable`.
-Restricted (Scout) runs ask for `ReadOnly`; a provider whose `enforces_read_only()` is false is
+Restricted runs ask for `ReadOnly`; a provider whose `enforces_read_only()` is false is
 refused for those runs rather than trusted by tool name.
 
 ## Adding a provider
@@ -46,4 +46,4 @@ refused for those runs rather than trusted by tool name.
   `list()`); with none, no `services` server is attached. A `list()` failure fails the launch.
 
 ## UI
-- The "Connected services" panel lives in `packages/app/src/desktop/ConnectedServices.tsx`, mounted in the Connected accounts dialog (`ConnectedAccountsSettings.tsx`), plus Scout's Sources tab. Both share the client and connect-polling helpers in `packages/app/src/connectors-client.ts`.
+- The "Connected services" panel lives in `packages/app/src/desktop/ConnectedServices.tsx`, mounted in the Connected accounts dialog (`ConnectedAccountsSettings.tsx`). It shares the client and connect-polling helpers in `packages/app/src/connectors-client.ts`.

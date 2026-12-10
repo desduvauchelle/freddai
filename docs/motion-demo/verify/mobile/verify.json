@@ -1,0 +1,40 @@
+{
+  "send": {
+    "canvasesCreated": 0,
+    "userRowAfter400ms": {
+      "text": "Please also cover the annual toggle",
+      "anims": 1
+    },
+    "pageErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ]
+  },
+  "screens": {
+    "error": "TimeoutError: locator.click: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: 'Back to threads' })\u001b[22m\n",
+    "pageErrors": []
+  },
+  "sheet": {
+    "restTop": 84,
+    "topWhileDragging40": 134,
+    "topAfterSpringBack": 84,
+    "stillOpen": true,
+    "topWhileDragging160": 244,
+    "exitingAttr": "true",
+    "closed": true,
+    "pageErrors": []
+  },
+  "ping": {
+    "before": "companion-row",
+    "celebrating": "companion-row companion-row-celebrate",
+    "badge": "✓ done",
+    "after": "companion-row",
+    "badgeAfter": 0,
+    "pageErrors": []
+  },
+  "reduced": {
+    "screenAnimation": "companion-screen-fade-a",
+    "screenKeyframeHasTransform": false,
+    "sweepDisplay": "none",
+    "pageErrors": []
+  }
+}

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Freddai · Option 3 Split-Screen Refinements</title>
+<style>
+:root{
+  --bg:#F6F6F3;
+  --card:#FFFFFF;
+  --ink:#16171C;
+  --muted:#606472;
+  --border:#E3E4EA;
+  --gold:#C5800F;
+  --font-sans:-apple-system,BlinkMacSystemFont,"Inter","SF Pro Text","Segoe UI",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--font-sans);-webkit-font-smoothing:antialiased}
+main{max-width:980px;margin:0 auto;padding:42px 24px 64px}
+.kicker{font-size:12px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--gold);margin-bottom:8px}
+h1{font-size:32px;font-weight:700;letter-spacing:-.02em;margin:0 0 10px}
+.lead{font-size:15.5px;color:var(--muted);max-width:700px;margin:0 0 28px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.card{
+  display:flex;flex-direction:column;gap:8px;text-decoration:none;color:inherit;
+  background:var(--card);border:1px solid var(--border);border-radius:18px;padding:20px 22px;
+  transition:border-color .16s, transform .16s, box-shadow .16s;
+}
+.card:hover{border-color:#B4B8C4;transform:translateY(-2px);box-shadow:0 10px 28px rgba(0,0,0,.06)}
+.num{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.card h2{font-size:19px;font-weight:680;margin:0}
+.card p{margin:0;font-size:14px;color:var(--muted);flex:1}
+.cta{margin-top:6px;font-size:13.5px;font-weight:650}
+.card-dark{background:#151822;color:#F1F4FA;border-color:#282E40}
+.card-dark p,.card-dark .num{color:#9AA3B8}
+.card-dark .cta{color:#F5B038}
+@media (max-width:740px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+  <div class="kicker">Option 3 · Focused Iteration (Zero "Needs You" Nag)</div>
+  <h1>Talk to Master Chief → Watch threads land, load &amp; stay pinned</h1>
+  <p class="lead">Four refinements of the Executive Split-Screen. Every "Needs you" approval box is gone. Instead: talk to Master Chief on the left, watch the new thread arrive straight into its project on the right with a live loading spinner, and toggle gold pins on any thread you want to follow through with.</p>
+  <div class="grid">
+    <a class="card" href="03a-split-project-columns.html">
+      <span class="num">03a · Recommended</span>
+      <h2>Split + Project Thread Columns</h2>
+      <p>Clean 3-column project cards right under a collapsible Virtual Office. Pinned threads float to the top of each project in warm gold; running threads show a live spinner and progress line. Closest to what works in your current app, cleaned up to production grade.</p>
+      <span class="cta">Open 03a →</span>
+    </a>
+    <a class="card" href="03b-split-pinned-shelf.html">
+      <span class="num">03b · Pinned-First</span>
+      <h2>Split + Pinned Follow-Through Shelf</h2>
+      <p>Puts a dedicated "Following through" shelf of ALL your pinned threads right at the top of the right pane — above the Virtual Office and full project list — so the 4–5 things you actively care about never get buried.</p>
+      <span class="cta">Open 03b →</span>
+    </a>
+    <a class="card" href="03c-split-warm-studio.html">
+      <span class="num">03c · Warm Consumer</span>
+      <h2>Warm Split Studio</h2>
+      <p>Pairs Option 3's split-screen with Option 1's warm alabaster aesthetic, adds a compact "Loading now" live ticker right under the office, and displays clean 2-column project cards with filter tabs (All / Pinned / Loading now).</p>
+      <span class="cta">Open 03c →</span>
+    </a>
+    <a class="card card-dark" href="03d-split-dark-studio.html">
+      <span class="num">03d · Obsidian Dark</span>
+      <h2>Dark Split Studio</h2>
+      <p>Same winning 3-column split architecture as 03a, in dark obsidian where emerald loading spinners, gold follow-through pins, and the sunlit Virtual Office pop with maximum visual contrast.</p>
+      <span class="cta">Open 03d →</span>
+    </a>
+  </div>
+</main>
+</body>
+</html>

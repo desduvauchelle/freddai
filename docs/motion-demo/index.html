@@ -1,0 +1,1080 @@
+<!doctype html>
+<html lang="en" data-mode="proposed" data-reduced="0">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Freddai motion proposal</title>
+<style>
+/* =====================================================================
+   TOKENS
+   Existing tokens live in packages/ui/src/styles.css (:root). The new
+   ones below are the proposal. Every duration is multiplied by --k
+   (1 / playback speed) so the speed slider can slow everything down;
+   in the real codebase drop the "* var(--k)" factor.
+   ===================================================================== */
+:root{
+  --k:1;
+  /* palette (mirrors the desktop app) */
+  --background:#18191c; --card:#1d1e22; --surface:#25262b; --accent:#2d2e35;
+  --border:#383940; --primary:#e1e1e7; --fg:#dedee3; --muted:#a0a1ac; --ring:#858ba5;
+  --st-running:#afb3bc; --st-done:#82ba91; --st-needs:#e6bf5a; --st-failed:#ef6868;
+  --rec:#c23b4a; --blue:#86a8d4;
+
+  /* existing motion tokens */
+  --motion-fast:calc(140ms * var(--k));
+  --motion-base:calc(240ms * var(--k));
+  --motion-slow:calc(320ms * var(--k));
+  --motion-ease-out:cubic-bezier(.2,.8,.2,1);
+  --motion-ease-spring:cubic-bezier(.34,1.3,.5,1);
+  --surface-enter:calc(380ms * var(--k));
+  --surface-exit:calc(260ms * var(--k));
+  --surface-ease:cubic-bezier(.22,.68,.18,1);
+
+  /* proposed additions */
+  --motion-press:calc(90ms * var(--k));      /* press squash down-stroke */
+  --motion-exit:calc(160ms * var(--k));      /* every exit; always < its enter */
+  --motion-enter:calc(340ms * var(--k));     /* dialogs, sheets, flights */
+  --motion-celebrate:calc(700ms * var(--k)); /* one-shot success moments */
+  --stagger:calc(30ms * var(--k));
+  --ease-out-expo:cubic-bezier(.16,1,.3,1);
+  --ease-in:cubic-bezier(.4,0,1,1);
+  --ease-in-out-quart:cubic-bezier(.76,0,.24,1);
+  /* cubic-bezier fallbacks; real springs via linear() below */
+  --ease-spring-soft:cubic-bezier(.34,1.56,.64,1);
+  --ease-spring-pop:cubic-bezier(.34,1.56,.64,1);
+}
+@supports (animation-timing-function: linear(0, 1)){
+  :root{
+    /* damping 0.62: ~8% overshoot of the travelled distance (a .96->1 scale peaks at ~1.003) */
+    --ease-spring-soft:linear(0, 0.0429 3.1%, 0.1492 6.3%, 0.2899 9.4%, 0.4426 12.5%, 0.5911 15.6%, 0.7248 18.8%, 0.8376 21.9%, 0.9272 25%, 0.9939 28.1%, 1.0396 31.3%, 1.0673 34.4%, 1.0808 37.5%, 1.0833 40.6%, 1.0784 43.8%, 1.0687 46.9%, 1.0566 50%, 1.0438 53.1%, 1.0316 56.3%, 1.0208 59.4%, 1.0118 62.5%, 1.0047 65.6%, 0.9995 68.8%, 0.9961 71.9%, 0.994 75%, 0.9931 78.1%, 0.9936 84.4%, 0.9955 90.6%, 0.9976 96.9%, 1 100%);
+    /* damping 0.5: ~16% overshoot, for small "pops" (dots, pills, chips) */
+    --ease-spring-pop:linear(0, 0.0657 3.1%, 0.2257 6.3%, 0.4297 9.4%, 0.6385 12.5%, 0.8247 15.6%, 0.9726 18.8%, 1.0763 21.9%, 1.1372 25%, 1.1616 28.1%, 1.1581 31.3%, 1.1363 34.4%, 1.1046 37.5%, 1.0703 40.6%, 1.0383 43.8%, 1.0119 46.9%, 0.9925 50%, 0.9803 53.1%, 0.9744 56.3%, 0.9736 59.4%, 0.9763 62.5%, 0.9811 65.6%, 0.9866 68.8%, 0.9921 71.9%, 0.9967 75%, 1.0003 78.1%, 1.0039 84.4%, 1.0041 90.6%, 1.0025 96.9%, 1 100%);
+  }
+}
+
+/* ------------------------------ page chrome ------------------------------ */
+*{box-sizing:border-box}
+html{scroll-behavior:auto}
+body{margin:0;background:var(--background);color:var(--fg);font:13px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased}
+svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+button{font:inherit;color:inherit;cursor:pointer}
+.wrap{max-width:1080px;margin:0 auto;padding:0 24px 80px}
+header.top{padding:28px 0 12px}
+header.top h1{font-size:18px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em}
+header.top p{margin:0;color:var(--muted);max-width:720px}
+.toolbar{position:sticky;top:0;z-index:50;background:rgba(24,25,28,.86);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-bottom:1px solid var(--border);margin:0 -24px;padding:8px 24px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.seg{display:inline-flex;background:var(--card);border:1px solid var(--border);border-radius:6px;padding:2px}
+.seg button{background:none;border:0;padding:3px 10px;border-radius:4px;color:var(--muted);font-size:12px}
+.seg button[aria-pressed=true]{background:var(--accent);color:var(--fg)}
+.tl{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.chk{display:inline-flex;gap:6px;align-items:center;font-size:12px;color:var(--muted);cursor:pointer}
+.chk input{accent-color:var(--ring)}
+input[type=range]{accent-color:var(--ring);width:90px}
+.btn{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:5px;border:1px solid var(--border);background:var(--surface);font-size:12px}
+.btn:hover{background:var(--accent)}
+.btn.pri{background:var(--primary);color:#18191c;border-color:transparent;font-weight:500}
+.btn.pri:hover{background:#ededf1}
+.btn:disabled{opacity:.5;cursor:default}
+.spacer{flex:1}
+table.tokens{width:100%;border-collapse:collapse;margin:16px 0 8px;font-size:12px}
+table.tokens th,table.tokens td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--border)}
+table.tokens th{color:var(--muted);font-weight:500}
+table.tokens code{font:11.5px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--fg)}
+.tag{font-size:10px;padding:1px 6px;border-radius:9px;background:var(--accent);color:var(--muted)}
+.tag.new{background:rgba(134,168,212,.16);color:var(--blue)}
+section.demo{margin-top:34px;scroll-margin-top:60px}
+section.demo>.hd{display:flex;align-items:baseline;gap:10px;margin-bottom:4px}
+section.demo h2{font-size:14px;font-weight:600;margin:0}
+section.demo .intent{color:var(--muted);margin:0 0 4px}
+.spec{margin:0 0 10px;font-size:12px;color:var(--muted);border-left:2px solid var(--border);padding-left:8px}
+.spec b{color:var(--fg);font-weight:500}
+html[data-mode=current] .spec[data-for=proposed],html[data-mode=proposed] .spec[data-for=current]{display:none}
+.stage{position:relative;background:var(--card);border:1px solid var(--border);border-radius:7px;padding:16px;overflow:hidden}
+.row2{display:flex;gap:16px}
+
+/* generic one-shot keyframes */
+@keyframes fade-in{from{opacity:0}to{opacity:1}}
+@keyframes fade-out{from{opacity:1}to{opacity:0}}
+
+/* =====================================================================
+   1. MODAL / SHEET
+   ===================================================================== */
+.app{position:relative;height:300px;display:flex;border:1px solid var(--border);border-radius:7px;overflow:hidden;background:var(--background)}
+.app .side{width:170px;background:var(--card);border-right:1px solid var(--border);padding:10px;display:flex;flex-direction:column;gap:6px}
+.app .side .ph{height:8px;border-radius:3px;background:var(--surface)}
+.app .main{flex:1;padding:16px;display:flex;flex-direction:column;gap:10px}
+.app .main .ph{height:9px;border-radius:3px;background:var(--surface)}
+.m-overlay{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(8,8,10,.55);z-index:5}
+.m-overlay.sheet{justify-content:flex-end;align-items:stretch}
+.m-overlay[data-state]{display:flex}
+.m-dialog{width:300px;background:var(--card);border:1px solid var(--border);border-radius:7px;padding:14px;box-shadow:0 16px 40px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:10px}
+.m-sheet{width:250px;background:var(--card);border-left:1px solid var(--border);padding:14px;display:flex;flex-direction:column;gap:10px;box-shadow:-12px 0 30px rgba(0,0,0,.35)}
+.m-dialog h3,.m-sheet h3{margin:0;font-size:13px;font-weight:600}
+.fld{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--muted)}
+.fld .in{height:28px;border:1px solid var(--border);background:var(--background);border-radius:5px;padding:0 8px;display:flex;align-items:center;color:var(--fg);font-size:12px}
+.acts{display:flex;justify-content:flex-end;gap:6px;margin-top:2px}
+
+/* --- CURRENT (as built): packages/ui/src/styles.css:92-114 --- */
+html[data-mode=current] .m-overlay[data-state=open]{animation:fade-in calc(300ms * var(--k)) var(--surface-ease) both}
+html[data-mode=current] .m-overlay[data-state=open] .m-dialog{animation:cur-surface-in calc(300ms * var(--k)) var(--surface-ease) both}
+html[data-mode=current] .m-overlay[data-state=closing]{animation:fade-out calc(220ms * var(--k)) var(--surface-ease) both}
+html[data-mode=current] .m-overlay[data-state=closing] .m-dialog{animation:cur-surface-in calc(220ms * var(--k)) var(--surface-ease) reverse both}
+html[data-mode=current] .m-overlay[data-state=open] .m-sheet{animation:cur-sheet-in calc(300ms * var(--k)) var(--surface-ease) both}
+html[data-mode=current] .m-overlay[data-state=closing] .m-sheet{animation:cur-sheet-in calc(220ms * var(--k)) var(--surface-ease) reverse both}
+@keyframes cur-surface-in{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes cur-sheet-in{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
+
+/* --- PROPOSED: dialog + sheet enter/exit
+   WHERE: packages/ui/src/styles.css:92-114 (replace the [data-state=open|closed]
+   overlay/content keyframes). Overlay: 200ms fade + blur ramp. Content:
+   --ease-spring-soft 340ms from scale(.96) translateY(10px), opacity only over the
+   first 60%. Inner rows stagger 30ms (add a [data-stagger] child selector
+   with --i set by the Dialog component). Exit: 160ms ease-in, no stagger. --- */
+html[data-mode=proposed] .m-overlay[data-state=open]{animation:pro-overlay-in calc(200ms * var(--k)) var(--ease-out-expo) both}
+html[data-mode=proposed] .m-overlay[data-state=closing]{animation:pro-overlay-out var(--motion-exit) var(--ease-in) both}
+html[data-mode=proposed] .m-overlay[data-state=open] .m-dialog{animation:pro-dialog-in var(--motion-enter) var(--ease-spring-soft) both,fade-in calc(204ms * var(--k)) ease-out both}
+html[data-mode=proposed] .m-overlay[data-state=open] .stg{animation:pro-rise calc(260ms * var(--k)) var(--ease-out-expo) both;animation-delay:calc(60ms * var(--k) + var(--i) * var(--stagger))}
+html[data-mode=proposed] .m-overlay[data-state=closing] .m-dialog{animation:pro-dialog-out var(--motion-exit) var(--ease-in) both}
+html[data-mode=proposed] .m-overlay[data-state=open] .m-sheet{animation:pro-sheet-in calc(380ms * var(--k)) var(--ease-spring-soft) both}
+html[data-mode=proposed] .m-overlay[data-state=closing] .m-sheet{animation:pro-sheet-out calc(180ms * var(--k)) var(--ease-in) both}
+@keyframes pro-overlay-in{from{opacity:0;-webkit-backdrop-filter:blur(0);backdrop-filter:blur(0)}to{opacity:1;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}}
+@keyframes pro-overlay-out{from{opacity:1;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}to{opacity:0;-webkit-backdrop-filter:blur(0);backdrop-filter:blur(0)}}
+@keyframes pro-dialog-in{from{transform:translateY(10px) scale(.96)}to{transform:none}}
+@keyframes pro-dialog-out{to{opacity:0;transform:translateY(6px) scale(.97)}}
+@keyframes pro-rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes pro-sheet-in{from{transform:translateX(100%)}to{transform:none}}
+@keyframes pro-sheet-out{to{transform:translateX(100%);opacity:.6}}
+
+/* =====================================================================
+   COMPOSER (shared by sections 2 and 4)
+   ===================================================================== */
+.composer{position:relative;background:var(--surface);border:1px solid var(--border);border-radius:7px;padding:8px 8px 6px;display:flex;flex-direction:column;gap:6px;transform:translateY(0) rotate(var(--tilt,0deg));transform-origin:50% 100%}
+.attach-row{display:flex;gap:6px;flex-wrap:wrap}
+.attach-row:empty{display:none}
+.chip{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 8px;border:1px solid var(--border);background:var(--accent);border-radius:5px;font-size:11.5px;color:var(--fg)}
+.chip svg{width:12px;height:12px;color:var(--muted)}
+.ta{min-height:38px;padding:2px 4px;color:var(--fg);font-size:13px;white-space:pre-wrap}
+.ta:empty::before{content:attr(data-ph);color:var(--muted)}
+.cbar{display:flex;align-items:center;gap:2px}
+.ib{width:26px;height:26px;border-radius:5px;border:0;background:none;color:var(--muted);display:inline-flex;align-items:center;justify-content:center}
+.ib:hover{background:var(--accent);color:var(--fg)}
+.send{margin-left:auto;width:26px;height:26px;border-radius:50%;border:0;background:var(--primary);color:#18191c;display:inline-flex;align-items:center;justify-content:center}
+.drop-pill{position:absolute;left:50%;top:50%;pointer-events:none;display:none;z-index:3;translate:-50% -50%}
+.drop-pill>span{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;background:var(--primary);color:#18191c;font-size:12px;font-weight:500;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+.composer.is-drag .drop-pill{display:block}
+.ants{position:absolute;inset:-1px;width:calc(100% + 2px);height:calc(100% + 2px);pointer-events:none;display:none;overflow:visible}
+.ants rect{x:1px;y:1px;width:calc(100% - 2px);height:calc(100% - 2px);rx:7px;fill:none;stroke:var(--blue);stroke-width:1.5;stroke-dasharray:6 4}
+
+/* =====================================================================
+   2. DRAG & DROP ATTACHMENT
+   ===================================================================== */
+.dnd-stage{display:flex;gap:18px;align-items:center}
+.dnd-stage .composer{flex:1}
+.finder{width:190px;background:var(--background);border:1px solid var(--border);border-radius:7px;padding:10px;display:flex;flex-direction:column;gap:6px;font-size:11px;color:var(--muted)}
+.ftoken{display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:5px;background:var(--surface);border:1px solid var(--border);color:var(--fg);font-size:12px;cursor:grab;user-select:none;touch-action:none}
+.ftoken.ghost{position:fixed;z-index:60;pointer-events:none;box-shadow:0 10px 24px rgba(0,0,0,.45);rotate:-3deg}
+.ripple{position:absolute;width:140px;height:140px;margin:-70px 0 0 -70px;border-radius:50%;border:1.5px solid var(--blue);pointer-events:none;z-index:4}
+
+/* --- CURRENT: desktop.css:1415-1426 --- */
+html[data-mode=current] .composer.is-drag{outline:2px dashed var(--ring);outline-offset:-2px;background:color-mix(in srgb,var(--surface) 88%,var(--blue))}
+html[data-mode=current] .composer.is-drag .drop-pill>span{animation:cur-pill calc(140ms * var(--k)) var(--motion-ease-out) both}
+@keyframes cur-pill{from{transform:scale(.96);opacity:0}to{transform:none;opacity:1}}
+
+/* --- PROPOSED: composer drop target
+   WHERE: packages/app/src/desktop/desktop.css:1415-1426 (.composer[data-drag])
+   + MessageComposer.tsx (dragenter/over handlers set --tilt from pointer x and
+   render the <svg class="ants">). Marching ants = SVG rect dashoffset loop 1.2s
+   (respects border radius, unlike a background-position gradient). Lift 2px +
+   shadow, tilt <=1.5deg toward the pointer. Pill: spring-pop in, then a 1.4s
+   +-2px bob. --- */
+html[data-mode=proposed] .composer{transition:transform var(--motion-base) var(--ease-out-expo),box-shadow var(--motion-base) var(--ease-out-expo),border-color var(--motion-fast)}
+html[data-mode=proposed] .composer.is-drag{transform:translateY(-2px) rotate(var(--tilt,0deg));box-shadow:0 10px 26px rgba(0,0,0,.4),0 0 0 3px rgba(134,168,212,.10);border-color:transparent;background:color-mix(in srgb,var(--surface) 94%,var(--blue))}
+html[data-mode=proposed] .composer.is-drag .ants{display:block}
+html[data-mode=proposed] .composer.is-drag .ants rect{animation:ants calc(1200ms * var(--k)) linear infinite}
+@keyframes ants{to{stroke-dashoffset:-20}}
+html[data-mode=proposed] .composer.is-drag .drop-pill{animation:pill-bob calc(1400ms * var(--k)) var(--ease-in-out-quart) calc(320ms * var(--k)) infinite alternate}
+html[data-mode=proposed] .composer.is-drag .drop-pill>span{animation:pro-pill calc(320ms * var(--k)) var(--ease-spring-pop) both}
+@keyframes pro-pill{from{transform:scale(.6);opacity:0}30%{opacity:1}to{transform:none;opacity:1}}
+@keyframes pill-bob{from{transform:translateY(-2px)}to{transform:translateY(2px)}}
+/* --- PROPOSED: paperclip acknowledgement wiggle. WHERE: MessageComposer.tsx attach button --- */
+.wiggle{animation:wiggle calc(300ms * var(--k)) var(--ease-out-expo)}
+@keyframes wiggle{0%{rotate:0deg}25%{rotate:-12deg}60%{rotate:12deg}100%{rotate:0deg}}
+/* Attachment chip landing (FLIP 380ms expo + 220ms squash, sparkles) is driven
+   from JS: see landChip(). WHERE: desktop.css:~1405-1413 (.composer-attachment)
+   + a useLayoutEffect FLIP in MessageComposer.tsx. */
+
+/* =====================================================================
+   3. THREAD COMPLETES
+   ===================================================================== */
+.tc{display:flex;gap:16px}
+.tc .sb{width:250px;background:var(--card);border:1px solid var(--border);border-radius:7px;padding:6px;flex:none}
+.tc .sb .lbl{font-size:11px;color:var(--muted);padding:4px 8px 6px}
+.trow{position:relative;display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;border-radius:5px;overflow:hidden}
+.trow.sel{background:var(--accent)}
+.trow .nm{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:inline-block}
+.trow .tm{font-size:11px;color:var(--muted)}
+.dotw{position:relative;width:7px;height:7px;flex:none}
+.dot{position:absolute;inset:0;border-radius:50%;background:var(--st-running)}
+.dot[data-s=done]{background:var(--st-done)}
+.dot[data-s=needs]{background:var(--st-needs)}
+.dot[data-s=failed]{background:var(--st-failed)}
+.dot[data-s=idle]{background:#5d5f68}
+/* existing: workspace.css:5-7 running pulse */
+.dot[data-s=running]{animation:dot-pulse calc(1800ms * var(--k)) ease-in-out infinite}
+@keyframes dot-pulse{0%,100%{opacity:1}50%{opacity:.4}}
+.done-badge{display:inline-flex;align-items:center;gap:3px;font-size:10.5px;color:var(--st-done);opacity:0}
+.done-badge svg{width:11px;height:11px}
+.dash{flex:1;background:var(--card);border:1px solid var(--border);border-radius:7px;padding:10px 12px}
+.dash .dh{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.dash .dh b{font-weight:600}
+.counter{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.roll{position:relative;display:inline-block;height:1.3em;line-height:1.3em;overflow:hidden;vertical-align:bottom;color:var(--fg);font-weight:600;min-width:.7em;font-variant-numeric:tabular-nums}
+.roll>span{display:block}
+.roll>span+span{position:absolute;left:0;top:0}
+.drow{display:flex;align-items:center;gap:10px;height:32px;border-top:1px solid var(--border);padding:0 2px}
+.drow .nm{flex:1}
+.drow .st{font-size:11.5px;color:var(--muted);width:64px}
+.drow svg.chk{width:14px;height:14px;fill:none;stroke:var(--st-done);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;opacity:0}
+.drow svg.chk path{stroke-dasharray:1;stroke-dashoffset:0}
+.ring{position:absolute;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;border:1.5px solid var(--st-done);pointer-events:none}
+
+/* --- CURRENT: dot colour snaps, nothing else (workspace.css:5-7) --- */
+
+/* --- PROPOSED: status arrival "magic ping"
+   WHERE: packages/app/src/workspace.css:5-7 (.status-dot) + ThreadStatus.tsx
+   (Dot gets data-arrived for one frame), sidebar rows DesktopApp.tsx:1754,
+   dashboard rows. Trigger: the snapshot
+   diff in DesktopApp.tsx:926-950 (running -> done) sets an "arrived" flag
+   that lives ~2s. Dot: 1 -> 1.6 -> 1 in 420ms (pop spring) with a 240ms
+   colour crossfade; ring 7 -> 22px 500ms expo; 6 sparkles (canvas). Row:
+   700ms green sweep + 1px title rise; "check" badge 2s when not selected. --- */
+html[data-mode=proposed] .dot{transition:background-color var(--motion-base) linear}
+.dot.pop{animation:dot-pop calc(420ms * var(--k)) both}
+@keyframes dot-pop{0%{transform:scale(1);animation-timing-function:cubic-bezier(.2,.8,.2,1)}30%{transform:scale(1.6);animation-timing-function:var(--ease-spring-pop)}100%{transform:scale(1)}}
+.trow.sweep::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent 0%,rgba(130,186,145,.18) 50%,transparent 100%);transform:translateX(-100%);animation:sweep var(--motion-celebrate) var(--ease-out-expo) both;pointer-events:none}
+@keyframes sweep{to{transform:translateX(100%)}}
+.nm.rise{animation:rise1 calc(420ms * var(--k)) var(--ease-out-expo)}
+@keyframes rise1{0%{transform:none}35%{transform:translateY(-1px)}100%{transform:none}}
+.done-badge.show{animation:badge calc(2000ms * var(--k)) linear both}
+@keyframes badge{0%{opacity:0;transform:translateX(-3px)}8%{opacity:1;transform:none}88%{opacity:1}100%{opacity:0}}
+.drow svg.chk.draw{opacity:1}
+.drow svg.chk.draw path{stroke-dashoffset:1;animation:draw calc(320ms * var(--k)) var(--ease-out-expo) calc(150ms * var(--k)) forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+.drow svg.chk.static{opacity:1}
+
+/* =====================================================================
+   4. MIC -> SEND (+ plain send)
+   ===================================================================== */
+.chat{display:flex;flex-direction:column;gap:10px;width:440px;margin:0 auto}
+.tx{display:flex;flex-direction:column;justify-content:flex-end;gap:8px;height:150px;padding:4px 2px}
+.msg{max-width:78%;padding:7px 10px;border-radius:7px;font-size:12.5px;line-height:1.4}
+.msg.ai{background:transparent;color:var(--fg);padding-left:0}
+.msg.user{align-self:flex-end;background:var(--accent);border:1px solid var(--border)}
+.mic.rec{background:var(--rec);color:#fff}
+.mic.rec:hover{background:var(--rec);color:#fff}
+.tawrap{position:relative}
+.wave{position:absolute;inset:0;display:none;align-items:center;justify-content:center;gap:3px}
+.wave.on{display:flex}
+.wave .bo{width:3px;height:26px;display:flex;align-items:center}
+.wave .bi{width:3px;height:100%;border-radius:2px;background:var(--rec);transform:scaleY(.25);animation:lvl calc(var(--d) * var(--k)) ease-in-out infinite alternate}
+@keyframes lvl{from{transform:scaleY(.18)}to{transform:scaleY(var(--h))}}
+.spin{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;border:2px solid var(--muted);border-top-color:transparent;display:none}
+.spin.on{display:block;animation:spin calc(700ms * var(--k)) linear infinite}
+@keyframes spin{to{rotate:360deg}}
+.ta .ch{opacity:0;animation:fade-in calc(60ms * var(--k)) linear forwards;animation-delay:calc(var(--j) * var(--step) * var(--k))}
+
+/* --- CURRENT: desktop.css:1165-1167 voice-pulse --- */
+html[data-mode=current] .mic.rec{animation:voice-pulse calc(1400ms * var(--k)) ease-out infinite}
+@keyframes voice-pulse{0%{box-shadow:0 0 0 0 rgba(194,59,74,.5)}100%{box-shadow:0 0 0 8px rgba(194,59,74,0)}}
+
+/* --- PROPOSED: mic press + glow
+   WHERE: packages/shared/src/voice/VoiceControls.tsx (press/release handlers)
+   + desktop.css:1165-1167 (replace voice-pulse). Press: .92 -> 1.06 -> 1 spring.
+   Glow: 1.1s loop, ring + soft blur. Waveform bars grow from the centre out
+   (15ms stagger by distance), collapse to a dot that morphs into the spinner. --- */
+html[data-mode=proposed] .mic.rec{animation:glow calc(1100ms * var(--k)) ease-out infinite}
+@keyframes glow{0%{box-shadow:0 0 0 0 rgba(194,59,74,.55),0 0 10px 0 rgba(194,59,74,.35)}100%{box-shadow:0 0 0 10px rgba(194,59,74,0),0 0 18px 2px rgba(194,59,74,0)}}
+html[data-mode=proposed] .wave.on .bo{animation:bar-grow calc(240ms * var(--k)) var(--ease-spring-pop) both;animation-delay:calc(var(--dist) * 15ms * var(--k))}
+@keyframes bar-grow{from{transform:scaleY(0)}to{transform:none}}
+/* Send flight + confetti + textarea clear are JS (sendMessage()).
+   WHERE: send DesktopApp.tsx:289-296 + desktop.css:649-651 (send button);
+   the optimistic user bubble enters via ThreadTranscript.css:135. */
+
+/* =====================================================================
+   5. MICRO-INTERACTIONS
+   ===================================================================== */
+.micro{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;min-height:200px}
+.cell{background:var(--background);border:1px solid var(--border);border-radius:7px;padding:12px;display:flex;flex-direction:column;gap:10px;align-items:flex-start;position:relative}
+.cell .cl{font-size:11px;color:var(--muted)}
+.ubtn{height:28px;padding:0 12px;border-radius:5px;border:0;background:var(--primary);color:#18191c;font-weight:500;font-size:12px;outline:none}
+/* CURRENT */
+html[data-mode=current] .ubtn{transition:opacity var(--motion-fast)}
+html[data-mode=current] .ubtn:hover,html[data-mode=current] .ubtn.is-hover{opacity:.9}
+html[data-mode=current] .ubtn:focus-visible,html[data-mode=current] .ubtn.is-focus{box-shadow:0 0 0 2px var(--ring)}
+/* --- PROPOSED: primary button
+   WHERE: packages/ui/src/components/button (variants) + styles.css. Hover: lift
+   1px + brighten, 140ms expo. Active: squash .97 in 90ms. Focus: ring grows
+   0 -> 2px over 200ms. --- */
+html[data-mode=proposed] .ubtn{transition:transform var(--motion-fast) var(--ease-out-expo),background-color var(--motion-fast) linear,box-shadow calc(200ms * var(--k)) var(--ease-out-expo);box-shadow:0 0 0 0 var(--ring)}
+html[data-mode=proposed] .ubtn:hover,html[data-mode=proposed] .ubtn.is-hover{transform:translateY(-1px);background:#f1f1f5;box-shadow:0 3px 10px rgba(0,0,0,.35)}
+html[data-mode=proposed] .ubtn:active,html[data-mode=proposed] .ubtn.is-active{transform:scale(.97);transition-duration:var(--motion-press)}
+html[data-mode=proposed] .ubtn:focus-visible,html[data-mode=proposed] .ubtn.is-focus{box-shadow:0 0 0 2px var(--ring)}
+.mrows{position:relative;width:100%}
+.mrow{position:relative;height:26px;display:flex;align-items:center;gap:7px;padding:0 8px 0 10px;border-radius:5px;font-size:12px;cursor:pointer}
+.mrow:hover{background:var(--accent)}
+.mrow.sel{background:var(--accent)}
+.selbar{position:absolute;left:0;top:5px;width:2px;height:16px;border-radius:2px;background:var(--blue);transform:translateY(var(--y,0px))}
+html[data-mode=proposed] .mrow{transition:background-color var(--motion-fast) linear}
+/* --- PROPOSED: selected indicator slides between rows
+   WHERE: DesktopApp.tsx:1754 sidebar list (one shared indicator positioned
+   from the selected row's offsetTop, i.e. a FLIP). 280ms soft spring. --- */
+html[data-mode=proposed] .selbar{transition:transform calc(280ms * var(--k)) var(--ease-spring-soft)}
+.sw{position:relative;width:30px;height:17px;border-radius:9px;background:var(--accent);border:1px solid var(--border);cursor:pointer;padding:0}
+.sw .kn{position:absolute;left:2px;top:2px;width:11px;height:11px;border-radius:6px;background:var(--muted)}
+.sw[aria-checked=true]{background:var(--blue);border-color:var(--blue)}
+.sw[aria-checked=true] .kn{transform:translateX(13px);background:#fff}
+html[data-mode=current] .sw .kn{transition:transform var(--motion-fast) ease}
+/* --- PROPOSED: switch knob spring + stretch
+   WHERE: packages/ui/src/components/switch. 260ms soft spring; knob widens to
+   15px mid-travel. --- */
+html[data-mode=proposed] .sw,html[data-mode=proposed] .sw .kn{transition:transform calc(260ms * var(--k)) var(--ease-spring-soft),background-color var(--motion-fast) linear,border-color var(--motion-fast) linear}
+.sw .kn.stretch{animation:stretch calc(260ms * var(--k)) var(--ease-out-expo)}
+.sw[aria-checked=true] .kn.stretch{transform-origin:right}
+@keyframes stretch{40%{width:15px}100%{width:11px}}
+.toast{position:absolute;right:12px;bottom:12px;width:190px;background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:8px 10px;font-size:12px;box-shadow:0 10px 24px rgba(0,0,0,.4);overflow:hidden;display:flex;gap:7px;align-items:center;z-index:6}
+.toast svg{color:var(--st-done)}
+.toast .pl{position:absolute;left:0;bottom:0;height:2px;width:100%;background:var(--blue);transform-origin:left;animation:shrink calc(3000ms * var(--k)) linear forwards}
+html[data-mode=current] .toast .pl{display:none}
+@keyframes shrink{to{transform:scaleX(0)}}
+.tipwrap{position:relative;display:inline-flex}
+.tip{position:absolute;bottom:calc(100% + 6px);left:50%;translate:-50% 0;white-space:nowrap;background:var(--primary);color:#18191c;font-size:11px;padding:3px 7px;border-radius:4px;opacity:0;pointer-events:none}
+.tipwrap:hover .tip,.tipwrap.is-hover .tip{opacity:1}
+/* --- PROPOSED: tooltip
+   WHERE: packages/ui/src/components/tooltip. Fade + 4px rise, 140ms, 180ms
+   open delay, instant close. --- */
+html[data-mode=proposed] .tip{transform:translateY(4px);transition:opacity var(--motion-fast) linear,transform var(--motion-fast) var(--ease-out-expo)}
+html[data-mode=proposed] .tipwrap:hover .tip,html[data-mode=proposed] .tipwrap.is-hover .tip{transform:none;transition-delay:calc(180ms * var(--k))}
+
+/* =====================================================================
+   6. WEBSITE
+   ===================================================================== */
+.web{background:#faf9f5;color:#282d23;border-radius:10px;padding:0;height:440px;overflow-y:auto;position:relative}
+.web .hero{display:flex;gap:24px;align-items:center;padding:44px 40px 30px}
+.web h3{font-size:46px;line-height:1.02;letter-spacing:-.065em;font-weight:600;margin:0 0 14px;max-width:520px}
+.web .w{display:inline-block;overflow:hidden;vertical-align:top;padding-bottom:.06em;margin-bottom:-.06em}
+.web .w>span{display:inline-block}
+.web p.lead{font-size:15px;color:#4a5242;max-width:440px;margin:0 0 18px}
+.pill{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 18px;border-radius:999px;background:#4d613d;color:#faf9f5;border:0;font-size:14px;font-weight:500}
+.pill.ghost{background:#eeefe6;color:#282d23;border:1px solid #dadccf}
+.pill svg{width:15px;height:15px}
+.sticker{width:150px;height:150px;flex:none;cursor:pointer}
+.web .gap{height:420px;display:flex;align-items:flex-start;justify-content:center;color:#8a8f80;font-size:12px;padding-top:40px}
+.web .guides{padding:0 40px 60px}
+.web .guides h4{font-size:22px;letter-spacing:-.04em;margin:0 0 14px}
+.gcards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.gcard{background:#eeefe6;border:1px solid #dadccf;border-radius:14px;padding:16px;min-height:120px}
+.gcard b{display:block;font-size:15px;letter-spacing:-.02em;margin-bottom:6px}
+.gcard span{font-size:12.5px;color:#4a5242}
+html[data-mode=current] .pill:hover,html[data-mode=current] .pill.is-hover{background:#3f5032}
+/* --- PROPOSED: marketing site
+   WHERE: apps/web/src/app/globals.css (keyframes + .reveal utilities) and
+   apps/web/src/app/[locale]/page.tsx (wrap hero words, IntersectionObserver
+   on guide cards). Hero words rise from a clip, 40ms stagger, 700ms expo.
+   Sticker idle float 4s; hover wobble. Cards: rise 14px + fade, 70ms stagger.
+   CTA: darken + arrow nudge 3px, squash on press. --- */
+html[data-mode=proposed] .web .hero.play .w>span{animation:word-up calc(700ms * var(--k)) var(--ease-out-expo) both;animation-delay:calc(var(--i) * 40ms * var(--k))}
+@keyframes word-up{from{transform:translateY(105%)}to{transform:none}}
+html[data-mode=proposed] .web .hero.play .after{animation:pro-rise-lg calc(700ms * var(--k)) var(--ease-out-expo) both;animation-delay:calc(var(--i) * 40ms * var(--k) + 280ms * var(--k))}
+@keyframes pro-rise-lg{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+html[data-mode=proposed] .sticker{animation:float calc(4000ms * var(--k)) ease-in-out infinite}
+@keyframes float{0%,100%{transform:translateY(-4px)}50%{transform:translateY(4px)}}
+html[data-mode=proposed] .sticker svg{transform-origin:50% 80%}
+html[data-mode=proposed] .sticker:hover svg,html[data-mode=proposed] .sticker.is-hover svg{animation:wobble calc(700ms * var(--k)) var(--ease-out-expo)}
+@keyframes wobble{0%{rotate:0deg}20%{rotate:-7deg}45%{rotate:5deg}70%{rotate:-2deg}100%{rotate:0deg}}
+html[data-mode=proposed] .gcard{transition:opacity calc(600ms * var(--k)) var(--ease-out-expo),transform calc(600ms * var(--k)) var(--ease-out-expo);transition-delay:calc(var(--i) * 70ms * var(--k))}
+html[data-mode=proposed] .gcard:not(.in){opacity:0;transform:translateY(14px)}
+html[data-mode=proposed] .pill{transition:background-color calc(180ms * var(--k)) linear,transform var(--motion-fast) var(--ease-out-expo)}
+html[data-mode=proposed] .pill svg{transition:transform calc(220ms * var(--k)) var(--ease-out-expo)}
+html[data-mode=proposed] .pill:hover,html[data-mode=proposed] .pill.is-hover{background:#3f5032}
+html[data-mode=proposed] .pill.ghost:hover,html[data-mode=proposed] .pill.ghost.is-hover{background:#e4e5da}
+html[data-mode=proposed] .pill:hover svg,html[data-mode=proposed] .pill.is-hover svg{transform:translateX(3px)}
+html[data-mode=proposed] .pill:active,html[data-mode=proposed] .pill.is-active{transform:scale(.97);transition-duration:var(--motion-press)}
+
+/* =====================================================================
+   REDUCED MOTION
+   In the codebase these rules go inside @media (prefers-reduced-motion: reduce).
+   Here they are mirrored under html[data-reduced="1"] so the toggle can
+   simulate it. Policy: no transforms, no particles, no loops; state changes
+   become <=200ms opacity/colour fades or are instant.
+   ===================================================================== */
+html[data-reduced="1"] *,html[data-reduced="1"] *::before,html[data-reduced="1"] *::after{animation-iteration-count:1 !important;scroll-behavior:auto !important}
+html[data-reduced="1"] .m-overlay[data-state=open],html[data-reduced="1"] .m-overlay[data-state=open] .m-dialog,html[data-reduced="1"] .m-overlay[data-state=open] .m-sheet{animation:fade-in calc(120ms * var(--k)) linear both !important;backdrop-filter:none}
+html[data-reduced="1"] .m-overlay[data-state=open] .stg{animation:none !important}
+html[data-reduced="1"] .m-overlay[data-state=closing],html[data-reduced="1"] .m-overlay[data-state=closing] .m-dialog,html[data-reduced="1"] .m-overlay[data-state=closing] .m-sheet{animation:fade-out calc(120ms * var(--k)) linear both !important}
+html[data-reduced="1"] .composer,html[data-reduced="1"] .composer.is-drag{transform:none !important;transition:background-color calc(120ms * var(--k)) linear}
+html[data-reduced="1"] .composer.is-drag .drop-pill,html[data-reduced="1"] .composer.is-drag .drop-pill>span,html[data-reduced="1"] .composer.is-drag .ants rect{animation:none !important}
+html[data-reduced="1"] .dot{transition:background-color calc(200ms * var(--k)) linear !important;animation:none !important}
+html[data-reduced="1"] .mic.rec,html[data-reduced="1"] .wave .bi,html[data-reduced="1"] .wave.on .bo,html[data-reduced="1"] .sticker,html[data-reduced="1"] .web .hero.play .w>span,html[data-reduced="1"] .web .hero.play .after,html[data-reduced="1"] .spin.on{animation:none !important}
+html[data-reduced="1"] .wave .bi{transform:scaleY(.5)}
+html[data-reduced="1"] .ubtn,html[data-reduced="1"] .selbar,html[data-reduced="1"] .sw .kn,html[data-reduced="1"] .gcard,html[data-reduced="1"] .pill,html[data-reduced="1"] .pill svg,html[data-reduced="1"] .tip{transform:none !important;transition-property:opacity,background-color,box-shadow !important}
+html[data-reduced="1"] .sw[aria-checked=true] .kn{transform:translateX(13px) !important}
+html[data-reduced="1"] .selbar{transform:translateY(var(--y,0px)) !important;transition:none !important}
+
+#fx{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:100}
+.foot{margin-top:40px;color:var(--muted);font-size:12px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 3l14 9-14 9z"/></symbol>
+</svg>
+<canvas id="fx"></canvas>
+
+<div class="wrap">
+  <header class="top">
+    <h1>Freddai motion proposal</h1>
+    <p>A/B preview of proposed UI motion for the desktop app and website. Flip <b>Current / Proposed</b>, slow it down, and press Play on any section. Nothing here touches the real app.</p>
+  </header>
+
+  <div class="toolbar">
+    <span class="tl">Mode</span>
+    <div class="seg" id="mode-seg"><button data-v="current" aria-pressed="false">Current</button><button data-v="proposed" aria-pressed="true">Proposed</button></div>
+    <label class="chk"><input type="checkbox" id="reduced-chk"> Reduced motion</label>
+    <span class="tl">Speed</span>
+    <input type="range" id="speed" min="0" max="2" step="1" value="2" aria-label="Playback speed">
+    <span id="speed-lbl" style="font-size:12px;width:34px">1×</span>
+    <span class="spacer"></span>
+    <button class="btn pri" id="tour-btn"><svg class="i" style="width:11px;height:11px;fill:currentColor;stroke:none"><use href="#i-play"/></svg>Play tour</button>
+  </div>
+
+  <table class="tokens">
+    <thead><tr><th>Token</th><th>Value</th><th></th><th>Used for</th></tr></thead>
+    <tbody>
+      <tr><td><code>--motion-fast</code></td><td><code>140ms</code></td><td><span class="tag">existing</span></td><td>hovers, colour changes, tooltips</td></tr>
+      <tr><td><code>--motion-base</code></td><td><code>240ms</code></td><td><span class="tag">existing</span></td><td>status colour crossfade, composer lift</td></tr>
+      <tr><td><code>--motion-slow</code></td><td><code>320ms</code></td><td><span class="tag">existing</span></td><td>larger layout moves</td></tr>
+      <tr><td><code>--motion-ease-out</code> / <code>--motion-ease-spring</code></td><td><code>cubic-bezier(.2,.8,.2,1)</code> / <code>(.34,1.3,.5,1)</code></td><td><span class="tag">existing</span></td><td>kept; new work uses expo / springs below</td></tr>
+      <tr><td><code>--surface-enter</code> / <code>--surface-exit</code> / <code>--surface-ease</code></td><td><code>380ms</code> / <code>260ms</code> / <code>cubic-bezier(.22,.68,.18,1)</code></td><td><span class="tag">existing</span></td><td>dialogs today (demo plays the as-built 300 / 220ms)</td></tr>
+      <tr><td><code>--motion-press</code></td><td><code>90ms</code></td><td><span class="tag new">new</span></td><td>press squash down-stroke (scale .96–.97)</td></tr>
+      <tr><td><code>--motion-enter</code></td><td><code>340ms</code></td><td><span class="tag new">new</span></td><td>dialog, sheet, FLIP flights (380–420ms for longer travel)</td></tr>
+      <tr><td><code>--motion-exit</code></td><td><code>160ms</code> + <code>--ease-in</code></td><td><span class="tag new">new</span></td><td>every exit; exits are always faster than enters, never staggered</td></tr>
+      <tr><td><code>--motion-celebrate</code></td><td><code>700ms</code></td><td><span class="tag new">new</span></td><td>one-shot success (row sweep, sparkle lifetime 600–800ms)</td></tr>
+      <tr><td><code>--stagger</code></td><td><code>30ms</code></td><td><span class="tag new">new</span></td><td>dialog contents; 15ms for waveform bars, 40ms web words, 70ms cards</td></tr>
+      <tr><td><code>--ease-out-expo</code></td><td><code>cubic-bezier(.16,1,.3,1)</code></td><td><span class="tag new">new</span></td><td>flights, ripples, reveals: fast start, long settle</td></tr>
+      <tr><td><code>--ease-spring-soft</code></td><td><code>linear(…)</code> damping .62, fallback <code>cubic-bezier(.34,1.56,.64,1)</code></td><td><span class="tag new">new</span></td><td>dialog/sheet enter, selection bar, switch</td></tr>
+      <tr><td><code>--ease-spring-pop</code></td><td><code>linear(…)</code> damping .5, fallback same</td><td><span class="tag new">new</span></td><td>small pops: status dot, pill, chip squash, mic press</td></tr>
+      <tr><td><code>--ease-in</code> / <code>--ease-in-out-quart</code></td><td><code>cubic-bezier(.4,0,1,1)</code> / <code>(.76,0,.24,1)</code></td><td><span class="tag new">new</span></td><td>exits / idle loops (bob, float)</td></tr>
+    </tbody>
+  </table>
+
+  <!-- 1 MODAL -->
+  <section class="demo" id="sec-modal">
+    <div class="hd"><h2>1. Modal open / close</h2><button class="btn" data-play="modal">Play</button></div>
+    <p class="intent">Surfaces should feel like they arrive with a little weight and leave quickly out of your way.</p>
+    <p class="spec" data-for="current"><b>Current:</b> overlay fades, content translateY(8px) scale(.985), 300ms in / 220ms out, <code>--surface-ease</code>. Sheet slides 24px.</p>
+    <p class="spec" data-for="proposed"><b>Proposed:</b> overlay 200ms fade + blur 0→6px; content scale(.96)/10px → 1 with soft spring 340ms, opacity over first 60%; title/fields/buttons stagger 30ms with a 6px rise. Exit 160ms ease-in to .97, no stagger. Trigger press-squashes (90ms). Sheet: same spring from 100%, 180ms exit.</p>
+    <div class="stage">
+      <div class="app" id="m-app">
+        <div class="side"><div class="ph" style="width:60%"></div><div class="ph"></div><div class="ph" style="width:80%"></div><div class="ph" style="width:70%"></div></div>
+        <div class="main">
+          <div style="display:flex;gap:8px"><button class="btn pri" id="m-open">Schedule</button><button class="btn" id="s-open">Details</button></div>
+          <div class="ph" style="width:70%"></div><div class="ph" style="width:90%"></div><div class="ph" style="width:55%"></div>
+        </div>
+        <div class="m-overlay" id="m-ov">
+          <div class="m-dialog" role="dialog" aria-label="New schedule">
+            <h3 class="stg" style="--i:0">New schedule</h3>
+            <div class="fld stg" style="--i:1">Name<div class="in">Morning triage</div></div>
+            <div class="fld stg" style="--i:2">Runs<div class="in">Every weekday at 09:00</div></div>
+            <div class="acts stg" style="--i:3"><button class="btn" data-close>Cancel</button><button class="btn pri" data-close>Save</button></div>
+          </div>
+        </div>
+        <div class="m-overlay sheet" id="s-ov">
+          <div class="m-sheet" role="dialog" aria-label="Thread details">
+            <div style="display:flex;justify-content:space-between;align-items:center"><h3>Thread details</h3><button class="ib" data-close><svg class="i"><use href="#i-x"/></svg></button></div>
+            <div class="fld">Agent<div class="in">Claude Code</div></div>
+            <div class="fld">Project<div class="in">freddai</div></div>
+            <div class="fld">Branch<div class="in">main</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2 DND -->
+  <section class="demo" id="sec-dnd">
+    <div class="hd"><h2>2. Drag &amp; drop attachment</h2><button class="btn" data-play="dnd">Play</button></div>
+    <p class="intent">The composer should visibly "want" the file, then show where it went.</p>
+    <p class="spec" data-for="current"><b>Current:</b> 2px dashed outline + tint, "Drop to attach" pill scales .96→1. Chip appears instantly.</p>
+    <p class="spec" data-for="proposed"><b>Proposed:</b> marching-ants outline (1.2s loop), lift 2px + shadow, tilt ≤1.5° toward pointer; pill springs in and bobs ±2px. Drop: 450ms ring ripple, chip flies from drop point to its slot (FLIP 380ms expo), squash 1.08/.92 → 1 (220ms), 5 sparkles, paperclip wiggle. Drag the file yourself too.</p>
+    <div class="stage">
+      <div class="dnd-stage">
+        <div class="composer" id="d-comp">
+          <svg class="ants" aria-hidden="true"><rect/></svg>
+          <div class="attach-row" id="d-row"></div>
+          <div class="ta" data-ph="Ask Freddai to do something…"></div>
+          <div class="cbar">
+            <button class="ib" id="d-clip" title="Attach"><svg class="i"><use href="#i-clip"/></svg></button>
+            <button class="ib" title="Dictate"><svg class="i"><use href="#i-mic"/></svg></button>
+            <button class="send" title="Send"><svg class="i"><use href="#i-up"/></svg></button>
+          </div>
+          <div class="drop-pill"><span><svg class="i"><use href="#i-clip"/></svg>Drop to attach</span></div>
+        </div>
+        <div class="finder">
+          Downloads
+          <div class="ftoken" id="d-file" draggable="true"><svg class="i" style="color:var(--muted)"><use href="#i-file"/></svg>design-spec.pdf</div>
+          <div style="opacity:.5" class="ftoken"><svg class="i"><use href="#i-file"/></svg>notes.md</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3 COMPLETE -->
+  <section class="demo" id="sec-complete">
+    <div class="hd"><h2>3. Thread completes</h2><button class="btn" data-play="complete">Play</button><button class="btn" id="c-reset">Reset</button></div>
+    <p class="intent">A finished thread should register in peripheral vision: a short "magic ping", not a slot machine.</p>
+    <p class="spec" data-for="current"><b>Current:</b> the dot snaps from grey to green. Nothing else.</p>
+    <p class="spec" data-for="proposed"><b>Proposed:</b> dot pops 1→1.6→1 (420ms spring) while crossfading to green; 1.5px ring 7→22px (500ms expo); 6 sparkles drift out (600–800ms); row gets a 700ms green sweep and the title rises 1px; "✓ done" badge for 2s (row not selected). Dashboard: same pop + check stroke draws (320ms, +150ms), "done today" rolls 3→4 (260ms).</p>
+    <div class="stage">
+      <div class="tc">
+        <div class="sb">
+          <div class="lbl">Threads</div>
+          <div class="trow sel"><span class="dotw"><span class="dot" data-s="needs"></span></span><span class="nm">Review pricing page copy</span><span class="tm">2m</span></div>
+          <div class="trow"><span class="dotw"><span class="dot" data-s="done"></span></span><span class="nm">Fix flaky relay test</span><span class="tm">14m</span></div>
+          <div class="trow" id="c-srow"><span class="dotw"><span class="dot" id="c-sdot" data-s="running"></span></span><span class="nm">Refactor auth middleware</span><span class="done-badge" id="c-badge"><svg class="i"><use href="#i-check"/></svg>done</span><span class="tm">now</span></div>
+          <div class="trow"><span class="dotw"><span class="dot" data-s="failed"></span></span><span class="nm">Deploy preview build</span><span class="tm">1h</span></div>
+          <div class="trow"><span class="dotw"><span class="dot" data-s="idle"></span></span><span class="nm">Draft release notes</span><span class="tm">3h</span></div>
+        </div>
+        <div class="dash">
+          <div class="dh"><b>Today</b><span class="counter">done today <span class="roll" id="c-roll"><span>3</span></span></span></div>
+          <div class="drow"><span class="dotw"><span class="dot" data-s="needs"></span></span><span class="nm">Review pricing page copy</span><span class="st">Needs you</span><svg class="chk" viewBox="0 0 24 24"><path pathLength="1" d="M20 6 9 17l-5-5"/></svg></div>
+          <div class="drow"><span class="dotw"><span class="dot" data-s="done"></span></span><span class="nm">Fix flaky relay test</span><span class="st">Done</span><svg class="chk static" viewBox="0 0 24 24"><path pathLength="1" d="M20 6 9 17l-5-5"/></svg></div>
+          <div class="drow"><span class="dotw"><span class="dot" id="c-ddot" data-s="running"></span></span><span class="nm">Refactor auth middleware</span><span class="st" id="c-dst">Running</span><svg class="chk" id="c-chk" viewBox="0 0 24 24"><path pathLength="1" d="M20 6 9 17l-5-5"/></svg></div>
+          <div class="drow"><span class="dotw"><span class="dot" data-s="failed"></span></span><span class="nm">Deploy preview build</span><span class="st">Failed</span><svg class="chk" viewBox="0 0 24 24"><path pathLength="1" d="M20 6 9 17l-5-5"/></svg></div>
+          <div class="drow"><span class="dotw"><span class="dot" data-s="idle"></span></span><span class="nm">Draft release notes</span><span class="st">Idle</span><svg class="chk" viewBox="0 0 24 24"><path pathLength="1" d="M20 6 9 17l-5-5"/></svg></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 MIC -->
+  <section class="demo" id="sec-mic">
+    <div class="hd"><h2>4. Microphone → send ("party popper")</h2><button class="btn" data-play="mic">Play</button></div>
+    <p class="intent">Talking to Freddai should feel tactile, and sending should feel like a small win.</p>
+    <p class="spec" data-for="current"><b>Current:</b> red fill + box-shadow pulse; transcript text just appears; send has no animation.</p>
+    <p class="spec" data-for="proposed"><b>Proposed:</b> mic presses .92→1.06→1, glow pulse 1.1s; 24 bars grow from the centre (15ms stagger). Release: bars collapse to a dot that morphs into the spinner. Text types in (≤8ms/char, ≤400ms). Send: squash, bubble flies to the transcript (FLIP 420ms expo, 3°→0), 28-piece confetti cone up-right (≤220px, ~900ms), textarea clears 120ms with a 2px drop.</p>
+    <div class="stage">
+      <div class="chat" id="mic-stage">
+        <div class="tx"></div>
+        <div class="composer">
+          <div class="tawrap"><div class="ta" data-ph="Hold the mic and talk…"></div><div class="wave"></div><div class="spin"></div></div>
+          <div class="cbar">
+            <button class="ib"><svg class="i"><use href="#i-clip"/></svg></button>
+            <button class="ib mic" id="mic-btn" title="Hold to talk"><svg class="i"><use href="#i-mic"/></svg></button>
+            <button class="send" title="Send"><svg class="i"><use href="#i-up"/></svg></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="demo" id="sec-send">
+    <div class="hd"><h2>4b. Send (typed message)</h2><button class="btn" data-play="send">Play</button></div>
+    <p class="intent">Everyday sending gets the same flight, without the confetti.</p>
+    <p class="spec" data-for="current"><b>Current:</b> textarea clears, bubble appears in place.</p>
+    <p class="spec" data-for="proposed"><b>Proposed:</b> send squash, bubble flight (420ms expo), single ring ripple from the button (450ms), textarea 120ms fade + 2px drop. Earlier bubbles slide up (FLIP) instead of jumping.</p>
+    <div class="stage">
+      <div class="chat" id="send-stage">
+        <div class="tx"></div>
+        <div class="composer">
+          <div class="tawrap"><div class="ta" data-ph="Ask Freddai…"></div></div>
+          <div class="cbar">
+            <button class="ib"><svg class="i"><use href="#i-clip"/></svg></button>
+            <button class="ib"><svg class="i"><use href="#i-mic"/></svg></button>
+            <button class="send" id="send-btn" title="Send"><svg class="i"><use href="#i-up"/></svg></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5 MICRO -->
+  <section class="demo" id="sec-micro">
+    <div class="hd"><h2>5. Everyday micro-interactions</h2><button class="btn" data-play="micro">Play</button></div>
+    <p class="intent">Small, consistent responses everywhere; nothing here should ever be noticed on its own.</p>
+    <p class="spec" data-for="current"><b>Current:</b> button opacity .9 on hover; selection bar jumps; switch 140ms ease; toast fades; tooltip instant.</p>
+    <p class="spec" data-for="proposed"><b>Proposed:</b> button lifts 1px + brightens, squashes .97 on press, focus ring grows 0→2px. Selection bar slides (280ms soft spring). Switch knob springs and stretches. Toast springs up, progress line shrinks over 3s, exits 160ms. Tooltip fades + rises 4px after 180ms.</p>
+    <div class="stage">
+      <div class="micro" id="micro">
+        <div class="cell"><span class="cl">Primary button</span><button class="ubtn" id="u-btn">Start thread</button></div>
+        <div class="cell"><span class="cl">Sidebar selection</span>
+          <div class="mrows" id="u-rows"><span class="selbar"></span>
+            <div class="mrow sel"><span class="dotw"><span class="dot" data-s="done"></span></span>Inbox zero</div>
+            <div class="mrow"><span class="dotw"><span class="dot" data-s="needs"></span></span>Ship 1.0.3</div>
+            <div class="mrow"><span class="dotw"><span class="dot" data-s="idle"></span></span>Write docs</div>
+          </div>
+        </div>
+        <div class="cell"><span class="cl">Switch</span><button class="sw" id="u-sw" role="switch" aria-checked="false" aria-label="Auto-approve"><span class="kn"></span></button></div>
+        <div class="cell"><span class="cl">Toast</span><button class="btn" id="u-toast">Attach file</button></div>
+        <div class="cell"><span class="cl">Tooltip</span><span class="tipwrap" id="u-tip"><button class="ib" style="background:var(--accent)"><svg class="i"><use href="#i-info"/></svg></button><span class="tip">Usage resets in 6 days</span></span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6 WEB -->
+  <section class="demo" id="sec-web">
+    <div class="hd"><h2>6. Website (marketing)</h2><button class="btn" data-play="web">Play</button></div>
+    <p class="intent">Calm, editorial reveal on the site; motion supports reading order.</p>
+    <p class="spec" data-for="current"><b>Current (baseline mock):</b> no entrance motion; CTA darkens on hover.</p>
+    <p class="spec" data-for="proposed"><b>Proposed:</b> hero words rise from a clip (40ms stagger, 700ms expo), then paragraph + CTAs; sticker floats ±4px over 4s and wobbles on hover; guide cards reveal on scroll (14px rise + fade, 70ms stagger); CTA darkens, arrow nudges 3px, squashes on press. Scroll inside the frame.</p>
+    <div class="web" id="web">
+      <div class="hero" id="w-hero">
+        <div style="flex:1">
+          <h3 id="w-h"></h3>
+          <p class="lead after" style="--i:7">Freddai keeps every coding agent, schedule and approval in one quiet window, so you can step away and come back to answers.</p>
+          <div class="after" style="--i:8;display:flex;gap:10px"><button class="pill" id="w-cta">Download for Mac<svg class="i"><use href="#i-right"/></svg></button><button class="pill ghost">Read the guides</button></div>
+        </div>
+        <div class="sticker" id="w-sticker" title="Dormouse stand-in">
+          <svg viewBox="0 0 150 150" width="150" height="150">
+            <path d="M75 12c30 0 58 18 60 52 2 36-22 72-62 72S12 108 14 70C16 34 44 12 75 12Z" fill="#4d613d"/>
+            <path d="M75 20c26 0 50 16 52 45 2 31-19 63-54 63S21 103 22 70C24 39 48 20 75 20Z" fill="#eeefe6"/>
+            <circle cx="56" cy="66" r="6" fill="#282d23"/><circle cx="94" cy="66" r="6" fill="#282d23"/>
+            <circle cx="58" cy="64" r="2" fill="#fff"/><circle cx="96" cy="64" r="2" fill="#fff"/>
+            <path d="M66 86c5 5 13 5 18 0" stroke="#282d23" stroke-width="3" fill="none" stroke-linecap="round"/>
+            <ellipse cx="44" cy="84" rx="7" ry="4" fill="#e7b9a8" opacity=".7"/><ellipse cx="106" cy="84" rx="7" ry="4" fill="#e7b9a8" opacity=".7"/>
+          </svg>
+        </div>
+      </div>
+      <div class="gap">↓ scroll for the guides</div>
+      <div class="guides">
+        <h4>Guides</h4>
+        <div class="gcards" id="g-cards">
+          <div class="gcard" style="--i:0"><b>Run agents in parallel</b><span>Start three threads, watch them from one sidebar.</span></div>
+          <div class="gcard" style="--i:1"><b>Schedule a morning triage</b><span>Let Freddai sort the inbox before you wake up.</span></div>
+          <div class="gcard" style="--i:2"><b>Approve from your phone</b><span>Pair the companion app and unblock agents anywhere.</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <p class="foot">Each proposed CSS block carries a comment with its target file in the codebase. Durations here are multiplied by <code>--k</code> (speed slider); drop that factor when porting.</p>
+</div>
+
+<script>
+'use strict';
+/* ---------------------------------------------------------------- core */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const root = document.documentElement;
+const state = { speed: 1 };
+const K = () => 1 / state.speed;
+const isReduced = () => root.dataset.reduced === '1';
+const isProposed = () => root.dataset.mode === 'proposed';
+const fancy = () => isProposed() && !isReduced();
+const wait = ms => new Promise(r => setTimeout(r, ms * K()));
+const sleepReal = ms => new Promise(r => setTimeout(r, ms));
+const cssVar = n => getComputedStyle(root).getPropertyValue(n).trim();
+const EASE = {
+  expo: 'cubic-bezier(.16,1,.3,1)', in: 'cubic-bezier(.4,0,1,1)', out: 'cubic-bezier(.2,.8,.2,1)',
+  get soft() { return cssVar('--ease-spring-soft'); }, get pop() { return cssVar('--ease-spring-pop'); },
+};
+/* WAAPI helper with speed scaling */
+function anim(el, kf, o) {
+  return el.animate(kf, { easing: 'linear', fill: o.delay ? 'backwards' : 'none', ...o, duration: o.duration * K(), delay: (o.delay || 0) * K() });
+}
+function restart(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+function moment(name) { window.__moment = name; (window.__moments = window.__moments || []).push(name); }
+/* PROPOSED press squash: 90ms down to .96, spring back. WHERE: shared Button/IconButton in packages/ui. */
+function press(el, to = .96) {
+  if (!fancy()) return Promise.resolve();
+  anim(el, [{ transform: 'scale(1)', easing: EASE.out }, { transform: `scale(${to})`, offset: .32, easing: EASE.pop }, { transform: 'scale(1)' }], { duration: 280 });
+  return wait(90);
+}
+function el(tag, cls, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
+
+/* ---------------------------------------------------------- particles
+   One shared fixed canvas. Kinds: confetti (rect/circle, gravity, tumble)
+   and sparkle (4-point star / dot, no gravity, drag). Timings scale with K. */
+const FX = (() => {
+  const c = $('#fx'), ctx = c.getContext('2d');
+  let parts = [], running = false, last = 0, dpr = 1;
+  const resize = () => { dpr = devicePixelRatio || 1; c.width = innerWidth * dpr; c.height = innerHeight * dpr; };
+  addEventListener('resize', resize); resize();
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const pick = a => a[(Math.random() * a.length) | 0];
+  function add(p) { parts.push(p); if (!running) { running = true; last = performance.now(); requestAnimationFrame(tick); } }
+  function star(s) { ctx.beginPath(); for (let i = 0; i < 8; i++) { const r = i % 2 ? s * .32 : s, a = i * Math.PI / 4 - Math.PI / 2; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); } ctx.closePath(); ctx.fill(); }
+  function tick(now) {
+    const dt = Math.min(40, now - last) / 1000 / K(); last = now;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, innerWidth, innerHeight);
+    parts = parts.filter(p => {
+      p.age += dt * 1000; if (p.age >= p.life) return false;
+      const d = Math.pow(p.drag, dt * 60);
+      p.vx *= d; p.vy = p.vy * d + p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+      p.rot += p.vr * dt; p.tumble += p.vt * dt;
+      const t = p.age / p.life;
+      ctx.globalAlpha = p.age < p.fadeAt ? 1 : Math.max(0, 1 - (p.age - p.fadeAt) / (p.life - p.fadeAt));
+      ctx.fillStyle = p.color;
+      ctx.setTransform(dpr, 0, 0, dpr, p.x * dpr, p.y * dpr); ctx.rotate(p.rot);
+      if (p.shape === 'rect') { ctx.scale(1, Math.cos(p.tumble)); ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); }
+      else if (p.shape === 'circle') { ctx.beginPath(); ctx.arc(0, 0, p.w / 2, 0, 7); ctx.fill(); }
+      else if (p.shape === 'star') { const s = p.w * Math.min(1, p.age / 90) * (1 - t * .35); star(s); }
+      else { ctx.beginPath(); ctx.arc(0, 0, p.w, 0, 7); ctx.fill(); }
+      return true;
+    });
+    ctx.globalAlpha = 1;
+    if (parts.length) requestAnimationFrame(tick); else { running = false; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, c.width, c.height); }
+  }
+  return {
+    /* confetti cone: angle in degrees, 0 = right, -90 = up */
+    confetti(x, y, { n = 28, angle = -60, spread = 60, colors } = {}) {
+      for (let i = 0; i < n; i++) {
+        const a = (angle + rnd(-spread / 2, spread / 2)) * Math.PI / 180, v = rnd(260, 470), rect = Math.random() < .65;
+        add({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: 900, drag: .955, age: 0, life: rnd(1150, 1400), fadeAt: 900,
+          shape: rect ? 'rect' : 'circle', w: rect ? 4 : rnd(3.5, 5), h: 8, color: pick(colors), rot: rnd(0, 6.3), vr: rnd(-9, 9), tumble: rnd(0, 6), vt: rnd(8, 16) });
+      }
+    },
+    sparkle(x, y, { n = 6, angle = -90, spread = 360, colors, speed = [60, 130] } = {}) {
+      for (let i = 0; i < n; i++) {
+        const a = (angle + (spread >= 360 ? (i / n) * 360 + rnd(-20, 20) : rnd(-spread / 2, spread / 2))) * Math.PI / 180;
+        const v = rnd(speed[0], speed[1]), isStar = i % 3 !== 2, life = rnd(600, 800);
+        add({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: 0, drag: .93, age: 0, life, fadeAt: life * .45,
+          shape: isStar ? 'star' : 'dot', w: isStar ? rnd(3, 4.5) : rnd(.8, 1.2), color: pick(colors), rot: rnd(0, .6), vr: rnd(-2, 2), tumble: 0, vt: 0 });
+      }
+    },
+  };
+})();
+const SPARK_GREEN = ['#82ba91', '#82ba91', '#f5efe0', '#b9dcc2'];
+const CONFETTI = ['#86a8d4', '#82ba91', '#e6bf5a', '#e1e1e7', '#c23b4a'];
+
+/* ring ripple helper (DOM). PROPOSED: 0 -> 140px, fade, 450ms expo */
+function ripple(container, x, y, { size = 140, color = 'var(--blue)', duration = 450 } = {}) {
+  const cr = container.getBoundingClientRect();
+  const r = el('span', 'ripple');
+  Object.assign(r.style, { left: (x - cr.left) + 'px', top: (y - cr.top) + 'px', width: size + 'px', height: size + 'px', margin: `-${size / 2}px 0 0 -${size / 2}px`, borderColor: color });
+  container.appendChild(r);
+  anim(r, [{ transform: 'scale(0)', opacity: 1 }, { transform: 'scale(1)', opacity: 0 }], { duration, easing: EASE.expo, fill: 'forwards' }).finished.then(() => r.remove());
+}
+
+/* ============================================================ 1. modal */
+function openSurface(ov) { ov.dataset.state = 'open'; }
+async function closeSurface(ov) {
+  if (ov.dataset.state !== 'open') return;
+  ov.dataset.state = 'closing';
+  await wait(isReduced() ? 130 : isProposed() ? (ov.classList.contains('sheet') ? 190 : 170) : 230);
+  delete ov.dataset.state;
+}
+async function playModal() {
+  const mov = $('#m-ov'), sov = $('#s-ov');
+  await press($('#m-open')); openSurface(mov);
+  wait(260).then(() => moment('modal-open'));
+  await wait(1500); await closeSurface(mov); await wait(500);
+  await press($('#s-open')); openSurface(sov);
+  await wait(1300); await closeSurface(sov); await wait(200);
+}
+$('#m-open').addEventListener('click', async e => { await press(e.currentTarget); openSurface($('#m-ov')); });
+$('#s-open').addEventListener('click', async e => { await press(e.currentTarget); openSurface($('#s-ov')); });
+$$('.m-overlay').forEach(ov => ov.addEventListener('click', e => { if (e.target === ov || e.target.closest('[data-close]')) closeSurface(ov); }));
+addEventListener('keydown', e => { if (e.key === 'Escape') $$('.m-overlay[data-state=open]').forEach(closeSurface); });
+
+/* ============================================================== 2. dnd */
+const dComp = $('#d-comp'), dRow = $('#d-row'), dFile = $('#d-file');
+function setTilt(x) {
+  if (!fancy()) { dComp.style.setProperty('--tilt', '0deg'); return; }
+  const r = dComp.getBoundingClientRect();
+  const n = Math.max(-1, Math.min(1, (x - (r.left + r.width / 2)) / (r.width / 2)));
+  dComp.style.setProperty('--tilt', (n * 1.5).toFixed(2) + 'deg');
+}
+function dragEnter() { dComp.classList.add('is-drag'); }
+function dragLeave() { dComp.classList.remove('is-drag'); dComp.style.setProperty('--tilt', '0deg'); }
+async function dropAt(x, y, name = 'design-spec.pdf') {
+  dragLeave();
+  const chip = el('span', 'chip', `<svg class="i"><use href="#i-file"/></svg>${name}`);
+  dRow.appendChild(chip);
+  if (isReduced()) { anim(chip, [{ opacity: 0 }, { opacity: 1 }], { duration: 160 }); return; }
+  if (!isProposed()) return;
+  ripple(dComp, x, y);
+  restart($('#d-clip'), 'wiggle');
+  await landChip(chip, x, y);
+}
+/* PROPOSED attachment chip landing. WHERE: desktop.css:~1405-1413 + FLIP in MessageComposer.tsx */
+async function landChip(chip, x, y) {
+  const r = chip.getBoundingClientRect();
+  const dx = x - (r.left + r.width / 2), dy = y - (r.top + r.height / 2);
+  await anim(chip, [
+    { transform: `translate(${dx}px,${dy}px) scale(.55)`, filter: 'brightness(1.9)', opacity: 0 },
+    { opacity: 1, offset: .12 },
+    { transform: 'none', filter: 'brightness(1)', opacity: 1 }], { duration: 380, easing: EASE.expo }).finished;
+  anim(chip, [{ transform: 'scale(1.08,.92)' }, { transform: 'none' }], { duration: 220, easing: EASE.pop });
+  const rr = chip.getBoundingClientRect();
+  FX.sparkle(rr.right - 3, rr.top + 2, { n: 5, angle: -45, spread: 100, colors: ['#86a8d4', '#e1e1e7', '#f5efe0'], speed: [50, 110] });
+}
+/* real HTML5 DnD (mouse) */
+let dragDepth = 0;
+dFile.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', 'design-spec.pdf'); e.dataTransfer.effectAllowed = 'copy'; });
+dComp.addEventListener('dragenter', e => { e.preventDefault(); if (++dragDepth === 1) dragEnter(); });
+dComp.addEventListener('dragover', e => { e.preventDefault(); setTilt(e.clientX); });
+dComp.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; dragLeave(); } });
+dComp.addEventListener('drop', e => { e.preventDefault(); dragDepth = 0; const f = e.dataTransfer.files && e.dataTransfer.files[0]; dropAt(e.clientX, e.clientY, f ? f.name : 'design-spec.pdf'); });
+/* pointer fallback (touch / pen) */
+dFile.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse') return;
+  e.preventDefault();
+  const g = makeGhost(); let inside = false;
+  const move = ev => { moveGhost(g, ev.clientX, ev.clientY); const now = hit(dComp, ev.clientX, ev.clientY); if (now !== inside) { inside = now; now ? dragEnter() : dragLeave(); } if (inside) setTilt(ev.clientX); };
+  const up = ev => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); g.remove(); if (inside) dropAt(ev.clientX, ev.clientY); };
+  addEventListener('pointermove', move); addEventListener('pointerup', up);
+});
+const hit = (n, x, y) => { const r = n.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; };
+function makeGhost() { const g = dFile.cloneNode(true); g.removeAttribute('id'); g.classList.add('ghost'); document.body.appendChild(g); return g; }
+function moveGhost(g, x, y) { g.style.left = (x - g.offsetWidth / 2) + 'px'; g.style.top = (y - g.offsetHeight / 2) + 'px'; }
+async function playDnd() {
+  dRow.innerHTML = '';
+  const fr = dFile.getBoundingClientRect(), cr = dComp.getBoundingClientRect();
+  const p0 = { x: fr.left + fr.width / 2, y: fr.top + fr.height / 2 };
+  const p2 = { x: cr.left + cr.width * .64, y: cr.top + cr.height * .5 };
+  const p1 = { x: (p0.x + p2.x) / 2, y: Math.min(p0.y, p2.y) - 70 };
+  const g = makeGhost(); dFile.style.opacity = .35; moveGhost(g, p0.x, p0.y);
+  let inside = false; const dur = 1300 * K(), t0 = performance.now();
+  await new Promise(res => {
+    const step = now => {
+      const t = Math.min(1, (now - t0) / dur), e = t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      const x = (1 - e) ** 2 * p0.x + 2 * (1 - e) * e * p1.x + e * e * p2.x, y = (1 - e) ** 2 * p0.y + 2 * (1 - e) * e * p1.y + e * e * p2.y;
+      moveGhost(g, x, y);
+      if (!inside && hit(dComp, x, y)) { inside = true; dragEnter(); }
+      if (inside) setTilt(x);
+      t < 1 ? requestAnimationFrame(step) : res();
+    };
+    requestAnimationFrame(step);
+  });
+  await wait(900);
+  g.remove(); dFile.style.opacity = '';
+  await dropAt(p2.x, p2.y);
+  await wait(900);
+}
+
+/* ========================================================= 3. complete */
+function resetComplete() {
+  ['#c-sdot', '#c-ddot'].forEach(s => { const d = $(s); d.dataset.s = 'running'; d.classList.remove('pop'); });
+  $('#c-dst').textContent = 'Running';
+  $('#c-chk').classList.remove('draw', 'static');
+  $('#c-roll').innerHTML = '<span>3</span>';
+  $('#c-srow').classList.remove('sweep'); $('#c-badge').classList.remove('show');
+  $$('#sec-complete .ring').forEach(r => r.remove());
+}
+/* PROPOSED dot pop + ring + sparkles. WHERE: ThreadStatus.tsx Dot + workspace.css:5-7 */
+function popDot(dot) {
+  restart(dot, 'pop');
+  const ring = el('span', 'ring'); dot.parentElement.appendChild(ring);
+  anim(ring, [{ transform: 'scale(.32)', opacity: .9 }, { transform: 'scale(1)', opacity: 0 }], { duration: 500, easing: EASE.expo, fill: 'forwards' }).finished.then(() => ring.remove());
+  const r = dot.getBoundingClientRect();
+  FX.sparkle(r.left + r.width / 2, r.top + r.height / 2, { n: 6, colors: SPARK_GREEN, speed: [40, 95] });
+}
+function rollCounter(roll, next) {
+  const old = roll.firstElementChild, nu = el('span', '', String(next));
+  if (!fancy()) { roll.innerHTML = `<span>${next}</span>`; return; }
+  roll.appendChild(nu);
+  anim(old, [{ transform: 'none', opacity: 1 }, { transform: 'translateY(-100%)', opacity: 0 }], { duration: 260, easing: EASE.expo, fill: 'forwards' }).finished.then(() => old.remove());
+  anim(nu, [{ transform: 'translateY(100%)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: EASE.expo });
+}
+function completeThread() {
+  const sdot = $('#c-sdot'), ddot = $('#c-ddot'), row = $('#c-srow');
+  sdot.dataset.s = 'done'; ddot.dataset.s = 'done'; $('#c-dst').textContent = 'Done';
+  rollCounter($('#c-roll'), 4);
+  if (isReduced()) { $('#c-chk').classList.add('static'); return; }
+  if (!isProposed()) return;
+  popDot(sdot); restart(row, 'sweep'); restart($('.nm', row), 'rise');
+  if (!row.classList.contains('sel')) restart($('#c-badge'), 'show');
+  popDot(ddot); restart($('#c-chk'), 'draw');
+  wait(120).then(() => moment('sparkles'));
+}
+async function playComplete() { resetComplete(); await wait(800); completeThread(); await wait(2300); }
+$('#c-reset').addEventListener('click', resetComplete);
+
+/* ============================================================== 4. mic */
+const MSGS = [['ai', 'The relay tests are green again. Want me to open the PR?'], ['user', 'Not yet, check the iOS build first.']];
+function resetChat(stage, text = '') {
+  const tx = $('.tx', stage); tx.innerHTML = '';
+  MSGS.forEach(([k, t]) => tx.appendChild(el('div', 'msg ' + k, t)));
+  const ta = $('.ta', stage); ta.getAnimations().forEach(a => a.cancel()); ta.textContent = text;
+}
+function buildWave(w) {
+  w.innerHTML = '';
+  for (let i = 0; i < 24; i++) {
+    const bo = el('span', 'bo'); bo.style.setProperty('--dist', Math.abs(i - 11.5).toFixed(1));
+    const bi = el('span', 'bi'); bi.style.setProperty('--d', (260 + Math.random() * 280 | 0) + 'ms'); bi.style.setProperty('--h', (.45 + Math.random() * .55).toFixed(2));
+    bo.appendChild(bi); w.appendChild(bo);
+  }
+}
+async function typeText(ta, text) {
+  if (!fancy()) { ta.textContent = text; return; }
+  const step = Math.min(8, 400 / text.length);
+  ta.style.setProperty('--step', step + 'ms');
+  ta.innerHTML = [...text].map((c, j) => `<span class="ch" style="--j:${j}">${c === ' ' ? ' ' : c}</span>`).join('');
+  await wait(step * text.length + 60);
+  ta.textContent = text;
+}
+/* PROPOSED send moment: squash, FLIP bubble flight, confetti or ripple, textarea clear.
+   WHERE: DesktopApp.tsx:289-296 (send), desktop.css:649-651 (send button),
+   ThreadTranscript.css:135 (user message enter). */
+async function sendMessage(stage, { confetti = false } = {}) {
+  const send = $('.send', stage), ta = $('.ta', stage), tx = $('.tx', stage);
+  const text = ta.textContent; const src = ta.getBoundingClientRect();
+  const before = new Map($$('.msg', tx).map(m => [m, m.getBoundingClientRect().top]));
+  const msg = el('div', 'msg user'); msg.textContent = text;
+  if (tx.children.length > 2) tx.firstElementChild.remove();
+  tx.appendChild(msg);
+  if (!isProposed() || isReduced()) {
+    ta.textContent = '';
+    if (isReduced()) anim(msg, [{ opacity: 0 }, { opacity: 1 }], { duration: 160 });
+    return;
+  }
+  press(send);
+  const br = send.getBoundingClientRect(), bx = br.left + br.width / 2, by = br.top + br.height / 2;
+  if (confetti) { FX.confetti(bx, by, { n: 28, angle: -60, spread: 60, colors: CONFETTI }); wait(150).then(() => moment('confetti')); }
+  else ripple(stage, bx, by, { size: 64, color: 'var(--primary)' });
+  anim(ta, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(2px)' }], { duration: 120, easing: EASE.in, fill: 'forwards' })
+    .finished.then(() => { ta.textContent = ''; ta.getAnimations().forEach(a => a.cancel()); });
+  /* earlier bubbles slide up instead of jumping (FLIP) */
+  before.forEach((top, m) => { if (!m.isConnected) return; const d = top - m.getBoundingClientRect().top; if (d) anim(m, [{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 420, easing: EASE.expo }); });
+  const r = msg.getBoundingClientRect();
+  const dx = src.left - r.left, dy = src.top - r.top;
+  await anim(msg, [
+    { transform: `translate(${dx}px,${dy}px) scale(.98) rotate(3deg)`, opacity: 0 },
+    { opacity: 1, offset: .18 },
+    { transform: 'none', opacity: 1 }], { duration: 420, easing: EASE.expo }).finished;
+}
+async function playMic() {
+  const stage = $('#mic-stage'), mic = $('#mic-btn'), wave = $('.wave', stage), spin = $('.spin', stage), ta = $('.ta', stage);
+  resetChat(stage); await wait(400);
+  /* press */
+  mic.classList.add('rec');
+  if (fancy()) anim(mic, [{ transform: 'scale(1)', easing: EASE.out }, { transform: 'scale(.92)', offset: .22, easing: EASE.pop }, { transform: 'scale(1.06)', offset: .55, easing: EASE.out }, { transform: 'scale(1)' }], { duration: 380 });
+  buildWave(wave); ta.style.visibility = 'hidden'; wave.classList.add('on');
+  await wait(1200);
+  /* release */
+  mic.classList.remove('rec');
+  if (fancy()) {
+    const wr = wave.getBoundingClientRect(), cx = wr.left + wr.width / 2;
+    await Promise.all($$('.bo', wave).map(bo => { const b = bo.getBoundingClientRect(); return anim(bo, [{ transform: 'none' }, { transform: `translateX(${cx - (b.left + b.width / 2)}px) scaleY(.12)` }], { duration: 200, easing: EASE.in, fill: 'forwards' }).finished; }));
+    wave.classList.remove('on');
+    spin.classList.add('on');
+    anim(spin, [{ transform: 'scale(.43)', backgroundColor: 'var(--muted)', borderWidth: '7px' }, { transform: 'scale(1)', backgroundColor: 'transparent', borderWidth: '2px' }], { duration: 180, easing: EASE.expo });
+  } else { wave.classList.remove('on'); spin.classList.add('on'); }
+  await wait(500);
+  spin.classList.remove('on'); ta.style.visibility = '';
+  await typeText(ta, 'Run the iOS build and tell me if anything fails.');
+  await wait(350);
+  await sendMessage(stage, { confetti: true });
+  await wait(1100);
+}
+async function playSend() {
+  const stage = $('#send-stage');
+  resetChat(stage, 'Ship it once CI is green.'); await wait(500);
+  await sendMessage(stage); await wait(800);
+}
+$('#mic-btn').addEventListener('click', () => play('mic'));
+$('#send-btn').addEventListener('click', () => { const s = $('#send-stage'); if (!$('.ta', s).textContent.trim()) $('.ta', s).textContent = 'Ship it once CI is green.'; sendMessage(s); });
+
+/* ============================================================ 5. micro */
+function selectRow(i) {
+  const rows = $$('#u-rows .mrow'); rows.forEach((r, j) => r.classList.toggle('sel', j === i));
+  $('#u-rows .selbar').style.setProperty('--y', rows[i].offsetTop + 'px');
+}
+$$('#u-rows .mrow').forEach((r, i) => r.addEventListener('click', () => selectRow(i)));
+function toggleSwitch() {
+  const sw = $('#u-sw'); sw.setAttribute('aria-checked', sw.getAttribute('aria-checked') !== 'true');
+  if (fancy()) restart($('.kn', sw), 'stretch');
+}
+$('#u-sw').addEventListener('click', toggleSwitch);
+let toastBusy = false;
+async function showToast() {
+  if (toastBusy) return; toastBusy = true;
+  const t = el('div', 'toast', `<svg class="i"><use href="#i-check"/></svg>Attachment added<span class="pl"></span>`);
+  $('#micro').closest('.stage').appendChild(t);
+  if (fancy()) anim(t, [{ transform: 'translateY(130%)', opacity: 0 }, { opacity: 1, offset: .3 }, { transform: 'none', opacity: 1 }], { duration: 380, easing: EASE.pop });
+  else anim(t, [{ opacity: 0 }, { opacity: 1 }], { duration: 140 });
+  await wait(3000);
+  await anim(t, fancy() ? [{ transform: 'none', opacity: 1 }, { transform: 'translateY(8px)', opacity: 0 }] : [{ opacity: 1 }, { opacity: 0 }], { duration: fancy() ? 160 : 140, easing: EASE.in, fill: 'forwards' }).finished;
+  t.remove(); toastBusy = false;
+}
+$('#u-toast').addEventListener('click', showToast);
+async function playMicro() {
+  const b = $('#u-btn');
+  b.classList.add('is-hover'); await wait(600);
+  b.classList.add('is-active'); await wait(140); b.classList.remove('is-active'); await wait(350);
+  b.classList.remove('is-hover'); b.classList.add('is-focus'); await wait(700); b.classList.remove('is-focus');
+  selectRow(1); await wait(550); selectRow(2); await wait(550); selectRow(0); await wait(450);
+  toggleSwitch(); await wait(550); toggleSwitch(); await wait(400);
+  const toast = showToast(); await wait(700);
+  $('#u-tip').classList.add('is-hover'); await wait(1200); $('#u-tip').classList.remove('is-hover');
+  await toast;
+}
+
+/* ============================================================== 6. web */
+const HEADLINE = 'Your agents, finally on one calm desk.';
+$('#w-h').innerHTML = HEADLINE.split(' ').map((w, i) => `<span class="w"><span style="--i:${i}">${w}</span></span>`).join(' ');
+const cardIO = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); cardIO.unobserve(e.target); } }), { root: $('#web'), threshold: .35 });
+function armCards() { $$('#g-cards .gcard').forEach(c => { c.classList.remove('in'); cardIO.unobserve(c); cardIO.observe(c); }); }
+armCards();
+function heroReveal() { restart($('#w-hero'), 'play'); }
+const heroIO = new IntersectionObserver(es => { if (es[0].isIntersecting) { heroReveal(); heroIO.disconnect(); } }, { threshold: .4 });
+heroIO.observe($('#w-hero'));
+async function playWeb() {
+  const web = $('#web');
+  web.scrollTo({ top: 0 }); armCards(); await wait(100);
+  heroReveal(); await wait(1300);
+  $('#w-sticker').classList.add('is-hover'); await wait(800); $('#w-sticker').classList.remove('is-hover');
+  const cta = $('#w-cta');
+  cta.classList.add('is-hover'); await wait(600); cta.classList.add('is-active'); await wait(130); cta.classList.remove('is-active'); await wait(400); cta.classList.remove('is-hover');
+  web.scrollTo({ top: web.scrollHeight, behavior: isReduced() ? 'auto' : 'smooth' });
+  await sleepReal(900); await wait(900);
+}
+
+/* ======================================================= orchestration */
+const players = { modal: playModal, dnd: playDnd, complete: playComplete, mic: playMic, send: playSend, micro: playMicro, web: playWeb };
+const busy = {};
+async function play(id) {
+  if (busy[id]) return; busy[id] = true;
+  const btn = $(`[data-play="${id}"]`); if (btn) btn.disabled = true;
+  try { await players[id](); } finally { busy[id] = false; if (btn) btn.disabled = false; }
+}
+$$('[data-play]').forEach(b => b.addEventListener('click', () => play(b.dataset.play)));
+async function tour() {
+  const tb = $('#tour-btn'); tb.disabled = true; window.__tourDone = false;
+  for (const id of Object.keys(players)) {
+    $('#sec-' + id).scrollIntoView({ behavior: 'smooth', block: 'start' });
+    await sleepReal(800);
+    await play(id);
+    await sleepReal(1500);
+  }
+  tb.disabled = false; window.__tourDone = true;
+}
+$('#tour-btn').addEventListener('click', tour);
+
+/* toolbar */
+function setMode(v) { root.dataset.mode = v; $$('#mode-seg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); armCards(); }
+$$('#mode-seg button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.v)));
+const rc = $('#reduced-chk');
+rc.checked = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const syncReduced = () => { root.dataset.reduced = rc.checked ? '1' : '0'; };
+rc.addEventListener('change', syncReduced); syncReduced();
+const SPEEDS = [.25, .5, 1];
+function setSpeed(i) { state.speed = SPEEDS[i]; root.style.setProperty('--k', String(1 / state.speed)); $('#speed').value = i; $('#speed-lbl').textContent = state.speed + '×'; }
+$('#speed').addEventListener('input', e => setSpeed(+e.target.value));
+setSpeed(2); selectRow(0);
+resetChat($('#mic-stage')); resetChat($('#send-stage'), 'Ship it once CI is green.');
+const qs = new URLSearchParams(location.search);
+if (qs.get('mode')) setMode(qs.get('mode'));
+if (qs.get('autoplay') === '1') { setSpeed(2); addEventListener('load', () => setTimeout(tour, 700)); }
+</script>
+</body>
+</html>

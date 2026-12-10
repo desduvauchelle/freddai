@@ -171,10 +171,11 @@ Earlier satellite builds lack the updater runtime. On those Macs, use the existi
 
 Source/tag: `b59c201`, `v1.0.2` (tag moved twice during the day while CI fixes landed; the final tag points at b59c201). Package workflow: https://github.com/desduvauchelle/freddai/actions/runs/43637444902 passed on every job (validate, macOS, Linux, Windows validation, draft-release).
 
+- Scout moved to its own app; it is no longer part of Freddai.
 - Dashboard: command center with wake-word voice commands, project and new-thread sheets, "Sending…" thread rows, project thread ordering and companion paging across platforms.
 - Core and desktop: Copilot harness, model levels and agent handoff, auth-expired detection with Reconnect, account picker and reorder, model-level settings.
 - Conversation: shared composer, failed-turn recovery and inline media.
-- Scout app and satellite desktop shell, with shared code extracted into `@freddai/shared`.
+- Scout app (since moved out of Freddai) and satellite desktop shell, with shared code extracted into `@freddai/shared`.
 - Bug walk: macOS screen-recording bug reports with transcript analysis, app-window capture, iOS recorder and companion intake.
 - Reliability: Commander auto-wake throttling, queue delete and voice-call fixes, a nil webview URL panic fix, and a Windows CI fix that extends the login test's sign-in URL polling from 2 s to 10 s (the PowerShell login command was slow to start on the runner).
 - Also added: virtual office version switcher and campus view, mobile and native shell updates, and TestFlight preparation for universal iOS releases.

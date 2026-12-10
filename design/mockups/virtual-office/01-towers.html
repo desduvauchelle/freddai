@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01 · Towers — Freddai Virtual Office Inspiration</title>
+  <style>
+    :root {
+      --bg: #f6f3ec; --ink: #1f232c; --muted: #616775; --border: #d8d0c3; --card: #ffffff;
+      --sky-top: #cfe6fb; --sky-mid: #eaf3fb; --sky-bot: #fdf5e8; --cloud: rgba(255,255,255,0.82); --star-op: 0;
+      --shell-bg: #f6f2ea; --shell-border: #d5cdc0; --roof-bg: #272a36; --roof-ink: #f7f4ee;
+      --floor-idle: #ece7de; --floor-active: #fffaf0; --slab: #c9bfb0; --shaft-bg: rgba(34,42,60,0.08);
+      --plaza: linear-gradient(180deg, #ded7c9 0%, #cec5b4 100%);
+      --desk: #a37b58; --desk-leg: #78593e; --screen: #2b303f;
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    html[data-theme="dark"] {
+      --bg: #0f121b; --ink: #edf0f7; --muted: #98a1b5; --border: #2c334a; --card: #191d2c;
+      --sky-top: #0b1021; --sky-mid: #161d34; --sky-bot: #27253a; --cloud: rgba(148,163,210,0.08); --star-op: 0.8;
+      --shell-bg: #1b1f2e; --shell-border: #303750; --roof-bg: #111420; --roof-ink: #f1f5f9;
+      --floor-idle: #171b28; --floor-active: #27293c; --slab: #353d56; --shaft-bg: rgba(255,255,255,0.05);
+      --plaza: linear-gradient(180deg, #161926 0%, #0f121b 100%);
+      --desk: #8a6443; --desk-leg: #5f452d; --screen: #0e111b;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: var(--font); background: var(--bg); color: var(--ink); min-height: 100vh; display: flex; flex-direction: column; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 12px 20px; border-bottom: 1px solid var(--border); background: var(--card); }
+    .nav { display: flex; align-items: center; gap: 6px; }
+    .nav a, .btn { text-decoration: none; font: 600 12px/1 var(--font); color: var(--ink); padding: 7px 11px; border-radius: 8px; border: 1px solid var(--border); background: transparent; cursor: pointer; }
+    .nav a.active { background: var(--ink); color: var(--card); border-color: var(--ink); }
+    .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .stage { position: relative; flex: 1; min-height: 520px; display: flex; flex-direction: column; justify-content: flex-end; background: linear-gradient(180deg, var(--sky-top) 0%, var(--sky-mid) 54%, var(--sky-bot) 100%); overflow: hidden; }
+    .sky { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+    .cloud { position: absolute; height: 22px; border-radius: 999px; background: var(--cloud); animation: drift 42s linear infinite; }
+    .c1 { top: 36px; left: -140px; width: 118px; }
+    .c2 { top: 72px; left: -180px; width: 152px; animation-duration: 58s; animation-delay: -20s; }
+    .c3 { top: 24px; left: -100px; width: 84px; animation-duration: 48s; animation-delay: -31s; }
+    .star { position: absolute; width: 3px; height: 3px; border-radius: 50%; background: #e2e8f0; opacity: var(--star-op); animation: twinkle 3.6s ease-in-out infinite; }
+    .hud { position: absolute; top: 16px; left: 20px; z-index: 4; display: flex; gap: 8px; align-items: center; }
+    .pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; background: color-mix(in srgb, var(--card) 82%, transparent); border: 1px solid var(--border); backdrop-filter: blur(8px); font-size: 12px; font-weight: 600; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 3px rgba(34,197,94,0.25); animation: pulse 1.8s ease-in-out infinite; }
+    .skyline { position: relative; z-index: 2; display: flex; align-items: flex-end; justify-content: center; gap: 22px; padding: 72px 28px 0; overflow-x: auto; }
+    .tower { flex: 0 0 236px; display: flex; flex-direction: column; filter: drop-shadow(0 10px 22px rgba(15,23,42,0.16)); }
+    .roof { display: flex; flex-direction: column; align-items: center; }
+    .ant { position: relative; width: 2px; height: 14px; background: var(--roof-bg); }
+    .beacon { position: absolute; top: -4px; left: 50%; transform: translateX(-50%); width: 8px; height: 8px; border-radius: 50%; background: #64748b; }
+    .beacon[data-s="working"] { background: #22c55e; box-shadow: 0 0 12px #22c55e; animation: pulse 1.6s ease-in-out infinite; }
+    .beacon[data-s="needs"] { background: #f59e0b; box-shadow: 0 0 12px #f59e0b; animation: pulse 1.1s ease-in-out infinite; }
+    .beacon[data-s="failed"] { background: #ef4444; box-shadow: 0 0 12px #ef4444; animation: pulse 0.9s ease-in-out infinite; }
+    .roof-sign { width: 100%; display: flex; align-items: center; gap: 7px; padding: 7px 11px; border-radius: 8px 8px 0 0; background: var(--roof-bg); color: var(--roof-ink); border-top: 3.5px solid var(--ws); font: 700 11px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; }
+    .ws-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ws); }
+    .building { display: flex; background: var(--shell-bg); border-left: 2px solid var(--shell-border); border-right: 2px solid var(--shell-border); }
+    .floors { flex: 1; display: flex; flex-direction: column; }
+    .floor { position: relative; padding: 7px 10px 8px; background: var(--floor-idle); border-bottom: 2px solid var(--slab); cursor: pointer; transition: background 180ms ease; }
+    .floor[data-active="true"] { background: var(--floor-active); }
+    .floor[data-s="needs"] { box-shadow: inset 3.5px 0 0 #f59e0b; }
+    .floor[data-s="failed"] { box-shadow: inset 3.5px 0 0 #ef4444; }
+    .floor:hover { filter: brightness(1.03); }
+    .fl-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+    .fl-stripe { width: 8px; height: 8px; border-radius: 2px; background: var(--p); flex: none; }
+    .fl-name { font-size: 11.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .workers { display: flex; align-items: flex-end; gap: 5px; min-height: 30px; flex-wrap: wrap; }
+    .w-btn { position: relative; border: 0; background: transparent; padding: 0; cursor: pointer; transition: transform 140ms ease; }
+    .w-btn:hover { transform: translateY(-2px); }
+    .w-svg { width: 32px; height: 30px; overflow: visible; }
+    .w-btn[data-s="working"] .w-body { transform-origin: 11.5px 20px; animation: bob 1.1s ease-in-out infinite var(--d, 0s); }
+    .w-btn[data-s="working"] .sparks { animation: spark 0.9s ease-in-out infinite var(--d, 0s); }
+    .w-btn[data-s="needs"] .wave { transform-origin: 15px 15px; animation: wave 0.9s ease-in-out infinite; }
+    .badge { position: absolute; top: -5px; right: -3px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 999px; font: 800 9px/15px var(--mono); text-align: center; color: #111827; }
+    .badge.needs { background: #fbbf24; animation: bounce 1.3s ease-in-out infinite; }
+    .badge.failed { background: #ef4444; color: #fff; animation: bounce 1s ease-in-out infinite; }
+    .badge.done { background: #34d399; }
+    .quiet { display: flex; align-items: flex-end; gap: 8px; height: 18px; opacity: 0.35; }
+    .q-desk { width: 28px; height: 6px; border-radius: 2px; background: var(--desk); }
+    .q-plant { width: 8px; height: 12px; border-radius: 50% 50% 2px 2px; background: #5c8a69; }
+    .shaft { position: relative; width: 16px; background: var(--shaft-bg); border-left: 1px solid var(--border); overflow: hidden; }
+    .rail { position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: var(--border); }
+    .track { position: absolute; inset: 4px 2px 24px 2px; }
+    .shaft[data-moving="true"] .track { animation: elev 5.8s ease-in-out infinite alternate; }
+    .car { position: absolute; left: 0; right: 0; top: 0; height: 20px; border-radius: 3px; background: color-mix(in srgb, var(--ws) 76%, #fff 24%); border: 1px solid rgba(255,255,255,0.5); box-shadow: 0 0 8px color-mix(in srgb, var(--ws) 50%, transparent); }
+    .car::after { content: ""; display: block; margin: 3px 2px; height: 6px; border-radius: 1px; background: rgba(255,250,220,0.85); }
+    .plinth { height: 12px; background: var(--roof-bg); display: flex; justify-content: center; align-items: flex-end; }
+    .door { width: 20px; height: 8px; border-radius: 2px 2px 0 0; background: color-mix(in srgb, var(--ws) 65%, #fff5d6 35%); }
+    .plaza { position: relative; z-index: 3; height: 18px; background: var(--plaza); border-top: 2px solid var(--slab); overflow: hidden; }
+    .courier { position: absolute; top: 6px; left: -40px; width: 28px; height: 4px; border-radius: 999px; background: rgba(255,255,255,0.7); animation: courier 9s linear infinite; }
+    .toast { position: fixed; bottom: 20px; right: 20px; z-index: 20; padding: 10px 14px; border-radius: 10px; background: var(--card); border: 1px solid var(--border); box-shadow: 0 10px 26px rgba(0,0,0,0.2); font-size: 12.5px; opacity: 0; transform: translateY(8px); transition: all 180ms ease; pointer-events: none; }
+    .toast.show { opacity: 1; transform: translateY(0); }
+    @keyframes drift { 0% { transform: translateX(0); } 100% { transform: translateX(calc(100vw + 280px)); } }
+    @keyframes twinkle { 0%,100% { opacity: 0.2; } 50% { opacity: 0.85; } }
+    @keyframes pulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.65; transform: scale(1.16); } }
+    @keyframes bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-1.6px); } }
+    @keyframes spark { 0%,100% { opacity: 0.25; transform: translateY(1px); } 50% { opacity: 1; transform: translateY(-1.5px); } }
+    @keyframes wave { 0%,100% { transform: rotate(0deg); } 50% { transform: rotate(-16deg); } }
+    @keyframes bounce { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+    @keyframes elev { 0% { transform: translateY(0%); } 100% { transform: translateY(100%); } }
+    @keyframes courier { 0% { transform: translateX(0); } 100% { transform: translateX(calc(100vw + 80px)); } }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <nav class="nav">
+      <a href="./index.html">← All 3</a>
+      <a class="active" href="./01-towers.html">01 Towers</a>
+      <a href="./02-transit.html">02 Transit</a>
+      <a href="./03-orbits.html">03 Orbits</a>
+    </nav>
+    <div class="controls">
+      <button class="btn" id="themeBtn">Switch to Dark</button>
+      <button class="btn" id="burstBtn">Burst Activity</button>
+      <button class="btn" id="calmBtn">Quiet Mode</button>
+    </div>
+  </header>
+  <main class="stage">
+    <div class="sky">
+      <span class="cloud c1"></span><span class="cloud c2"></span><span class="cloud c3"></span>
+      <span class="star" style="top:26px;left:18%"></span><span class="star" style="top:54px;left:42%"></span>
+      <span class="star" style="top:22px;left:67%"></span><span class="star" style="top:64px;left:85%"></span>
+    </div>
+    <div class="hud"><span class="pill"><span class="dot"></span><span id="summary"></span></span></div>
+    <div class="skyline" id="skyline"></div>
+    <div class="plaza"><span class="courier"></span><span class="courier" style="animation-duration:13s;animation-delay:-5s;opacity:0.5"></span></div>
+  </main>
+  <div class="toast" id="toast"></div>
+  <script>
+    const DATA = [
+      { id: "lc", name: "LiveCase", color: "#3b82f6", projects: [
+        { name: "LiveCasePlus-Server", color: "#3b82f6", agents: [
+          { title: "Fix GitHub Actions CI failures", state: "working" },
+          { title: "HeyGen voice avatar sync", state: "needs" }
+        ]},
+        { name: "LC - Agent", color: "#0ea5e9", agents: [{ title: "Daily author discovery run", state: "done" }] },
+        { name: "LiveCase-Skill-Co", color: "#6366f1", agents: [] }
+      ]},
+      { id: "ai", name: "AI Juicing", color: "#8b5cf6", projects: [
+        { name: "Freddai", color: "#8b5cf6", agents: [
+          { title: "Virtual Office creative views", state: "working" },
+          { title: "Dashboard Studio polish", state: "working" },
+          { title: "Voice call endpointer test", state: "done" }
+        ]},
+        { name: "Tally-Studio", color: "#ec4899", agents: [{ title: "iPhone agent composer", state: "working" }] },
+        { name: "AI-Juicing-Skills", color: "#f97316", agents: [] }
+      ]},
+      { id: "lucy", name: "Lucy", color: "#10b981", projects: [
+        { name: "Recursive-Engine", color: "#10b981", agents: [
+          { title: "My Little Paris 404 triage", state: "working" },
+          { title: "Google listing validation", state: "failed" }
+        ]},
+        { name: "Recursive-Sales", color: "#14b8a6", agents: [{ title: "LinkedIn lead pilot", state: "needs" }] }
+      ]},
+      { id: "yt", name: "YouTube", color: "#f43f5e", projects: [
+        { name: "AI Juicing Channel", color: "#f43f5e", agents: [] },
+        { name: "Past Father, Future", color: "#fb7185", agents: [{ title: "Episode outline polish", state: "done" }] }
+      ]}
+    ];
+    let state = structuredClone(DATA);
+    const toast = document.getElementById("toast");
+    let toastTimer;
+    function showToast(msg) { toast.textContent = msg; toast.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove("show"), 2200); }
+    const skins = ["#f3cfa9","#e0ac84","#c68b59","#8d5b3e"];
+    const hairs = ["#2c2536","#5c3d2e","#b57c3a","#1e293b"];
+    function workerSvg(color, s, i) {
+      const tone = s === "working" ? "#22c55e" : s === "needs" ? "#fbbf24" : s === "failed" ? "#f87171" : "#34d399";
+      return `<svg viewBox="0 0 32 30" class="w-svg"><rect x="2" y="21" width="28" height="3" rx="1.2" fill="var(--desk)"/><rect x="5" y="24" width="2.2" height="5" fill="var(--desk-leg)"/><rect x="24.8" y="24" width="2.2" height="5" fill="var(--desk-leg)"/><path d="M18 21 L20.5 14.5 L27 14.5 L25 21 Z" fill="var(--screen)"/><path d="M19.3 20 L21.2 15.5 L25.8 15.5 L24.2 20 Z" fill="${tone}" opacity="0.92"/>${s==="working"?`<g class="sparks"><line x1="21" y1="12.5" x2="22.5" y2="10" stroke="${tone}" stroke-width="1.4" stroke-linecap="round"/><line x1="24.5" y1="12.8" x2="26.5" y2="11" stroke="${tone}" stroke-width="1.2" stroke-linecap="round"/></g>`:""}<g class="w-body"><rect x="7" y="13.5" width="9" height="8" rx="3.5" fill="${color}"/><circle cx="11.5" cy="9.2" r="3.6" fill="${skins[i%4]}"/><path d="M8 8.4 C8.4 5.2 14.6 5.2 15 8.4 C13.5 7.3 9.5 7.3 8 8.4 Z" fill="${hairs[i%4]}"/>${s==="needs"?`<path class="wave" d="M15 15 L18.5 9.5" stroke="${skins[i%4]}" stroke-width="2.1" stroke-linecap="round"/>`:`<path d="M14.5 16.5 L18.5 19" stroke="${skins[i%4]}" stroke-width="2" stroke-linecap="round"/>`}</g></svg>`;
+    }
+    function render() {
+      const root = document.getElementById("skyline");
+      let working = 0, needs = 0, failed = 0;
+      root.innerHTML = state.map(ws => {
+        let wsS = "idle", wsActive = false;
+        const floors = ws.projects.map(p => {
+          let ps = "idle";
+          p.agents.forEach(a => {
+            if (a.state === "working") { working++; wsActive = true; if (ps === "idle" || ps === "done") ps = "working"; }
+            if (a.state === "needs") { needs++; wsActive = true; if (ps !== "failed") ps = "needs"; }
+            if (a.state === "failed") { failed++; wsActive = true; ps = "failed"; }
+            if (a.state === "done" && ps === "idle") ps = "done";
+          });
+          if (ps === "failed") wsS = "failed";
+          else if (ps === "needs" && wsS !== "failed") wsS = "needs";
+          else if (ps === "working" && wsS === "idle") wsS = "working";
+          const workers = p.agents.length ? p.agents.map((a, i) => `
+            <button class="w-btn" data-s="${a.state}" style="--d:${(i*0.25).toFixed(2)}s" title="${p.name} · ${a.title}" onclick="event.stopPropagation(); showToast('${p.name}: ${a.title} (${a.state})')">
+              ${workerSvg(p.color, a.state, i)}
+              ${a.state==="needs"?`<span class="badge needs">?</span>`:a.state==="failed"?`<span class="badge failed">!</span>`:a.state==="done"?`<span class="badge done">✓</span>`:""}
+            </button>`).join("") : `<div class="quiet"><span class="q-desk"></span><span class="q-plant"></span></div>`;
+          return `<div class="floor" data-active="${p.agents.length>0}" data-s="${ps}" style="--p:${p.color}" onclick="showToast('Give order to ${p.name}')"><div class="fl-head"><span class="fl-stripe"></span><span class="fl-name">${p.name}</span></div><div class="workers">${workers}</div></div>`;
+        }).join("");
+        return `<article class="tower" style="--ws:${ws.color}"><header class="roof"><div class="ant"><span class="beacon" data-s="${wsS}"></span></div><div class="roof-sign"><span class="ws-dot"></span><span>${ws.name}</span></div></header><div class="building"><div class="floors">${floors}</div><div class="shaft" data-moving="${wsActive}"><div class="rail"></div><div class="track"><div class="car"></div></div></div></div><div class="plinth"><span class="door"></span></div></article>`;
+      }).join("");
+      document.getElementById("summary").textContent = [working && `${working} working`, needs && `${needs} needs you`, failed && `${failed} failed`].filter(Boolean).join(" · ") || "All quiet";
+    }
+    document.getElementById("themeBtn").onclick = (e) => {
+      const dark = document.documentElement.dataset.theme === "dark";
+      document.documentElement.dataset.theme = dark ? "light" : "dark";
+      e.target.textContent = dark ? "Switch to Dark" : "Switch to Light";
+    };
+    document.getElementById("burstBtn").onclick = () => {
+      state = structuredClone(DATA);
+      state[3].projects[0].agents.push({ title: "Cut video intro", state: "working" });
+      state[0].projects[2].agents.push({ title: "Verify schema rules", state: "working" });
+      render();
+    };
+    document.getElementById("calmBtn").onclick = () => {
+      state = structuredClone(DATA);
+      state.forEach(w => w.projects.forEach(p => p.agents = []));
+      render();
+    };
+    render();
+  </script>
+</body>
+</html>

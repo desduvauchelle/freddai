@@ -1,0 +1,22 @@
+import { chromium, chromePath, open, burst, finish, OUT } from './lib.mjs';
+const b = await chromium.launch({ executablePath: chromePath() });
+const s = await open(b, 'hover', { w: 1920, h: 1000 }); const p = s.page; const bad = [];
+p.on('response', r => { if (r.status() >= 400) bad.push(r.status() + ' ' + r.url()); });
+await p.locator('.task-row').nth(0).click(); await p.getByRole('button', { name: 'Thread actions' }).first().click(); await p.waitForTimeout(250); await p.getByRole('menuitem', { name: /Open as page/i }).click(); await p.waitForTimeout(700); const ta = p.locator('textarea').last(); await ta.click(); await ta.pressSequentially('hello', { delay: 20 });
+const btns = p.locator('.chat-send:visible');
+console.log('default buttons', await btns.count(), await btns.allInnerTexts());
+const btn = btns.last();
+const before = await btn.evaluate(el => ({ t: getComputedStyle(el).transform, sh: getComputedStyle(el).boxShadow.slice(0, 40) }));
+await p.mouse.move(5, 5);
+await burst(p, 'hover-primary', () => btn.hover());
+await p.waitForTimeout(300);
+const after = await btn.evaluate(el => ({ t: getComputedStyle(el).transform, sh: getComputedStyle(el).boxShadow.slice(0, 40), dur: getComputedStyle(el).transitionDuration }));
+console.log('primary', JSON.stringify(before), '->', JSON.stringify(after));
+await p.waitForTimeout(100);
+const tip = p.getByRole('button', { name: 'Add project' }).first(); await p.mouse.move(700, 600);
+const t0 = Date.now(); await tip.hover(); let seen = null;
+for (let i = 0; i < 60; i++) { if (await p.locator('[data-slot="tooltip-content"]').count()) { seen = Date.now() - t0; break; } await p.waitForTimeout(20); }
+await p.waitForTimeout(250); await p.screenshot({ path: OUT + 'hover-tooltip.png' });
+console.log('tooltip after', seen, 'ms');
+console.log('errors', await finish(s), bad);
+await b.close();

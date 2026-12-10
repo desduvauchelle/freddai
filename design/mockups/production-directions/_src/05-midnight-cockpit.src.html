@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Freddai · 05 Dark Studio Cockpit</title>
+<style>
+:root{
+  --bg:#0C0E13;
+  --surface:#141720;
+  --card:#191D28;
+  --card-hover:#202534;
+  --ink:#F3F5FA;
+  --muted:#9AA2B5;
+  --soft:#6E768A;
+  --border:rgba(255,255,255,.085);
+  --border-strong:rgba(255,255,255,.16);
+  --gold:#F5A623;
+  --gold-soft:rgba(245,166,35,.14);
+  --green:#32D583;
+  --green-soft:rgba(50,213,131,.14);
+  --blue:#60A5FA;
+  --font-sans:-apple-system,BlinkMacSystemFont,"Inter","SF Pro Display","Segoe UI",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:14.5px/1.5 var(--font-sans);-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+svg{width:16px;height:16px;display:block;flex:none}
+
+/* Subtle ambient radial glow behind Commander */
+.ambient-bg{
+  position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:
+    radial-gradient(640px 320px at 50% -40px, rgba(245,166,35,.13), transparent 70%),
+    radial-gradient(480px 300px at 85% 20%, rgba(96,165,250,.08), transparent 70%);
+}
+
+.topbar{
+  position:sticky;top:0;z-index:20;
+  display:flex;align-items:center;justify-content:space-between;gap:16px;
+  padding:14px 28px;
+  background:rgba(12,14,19,.8);backdrop-filter:blur(16px);
+  border-bottom:1px solid var(--border);
+}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);font-weight:650}
+.brand-mark{width:28px;height:28px;border-radius:9px;background:var(--card);border:1px solid var(--border);display:grid;place-items:center;padding:2px}
+.brand-mark svg{width:22px;height:22px}
+.tag-pill{font-size:12px;color:var(--muted);padding:2px 9px;border-radius:999px;background:var(--surface);border:1px solid var(--border)}
+.top-right{display:flex;align-items:center;gap:8px}
+.dark-btn{
+  display:inline-flex;align-items:center;gap:7px;padding:7px 13px;border-radius:10px;
+  border:1px solid var(--border);background:var(--surface);color:var(--ink);
+  font-size:13px;font-weight:550;text-decoration:none;transition:background .16s, border-color .16s;
+}
+.dark-btn:hover{background:var(--card-hover);border-color:var(--border-strong)}
+.dot-g{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green)}
+
+.shell{position:relative;z-index:1;max-width:1200px;margin:0 auto;padding:30px 28px 60px}
+
+/* PRIMARY: COMMANDER PALETTE HERO */
+.cockpit-hero{
+  max-width:820px;margin:0 auto 30px;
+  background:linear-gradient(180deg, rgba(25,29,40,.92), rgba(20,23,32,.96));
+  border:1px solid var(--border-strong);border-radius:26px;
+  padding:22px 24px 20px;
+  box-shadow:0 24px 60px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.06);
+}
+.hero-top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px}
+.chief-left{display:flex;align-items:center;gap:14px}
+.chief-orb{
+  width:60px;height:60px;border-radius:50%;flex:none;
+  background:radial-gradient(circle at 30% 25%, #FFF7E4, #D8B58A);
+  border:2px solid rgba(245,166,35,.55);
+  box-shadow:0 0 28px rgba(245,166,35,.22);
+  display:grid;place-items:center;padding:5px;transition:box-shadow .2s;
+}
+.chief-orb svg{width:100%;height:100%}
+.chief-orb.listening{box-shadow:0 0 0 6px rgba(245,166,35,.24), 0 0 40px rgba(245,166,35,.45)}
+.chief-title{font-size:18px;font-weight:680;letter-spacing:-.01em}
+.chief-status{font-size:13px;color:var(--muted);margin-top:2px}
+
+.stat-strip{display:flex;align-items:center;gap:8px}
+.stat-chip{
+  padding:6px 12px;border-radius:10px;background:rgba(255,255,255,.04);
+  border:1px solid var(--border);font-size:12.5px;color:var(--muted);
+}
+.stat-chip b{color:var(--ink);margin-right:4px}
+.stat-chip.warn{background:var(--gold-soft);border-color:rgba(245,166,35,.32);color:#FCD38D}
+.stat-chip.warn b{color:#FDE6B8}
+
+.cmd-bar{
+  display:flex;align-items:center;gap:10px;
+  padding:8px 8px 8px 16px;border-radius:16px;
+  background:#0E1118;border:1px solid var(--border-strong);
+  transition:border-color .16s, box-shadow .16s;
+}
+.cmd-bar:focus-within{border-color:var(--gold);box-shadow:0 0 0 3px rgba(245,166,35,.15)}
+.cmd-bar input{flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:15.5px;color:var(--ink)}
+.cmd-bar input::placeholder{color:var(--soft)}
+.kbd-hint{font-size:11.5px;color:var(--soft);padding:3px 7px;border-radius:6px;border:1px solid var(--border);background:var(--surface)}
+.orb-mic-btn{
+  display:inline-flex;align-items:center;gap:8px;padding:10px 18px;border-radius:12px;border:0;
+  background:linear-gradient(135deg,#F6B74E,#E08A1E);color:#14100A;
+  font-size:14px;font-weight:700;box-shadow:0 6px 20px rgba(245,166,35,.25);
+}
+.orb-mic-btn.listening{background:linear-gradient(135deg,#60A5FA,#3B82F6);color:#fff}
+.send-dark{
+  width:40px;height:40px;border-radius:11px;border:1px solid var(--border);background:var(--card);
+  color:var(--ink);display:grid;place-items:center;
+}
+.send-dark:hover{background:#fff;color:#0C0E13}
+
+.trace-bar{
+  margin-top:12px;padding:10px 14px;border-radius:12px;
+  background:rgba(255,255,255,.035);border:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  font-size:13px;color:var(--muted);
+}
+.trace-bar strong{color:var(--ink)}
+
+.sugg-row{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+.sugg-dark{
+  padding:5px 11px;border-radius:999px;border:1px solid var(--border);
+  background:rgba(255,255,255,.03);color:var(--muted);font-size:12.5px;
+}
+.sugg-dark:hover{background:var(--card-hover);color:var(--ink);border-color:var(--border-strong)}
+
+/* BENTO SECONDARY LAYER: LIVING CAMPUS + PROJECTS & DECISIONS */
+.bento{display:grid;grid-template-columns:1.2fr .8fr;gap:18px;align-items:start}
+.bento-card{
+  background:var(--card);border:1px solid var(--border);border-radius:22px;overflow:hidden;
+}
+.bento-head{
+  padding:14px 18px;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+}
+.bento-title{font-size:14px;font-weight:650;display:flex;align-items:center;gap:8px}
+.bento-sub{font-size:12.5px;color:var(--soft)}
+
+/* Framed daylight campus looks like a glowing miniature terrarium inside obsidian glass */
+.campus-shell{padding:12px;background:#11141C}
+.campus-inner{
+  height:390px;width:100%;border-radius:14px;overflow:hidden;position:relative;
+  border:1px solid rgba(255,255,255,.12);background:#cdeef7;
+  box-shadow:inset 0 0 0 1px rgba(0,0,0,.15);
+}
+
+.left-col{display:flex;flex-direction:column;gap:18px}
+.right-col{display:flex;flex-direction:column;gap:18px}
+.brief-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.brief-tile{
+  text-align:left;padding:12px 13px;border-radius:13px;border:1px solid var(--border);
+  background:var(--surface);display:flex;flex-direction:column;gap:4px;
+}
+.brief-tile:hover{background:var(--card-hover);border-color:var(--border-strong)}
+.brief-tile strong{font-size:13.5px;font-weight:620}
+.brief-tile span{font-size:12px;color:var(--muted)}
+.brief-tile small{font-size:11px;color:var(--soft)}
+.card-pad{padding:16px 18px}
+
+.need-list{display:flex;flex-direction:column;gap:9px}
+.need-item{
+  padding:13px 14px;border-radius:14px;background:var(--surface);
+  border:1px solid var(--border);display:flex;flex-direction:column;gap:8px;
+}
+.need-item:hover{border-color:rgba(245,166,35,.35)}
+.need-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.project-pill{
+  display:inline-flex;align-items:center;gap:6px;padding:2px 9px 2px 7px;border-radius:999px;
+  border:1px solid var(--border);background:rgba(255,255,255,.04);font-size:11.5px;font-weight:600;color:var(--ink);
+}
+.pdot{width:7px;height:7px;border-radius:50%;flex:none}
+.need-title{font-size:14px;font-weight:620;margin:0}
+.need-sum{font-size:12.5px;color:var(--muted);margin:0}
+.need-actions{display:flex;gap:7px}
+.btn-ok-dark{
+  display:inline-flex;align-items:center;gap:5px;padding:6px 12px;border-radius:9px;border:0;
+  background:var(--green);color:#062015;font-size:12.5px;font-weight:700;
+}
+.btn-ghost-dark{
+  padding:6px 11px;border-radius:9px;border:1px solid var(--border);background:transparent;
+  color:var(--muted);font-size:12.5px;
+}
+.btn-ghost-dark:hover{color:var(--ink);background:rgba(255,255,255,.05)}
+
+.proj-grid{display:grid;grid-template-columns:1fr;gap:6px}
+.proj-btn{
+  width:100%;text-align:left;padding:10px 12px;border-radius:12px;border:1px solid transparent;
+  background:var(--surface);display:flex;align-items:center;justify-content:space-between;gap:10px;
+}
+.proj-btn:hover{background:var(--card-hover);border-color:var(--border)}
+.proj-btn-main{min-width:0;flex:1}
+.proj-btn-name{font-size:13.5px;font-weight:620;display:flex;align-items:center;gap:8px}
+.proj-btn-sub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.badge-g{font-size:11px;font-weight:650;padding:2px 8px;border-radius:999px;background:var(--green-soft);color:var(--green)}
+.badge-a{font-size:11px;font-weight:650;padding:2px 8px;border-radius:999px;background:var(--gold-soft);color:#FCD38D}
+.badge-m{font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.05);color:var(--soft)}
+
+/* Health Popover */
+.popover-wrap{position:relative}
+.popover{
+  position:absolute;right:0;top:calc(100% + 8px);width:270px;background:var(--card);
+  border:1px solid var(--border-strong);border-radius:16px;padding:14px;
+  box-shadow:0 20px 50px rgba(0,0,0,.5);display:none;z-index:40;
+}
+.popover.open{display:block}
+.q-item{margin-bottom:10px;font-size:12.5px}
+.q-bar{height:5px;border-radius:999px;background:rgba(255,255,255,.08);margin-top:4px;overflow:hidden}
+.q-fill{height:100%;background:var(--green)}
+
+/* Slide-over Drawer (Dark) */
+.drawer-backdrop{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.55);backdrop-filter:blur(4px);opacity:0;pointer-events:none;transition:opacity .2s;display:flex;justify-content:flex-end}
+.drawer-backdrop.open{opacity:1;pointer-events:auto}
+.drawer-sheet{width:min(460px,94vw);height:100%;background:var(--card);border-left:1px solid var(--border-strong);padding:22px;overflow-y:auto;transform:translateX(24px);transition:transform .2s;display:flex;flex-direction:column}
+.drawer-backdrop.open .drawer-sheet{transform:translateX(0)}
+.drawer-content{display:flex;flex-direction:column;min-height:100%}
+.drawer-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.drawer-kicker{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--muted)}
+.icon-btn{width:34px;height:34px;border-radius:9px;border:1px solid var(--border);background:var(--surface);display:grid;place-items:center}
+.drawer-title{font-size:20px;font-weight:680;margin:0 0 6px}
+.drawer-sub{font-size:13.5px;color:var(--muted);margin:0 0 16px}
+.drawer-action-bar{display:flex;gap:8px;margin-bottom:16px}
+.btn-approve{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:9px;border:0;background:var(--green);color:#062015;font-size:13px;font-weight:700}
+.btn-ghost{padding:8px 12px;border-radius:9px;border:1px solid var(--border);background:transparent;color:var(--muted);font-size:13px}
+.drawer-msgs{display:flex;flex-direction:column;gap:8px;flex:1;margin-bottom:14px}
+.dmsg{padding:11px 13px;border-radius:12px;font-size:13.5px}
+.dmsg-agent{background:var(--surface);border:1px solid var(--border)}
+.dmsg-user{background:var(--gold);color:#14100A;font-weight:550;align-self:flex-end;max-width:85%}
+.dmsg-who{font-size:11px;font-weight:700;opacity:.65;margin-bottom:3px;text-transform:uppercase}
+.drawer-form{display:flex;gap:8px;padding:6px 6px 6px 12px;border-radius:12px;border:1px solid var(--border-strong);background:var(--surface)}
+.drawer-form input{flex:1;border:0;outline:0;background:transparent;color:var(--ink)}
+.drawer-form button{width:34px;height:34px;border-radius:9px;border:0;background:var(--gold);color:#14100A;display:grid;place-items:center}
+.drawer-section-label{font-size:11.5px;font-weight:650;text-transform:uppercase;color:var(--soft);margin:8px 0}
+.drawer-list{display:flex;flex-direction:column;gap:7px}
+.drawer-row{width:100%;text-align:left;display:flex;gap:10px;padding:10px 12px;border-radius:11px;border:1px solid var(--border);background:var(--surface)}
+.drawer-row-main{flex:1;min-width:0}
+.drawer-row-main strong{display:block;font-size:13.5px}
+.drawer-row-main small{display:block;font-size:12px;color:var(--muted)}
+.drawer-row-time{font-size:11.5px;color:var(--soft)}
+.st-dot{width:8px;height:8px;border-radius:50%;margin-top:5px;flex:none}
+.st-working,.st-starting{background:var(--green)}
+.st-needs-you{background:var(--gold)}
+.st-done,.st-idle{background:var(--soft)}
+.drawer-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}
+.dstat{padding:12px;border-radius:11px;background:var(--surface);border:1px solid var(--border)}
+.dstat b{display:block;font-size:20px}
+.dstat span{font-size:11.5px;color:var(--muted)}
+.drawer-bullets{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:8px;font-size:13.5px}
+
+@media (max-width:960px){
+  .bento,.brief-row{grid-template-columns:minmax(0,1fr)}
+  .bento > *,.brief-row > *{min-width:0}
+  .hero-top{flex-direction:column;align-items:flex-start}
+  .kbd-hint,.tag-pill,#quotaBtn{display:none}
+  .topbar{padding:10px 14px}
+  .shell{padding:18px 14px 48px}
+  .cockpit-hero{padding:16px}
+  .orb-mic-btn{padding:9px 13px}
+}
+</style>
+</head>
+<body>
+<div class="ambient-bg"></div>
+
+<header class="topbar">
+  <a class="brand" href="index.html">
+    <span class="brand-mark" id="brandLogo"></span>
+    <span>freddai</span>
+    <span class="tag-pill">05 · Dark Cockpit</span>
+  </a>
+  <div class="top-right">
+    <button class="dark-btn" id="snapBtn" type="button"><span id="fileIcon"></span> Snapshot</button>
+    <div class="popover-wrap">
+      <button class="dark-btn" id="quotaBtn" type="button"><span class="dot-g"></span> Models</button>
+      <div class="popover" id="quotaPop">
+        <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--soft);margin-bottom:10px">Routing &amp; Capacity</div>
+        <div id="quotaList"></div>
+      </div>
+    </div>
+    <a class="dark-btn" href="index.html">All 5</a>
+  </div>
+</header>
+
+<main class="shell">
+  <!-- PRIMARY: COMMANDER PALETTE -->
+  <section class="cockpit-hero" aria-label="Talk to Master Chief">
+    <div class="hero-top">
+      <div class="chief-left">
+        <div class="chief-orb" id="chiefOrb"></div>
+        <div>
+          <div class="chief-title">Master Chief</div>
+          <div class="chief-status">Voice &amp; command router · Ready across 5 projects</div>
+        </div>
+      </div>
+      <div class="stat-strip">
+        <span class="stat-chip warn"><b id="sNeeds">3</b> waiting</span>
+        <span class="stat-chip"><b id="sActive">3</b> active</span>
+        <span class="stat-chip"><b id="sDone">4</b> done</span>
+      </div>
+    </div>
+
+    <form class="cmd-bar" id="commandForm">
+      <input id="commandInput" type="text" placeholder="Give Master Chief an order or ask what's moving…" autocomplete="off" />
+      <span class="kbd-hint">⌘K</span>
+      <button class="orb-mic-btn" id="voiceBtn" type="button"><span id="micIcon"></span><span id="voiceLabel">Talk</span></button>
+      <button class="send-dark" id="sendBtn" type="submit" aria-label="Send"></button>
+    </form>
+
+    <div class="trace-bar" id="traceBar"></div>
+    <div class="sugg-row" id="suggRow"></div>
+  </section>
+
+  <!-- SECONDARY: BENTO STUDIO FLOOR + PROJECT PULSE -->
+  <section class="bento" aria-label="Live studio and project activity">
+    <div class="left-col">
+      <div class="bento-card">
+        <div class="bento-head">
+          <div class="bento-title"><span class="dot-g"></span> Living Studio</div>
+          <span class="bento-sub">Click any building or agent</span>
+        </div>
+        <div class="campus-shell">
+          <div class="campus-inner" id="campusBox"></div>
+        </div>
+      </div>
+
+      <div class="bento-card">
+        <div class="bento-head">
+          <div class="bento-title">Briefs &amp; Active Momentum</div>
+          <span class="bento-sub">Updated automatically</span>
+        </div>
+        <div class="card-pad">
+          <div class="brief-row" id="briefRow"></div>
+          <div style="height:12px"></div>
+          <div class="proj-grid" id="activeFeed"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="right-col">
+      <div class="bento-card">
+        <div class="bento-head">
+          <div class="bento-title">Needs your call</div>
+          <span class="bento-sub" id="needSub">3 waiting</span>
+        </div>
+        <div class="card-pad">
+          <div class="need-list" id="needList"></div>
+        </div>
+      </div>
+
+      <div class="bento-card">
+        <div class="bento-head">
+          <div class="bento-title">Projects</div>
+          <span class="bento-sub">5 workspaces</span>
+        </div>
+        <div class="card-pad">
+          <div class="proj-grid" id="projList"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="drawer-backdrop" id="drawer" aria-hidden="true">
+  <aside class="drawer-sheet" role="dialog" aria-modal="true">
+    <div class="drawer-content"></div>
+  </aside>
+</div>
+
+<!--inline:dormouse-->
+<!--inline:campus-->
+<!--inline:shared-->
+<script>
+(function(){
+  const { ICONS, createStore, escapeHtml, mountCampusSync, renderSlideOver } = window.FREDDAI_DEMO;
+  const store = createStore();
+
+  document.getElementById("brandLogo").innerHTML = window.FREDDAI_DORMOUSE_SVG;
+  document.getElementById("chiefOrb").innerHTML = window.FREDDAI_DORMOUSE_SVG;
+  document.getElementById("fileIcon").innerHTML = ICONS.file;
+  document.getElementById("micIcon").innerHTML = ICONS.mic;
+  document.getElementById("sendBtn").innerHTML = ICONS.send;
+
+  mountCampusSync(document.getElementById("campusBox"), store);
+
+  const drawer = document.getElementById("drawer");
+  drawer.addEventListener("click", (e) => { if (e.target === drawer) store.closePanel(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") store.closePanel();
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      document.getElementById("commandInput").focus();
+    }
+  });
+
+  document.getElementById("snapBtn").addEventListener("click", () => store.openPanel("page", "pg1"));
+  const qBtn = document.getElementById("quotaBtn"), qPop = document.getElementById("quotaPop");
+  qBtn.addEventListener("click", (e) => { e.stopPropagation(); qPop.classList.toggle("open"); });
+  document.addEventListener("click", () => qPop.classList.remove("open"));
+  qPop.addEventListener("click", (e) => e.stopPropagation());
+  document.getElementById("quotaList").innerHTML = store.state.quotas.map((q) => `
+    <div class="q-item">
+      <div style="display:flex;justify-content:space-between"><strong>${escapeHtml(q.name)}</strong><span style="color:var(--muted)">${escapeHtml(q.detail)}</span></div>
+      <div class="q-bar"><div class="q-fill" style="width:${q.pct}%"></div></div>
+    </div>
+  `).join("");
+
+  document.getElementById("voiceBtn").addEventListener("click", () => store.toggleVoice());
+  document.getElementById("commandForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const inp = document.getElementById("commandInput");
+    if (inp.value.trim()) { store.dispatchCommand(inp.value); inp.value = ""; }
+  });
+
+  document.getElementById("suggRow").innerHTML = store.state.suggestions.map((s, i) => `
+    <button class="sugg-dark" type="button" data-sugg="${i}">${escapeHtml(s.label)}</button>
+  `).join("");
+  document.querySelectorAll("[data-sugg]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const s = store.state.suggestions[Number(b.dataset.sugg)];
+      store.dispatchCommand(s.text, s.projectId);
+    });
+  });
+
+  function render() {
+    const c = store.getCounts();
+    document.getElementById("sNeeds").textContent = c.needs;
+    document.getElementById("sActive").textContent = c.working;
+    document.getElementById("sDone").textContent = c.done;
+    document.getElementById("needSub").textContent = c.needs ? `${c.needs} waiting` : "All clear";
+
+    document.getElementById("chiefOrb").classList.toggle("listening", store.state.listening);
+    document.getElementById("voiceBtn").classList.toggle("listening", store.state.listening);
+    document.getElementById("voiceLabel").textContent = store.state.listening ? "Listening…" : "Talk";
+
+    const latestChief = [...store.state.conversations].reverse().find((m) => m.role === "chief");
+    const tb = document.getElementById("traceBar");
+    tb.innerHTML = `
+      <div><strong>Master Chief:</strong> ${escapeHtml(latestChief.text)}</div>
+      ${store.state.lastDispatchedId ? `<button class="btn-ghost-dark" type="button" data-open="${store.state.lastDispatchedId}">Inspect</button>` : ""}
+    `;
+    tb.querySelector("[data-open]")?.addEventListener("click", (e) => store.openPanel("thread", e.currentTarget.dataset.open));
+
+    const needs = store.state.threads.filter((t) => t.state === "needs-you");
+    const nl = document.getElementById("needList");
+    nl.innerHTML = needs.length ? needs.slice(0, 3).map((t) => {
+      const p = store.getProject(t.projectId);
+      return `
+        <div class="need-item">
+          <div class="need-top">
+            <span class="project-pill"><span class="pdot" style="background:${p.color}"></span>${escapeHtml(p.name)}</span>
+            <span style="font-size:11.5px;color:var(--soft)">${escapeHtml(t.updated)}</span>
+          </div>
+          <h4 class="need-title">${escapeHtml(t.title)}</h4>
+          <p class="need-sum">${escapeHtml(t.summary)}</p>
+          <div class="need-actions">
+            <button class="btn-ok-dark" type="button" data-approve="${t.id}">${ICONS.check} Approve</button>
+            <button class="btn-ghost-dark" type="button" data-open="${t.id}">Inspect</button>
+          </div>
+        </div>
+      `;
+    }).join("") : `<div style="padding:14px;text-align:center;color:var(--soft);font-size:13px">All clear — nothing waiting on you.</div>`;
+    nl.querySelectorAll("[data-approve]").forEach((b) => b.addEventListener("click", () => store.resolveThread(b.dataset.approve, "done")));
+    nl.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => store.openPanel("thread", b.dataset.open)));
+
+    const pl = document.getElementById("projList");
+    pl.innerHTML = store.state.projects.map((p) => {
+      const pts = store.state.threads.filter((t) => t.projectId === p.id);
+      const active = pts.filter((t) => t.state === "working" || t.state === "starting").length;
+      const wait = pts.filter((t) => t.state === "needs-you").length;
+      return `
+        <button class="proj-btn" type="button" data-proj="${p.id}">
+          <span class="proj-btn-main">
+            <span class="proj-btn-name"><span class="pdot" style="background:${p.color}"></span>${escapeHtml(p.name)}</span>
+            <span class="proj-btn-sub">${escapeHtml(pts[0] ? pts[0].title : p.desc)}</span>
+          </span>
+          ${wait ? `<span class="badge-a">${wait} waiting</span>` : active ? `<span class="badge-g">${active} active</span>` : `<span class="badge-m">Quiet</span>`}
+        </button>
+      `;
+    }).join("");
+    pl.querySelectorAll("[data-proj]").forEach((b) => b.addEventListener("click", () => store.openPanel("project", b.dataset.proj)));
+
+    const br = document.getElementById("briefRow");
+    br.innerHTML = store.state.pages.map((pg) => `
+      <button class="brief-tile" type="button" data-page="${pg.id}">
+        <small>${escapeHtml(pg.scope)} · ${escapeHtml(pg.updated)}</small>
+        <strong>${escapeHtml(pg.title)}</strong>
+        <span>${escapeHtml(pg.stats[0].value)} ${escapeHtml(pg.stats[0].label.toLowerCase())}</span>
+      </button>
+    `).join("");
+    br.querySelectorAll("[data-page]").forEach((b) => b.addEventListener("click", () => store.openPanel("page", b.dataset.page)));
+
+    const af = document.getElementById("activeFeed");
+    const moving = store.state.threads.filter((t) => t.state === "working" || t.state === "starting" || t.state === "done").slice(0, 4);
+    af.innerHTML = moving.map((t) => {
+      const p = store.getProject(t.projectId);
+      return `
+        <button class="proj-btn" type="button" data-open="${t.id}">
+          <span class="proj-btn-main">
+            <span class="proj-btn-name"><span class="pdot" style="background:${p.color}"></span>${escapeHtml(t.title)}</span>
+            <span class="proj-btn-sub">${escapeHtml(p.name)} · ${escapeHtml(t.summary)}</span>
+          </span>
+          <span class="${t.state === "done" ? "badge-m" : "badge-g"}">${escapeHtml(t.badge)}</span>
+        </button>
+      `;
+    }).join("");
+    af.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => store.openPanel("thread", b.dataset.open)));
+
+    renderSlideOver(drawer, store);
+  }
+
+  store.subscribe(render);
+  render();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,617 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Freddai · 01 Warm Editorial Concierge</title>
+<style>
+:root{
+  --bg:#FBF9F5;
+  --surface:#F4EFE6;
+  --card:#FFFFFF;
+  --ink:#1C1917;
+  --muted:#6B635B;
+  --soft:#9C938A;
+  --border:#E7DFD3;
+  --border-strong:#D6CBB9;
+  --accent:#C85A32;
+  --accent-soft:#FDF1EC;
+  --sage:#28836B;
+  --sage-soft:#EAF6F2;
+  --amber:#C77D1A;
+  --amber-soft:#FEF6E7;
+  --shadow-sm:0 1px 2px rgba(28,25,23,.04), 0 4px 12px rgba(28,25,23,.03);
+  --shadow-md:0 8px 30px rgba(28,25,23,.07), 0 2px 6px rgba(28,25,23,.04);
+  --shadow-lg:0 20px 50px rgba(28,25,23,.14);
+  --font-serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  --font-sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Segoe UI",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--font-sans);-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+svg{width:16px;height:16px;display:block;flex:none}
+
+/* Topbar */
+.topbar{
+  position:sticky;top:0;z-index:20;
+  display:flex;align-items:center;justify-content:space-between;gap:16px;
+  padding:14px 28px;
+  background:rgba(251,249,245,.86);
+  backdrop-filter:blur(14px);
+  border-bottom:1px solid rgba(231,223,211,.75);
+}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink)}
+.brand-mark{width:30px;height:30px;border-radius:10px;background:var(--surface);border:1px solid var(--border);display:grid;place-items:center;padding:3px}
+.brand-mark svg{width:24px;height:24px}
+.brand-name{font-weight:650;letter-spacing:-.02em;font-size:16px}
+.brand-tag{font-size:12px;color:var(--muted);padding:2px 9px;border-radius:999px;background:var(--surface);border:1px solid var(--border)}
+.top-actions{display:flex;align-items:center;gap:8px}
+.pill-btn{
+  display:inline-flex;align-items:center;gap:7px;
+  padding:7px 13px;border-radius:999px;border:1px solid var(--border);
+  background:var(--card);color:var(--ink);font-size:13px;font-weight:500;
+  transition:border-color .18s,background .18s;
+  text-decoration:none;
+}
+.pill-btn:hover{border-color:var(--border-strong);background:var(--surface)}
+.live-dot{width:7px;height:7px;border-radius:50%;background:var(--sage);box-shadow:0 0 0 3px rgba(40,131,107,.16)}
+.needs-pill{background:var(--amber-soft);border-color:#F3D9A8;color:#8F570C}
+
+/* Main container */
+.shell{max-width:1160px;margin:0 auto;padding:36px 28px 64px}
+
+/* Hero Commander */
+.commander-hero{
+  max-width:780px;margin:0 auto 40px;text-align:center;
+}
+.chief-stage{
+  display:inline-flex;align-items:center;gap:16px;margin-bottom:18px;
+}
+.chief-avatar-wrap{
+  position:relative;width:84px;height:84px;border-radius:50%;
+  background:radial-gradient(circle at 30% 25%, #FFFDF9, #EFE6D8);
+  border:2px solid #FFFFFF;
+  box-shadow:0 8px 24px rgba(132,80,57,.16), 0 0 0 1px var(--border);
+  display:grid;place-items:center;padding:8px;
+  transition:transform .25s ease, box-shadow .25s ease;
+}
+.chief-avatar-wrap svg{width:100%;height:100%}
+.chief-avatar-wrap.listening{
+  box-shadow:0 0 0 6px rgba(200,90,50,.18), 0 0 0 14px rgba(200,90,50,.08);
+}
+.chief-status-dot{
+  position:absolute;right:4px;bottom:4px;width:16px;height:16px;border-radius:50%;
+  background:var(--sage);border:3px solid var(--bg);
+}
+.hero-greeting{
+  font-family:var(--font-serif);font-size:36px;line-height:1.15;font-weight:400;
+  letter-spacing:-.02em;margin:0 0 8px;color:var(--ink);
+}
+.hero-sub{
+  margin:0 auto 24px;max-width:540px;font-size:15.5px;color:var(--muted);
+}
+
+/* Command Composer */
+.composer-card{
+  background:var(--card);border:1px solid var(--border);border-radius:24px;
+  padding:10px 10px 10px 18px;
+  box-shadow:var(--shadow-md);
+  display:flex;align-items:center;gap:10px;
+  transition:border-color .2s, box-shadow .2s;
+}
+.composer-card:focus-within{
+  border-color:var(--accent);
+  box-shadow:0 12px 36px rgba(200,90,50,.11), 0 0 0 3px rgba(200,90,50,.1);
+}
+.composer-input{
+  flex:1;min-width:0;border:0;outline:0;background:transparent;
+  font-size:16px;padding:10px 4px;color:var(--ink);
+}
+.composer-input::placeholder{color:var(--soft)}
+.voice-cta{
+  display:inline-flex;align-items:center;gap:8px;
+  padding:11px 18px;border-radius:999px;border:0;
+  background:var(--ink);color:#FFFFFF;font-size:14px;font-weight:600;
+  transition:background .18s, transform .15s;
+}
+.voice-cta:hover{background:#332E2A}
+.voice-cta.listening{background:var(--accent);animation:pulseRing 1.4s infinite}
+@keyframes pulseRing{
+  0%{box-shadow:0 0 0 0 rgba(200,90,50,.4)}
+  70%{box-shadow:0 0 0 12px rgba(200,90,50,0)}
+  100%{box-shadow:0 0 0 0 rgba(200,90,50,0)}
+}
+.send-cta{
+  width:42px;height:42px;border-radius:50%;border:1px solid var(--border);
+  background:var(--surface);color:var(--ink);display:grid;place-items:center;
+  transition:background .18s, border-color .18s;
+}
+.send-cta:hover{background:var(--ink);color:#fff;border-color:var(--ink)}
+
+/* Live Chief Reply Banner */
+.chief-banner{
+  margin:14px auto 0;padding:12px 16px;border-radius:16px;
+  background:var(--surface);border:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  text-align:left;font-size:13.5px;color:var(--ink);
+}
+.chief-banner strong{font-weight:600}
+.chief-banner .meta{color:var(--muted);font-size:12.5px}
+
+/* Suggestions */
+.suggestions{
+  display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:16px;
+}
+.sugg-chip{
+  padding:7px 14px;border-radius:999px;border:1px solid var(--border);
+  background:rgba(255,255,255,.75);color:var(--muted);font-size:13px;
+  transition:all .18s;
+}
+.sugg-chip:hover{background:var(--card);color:var(--ink);border-color:var(--border-strong)}
+
+/* Waiting on you strip */
+.section-head{
+  display:flex;align-items:baseline;justify-content:space-between;gap:12px;
+  margin-bottom:14px;
+}
+.section-title{
+  font-size:13px;font-weight:650;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);
+  display:flex;align-items:center;gap:8px;
+}
+.section-count{
+  font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;
+  background:var(--amber-soft);color:#8F570C;letter-spacing:0;text-transform:none;
+}
+
+.decisions-section{margin-bottom:38px}
+.decisions-grid{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;
+}
+.decision-card{
+  background:var(--card);border:1px solid var(--border);border-radius:18px;
+  padding:16px 18px;box-shadow:var(--shadow-sm);
+  display:flex;flex-direction:column;gap:10px;
+  transition:border-color .18s, box-shadow .18s;
+}
+.decision-card:hover{border-color:var(--border-strong);box-shadow:var(--shadow-md)}
+.decision-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.project-pill{
+  display:inline-flex;align-items:center;gap:6px;
+  padding:3px 10px 3px 8px;border-radius:999px;
+  border:1px solid var(--border);background:var(--bg);
+  font-size:12px;font-weight:600;color:var(--ink);
+}
+.pdot{width:8px;height:8px;border-radius:50%;flex:none}
+.time-muted{font-size:12px;color:var(--soft)}
+.decision-title{font-size:15px;font-weight:600;line-height:1.35;margin:0;color:var(--ink)}
+.decision-summary{font-size:13.5px;line-height:1.45;color:var(--muted);margin:0;flex:1}
+.decision-actions{display:flex;align-items:center;gap:8px;padding-top:4px}
+.btn-approve{
+  display:inline-flex;align-items:center;gap:6px;
+  padding:7px 13px;border-radius:10px;border:0;
+  background:var(--sage);color:#fff;font-size:13px;font-weight:600;
+  transition:opacity .15s;
+}
+.btn-approve:hover{opacity:.9}
+.btn-ghost{
+  padding:7px 12px;border-radius:10px;border:1px solid var(--border);
+  background:transparent;color:var(--muted);font-size:13px;font-weight:500;
+}
+.btn-ghost:hover{background:var(--surface);color:var(--ink)}
+
+/* Lower split: Secondary Project Activity */
+.activity-grid{
+  display:grid;grid-template-columns:1.15fr .85fr;gap:22px;align-items:start;
+}
+.campus-card{
+  background:var(--card);border:1px solid var(--border);border-radius:22px;
+  overflow:hidden;box-shadow:var(--shadow-sm);
+}
+.campus-bar{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:14px 18px;border-bottom:1px solid var(--border);
+}
+.campus-bar-title{font-size:14.5px;font-weight:600;display:flex;align-items:center;gap:8px}
+.campus-bar-sub{font-size:12.5px;color:var(--muted)}
+.campus-viewport{width:100%;height:480px;position:relative;background:#cdeef7}
+.campus-foot{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:11px 18px;background:var(--bg);border-top:1px solid var(--border);
+  font-size:12.5px;color:var(--muted);
+}
+.legend{display:flex;align-items:center;gap:14px}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+
+/* Project Pulse List */
+.pulse-stack{display:flex;flex-direction:column;gap:14px}
+.panel-card{
+  background:var(--card);border:1px solid var(--border);border-radius:22px;
+  padding:18px;box-shadow:var(--shadow-sm);
+}
+.proj-list{display:flex;flex-direction:column;gap:4px}
+.proj-row{
+  width:100%;text-align:left;border:1px solid transparent;background:transparent;
+  border-radius:14px;padding:11px 12px;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  transition:background .15s, border-color .15s;
+}
+.proj-row:hover{background:var(--bg);border-color:var(--border)}
+.proj-row-left{min-width:0;flex:1}
+.proj-row-head{display:flex;align-items:center;gap:8px;margin-bottom:2px}
+.proj-row-name{font-weight:600;font-size:14.5px}
+.proj-row-desc{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.proj-badges{display:flex;align-items:center;gap:6px;flex:none}
+.mini-tag{font-size:11.5px;font-weight:600;padding:3px 8px;border-radius:999px}
+.tag-work{background:var(--sage-soft);color:var(--sage)}
+.tag-need{background:var(--amber-soft);color:#9A5D0A}
+.tag-quiet{background:var(--surface);color:var(--muted)}
+
+/* Snapshot / Pages */
+.pages-row{display:flex;flex-direction:column;gap:8px}
+.page-item{
+  width:100%;text-align:left;padding:12px 14px;border-radius:14px;
+  border:1px solid var(--border);background:var(--bg);
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  transition:border-color .15s, background .15s;
+}
+.page-item:hover{background:var(--card);border-color:var(--border-strong)}
+.page-item-left{display:flex;align-items:center;gap:10px;min-width:0}
+.page-icon{width:34px;height:34px;border-radius:10px;background:var(--card);border:1px solid var(--border);display:grid;place-items:center;color:var(--muted)}
+.page-item strong{display:block;font-size:14px;font-weight:600}
+.page-item span{font-size:12px;color:var(--muted)}
+
+/* Health popover */
+.popover-wrap{position:relative}
+.popover{
+  position:absolute;right:0;top:calc(100% + 8px);width:280px;
+  background:var(--card);border:1px solid var(--border);border-radius:16px;
+  padding:14px;box-shadow:var(--shadow-lg);display:none;z-index:40;
+}
+.popover.open{display:block}
+.pop-title{font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin-bottom:10px}
+.quota-row{margin-bottom:10px}
+.quota-row:last-child{margin-bottom:0}
+.quota-head{display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px}
+.quota-bar{height:5px;border-radius:999px;background:var(--surface);overflow:hidden}
+.quota-fill{height:100%;border-radius:999px;background:var(--sage)}
+
+/* Slide-over Drawer */
+.drawer-backdrop{
+  position:fixed;inset:0;z-index:50;background:rgba(28,25,23,.28);
+  backdrop-filter:blur(3px);opacity:0;pointer-events:none;transition:opacity .2s;
+  display:flex;justify-content:flex-end;
+}
+.drawer-backdrop.open{opacity:1;pointer-events:auto}
+.drawer-sheet{
+  width:min(480px,94vw);height:100%;background:var(--card);
+  border-left:1px solid var(--border);box-shadow:var(--shadow-lg);
+  transform:translateX(24px);transition:transform .22s ease;
+  display:flex;flex-direction:column;padding:22px 24px;overflow-y:auto;
+}
+.drawer-backdrop.open .drawer-sheet{transform:translateX(0)}
+.drawer-content{display:flex;flex-direction:column;min-height:100%}
+.drawer-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.drawer-kicker{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;color:var(--muted)}
+.icon-btn{width:34px;height:34px;border-radius:10px;border:1px solid var(--border);background:var(--bg);display:grid;place-items:center}
+.icon-btn:hover{background:var(--surface)}
+.drawer-title{font-family:var(--font-serif);font-size:24px;line-height:1.2;font-weight:400;margin:0 0 8px}
+.drawer-sub{font-size:14px;color:var(--muted);margin:0 0 18px}
+.drawer-action-bar{display:flex;gap:8px;margin-bottom:18px;padding-bottom:16px;border-bottom:1px solid var(--border)}
+.drawer-msgs{display:flex;flex-direction:column;gap:10px;flex:1;margin-bottom:16px}
+.dmsg{padding:12px 14px;border-radius:14px;font-size:14px;line-height:1.45}
+.dmsg-agent{background:var(--bg);border:1px solid var(--border)}
+.dmsg-user{background:var(--ink);color:#fff;align-self:flex-end;max-width:86%}
+.dmsg-who{font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.04em;opacity:.65;margin-bottom:4px}
+.drawer-form{display:flex;gap:8px;padding:6px 6px 6px 14px;border-radius:14px;border:1px solid var(--border);background:var(--bg)}
+.drawer-form input{flex:1;border:0;outline:0;background:transparent;font-size:14px}
+.drawer-form button{width:36px;height:36px;border-radius:10px;border:0;background:var(--ink);color:#fff;display:grid;place-items:center}
+.drawer-section-label{font-size:11.5px;font-weight:650;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:8px 0 10px}
+.drawer-list{display:flex;flex-direction:column;gap:8px}
+.drawer-row{width:100%;text-align:left;display:flex;align-items:flex-start;gap:10px;padding:11px 12px;border-radius:12px;border:1px solid var(--border);background:var(--bg)}
+.drawer-row:hover{background:var(--surface)}
+.drawer-row-main{flex:1;min-width:0}
+.drawer-row-main strong{display:block;font-size:13.5px;font-weight:600}
+.drawer-row-main small{display:block;font-size:12.5px;color:var(--muted);margin-top:2px}
+.drawer-row-time{font-size:11.5px;color:var(--soft);white-space:nowrap}
+.st-dot{width:8px;height:8px;border-radius:50%;margin-top:6px;flex:none}
+.st-working,.st-starting{background:var(--sage)}
+.st-needs-you{background:var(--amber)}
+.st-done,.st-idle{background:var(--soft)}
+.drawer-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:18px}
+.dstat{padding:14px;border-radius:14px;background:var(--bg);border:1px solid var(--border)}
+.dstat b{display:block;font-size:22px;font-weight:650}
+.dstat span{font-size:12px;color:var(--muted)}
+.drawer-bullets{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:10px;color:var(--ink);font-size:14px}
+
+.empty-calm{
+  padding:20px;border-radius:16px;border:1px dashed var(--border-strong);
+  background:rgba(255,255,255,.5);text-align:center;color:var(--muted);font-size:14px;
+}
+
+@media (max-width:960px){
+  .decisions-grid,.activity-grid{grid-template-columns:minmax(0,1fr)}
+  .decisions-grid > *,.activity-grid > *{min-width:0}
+  .hero-greeting{font-size:28px}
+  .shell{padding:24px 14px 48px}
+  .topbar{padding:10px 14px;flex-wrap:wrap}
+  .brand-tag,#healthBtn{display:none}
+  .campus-viewport{height:340px}
+  .composer-card{padding:8px 8px 8px 12px}
+  .voice-cta{padding:9px 13px}
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html" title="Back to all 5 directions">
+    <span class="brand-mark" id="brandLogo"></span>
+    <span class="brand-name">freddai</span>
+    <span class="brand-tag">01 · Warm Concierge</span>
+  </a>
+  <div class="top-actions">
+    <button class="pill-btn needs-pill" id="topNeedsBtn" type="button">
+      <span class="live-dot" style="background:var(--amber);box-shadow:0 0 0 3px rgba(199,125,26,.16)"></span>
+      <span id="topNeedsLabel">3 waiting</span>
+    </button>
+    <div class="popover-wrap">
+      <button class="pill-btn" id="healthBtn" type="button">
+        <span class="live-dot"></span>
+        <span>All systems healthy</span>
+      </button>
+      <div class="popover" id="healthPop">
+        <div class="pop-title">Models &amp; Capacity</div>
+        <div id="quotaList"></div>
+      </div>
+    </div>
+    <a class="pill-btn" href="index.html">All 5</a>
+  </div>
+</header>
+
+<main class="shell">
+  <!-- PRIMARY ACTION: TALK TO THE COMMANDER -->
+  <section class="commander-hero" aria-label="Talk to Master Chief">
+    <div class="chief-stage">
+      <div class="chief-avatar-wrap" id="chiefAvatarWrap">
+        <span id="chiefSvg"></span>
+        <span class="chief-status-dot" title="Master Chief is ready"></span>
+      </div>
+    </div>
+    <h1 class="hero-greeting" id="heroGreeting">What would you like done, Denis?</h1>
+    <p class="hero-sub" id="heroSummary">Talk to Master Chief or type a quick note — he routes the work to the right team and brings back only what needs your call.</p>
+
+    <form class="composer-card" id="commandForm">
+      <input class="composer-input" id="commandInput" type="text" placeholder="Tell Master Chief what to handle…" autocomplete="off" />
+      <button class="voice-cta" id="voiceBtn" type="button">
+        <span id="voiceIcon"></span>
+        <span id="voiceLabel">Talk</span>
+      </button>
+      <button class="send-cta" type="submit" aria-label="Send instruction" id="sendBtn"></button>
+    </form>
+
+    <div class="chief-banner" id="chiefBanner"></div>
+
+    <div class="suggestions" id="suggestionRow"></div>
+  </section>
+
+  <!-- NEEDS YOUR CALL -->
+  <section class="decisions-section" id="decisionsSection">
+    <div class="section-head">
+      <div class="section-title">Waiting on you <span class="section-count" id="needsCountBadge">3</span></div>
+      <span style="font-size:13px;color:var(--muted)">Approve in one click or open to reply</span>
+    </div>
+    <div class="decisions-grid" id="decisionsGrid"></div>
+  </section>
+
+  <!-- SECONDARY LAYER: PROJECT ACTIVITY & LIVING OFFICE -->
+  <section aria-label="Project activity">
+    <div class="section-head">
+      <div class="section-title">Happening across your projects</div>
+      <span style="font-size:13px;color:var(--muted)" id="activitySummary">3 active · 4 finished today</span>
+    </div>
+    <div class="activity-grid">
+      <div class="campus-card">
+        <div class="campus-bar">
+          <div class="campus-bar-title">
+            <span class="live-dot"></span>
+            <span>Virtual Office</span>
+          </div>
+          <span class="campus-bar-sub">Click any building or agent to inspect</span>
+        </div>
+        <div class="campus-viewport" id="campusBox"></div>
+        <div class="campus-foot">
+          <div class="legend">
+            <span><i class="pdot" style="background:var(--sage)"></i> Working</span>
+            <span><i class="pdot" style="background:var(--amber)"></i> Needs you</span>
+            <span><i class="pdot" style="background:var(--soft)"></i> Done</span>
+          </div>
+          <span>Live studio floor</span>
+        </div>
+      </div>
+
+      <div class="pulse-stack">
+        <div class="panel-card">
+          <div class="section-head" style="margin-bottom:10px">
+            <div class="section-title">Projects</div>
+            <span style="font-size:12px;color:var(--soft)">Click to inspect</span>
+          </div>
+          <div class="proj-list" id="projectList"></div>
+        </div>
+
+        <div class="panel-card">
+          <div class="section-head" style="margin-bottom:10px">
+            <div class="section-title">Briefs &amp; Pages</div>
+            <span style="font-size:12px;color:var(--soft)">Generated for you</span>
+          </div>
+          <div class="pages-row" id="pagesList"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="drawer-backdrop" id="drawer" aria-hidden="true">
+  <aside class="drawer-sheet" role="dialog" aria-modal="true">
+    <div class="drawer-content"></div>
+  </aside>
+</div>
+
+<!--inline:dormouse-->
+<!--inline:campus-->
+<!--inline:shared-->
+<script>
+(function(){
+  const { ICONS, createStore, escapeHtml, mountCampusSync, renderSlideOver } = window.FREDDAI_DEMO;
+  const store = createStore();
+
+  document.getElementById("brandLogo").innerHTML = window.FREDDAI_DORMOUSE_SVG;
+  document.getElementById("chiefSvg").innerHTML = window.FREDDAI_DORMOUSE_SVG;
+  document.getElementById("voiceIcon").innerHTML = ICONS.mic;
+  document.getElementById("sendBtn").innerHTML = ICONS.send;
+
+  const campus = mountCampusSync(document.getElementById("campusBox"), store);
+  const drawer = document.getElementById("drawer");
+  drawer.addEventListener("click", (e) => { if (e.target === drawer) store.closePanel(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") store.closePanel(); });
+
+  const healthBtn = document.getElementById("healthBtn");
+  const healthPop = document.getElementById("healthPop");
+  healthBtn.addEventListener("click", (e) => { e.stopPropagation(); healthPop.classList.toggle("open"); });
+  document.addEventListener("click", () => healthPop.classList.remove("open"));
+  healthPop.addEventListener("click", (e) => e.stopPropagation());
+
+  document.getElementById("quotaList").innerHTML = store.state.quotas.map((q) => `
+    <div class="quota-row">
+      <div class="quota-head"><strong>${escapeHtml(q.name)}</strong><span style="color:var(--muted)">${escapeHtml(q.detail)}</span></div>
+      <div class="quota-bar"><div class="quota-fill" style="width:${q.pct}%"></div></div>
+    </div>
+  `).join("");
+
+  document.getElementById("topNeedsBtn").addEventListener("click", () => {
+    document.getElementById("decisionsSection").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+
+  document.getElementById("voiceBtn").addEventListener("click", () => {
+    store.toggleVoice();
+  });
+
+  document.getElementById("commandForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const inp = document.getElementById("commandInput");
+    if (inp.value.trim()) {
+      store.dispatchCommand(inp.value);
+      inp.value = "";
+    }
+  });
+
+  document.getElementById("suggestionRow").innerHTML = store.state.suggestions.map((s, i) => `
+    <button class="sugg-chip" type="button" data-sugg="${i}">${escapeHtml(s.label)}</button>
+  `).join("");
+  document.querySelectorAll("[data-sugg]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const s = store.state.suggestions[Number(btn.dataset.sugg)];
+      store.dispatchCommand(s.text, s.projectId);
+    });
+  });
+
+  function render() {
+    const counts = store.getCounts();
+    document.getElementById("topNeedsLabel").textContent = counts.needs ? `${counts.needs} waiting` : "All clear";
+    document.getElementById("needsCountBadge").textContent = counts.needs;
+    document.getElementById("activitySummary").textContent = `${counts.working} active · ${counts.done} finished today`;
+
+    const wrap = document.getElementById("chiefAvatarWrap");
+    const vBtn = document.getElementById("voiceBtn");
+    const vLab = document.getElementById("voiceLabel");
+    wrap.classList.toggle("listening", store.state.listening);
+    vBtn.classList.toggle("listening", store.state.listening);
+    vLab.textContent = store.state.listening ? "Listening…" : "Talk";
+
+    const latestChief = [...store.state.conversations].reverse().find((c) => c.role === "chief");
+    document.getElementById("chiefBanner").innerHTML = `
+      <div>
+        <strong>Master Chief</strong> <span class="meta">· ${escapeHtml(latestChief.time)}</span>
+        <div style="margin-top:2px;color:var(--muted)">${escapeHtml(latestChief.text)}</div>
+      </div>
+      ${store.state.lastDispatchedId ? `<button class="btn-ghost" type="button" data-open-thread="${store.state.lastDispatchedId}">Inspect</button>` : ""}
+    `;
+    document.getElementById("chiefBanner").querySelector("[data-open-thread]")?.addEventListener("click", (e) => {
+      store.openPanel("thread", e.currentTarget.dataset.openThread);
+    });
+
+    const needs = store.state.threads.filter((t) => t.state === "needs-you");
+    const grid = document.getElementById("decisionsGrid");
+    if (!needs.length) {
+      grid.style.gridTemplateColumns = "1fr";
+      grid.innerHTML = `<div class="empty-calm">Everything is clear. Master Chief will place items here only when a human call is needed.</div>`;
+    } else {
+      grid.style.gridTemplateColumns = "";
+      grid.innerHTML = needs.slice(0, 3).map((t) => {
+        const p = store.getProject(t.projectId);
+        return `
+          <article class="decision-card">
+            <div class="decision-top">
+              <span class="project-pill"><span class="pdot" style="background:${p.color}"></span>${escapeHtml(p.name)}</span>
+              <span class="time-muted">${escapeHtml(t.updated)}</span>
+            </div>
+            <h3 class="decision-title">${escapeHtml(t.title)}</h3>
+            <p class="decision-summary">${escapeHtml(t.summary)}</p>
+            <div class="decision-actions">
+              <button class="btn-approve" type="button" data-approve="${t.id}">${ICONS.check} Approve</button>
+              <button class="btn-ghost" type="button" data-open="${t.id}">Open</button>
+            </div>
+          </article>
+        `;
+      }).join("");
+      grid.querySelectorAll("[data-approve]").forEach((b) => b.addEventListener("click", () => store.resolveThread(b.dataset.approve, "done")));
+      grid.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => store.openPanel("thread", b.dataset.open)));
+    }
+
+    const pList = document.getElementById("projectList");
+    pList.innerHTML = store.state.projects.map((p) => {
+      const pts = store.state.threads.filter((t) => t.projectId === p.id);
+      const active = pts.filter((t) => t.state === "working" || t.state === "starting").length;
+      const wait = pts.filter((t) => t.state === "needs-you").length;
+      const latest = pts[0];
+      return `
+        <button class="proj-row" type="button" data-proj="${p.id}">
+          <div class="proj-row-left">
+            <div class="proj-row-head">
+              <span class="pdot" style="background:${p.color}"></span>
+              <span class="proj-row-name">${escapeHtml(p.name)}</span>
+            </div>
+            <div class="proj-row-desc">${escapeHtml(latest ? latest.title : p.desc)}</div>
+          </div>
+          <div class="proj-badges">
+            ${wait ? `<span class="mini-tag tag-need">${wait} waiting</span>` : ""}
+            ${active ? `<span class="mini-tag tag-work">${active} active</span>` : (!wait ? `<span class="mini-tag tag-quiet">Quiet</span>` : "")}
+          </div>
+        </button>
+      `;
+    }).join("");
+    pList.querySelectorAll("[data-proj]").forEach((b) => b.addEventListener("click", () => store.openPanel("project", b.dataset.proj)));
+
+    const pgList = document.getElementById("pagesList");
+    pgList.innerHTML = store.state.pages.map((pg) => `
+      <button class="page-item" type="button" data-page="${pg.id}">
+        <span class="page-item-left">
+          <span class="page-icon">${ICONS.file}</span>
+          <span>
+            <strong>${escapeHtml(pg.title)}</strong>
+            <span>${escapeHtml(pg.scope)} · Updated ${escapeHtml(pg.updated)}</span>
+          </span>
+        </span>
+        <span style="color:var(--soft)">${ICONS.chevronRight}</span>
+      </button>
+    `).join("");
+    pgList.querySelectorAll("[data-page]").forEach((b) => b.addEventListener("click", () => store.openPanel("page", b.dataset.page)));
+
+    renderSlideOver(drawer, store);
+  }
+
+  store.subscribe(render);
+  render();
+})();
+</script>
+</body>
+</html>
