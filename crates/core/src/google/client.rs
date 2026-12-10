@@ -55,7 +55,10 @@ pub enum Body {
     None,
     Json(Value),
     /// Raw bytes with a caller-chosen `Content-Type` (media uploads, RFC 822 messages, ...).
-    Bytes { content_type: String, data: Vec<u8> },
+    Bytes {
+        content_type: String,
+        data: Vec<u8>,
+    },
 }
 
 /// A status-checked response: lower-cased header names, raw body.
@@ -69,7 +72,10 @@ pub struct Response {
 impl Response {
     /// First header named `name` (case-insensitive).
     pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
     }
 }
 
@@ -92,7 +98,11 @@ impl std::fmt::Display for GoogleError {
 
 impl From<String> for GoogleError {
     fn from(message: String) -> Self {
-        GoogleError { message, status: None, retry_after_secs: None }
+        GoogleError {
+            message,
+            status: None,
+            retry_after_secs: None,
+        }
     }
 }
 
@@ -150,7 +160,11 @@ impl GoogleClient {
         Self::with_context(Context::production(root), email)
     }
     pub fn with_context(ctx: Context, email: &str) -> Self {
-        GoogleClient { ctx, email: email.to_owned(), media: false }
+        GoogleClient {
+            ctx,
+            email: email.to_owned(),
+            media: false,
+        }
     }
     pub fn email(&self) -> &str {
         &self.email
@@ -158,7 +172,10 @@ impl GoogleClient {
     /// The same account with the longer media-transfer timeout, for Drive downloads/uploads and
     /// Gmail attachment/message transfers. Ordinary JSON calls keep the short timeout.
     pub fn media(&self) -> GoogleClient {
-        GoogleClient { media: true, ..self.clone() }
+        GoogleClient {
+            media: true,
+            ..self.clone()
+        }
     }
     /// Endpoints in use (API base URLs for Gmail/Calendar/Drive live here).
     pub fn endpoints(&self) -> &super::Endpoints {
@@ -170,13 +187,28 @@ impl GoogleClient {
     pub fn get_json(&self, url: &str, query: &[(&str, &str)]) -> Result<Value, String> {
         self.json(HttpMethod::Get, url, query, Body::None)
     }
-    pub fn post_json(&self, url: &str, query: &[(&str, &str)], body: Value) -> Result<Value, String> {
+    pub fn post_json(
+        &self,
+        url: &str,
+        query: &[(&str, &str)],
+        body: Value,
+    ) -> Result<Value, String> {
         self.json(HttpMethod::Post, url, query, Body::Json(body))
     }
-    pub fn put_json(&self, url: &str, query: &[(&str, &str)], body: Value) -> Result<Value, String> {
+    pub fn put_json(
+        &self,
+        url: &str,
+        query: &[(&str, &str)],
+        body: Value,
+    ) -> Result<Value, String> {
         self.json(HttpMethod::Put, url, query, Body::Json(body))
     }
-    pub fn patch_json(&self, url: &str, query: &[(&str, &str)], body: Value) -> Result<Value, String> {
+    pub fn patch_json(
+        &self,
+        url: &str,
+        query: &[(&str, &str)],
+        body: Value,
+    ) -> Result<Value, String> {
         self.json(HttpMethod::Patch, url, query, Body::Json(body))
     }
     pub fn delete(&self, url: &str, query: &[(&str, &str)]) -> Result<Value, String> {
@@ -191,7 +223,15 @@ impl GoogleClient {
         content_type: &str,
         data: Vec<u8>,
     ) -> Result<Value, String> {
-        self.json(method, url, query, Body::Bytes { content_type: content_type.into(), data })
+        self.json(
+            method,
+            url,
+            query,
+            Body::Bytes {
+                content_type: content_type.into(),
+                data,
+            },
+        )
     }
     /// GET raw bytes (file downloads, `alt=media`, attachments).
     pub fn get_bytes(&self, url: &str, query: &[(&str, &str)]) -> Result<Vec<u8>, String> {
@@ -200,15 +240,31 @@ impl GoogleClient {
 
     /// GET a JSON reply keeping the structured error ([`GoogleError`]: status and `Retry-After`).
     /// Its message is identical to [`get_json`](Self::get_json)'s error string.
-    pub fn get_json_checked(&self, url: &str, query: &[(&str, &str)]) -> Result<Value, GoogleError> {
+    pub fn get_json_checked(
+        &self,
+        url: &str,
+        query: &[(&str, &str)],
+    ) -> Result<Value, GoogleError> {
         self.json_checked(HttpMethod::Get, url, query, Body::None)
     }
 
-    fn json(&self, method: HttpMethod, url: &str, query: &[(&str, &str)], body: Body) -> Result<Value, String> {
+    fn json(
+        &self,
+        method: HttpMethod,
+        url: &str,
+        query: &[(&str, &str)],
+        body: Body,
+    ) -> Result<Value, String> {
         Ok(self.json_checked(method, url, query, body)?)
     }
 
-    fn json_checked(&self, method: HttpMethod, url: &str, query: &[(&str, &str)], body: Body) -> Result<Value, GoogleError> {
+    fn json_checked(
+        &self,
+        method: HttpMethod,
+        url: &str,
+        query: &[(&str, &str)],
+        body: Body,
+    ) -> Result<Value, GoogleError> {
         let bytes = self.request_full(method, url, query, body)?.body;
         if bytes.iter().all(u8::is_ascii_whitespace) {
             return Ok(Value::Null);
@@ -281,7 +337,10 @@ impl GoogleClient {
             }
             if status == 401 && !refreshed {
                 refreshed = true;
-                log_event("google.request_unauthorized", json!({"account":self.email,"method":method.as_str(),"path":path}));
+                log_event(
+                    "google.request_unauthorized",
+                    json!({"account":self.email,"method":method.as_str(),"path":path}),
+                );
                 token = self.access_token(Some(&token))?;
                 continue;
             }
@@ -300,7 +359,11 @@ impl GoogleClient {
                 "google.request_failed",
                 json!({"account":self.email,"method":method.as_str(),"path":path,"status":status,"error":detail,"retry_after_secs":retry_after_secs}),
             );
-            return Err(GoogleError { message: msg, status: Some(status), retry_after_secs });
+            return Err(GoogleError {
+                message: msg,
+                status: Some(status),
+                retry_after_secs,
+            });
         }
     }
 
@@ -321,11 +384,20 @@ impl GoogleClient {
                 self.email,
                 method.as_str()
             );
-            log_event("google.request_failed", json!({"account":self.email,"method":method.as_str(),"path":path,"status":null,"error":msg}));
+            log_event(
+                "google.request_failed",
+                json!({"account":self.email,"method":method.as_str(),"path":path,"status":null,"error":msg}),
+            );
             msg
         };
-        let timeout = if self.media { self.ctx.media_timeout } else { self.ctx.request_timeout };
-        let mut req = http(timeout)?.request(method.reqwest(), url).bearer_auth(token);
+        let timeout = if self.media {
+            self.ctx.media_timeout
+        } else {
+            self.ctx.request_timeout
+        };
+        let mut req = http(timeout)?
+            .request(method.reqwest(), url)
+            .bearer_auth(token);
         if !query.is_empty() {
             req = req.query(query);
         }
@@ -334,26 +406,43 @@ impl GoogleClient {
         }
         req = match body {
             Body::None => {
-                if matches!(method, HttpMethod::Post | HttpMethod::Put | HttpMethod::Patch) {
+                if matches!(
+                    method,
+                    HttpMethod::Post | HttpMethod::Put | HttpMethod::Patch
+                ) {
                     req.header("Content-Length", "0")
                 } else {
                     req
                 }
             }
             Body::Json(v) => req.json(v),
-            Body::Bytes { content_type, data } => req.header("Content-Type", content_type).body(data.clone()),
+            Body::Bytes { content_type, data } => {
+                req.header("Content-Type", content_type).body(data.clone())
+            }
         };
         // `without_url`: a reqwest error otherwise embeds the full URL, query string included.
-        let resp = req.send().map_err(|e| fail("could not reach Google", &e.without_url()))?;
+        let resp = req
+            .send()
+            .map_err(|e| fail("could not reach Google", &e.without_url()))?;
         let status = resp.status().as_u16();
         let headers = resp
             .headers()
             .iter()
-            .filter_map(|(k, v)| v.to_str().ok().map(|v| (k.as_str().to_ascii_lowercase(), v.to_owned())))
+            .filter_map(|(k, v)| {
+                v.to_str()
+                    .ok()
+                    .map(|v| (k.as_str().to_ascii_lowercase(), v.to_owned()))
+            })
             .collect();
-        let bytes = resp.bytes().map_err(|e| fail("could not read the reply", &e.without_url()))?;
+        let bytes = resp
+            .bytes()
+            .map_err(|e| fail("could not read the reply", &e.without_url()))?;
         // `Vec::from(Bytes)` reuses the buffer instead of copying a large download a second time.
-        Ok(Response { status, headers, body: Vec::from(bytes) })
+        Ok(Response {
+            status,
+            headers,
+            body: Vec::from(bytes),
+        })
     }
 
     // ---- tokens
@@ -364,10 +453,19 @@ impl GoogleClient {
         let lock = account_lock(&self.ctx.root, &self.email);
         let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
         let account = store::get_account(&self.ctx.root, &self.email)?.ok_or_else(|| {
-            format!("Google account {} is not connected. Connect it in Settings → Connected accounts.", self.email)
+            format!(
+                "Google account {} is not connected. Connect it in Settings → Connected accounts.",
+                self.email
+            )
         })?;
         if account.status == AccountStatus::NeedsReauth {
-            return Err(reconnect_message(&self.email, account.last_error.as_deref().unwrap_or("access was revoked or expired")));
+            return Err(reconnect_message(
+                &self.email,
+                account
+                    .last_error
+                    .as_deref()
+                    .unwrap_or("access was revoked or expired"),
+            ));
         }
         let tokens = store::load_tokens(self.ctx.secrets.as_ref(), &self.email)?.ok_or_else(|| {
             format!(
@@ -376,7 +474,9 @@ impl GoogleClient {
             )
         })?;
         if let (Some(at), Some(exp)) = (&tokens.access_token, tokens.expires_at) {
-            if exp - chrono::Utc::now().timestamp() > REFRESH_MARGIN_SECS && Some(at.as_str()) != stale {
+            if exp - chrono::Utc::now().timestamp() > REFRESH_MARGIN_SECS
+                && Some(at.as_str()) != stale
+            {
                 return Ok(at.clone());
             }
         }
@@ -386,8 +486,9 @@ impl GoogleClient {
     /// Caller holds the account lock.
     fn refresh(&self, tokens: Tokens, status: AccountStatus) -> Result<String, String> {
         let ctx = &self.ctx;
-        let client_id = store::client_id(&ctx.root)?
-            .ok_or("No Google OAuth client ID is configured. Add one in Settings → Connected accounts.")?;
+        let client_id = store::client_id(&ctx.root)?.ok_or(
+            "No Google OAuth client ID is configured. Add one in Settings → Connected accounts.",
+        )?;
         let secret = store::client_secret(ctx)?;
         let mut form: Vec<(&str, &str)> = vec![
             ("client_id", client_id.as_str()),
@@ -398,8 +499,14 @@ impl GoogleClient {
             form.push(("client_secret", s));
         }
         let fail = |detail: &str| {
-            log_event("google.token_refresh_failed", json!({"account":self.email,"error":detail}));
-            format!("Could not refresh Google access for {}: {detail}", self.email)
+            log_event(
+                "google.token_refresh_failed",
+                json!({"account":self.email,"error":detail}),
+            );
+            format!(
+                "Could not refresh Google access for {}: {detail}",
+                self.email
+            )
         };
         let resp = http(ctx.request_timeout)?
             .post(&ctx.endpoints.token)
@@ -407,11 +514,16 @@ impl GoogleClient {
             .send()
             .map_err(|e| fail(&format!("could not reach Google ({})", e.without_url())))?;
         let http_status = resp.status();
-        let text = resp.text().map_err(|e| fail(&format!("unreadable reply ({})", e.without_url())))?;
+        let text = resp
+            .text()
+            .map_err(|e| fail(&format!("unreadable reply ({})", e.without_url())))?;
         if !http_status.is_success() {
             let (code, detail) = oauth_error(&text);
             let detail = format!("HTTP {}: {detail}", http_status.as_u16());
-            log_event("google.token_refresh_failed", json!({"account":self.email,"error":detail}));
+            log_event(
+                "google.token_refresh_failed",
+                json!({"account":self.email,"error":detail}),
+            );
             if code.as_deref() == Some("invalid_grant") {
                 self.record_status(AccountStatus::NeedsReauth, &detail);
                 return Err(reconnect_message(&self.email, &detail));
@@ -419,23 +531,39 @@ impl GoogleClient {
             if http_status.is_client_error() {
                 self.record_status(AccountStatus::Error, &detail);
             }
-            return Err(format!("Could not refresh Google access for {}: {detail}", self.email));
+            return Err(format!(
+                "Could not refresh Google access for {}: {detail}",
+                self.email
+            ));
         }
-        let v: Value = serde_json::from_str(&text).map_err(|e| fail(&format!("unexpected reply ({e})")))?;
+        let v: Value =
+            serde_json::from_str(&text).map_err(|e| fail(&format!("unexpected reply ({e})")))?;
         let access = v["access_token"]
             .as_str()
             .ok_or_else(|| fail("the reply had no access_token"))?
             .to_owned();
         let updated = Tokens {
-            refresh_token: v["refresh_token"].as_str().filter(|t| !t.is_empty()).map(str::to_owned).unwrap_or(tokens.refresh_token),
+            refresh_token: v["refresh_token"]
+                .as_str()
+                .filter(|t| !t.is_empty())
+                .map(str::to_owned)
+                .unwrap_or(tokens.refresh_token),
             access_token: Some(access.clone()),
-            expires_at: Some(chrono::Utc::now().timestamp() + v["expires_in"].as_i64().unwrap_or(3600)),
+            expires_at: Some(
+                chrono::Utc::now().timestamp() + v["expires_in"].as_i64().unwrap_or(3600),
+            ),
         };
         // A disconnect that finished while the request was in flight must not be undone by saving
         // fresh tokens for an account that no longer exists.
         if store::get_account(&ctx.root, &self.email)?.is_none() {
-            log_event("google.token_refresh_discarded", json!({"account":self.email,"reason":"account_disconnected"}));
-            return Err(format!("Google account {} was disconnected while its access was being refreshed.", self.email));
+            log_event(
+                "google.token_refresh_discarded",
+                json!({"account":self.email,"reason":"account_disconnected"}),
+            );
+            return Err(format!(
+                "Google account {} was disconnected while its access was being refreshed.",
+                self.email
+            ));
         }
         store::save_tokens(ctx.secrets.as_ref(), &self.email, &updated)?;
         if status != AccountStatus::Ok {
@@ -457,7 +585,7 @@ impl GoogleClient {
     }
 }
 
-fn reconnect_message(email: &str, detail: &str) -> String {
+pub(super) fn reconnect_message(email: &str, detail: &str) -> String {
     format!(
         "Google account {email} needs to be reconnected ({detail}). Reconnect it in Settings → Connected accounts."
     )
@@ -465,10 +593,17 @@ fn reconnect_message(email: &str, detail: &str) -> String {
 
 /// Path of a URL for error messages and logs (no query string, never credentials).
 pub(crate) fn url_path(url: &str) -> String {
-    reqwest::Url::parse(url).map(|u| u.path().to_owned()).unwrap_or_else(|_| {
-        // Unparseable: still never echo a query string or fragment.
-        url.split(['?', '#']).next().unwrap_or("").chars().take(80).collect()
-    })
+    reqwest::Url::parse(url)
+        .map(|u| u.path().to_owned())
+        .unwrap_or_else(|_| {
+            // Unparseable: still never echo a query string or fragment.
+            url.split(['?', '#'])
+                .next()
+                .unwrap_or("")
+                .chars()
+                .take(80)
+                .collect()
+        })
 }
 
 /// `message [reason]` from a Google API error body, falling back to the raw (truncated) body.
@@ -476,8 +611,13 @@ fn api_error_detail(body: &[u8]) -> String {
     let text = String::from_utf8_lossy(body);
     let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
     let err = &v["error"];
-    let message = err["message"].as_str().or_else(|| err["error_description"].as_str()).or_else(|| err.as_str());
-    let reason = err["errors"][0]["reason"].as_str().or_else(|| err["status"].as_str());
+    let message = err["message"]
+        .as_str()
+        .or_else(|| err["error_description"].as_str())
+        .or_else(|| err.as_str());
+    let reason = err["errors"][0]["reason"]
+        .as_str()
+        .or_else(|| err["status"].as_str());
     match (message, reason) {
         (Some(m), Some(r)) => format!("{m} [{r}]"),
         (Some(m), None) => m.to_owned(),

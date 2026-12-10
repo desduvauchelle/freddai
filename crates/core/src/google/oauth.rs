@@ -75,7 +75,11 @@ pub fn pkce_challenge(verifier: &str) -> String {
 
 /// 64 hex characters from two random v4 UUIDs (valid PKCE verifier and `state`).
 fn random_token() -> String {
-    format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple())
+    format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    )
 }
 
 pub fn scope_string(services: &[Service]) -> String {
@@ -148,8 +152,12 @@ pub(crate) fn oauth_error(body: &str) -> (Option<String>, String) {
 #[derive(Clone, Debug, PartialEq)]
 pub enum FlowState {
     Pending,
-    Connected { email: String },
-    Failed { error: String },
+    Connected {
+        email: String,
+    },
+    Failed {
+        error: String,
+    },
     Expired,
     /// A newer sign-in attempt replaced this one (reported to the UI as `expired`).
     Superseded,
@@ -178,14 +186,22 @@ fn flows() -> &'static Mutex<FlowMap> {
 }
 
 fn set_flow(id: &str, state: FlowState) {
-    if let Some(e) = flows().lock().unwrap_or_else(|e| e.into_inner()).get_mut(id) {
+    if let Some(e) = flows()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_mut(id)
+    {
         e.state = state;
         e.at = Instant::now();
     }
 }
 
 pub fn flow_status(flow_id: &str) -> Option<FlowState> {
-    flows().lock().unwrap_or_else(|e| e.into_inner()).get(flow_id).map(|e| e.state.clone())
+    flows()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(flow_id)
+        .map(|e| e.state.clone())
 }
 
 /// Drop flows that finished more than `max_age` ago (pending ones are bounded by their own deadline).
@@ -195,17 +211,34 @@ fn prune_flows(map: &mut FlowMap, max_age: Duration) {
 
 /// Register a new pending flow for `root`: prune old finished flows and supersede (cancel) any
 /// still-pending flow of the same root so at most one sign-in listener stays open.
-fn register_flow(map: &mut FlowMap, root: &std::path::Path, flow_id: &str, cancel: Arc<AtomicBool>, max_age: Duration) {
+fn register_flow(
+    map: &mut FlowMap,
+    root: &std::path::Path,
+    flow_id: &str,
+    cancel: Arc<AtomicBool>,
+    max_age: Duration,
+) {
     prune_flows(map, max_age);
-    for (id, e) in map.iter_mut().filter(|(_, e)| e.state == FlowState::Pending && e.root == root) {
+    for (id, e) in map
+        .iter_mut()
+        .filter(|(_, e)| e.state == FlowState::Pending && e.root == root)
+    {
         e.cancel.store(true, Ordering::SeqCst);
         e.state = FlowState::Superseded;
         e.at = Instant::now();
-        log_event("google.connect_superseded", json!({"flow": id, "by": flow_id}));
+        log_event(
+            "google.connect_superseded",
+            json!({"flow": id, "by": flow_id}),
+        );
     }
     map.insert(
         flow_id.to_owned(),
-        FlowEntry { state: FlowState::Pending, at: Instant::now(), root: root.to_path_buf(), cancel },
+        FlowEntry {
+            state: FlowState::Pending,
+            at: Instant::now(),
+            root: root.to_path_buf(),
+            cancel,
+        },
     );
 }
 
@@ -215,8 +248,9 @@ pub fn start_flow(ctx: &Context, services: &[Service]) -> Result<(String, String
     if services.is_empty() {
         return Err("Choose at least one Google service (gmail, calendar, drive)".into());
     }
-    let client_id = store::client_id(&ctx.root)?
-        .ok_or("No Google OAuth client ID is configured. Add one in Settings → Connected accounts.")?;
+    let client_id = store::client_id(&ctx.root)?.ok_or(
+        "No Google OAuth client ID is configured. Add one in Settings → Connected accounts.",
+    )?;
     let listener = TcpListener::bind("127.0.0.1:0")
         .map_err(|e| format!("Cannot open a local port for Google sign-in: {e}"))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
@@ -240,7 +274,15 @@ pub fn start_flow(ctx: &Context, services: &[Service]) -> Result<(String, String
         cancel.clone(),
         FINISHED_FLOW_TTL,
     );
-    let job = FlowJob { ctx: ctx.clone(), client_id, redirect_uri, state, verifier, flow_id: flow_id.clone(), cancel };
+    let job = FlowJob {
+        ctx: ctx.clone(),
+        client_id,
+        redirect_uri,
+        state,
+        verifier,
+        flow_id: flow_id.clone(),
+        cancel,
+    };
     std::thread::Builder::new()
         .name("google-oauth".into())
         .spawn(move || {
@@ -291,7 +333,13 @@ impl From<String> for FlowEnd {
 
 fn run_flow(job: &FlowJob, listener: TcpListener) -> Result<String, FlowEnd> {
     let deadline = Instant::now() + job.ctx.flow_timeout;
-    let (code, mut stream) = wait_for_callback(&listener, &job.state, deadline, job.ctx.callback_read_budget, &job.cancel)?;
+    let (code, mut stream) = wait_for_callback(
+        &listener,
+        &job.state,
+        deadline,
+        job.ctx.callback_read_budget,
+        &job.cancel,
+    )?;
     drop(listener); // release the port as soon as the redirect arrived
     let result = finish_connect(job, &code);
     match &result {
@@ -299,7 +347,10 @@ fn run_flow(job: &FlowJob, listener: TcpListener) -> Result<String, FlowEnd> {
             &mut stream,
             200,
             "Google account connected",
-            &format!("{} is now connected to Freddai. You can close this tab.", account.email),
+            &format!(
+                "{} is now connected to Freddai. You can close this tab.",
+                account.email
+            ),
         ),
         Err(error) => respond_page(
             &mut stream,
@@ -329,12 +380,22 @@ fn finish_connect(job: &FlowJob, code: &str) -> Result<Account, String> {
         .post(&ctx.endpoints.token)
         .form(&form)
         .send()
-        .map_err(|e| format!("Could not reach Google to finish sign-in: {}.", e.without_url()))?;
+        .map_err(|e| {
+            format!(
+                "Could not reach Google to finish sign-in: {}.",
+                e.without_url()
+            )
+        })?;
     let status = resp.status();
-    let body = resp.text().map_err(|e| format!("Unreadable Google token response: {}.", e.without_url()))?;
+    let body = resp
+        .text()
+        .map_err(|e| format!("Unreadable Google token response: {}.", e.without_url()))?;
     if !status.is_success() {
         let (_, text) = oauth_error(&body);
-        return Err(format!("Google rejected the sign-in code (HTTP {}): {text}.", status.as_u16()));
+        return Err(format!(
+            "Google rejected the sign-in code (HTTP {}): {text}.",
+            status.as_u16()
+        ));
     }
     #[derive(Deserialize)]
     struct TokenResponse {
@@ -343,8 +404,8 @@ fn finish_connect(job: &FlowJob, code: &str) -> Result<Account, String> {
         refresh_token: Option<String>,
         scope: Option<String>,
     }
-    let tokens: TokenResponse =
-        serde_json::from_str(&body).map_err(|e| format!("Unexpected Google token response: {e}."))?;
+    let tokens: TokenResponse = serde_json::from_str(&body)
+        .map_err(|e| format!("Unexpected Google token response: {e}."))?;
     let services = granted_services(tokens.scope.as_deref().unwrap_or_default());
     if services.is_empty() {
         return Err("No Gmail, Calendar or Drive access was granted. Connect again and leave at least one permission ticked.".into());
@@ -359,7 +420,9 @@ fn finish_connect(job: &FlowJob, code: &str) -> Result<Account, String> {
         .send()
         .map_err(|e| format!("Could not fetch the Google profile: {}.", e.without_url()))?;
     let status = resp.status();
-    let body = resp.text().map_err(|e| format!("Unreadable Google profile response: {}.", e.without_url()))?;
+    let body = resp
+        .text()
+        .map_err(|e| format!("Unreadable Google profile response: {}.", e.without_url()))?;
     if !status.is_success() {
         return Err(format!(
             "Google profile request failed (HTTP {}): {}.",
@@ -367,13 +430,18 @@ fn finish_connect(job: &FlowJob, code: &str) -> Result<Account, String> {
             body.chars().take(300).collect::<String>()
         ));
     }
-    let info: Value = serde_json::from_str(&body).map_err(|e| format!("Unexpected Google profile response: {e}."))?;
+    let info: Value = serde_json::from_str(&body)
+        .map_err(|e| format!("Unexpected Google profile response: {e}."))?;
     let email = info["email"]
         .as_str()
         .filter(|e| !e.is_empty())
         .ok_or("Google did not return an email address for this account.")?
         .to_lowercase();
-    let name = info["name"].as_str().filter(|n| !n.is_empty()).unwrap_or(&email).to_owned();
+    let name = info["name"]
+        .as_str()
+        .filter(|n| !n.is_empty())
+        .unwrap_or(&email)
+        .to_owned();
 
     store::save_tokens(
         ctx.secrets.as_ref(),
@@ -416,7 +484,10 @@ pub(crate) fn classify_callback(target: &str, expected_state: &str) -> Callback 
     if url.path() != "/" {
         return Callback::Ignore;
     }
-    let q: HashMap<String, String> = url.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
+    let q: HashMap<String, String> = url
+        .query_pairs()
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
     if !q.contains_key("code") && !q.contains_key("error") {
         return Callback::Ignore;
     }
@@ -440,7 +511,9 @@ fn wait_for_callback(
     read_budget: Duration,
     cancel: &AtomicBool,
 ) -> Result<(String, TcpStream), FlowEnd> {
-    listener.set_nonblocking(true).map_err(|e| FlowEnd::Failed(e.to_string()))?;
+    listener
+        .set_nonblocking(true)
+        .map_err(|e| FlowEnd::Failed(e.to_string()))?;
     loop {
         if cancel.load(Ordering::SeqCst) {
             return Err(FlowEnd::Superseded);
@@ -457,14 +530,20 @@ fn wait_for_callback(
             Err(e) => return Err(FlowEnd::Failed(format!("Local sign-in port failed: {e}"))),
         };
         if let Err(e) = stream.set_nonblocking(false) {
-            log_event("google.connect_connection_dropped", json!({"reason": "set_blocking_failed", "error": e.to_string()}));
+            log_event(
+                "google.connect_connection_dropped",
+                json!({"reason": "set_blocking_failed", "error": e.to_string()}),
+            );
             continue;
         }
         // One absolute budget per connection (never past the flow deadline): a client that stalls
         // or drips bytes is dropped so the next connection (the real redirect) gets accepted.
         let conn_deadline = (Instant::now() + read_budget).min(deadline);
         let Some(target) = read_request_target(&mut stream, conn_deadline) else {
-            log_event("google.connect_connection_dropped", json!({"reason": "no_complete_request_in_time"}));
+            log_event(
+                "google.connect_connection_dropped",
+                json!({"reason": "no_complete_request_in_time"}),
+            );
             continue;
         };
         match classify_callback(&target, expected_state) {
@@ -479,7 +558,12 @@ fn wait_for_callback(
                 );
             }
             Callback::Denied(msg) => {
-                respond_page(&mut stream, 400, "Google account not connected", &format!("{msg} You can close this tab."));
+                respond_page(
+                    &mut stream,
+                    400,
+                    "Google account not connected",
+                    &format!("{msg} You can close this tab."),
+                );
                 return Err(FlowEnd::Failed(msg));
             }
             Callback::Code(code) => return Ok((code, stream)),
@@ -500,7 +584,9 @@ fn read_request_target(stream: &mut TcpStream, deadline: Instant) -> Option<Stri
         if buf.len() >= MAX_HEAD_BYTES {
             return None;
         }
-        let remaining = deadline.checked_duration_since(Instant::now()).filter(|d| !d.is_zero())?;
+        let remaining = deadline
+            .checked_duration_since(Instant::now())
+            .filter(|d| !d.is_zero())?;
         stream.set_read_timeout(Some(remaining)).ok()?;
         match stream.read(&mut chunk) {
             Ok(0) => break,
@@ -514,7 +600,10 @@ fn read_request_target(stream: &mut TcpStream, deadline: Instant) -> Option<Stri
 }
 
 fn html_escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 fn respond_page(stream: &mut TcpStream, status: u16, title: &str, message: &str) {
@@ -539,7 +628,10 @@ main{{max-width:28rem;padding:2rem;text-align:center}}h1{{font-size:1.25rem}}@me
     .and_then(|()| stream.flush());
     if let Err(e) = sent {
         // The browser went away; the sign-in outcome itself is unaffected.
-        log_event("google.connect_response_failed", json!({"status": status, "error": e.to_string()}));
+        log_event(
+            "google.connect_response_failed",
+            json!({"status": status, "error": e.to_string()}),
+        );
     }
 }
 
@@ -571,9 +663,14 @@ pub fn disconnect(ctx: &Context, email: &str) -> Result<Value, String> {
     }
     let secret_result = ctx.secrets.delete(email);
     let meta_result = store::remove_account(&ctx.root, email);
-    secret_result.map_err(|e| format!("Disconnected {email} but could not delete its stored credentials: {e}"))?;
+    secret_result.map_err(|e| {
+        format!("Disconnected {email} but could not delete its stored credentials: {e}")
+    })?;
     meta_result?;
-    log_event("google.disconnected", json!({"account":email,"revoked":revoke_error.is_none()}));
+    log_event(
+        "google.disconnected",
+        json!({"account":email,"revoked":revoke_error.is_none()}),
+    );
     let mut out = json!({ "ok": true });
     if let Some(e) = revoke_error {
         out["revokeError"] = json!(e);
@@ -586,14 +683,24 @@ fn revoke(ctx: &Context, refresh_token: &str) -> Result<(), String> {
         .post(&ctx.endpoints.revoke)
         .form(&[("token", refresh_token)])
         .send()
-        .map_err(|e| format!("Could not reach Google to revoke access: {}", e.without_url()))?;
+        .map_err(|e| {
+            format!(
+                "Could not reach Google to revoke access: {}",
+                e.without_url()
+            )
+        })?;
     let status = resp.status();
     if status.is_success() {
         return Ok(());
     }
-    let body = resp.text().unwrap_or_else(|e| format!("(unreadable reply: {})", e.without_url()));
+    let body = resp
+        .text()
+        .unwrap_or_else(|e| format!("(unreadable reply: {})", e.without_url()));
     let (_, text) = oauth_error(&body);
-    Err(format!("Google revoke failed (HTTP {}): {text}", status.as_u16()))
+    Err(format!(
+        "Google revoke failed (HTTP {}): {text}",
+        status.as_u16()
+    ))
 }
 
 #[cfg(test)]
@@ -601,7 +708,12 @@ mod tests {
     use super::*;
 
     fn entry(root: &str, state: FlowState) -> FlowEntry {
-        FlowEntry { state, at: Instant::now(), root: PathBuf::from(root), cancel: Arc::new(AtomicBool::new(false)) }
+        FlowEntry {
+            state,
+            at: Instant::now(),
+            root: PathBuf::from(root),
+            cancel: Arc::new(AtomicBool::new(false)),
+        }
     }
 
     #[test]
@@ -610,7 +722,15 @@ mod tests {
         map.insert("old-done".into(), entry("/r", FlowState::Expired));
         map.insert("old-pending".into(), entry("/r", FlowState::Pending));
         std::thread::sleep(Duration::from_millis(80));
-        map.insert("fresh-done".into(), entry("/r", FlowState::Connected { email: "a@x.com".into() }));
+        map.insert(
+            "fresh-done".into(),
+            entry(
+                "/r",
+                FlowState::Connected {
+                    email: "a@x.com".into(),
+                },
+            ),
+        );
         prune_flows(&mut map, Duration::from_millis(40));
         let mut keys: Vec<_> = map.keys().cloned().collect();
         keys.sort();
@@ -622,9 +742,18 @@ mod tests {
         let mut map = FlowMap::new();
         map.insert("mine".into(), entry("/r", FlowState::Pending));
         map.insert("other-root".into(), entry("/elsewhere", FlowState::Pending));
-        map.insert("done".into(), entry("/r", FlowState::Failed { error: "x".into() }));
+        map.insert(
+            "done".into(),
+            entry("/r", FlowState::Failed { error: "x".into() }),
+        );
         let new_cancel = Arc::new(AtomicBool::new(false));
-        register_flow(&mut map, std::path::Path::new("/r"), "new", new_cancel.clone(), Duration::from_secs(60));
+        register_flow(
+            &mut map,
+            std::path::Path::new("/r"),
+            "new",
+            new_cancel.clone(),
+            Duration::from_secs(60),
+        );
         assert_eq!(map["mine"].state, FlowState::Superseded);
         assert!(map["mine"].cancel.load(Ordering::SeqCst));
         assert_eq!(map["other-root"].state, FlowState::Pending);

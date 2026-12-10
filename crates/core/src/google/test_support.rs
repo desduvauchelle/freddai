@@ -27,7 +27,10 @@ impl Request {
         self.target.split('?').next().unwrap_or("")
     }
     pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
     }
     /// Value of a form-encoded body field.
     pub fn form(&self, key: &str) -> Option<String> {
@@ -53,10 +56,20 @@ impl Response {
         self
     }
     pub fn json(status: u16, v: Value) -> Self {
-        Response { status, content_type: "application/json", body: v.to_string().into_bytes(), headers: Vec::new() }
+        Response {
+            status,
+            content_type: "application/json",
+            body: v.to_string().into_bytes(),
+            headers: Vec::new(),
+        }
     }
     pub fn text(status: u16, s: &str) -> Self {
-        Response { status, content_type: "text/plain", body: s.as_bytes().to_vec(), headers: Vec::new() }
+        Response {
+            status,
+            content_type: "text/plain",
+            body: s.as_bytes().to_vec(),
+            headers: Vec::new(),
+        }
     }
 }
 
@@ -104,9 +117,15 @@ fn serve(mut stream: TcpStream, handler: &dyn Fn(&Request) -> Response, log: &Mu
     let head = String::from_utf8_lossy(&buf[..head_end]).into_owned();
     let mut lines = head.lines();
     let mut first = lines.next().unwrap_or("").split_whitespace();
-    let (method, target) = (first.next().unwrap_or("").to_owned(), first.next().unwrap_or("").to_owned());
+    let (method, target) = (
+        first.next().unwrap_or("").to_owned(),
+        first.next().unwrap_or("").to_owned(),
+    );
     let headers: Vec<(String, String)> = lines
-        .filter_map(|l| l.split_once(':').map(|(k, v)| (k.trim().to_owned(), v.trim().to_owned())))
+        .filter_map(|l| {
+            l.split_once(':')
+                .map(|(k, v)| (k.trim().to_owned(), v.trim().to_owned()))
+        })
         .collect();
     let len = headers
         .iter()
@@ -120,10 +139,19 @@ fn serve(mut stream: TcpStream, handler: &dyn Fn(&Request) -> Response, log: &Mu
         }
     }
     let body = String::from_utf8_lossy(&buf[head_end..]).into_owned();
-    let req = Request { method, target, headers, body };
+    let req = Request {
+        method,
+        target,
+        headers,
+        body,
+    };
     log.lock().unwrap().push(req.clone());
     let resp = handler(&req);
-    let extra: String = resp.headers.iter().map(|(k, v)| format!("{k}: {v}\r\n")).collect();
+    let extra: String = resp
+        .headers
+        .iter()
+        .map(|(k, v)| format!("{k}: {v}\r\n"))
+        .collect();
     let _ = stream.write_all(
         format!(
             "HTTP/1.1 {} X\r\nContent-Type: {}\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n",
@@ -147,7 +175,10 @@ impl Default for TempRoot {
 
 impl TempRoot {
     pub fn new() -> Self {
-        let p = std::env::temp_dir().join(format!("freddai-google-test-{}", uuid::Uuid::new_v4().simple()));
+        let p = std::env::temp_dir().join(format!(
+            "freddai-google-test-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         std::fs::create_dir_all(&p).unwrap();
         TempRoot(p)
     }
@@ -173,7 +204,12 @@ impl TestEnv {
         let root = TempRoot::new();
         let secrets = Arc::new(MemorySecretStore::new());
         let ctx = Context::new(&root.0, Endpoints::mock(&server.base), secrets.clone());
-        TestEnv { server, root, secrets, ctx }
+        TestEnv {
+            server,
+            root,
+            secrets,
+            ctx,
+        }
     }
     /// Configure a client ID (and secret) as the Settings screen would.
     pub fn configure(&self) {

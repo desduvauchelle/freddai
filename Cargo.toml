@@ -1,4 +1,15 @@
 [workspace]
-members = ["crates/core", "crates/scout-core", "apps/native/src-tauri"]
+members = ["crates/core","apps/native/src-tauri"]
 default-members = ["crates/core"]
 resolver = "2"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+# transcribe-rs 0.3.11 with one fix: Parakeet's TDT decoder ignored the duration head and repeated tokens
+# ("some some some ..."). See vendor/transcribe-rs/FREDDAI-PATCH.md. Remove once upstream fixes it.
+[patch.crates-io]
+transcribe-rs = { path = "vendor/transcribe-rs" }

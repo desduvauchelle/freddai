@@ -68,6 +68,33 @@ mod unix {
         panic!("host startup timeout")
     }
     #[test]
+    fn stop_background_task_is_routed_and_errors_are_named() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut host = spawn(&root);
+        wait_ready(&root);
+        // Routed to the runtime (an unknown command would say so), with the same `session` field as `steer_message`.
+        let missing = call(
+            &root,
+            "stop_background_task",
+            json!({"session":"nope","task_id":"t1"}),
+        )
+        .unwrap_err();
+        assert!(missing.contains("Thread not found"), "{missing}");
+        assert!(!missing.contains("Unknown host command"), "{missing}");
+        let no_task = call(&root, "stop_background_task", json!({"session":"nope"})).unwrap_err();
+        assert!(no_task.contains("task_id"), "{no_task}");
+        let steer = call(
+            &root,
+            "steer_message",
+            json!({"session":"nope","prompt":"x","options":{}}),
+        )
+        .unwrap_err();
+        assert!(steer.contains("Thread not found"), "{steer}");
+        host.kill().unwrap();
+        host.wait().unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
     fn host_is_single_owner_and_recovers_persisted_state() {
         let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let mut host = spawn(&root);
@@ -107,7 +134,12 @@ mod unix {
             // The imported folder plus the built-in Commander project.
             2
         );
-        call(&root,"save_preferences",json!({"preferences":{"prefer_last":false,"fallback":null,"last":null,"use_worktree":true}})).unwrap();
+        call(
+            &root,
+            "save_preferences",
+            json!({"preferences":{"last":null,"use_worktree":true}}),
+        )
+        .unwrap();
         let mut socket = UnixStream::connect(root.join("host.sock")).unwrap();
         writeln!(
             socket,

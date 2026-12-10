@@ -29,10 +29,13 @@ pub fn reaches_people(args: &Value) -> bool {
 }
 
 pub fn tool_specs() -> Vec<Value> {
-    let account = text_schema("Google account email. Optional when exactly one account is connected.");
+    let account =
+        text_schema("Google account email. Optional when exactly one account is connected.");
     let cal = text_schema("Calendar ID. Default \"primary\".");
     let send_updates = json!({"type":"string","enum":["all","externalOnly","none"],"description":"Who Google emails about this change. Default none."});
-    let time = |what: &str| text_schema(&format!("{what}: RFC 3339 date-time with offset (2026-03-01T09:00:00-05:00), or YYYY-MM-DD for an all-day event (all-day end is exclusive: the day after the last day)."));
+    let time = |what: &str| {
+        text_schema(&format!("{what}: RFC 3339 date-time with offset (2026-03-01T09:00:00-05:00), or YYYY-MM-DD for an all-day event (all-day end is exclusive: the day after the last day)."))
+    };
     let event_fields = |with_id: bool| {
         let mut p = json!({
             "account":account,"calendar_id":cal,"summary":text_schema("Event title."),"start":time("Start"),"end":time("End"),
@@ -78,7 +81,11 @@ pub fn call(client: &GoogleClient, name: &str, args: &Value) -> Result<Value, St
 
 fn cal_url(client: &GoogleClient, args: &Value, tail: &str) -> String {
     let id = opt_str(args, "calendar_id").unwrap_or("primary");
-    format!("{}/calendars/{}{tail}", client.endpoints().calendar_api, enc(id))
+    format!(
+        "{}/calendars/{}{tail}",
+        client.endpoints().calendar_api,
+        enc(id)
+    )
 }
 
 fn rfc3339(what: &str, v: &str) -> Result<(), String> {
@@ -92,7 +99,10 @@ pub fn list(client: &GoogleClient, args: &Value) -> Result<Value, String> {
     if let Some(t) = opt_str(args, "page_token") {
         q.push(("pageToken", t));
     }
-    let v = client.get_json(&format!("{}/users/me/calendarList", client.endpoints().calendar_api), &q)?;
+    let v = client.get_json(
+        &format!("{}/users/me/calendarList", client.endpoints().calendar_api),
+        &q,
+    )?;
     let calendars: Vec<Value> = v["items"]
         .as_array()
         .map(|a| a.iter().map(|c| json!({"id":c["id"],"summary":c["summary"],"primary":c["primary"].as_bool().unwrap_or(false),"accessRole":c["accessRole"],"timeZone":c["timeZone"]})).collect())
@@ -110,7 +120,7 @@ fn map_event(e: &Value) -> Value {
     };
     let attendees: Vec<Value> = e["attendees"]
         .as_array()
-        .map(|a| a.iter().map(|x| json!({"email":x["email"],"responseStatus":x["responseStatus"]})).collect())
+        .map(|a| a.iter().map(|x| json!({"email":x["email"],"displayName":x["displayName"],"responseStatus":x["responseStatus"]})).collect())
         .unwrap_or_default();
     json!({
         "id":e["id"],"summary":e["summary"],"start":e["start"],"end":e["end"],"status":e["status"],
@@ -126,10 +136,18 @@ pub fn events(client: &GoogleClient, args: &Value) -> Result<Value, String> {
 
 /// [`events`] with an explicit "now": with neither `time_min` nor `time_max` the window starts at
 /// `now` (otherwise Google returns the oldest events in the calendar first).
-fn events_at(client: &GoogleClient, args: &Value, now: chrono::DateTime<chrono::Utc>) -> Result<Value, String> {
+fn events_at(
+    client: &GoogleClient,
+    args: &Value,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<Value, String> {
     let max = limit(args, "max_results", 25, 100).to_string();
     let default_min = now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    let mut q: Vec<(&str, &str)> = vec![("singleEvents", "true"), ("orderBy", "startTime"), ("maxResults", &max)];
+    let mut q: Vec<(&str, &str)> = vec![
+        ("singleEvents", "true"),
+        ("orderBy", "startTime"),
+        ("maxResults", &max),
+    ];
     if let Some(t) = opt_str(args, "time_min") {
         rfc3339("time_min", t)?;
         q.push(("timeMin", t));
@@ -147,7 +165,10 @@ fn events_at(client: &GoogleClient, args: &Value, now: chrono::DateTime<chrono::
         q.push(("pageToken", t));
     }
     let v = client.get_json(&cal_url(client, args, "/events"), &q)?;
-    let events: Vec<Value> = v["items"].as_array().map(|a| a.iter().map(map_event).collect()).unwrap_or_default();
+    let events: Vec<Value> = v["items"]
+        .as_array()
+        .map(|a| a.iter().map(map_event).collect())
+        .unwrap_or_default();
     Ok(json!({"events":events,"nextPageToken":v["nextPageToken"]}))
 }
 
@@ -190,21 +211,28 @@ fn send_updates(args: &Value) -> Result<&'static str, String> {
         None | Some("none") => Ok("none"),
         Some("all") => Ok("all"),
         Some("externalOnly") => Ok("externalOnly"),
-        Some(other) => Err(format!("send_updates must be all, externalOnly or none (got {other})")),
+        Some(other) => Err(format!(
+            "send_updates must be all, externalOnly or none (got {other})"
+        )),
     }
 }
 
 /// The JSON body for create/update from the tool arguments (only fields that were supplied).
 fn event_body(args: &Value) -> Result<Value, String> {
     let mut body = json!({});
-    for (arg, field) in [("summary", "summary"), ("description", "description"), ("location", "location")] {
+    for (arg, field) in [
+        ("summary", "summary"),
+        ("description", "description"),
+        ("location", "location"),
+    ] {
         if let Some(v) = opt_str(args, arg) {
             body[field] = json!(v);
         }
     }
     let tz = opt_str(args, "time_zone");
     if let Some(tz) = tz {
-        tz.parse::<chrono_tz::Tz>().map_err(|_| format!("time_zone '{tz}' is not an IANA time zone like Europe/Paris"))?;
+        tz.parse::<chrono_tz::Tz>()
+            .map_err(|_| format!("time_zone '{tz}' is not an IANA time zone like Europe/Paris"))?;
     }
     let (start, end) = (opt_str(args, "start"), opt_str(args, "end"));
     if let (Some(s), Some(e)) = (start, end) {
@@ -223,10 +251,16 @@ fn event_body(args: &Value) -> Result<Value, String> {
     }
     if args.get("attendees").is_some_and(|v| !v.is_null()) {
         let attendees = str_list(args, "attendees")?;
-        if let Some(bad) = attendees.iter().find(|a| !a.contains('@') || a.contains(char::is_whitespace)) {
+        if let Some(bad) = attendees
+            .iter()
+            .find(|a| !a.contains('@') || a.contains(char::is_whitespace))
+        {
             return Err(format!("'{bad}' is not a valid attendee email address"));
         }
-        body["attendees"] = json!(attendees.iter().map(|a| json!({"email":a})).collect::<Vec<_>>());
+        body["attendees"] = json!(attendees
+            .iter()
+            .map(|a| json!({"email":a}))
+            .collect::<Vec<_>>());
     }
     if opt_bool(args, "add_meet") {
         body["conferenceData"] = json!({"createRequest":{"requestId":uuid::Uuid::new_v4().to_string(),"conferenceSolutionKey":{"type":"hangoutsMeet"}}});
@@ -259,14 +293,21 @@ pub fn event_update(client: &GoogleClient, args: &Value) -> Result<Value, String
     if opt_bool(args, "add_meet") {
         q.push(("conferenceDataVersion", "1"));
     }
-    let v = client.patch_json(&cal_url(client, args, &format!("/events/{}", enc(id))), &q, body)?;
+    let v = client.patch_json(
+        &cal_url(client, args, &format!("/events/{}", enc(id))),
+        &q,
+        body,
+    )?;
     Ok(map_event(&v))
 }
 
 pub fn event_delete(client: &GoogleClient, args: &Value) -> Result<Value, String> {
     let id = req_str(args, "event_id")?;
     let su = send_updates(args)?;
-    client.delete(&cal_url(client, args, &format!("/events/{}", enc(id))), &[("sendUpdates", su)])?;
+    client.delete(
+        &cal_url(client, args, &format!("/events/{}", enc(id))),
+        &[("sendUpdates", su)],
+    )?;
     Ok(json!({"ok":true,"deleted":id}))
 }
 
@@ -277,30 +318,55 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     fn q(target: &str) -> Vec<(String, String)> {
-        reqwest::Url::parse(&format!("http://h{target}")).unwrap().query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect()
+        reqwest::Url::parse(&format!("http://h{target}"))
+            .unwrap()
+            .query_pairs()
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect()
     }
 
     #[test]
     fn events_query_params_mapping_and_description_cap() {
         let long = "d".repeat(MAX_DESCRIPTION_CHARS + 5);
         let (env, client) = util_client(move |_| {
-            Response::json(200, json!({"nextPageToken":"N","items":[{"id":"e1","summary":"Standup","start":{"dateTime":"2026-03-01T09:00:00Z"},"end":{"dateTime":"2026-03-01T09:15:00Z"},"status":"confirmed",
-                "attendees":[{"email":"b@x.com","responseStatus":"accepted","displayName":"B"}],"description":long,"htmlLink":"https://cal/e1","recurringEventId":"r1"}]}))
+            Response::json(
+                200,
+                json!({"nextPageToken":"N","items":[{"id":"e1","summary":"Standup","start":{"dateTime":"2026-03-01T09:00:00Z"},"end":{"dateTime":"2026-03-01T09:15:00Z"},"status":"confirmed",
+                "attendees":[{"email":"b@x.com","responseStatus":"accepted","displayName":"B"}],"description":long,"htmlLink":"https://cal/e1","recurringEventId":"r1"}]}),
+            )
         });
         let v = events(&client, &json!({"calendar_id":"team@group.calendar.google.com","time_min":"2026-03-01T00:00:00Z","time_max":"2026-03-02T00:00:00Z","query":"stand","max_results":5,"page_token":"P"})).unwrap();
         let req = env.server.requests().remove(0);
-        assert_eq!(req.path(), "/calendar/v3/calendars/team%40group.calendar.google.com/events");
+        assert_eq!(
+            req.path(),
+            "/calendar/v3/calendars/team%40group.calendar.google.com/events"
+        );
         let params = q(&req.target);
-        for (k, val) in [("singleEvents", "true"), ("orderBy", "startTime"), ("maxResults", "5"), ("q", "stand"), ("timeMin", "2026-03-01T00:00:00Z"), ("pageToken", "P")] {
+        for (k, val) in [
+            ("singleEvents", "true"),
+            ("orderBy", "startTime"),
+            ("maxResults", "5"),
+            ("q", "stand"),
+            ("timeMin", "2026-03-01T00:00:00Z"),
+            ("pageToken", "P"),
+        ] {
             assert!(params.contains(&(k.into(), val.into())), "{k}");
         }
         assert_eq!(v["nextPageToken"], "N");
         let e = &v["events"][0];
-        assert_eq!(e["attendees"][0], json!({"email":"b@x.com","responseStatus":"accepted"}));
+        assert_eq!(
+            e["attendees"][0],
+            json!({"email":"b@x.com","displayName":"B","responseStatus":"accepted"})
+        );
         assert_eq!(e["descriptionTruncated"], true);
-        assert_eq!(e["description"].as_str().unwrap().chars().count(), MAX_DESCRIPTION_CHARS);
+        assert_eq!(
+            e["description"].as_str().unwrap().chars().count(),
+            MAX_DESCRIPTION_CHARS
+        );
         assert_eq!(e["recurringEventId"], "r1");
-        assert!(events(&client, &json!({"time_min":"tomorrow"})).unwrap_err().contains("RFC 3339"));
+        assert!(events(&client, &json!({"time_min":"tomorrow"}))
+            .unwrap_err()
+            .contains("RFC 3339"));
     }
 
     #[test]
@@ -312,10 +378,20 @@ mod tests {
                 Response::json(200, json!({"items":[]}))
             }
         });
-        let now = chrono::DateTime::parse_from_rfc3339("2030-05-06T07:08:09Z").unwrap().with_timezone(&chrono::Utc);
+        let now = chrono::DateTime::parse_from_rfc3339("2030-05-06T07:08:09Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
         let min_of = |env: &super::super::test_support::TestEnv| {
-            let r = env.server.requests().into_iter().rfind(|r| r.path().ends_with("/events")).unwrap();
-            q(&r.target).into_iter().find(|(k, _)| k == "timeMin").map(|(_, v)| v)
+            let r = env
+                .server
+                .requests()
+                .into_iter()
+                .rfind(|r| r.path().ends_with("/events"))
+                .unwrap();
+            q(&r.target)
+                .into_iter()
+                .find(|(k, _)| k == "timeMin")
+                .map(|(_, v)| v)
         };
         events_at(&client, &json!({}), now).unwrap();
         assert_eq!(min_of(&env).as_deref(), Some("2030-05-06T07:08:09Z"));
@@ -331,7 +407,12 @@ mod tests {
 
         let v = list(&client, &json!({"page_token":"P1"})).unwrap();
         assert_eq!(v["nextPageToken"], "NEXT");
-        let r = env.server.requests().into_iter().find(|r| r.path().ends_with("/calendarList")).unwrap();
+        let r = env
+            .server
+            .requests()
+            .into_iter()
+            .find(|r| r.path().ends_with("/calendarList"))
+            .unwrap();
         assert!(q(&r.target).contains(&("pageToken".into(), "P1".into())));
     }
 
@@ -346,24 +427,46 @@ mod tests {
         let seen: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
         let s = seen.clone();
         let (_env, client) = util_client(move |req| {
-            s.lock().unwrap().push((req.target.clone(), req.body.clone()));
-            Response::json(200, json!({"id":"new1","summary":"x","hangoutLink":"https://meet/abc"}))
+            s.lock()
+                .unwrap()
+                .push((req.target.clone(), req.body.clone()));
+            Response::json(
+                200,
+                json!({"id":"new1","summary":"x","hangoutLink":"https://meet/abc"}),
+            )
         });
         let timed = event_create(&client, &json!({"summary":"Sync","start":"2026-03-01T09:00:00-05:00","end":"2026-03-01T10:00:00-05:00","time_zone":"America/New_York","attendees":["b@x.com"],"add_meet":true,"send_updates":"all"})).unwrap();
         assert_eq!(timed["hangoutLink"], "https://meet/abc");
-        let allday = event_create(&client, &json!({"summary":"Holiday","start":"2026-03-05","end":"2026-03-06"})).unwrap();
+        let allday = event_create(
+            &client,
+            &json!({"summary":"Holiday","start":"2026-03-05","end":"2026-03-06"}),
+        )
+        .unwrap();
         assert_eq!(allday["id"], "new1");
         let seen = seen.lock().unwrap().clone();
         let body: Value = serde_json::from_str(&seen[0].1).unwrap();
-        assert_eq!(body["start"], json!({"dateTime":"2026-03-01T09:00:00-05:00","timeZone":"America/New_York"}));
+        assert_eq!(
+            body["start"],
+            json!({"dateTime":"2026-03-01T09:00:00-05:00","timeZone":"America/New_York"})
+        );
         assert_eq!(body["attendees"], json!([{"email":"b@x.com"}]));
-        assert_eq!(body["conferenceData"]["createRequest"]["conferenceSolutionKey"]["type"], "hangoutsMeet");
-        assert!(q(&seen[0].0).contains(&("sendUpdates".into(), "all".into())) && q(&seen[0].0).contains(&("conferenceDataVersion".into(), "1".into())));
+        assert_eq!(
+            body["conferenceData"]["createRequest"]["conferenceSolutionKey"]["type"],
+            "hangoutsMeet"
+        );
+        assert!(
+            q(&seen[0].0).contains(&("sendUpdates".into(), "all".into()))
+                && q(&seen[0].0).contains(&("conferenceDataVersion".into(), "1".into()))
+        );
         let body2: Value = serde_json::from_str(&seen[1].1).unwrap();
         assert_eq!(body2["start"], json!({"date":"2026-03-05"}));
         assert!(body2.get("attendees").is_none() && body2.get("conferenceData").is_none());
         assert!(q(&seen[1].0).contains(&("sendUpdates".into(), "none".into())));
-        assert!(event_create(&client, &json!({"summary":"x","start":"2026-03-05","end":"2026-03-06T10:00:00Z"})).is_err());
+        assert!(event_create(
+            &client,
+            &json!({"summary":"x","start":"2026-03-05","end":"2026-03-06T10:00:00Z"})
+        )
+        .is_err());
         assert!(event_create(&client, &json!({"summary":"x","start":"2026-03-05T10:00:00Z","end":"2026-03-05T11:00:00Z","time_zone":"Mars/Base"})).is_err());
     }
 
@@ -372,39 +475,74 @@ mod tests {
         let seen: Arc<Mutex<Vec<(String, String, String)>>> = Arc::default();
         let s = seen.clone();
         let (_env, client) = util_client(move |req| {
-            s.lock().unwrap().push((req.method.clone(), req.target.clone(), req.body.clone()));
+            s.lock()
+                .unwrap()
+                .push((req.method.clone(), req.target.clone(), req.body.clone()));
             Response::json(200, json!({"id":"e1"}))
         });
         event_update(&client, &json!({"event_id":"e1","location":"Room 4"})).unwrap();
-        event_delete(&client, &json!({"event_id":"e1","send_updates":"externalOnly"})).unwrap();
+        event_delete(
+            &client,
+            &json!({"event_id":"e1","send_updates":"externalOnly"}),
+        )
+        .unwrap();
         let seen = seen.lock().unwrap().clone();
         assert_eq!(seen[0].0, "PATCH");
-        assert_eq!(serde_json::from_str::<Value>(&seen[0].2).unwrap(), json!({"location":"Room 4"}));
+        assert_eq!(
+            serde_json::from_str::<Value>(&seen[0].2).unwrap(),
+            json!({"location":"Room 4"})
+        );
         assert_eq!(seen[1].0, "DELETE");
         assert!(q(&seen[1].1).contains(&("sendUpdates".into(), "externalOnly".into())));
-        assert!(event_update(&client, &json!({"event_id":"e1"})).unwrap_err().contains("Nothing to change"));
+        assert!(event_update(&client, &json!({"event_id":"e1"}))
+            .unwrap_err()
+            .contains("Nothing to change"));
     }
 
     #[test]
     fn list_and_freebusy() {
         let (env, client) = util_client(|req| {
             if req.path().ends_with("/calendarList") {
-                Response::json(200, json!({"items":[{"id":"me@x.com","summary":"Me","primary":true,"accessRole":"owner","timeZone":"UTC","extra":1}]}))
+                Response::json(
+                    200,
+                    json!({"items":[{"id":"me@x.com","summary":"Me","primary":true,"accessRole":"owner","timeZone":"UTC","extra":1}]}),
+                )
             } else {
-                Response::json(200, json!({"timeMin":"a","timeMax":"b","calendars":{"primary":{"busy":[{"start":"s","end":"e"}]}}}))
+                Response::json(
+                    200,
+                    json!({"timeMin":"a","timeMax":"b","calendars":{"primary":{"busy":[{"start":"s","end":"e"}]}}}),
+                )
             }
         });
-        assert_eq!(list(&client, &json!({})).unwrap()["calendars"][0], json!({"id":"me@x.com","summary":"Me","primary":true,"accessRole":"owner","timeZone":"UTC"}));
-        let fb = freebusy(&client, &json!({"time_min":"2026-03-01T00:00:00Z","time_max":"2026-03-02T00:00:00Z"})).unwrap();
+        assert_eq!(
+            list(&client, &json!({})).unwrap()["calendars"][0],
+            json!({"id":"me@x.com","summary":"Me","primary":true,"accessRole":"owner","timeZone":"UTC"})
+        );
+        let fb = freebusy(
+            &client,
+            &json!({"time_min":"2026-03-01T00:00:00Z","time_max":"2026-03-02T00:00:00Z"}),
+        )
+        .unwrap();
         assert_eq!(fb["calendars"]["primary"]["busy"][0]["start"], "s");
-        let body = env.server.requests().into_iter().find(|r| r.path().ends_with("/freeBusy")).unwrap().body;
-        assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["items"], json!([{"id":"primary"}]));
+        let body = env
+            .server
+            .requests()
+            .into_iter()
+            .find(|r| r.path().ends_with("/freeBusy"))
+            .unwrap()
+            .body;
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap()["items"],
+            json!([{"id":"primary"}])
+        );
     }
 
     #[test]
     fn reaches_people_classification() {
         assert!(!reaches_people(&json!({"summary":"x"})));
-        assert!(!reaches_people(&json!({"send_updates":"none","attendees":[]})));
+        assert!(!reaches_people(
+            &json!({"send_updates":"none","attendees":[]})
+        ));
         assert!(reaches_people(&json!({"attendees":["a@b.com"]})));
         assert!(reaches_people(&json!({"send_updates":"all"})));
         assert!(reaches_people(&json!({"send_updates":"externalOnly"})));

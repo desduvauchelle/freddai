@@ -10,16 +10,61 @@ use std::{
 /// Newest model ID in a provider catalog: highest creation stamp when rows carry one, otherwise the
 /// first row (catalogs list the current flagship first).
 pub fn newest(rows: &[Value]) -> Option<String> {
-    let id = |m: &Value| m["model"].as_str().or_else(|| m["id"].as_str()).map(String::from);
-    let stamp = |m: &Value| ["createdAt", "created", "releaseDate", "created_at"].iter().find_map(|k| {
-        m[*k].as_u64().or_else(|| m[*k].as_str().map(|s| s.chars().filter(char::is_ascii_digit).collect::<String>()).and_then(|d| d.parse().ok()))
-    });
+    let id = |m: &Value| {
+        m["model"]
+            .as_str()
+            .or_else(|| m["id"].as_str())
+            .map(String::from)
+    };
+    let stamp = |m: &Value| {
+        ["createdAt", "created", "releaseDate", "created_at"]
+            .iter()
+            .find_map(|k| {
+                m[*k].as_u64().or_else(|| {
+                    m[*k]
+                        .as_str()
+                        .map(|s| s.chars().filter(char::is_ascii_digit).collect::<String>())
+                        .and_then(|d| d.parse().ok())
+                })
+            })
+    };
     rows.iter()
         .filter(|m| id(m).is_some())
         .max_by_key(|m| stamp(m).unwrap_or(0))
         .and_then(|best| {
-            if rows.iter().any(|m| stamp(m).is_some()) { id(best) } else { rows.iter().find_map(id) }
+            if rows.iter().any(|m| stamp(m).is_some()) {
+                id(best)
+            } else {
+                rows.iter().find_map(id)
+            }
         })
+}
+
+pub const OLLAMA_URL: &str = "http://127.0.0.1:11434";
+
+pub fn ollama() -> Result<Value, String> {
+    let client = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let tags: Value = client
+        .get(format!("{OLLAMA_URL}/api/tags"))
+        .send()
+        .and_then(|r| r.error_for_status())
+        .and_then(|r| r.json())
+        .map_err(|e| format!("Start Ollama on the host computer and try again. {e}"))?;
+    let rows = tags["models"]
+        .as_array()
+        .ok_or("Invalid Ollama model catalog")?;
+    Ok(Value::Array(
+        rows.iter()
+            .filter_map(|row| {
+                let name = row["name"].as_str()?;
+                Some(json!({"model":name,"displayName":name,"supportedReasoningEfforts":[]}))
+            })
+            .collect(),
+    ))
 }
 
 pub fn read(mut cmd: Command) -> Result<Value, String> {
@@ -27,14 +72,14 @@ pub fn read(mut cmd: Command) -> Result<Value, String> {
     query(cmd, Duration::from_secs(15))
 }
 fn query(mut cmd: Command, timeout: Duration) -> Result<Value, String> {
-    cmd
-        .stdin(Stdio::piped())
+    cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     #[cfg(windows)]
-    let (mut child, job) = crate::windows_process::spawn(&mut cmd).map_err(|e|e.to_string())?;
+    let (mut child, job) = crate::windows_process::spawn(&mut cmd).map_err(|e| e.to_string())?;
     #[cfg(not(windows))]
-    let mut child = cmd.spawn()
+    let mut child = cmd
+        .spawn()
         .map_err(|_| "Could not load models. Check the Codex CLI installation.")?;
     let mut input = child.stdin.take().unwrap();
     let output = child.stdout.take().unwrap();
@@ -160,7 +205,11 @@ out({'id':2,'result':{'data':[{'model':'fixture','defaultServiceTier':'default',
     }
     #[test]
     fn newest_prefers_creation_stamp_then_catalog_order() {
-        let rows = vec![json!({"model":"old","createdAt":1}), json!({"model":"new","createdAt":9}), json!({"model":"mid","createdAt":5})];
+        let rows = vec![
+            json!({"model":"old","createdAt":1}),
+            json!({"model":"new","createdAt":9}),
+            json!({"model":"mid","createdAt":5}),
+        ];
         assert_eq!(newest(&rows).as_deref(), Some("new"));
         let ordered = vec![json!({"model":"first"}), json!({"id":"second"})];
         assert_eq!(newest(&ordered).as_deref(), Some("first"));

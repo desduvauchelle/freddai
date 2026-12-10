@@ -14,15 +14,18 @@
 
 pub mod calendar;
 pub mod client;
+pub mod contact_history;
 pub mod drive;
+pub mod followups;
 pub mod gmail;
+pub mod history;
 pub mod oauth;
 pub mod store;
-pub mod triggers;
 #[cfg(test)]
 pub mod test_support;
 #[cfg(test)]
 mod tests;
+pub mod triggers;
 
 pub use client::{Body, GoogleClient, GoogleError, HttpMethod};
 pub use oauth::{Endpoints, FlowState};
@@ -100,7 +103,11 @@ impl Context {
     }
     /// Real Google endpoints and the platform secret store (Keychain on macOS, 0600 file elsewhere).
     pub fn production(root: &Path) -> Self {
-        Self::new(root, Endpoints::default(), store::default_secret_store(root))
+        Self::new(
+            root,
+            Endpoints::default(),
+            store::default_secret_store(root),
+        )
     }
 }
 
@@ -129,7 +136,14 @@ pub(crate) fn off_runtime<T: Send>(f: impl FnOnce() -> T + Send) -> T {
 
 // ------------------------------------------------------------------ host operations
 
-const HOST_COMMANDS: [&str; 6] = [
+const HOST_COMMANDS: [&str; 13] = [
+    "gmail_card_message",
+    "gmail_card_draft_get",
+    "gmail_card_draft_save",
+    "gmail_card_draft_send",
+    "google_history_signals",
+    "crm_contact_history",
+    "crm_gmail_message",
     "google_config_get",
     "google_config_set",
     "google_connect_start",
@@ -168,14 +182,28 @@ pub fn host_call_with(ctx: &Context, method: &str, p: &Value) -> Result<Value, S
         }
         "google_connect_status" => {
             let id = p["flowId"].as_str().ok_or("Missing flowId")?;
-            Ok(match oauth::flow_status(id).ok_or_else(|| format!("Unknown Google sign-in flow {id}"))? {
-                FlowState::Pending => json!({ "state": "pending" }),
-                FlowState::Expired => json!({ "state": "expired", "error": "Sign-in timed out after 5 minutes. Start again." }),
-                FlowState::Superseded => json!({ "state": "expired", "error": oauth::SUPERSEDED_MESSAGE }),
-                FlowState::Connected { email } => json!({ "state": "connected", "email": email }),
-                FlowState::Failed { error } => json!({ "state": "failed", "error": error }),
-            })
+            Ok(
+                match oauth::flow_status(id)
+                    .ok_or_else(|| format!("Unknown Google sign-in flow {id}"))?
+                {
+                    FlowState::Pending => json!({ "state": "pending" }),
+                    FlowState::Expired => {
+                        json!({ "state": "expired", "error": "Sign-in timed out after 5 minutes. Start again." })
+                    }
+                    FlowState::Superseded => {
+                        json!({ "state": "expired", "error": oauth::SUPERSEDED_MESSAGE })
+                    }
+                    FlowState::Connected { email } => {
+                        json!({ "state": "connected", "email": email })
+                    }
+                    FlowState::Failed { error } => json!({ "state": "failed", "error": error }),
+                },
+            )
         }
+        "google_history_signals" => history::host_call(ctx, p),
+        "crm_contact_history" => contact_history::contact_history(ctx, p),
+        "crm_gmail_message" => contact_history::gmail_message(ctx, p),
+        m if m.starts_with("gmail_card_") => gmail::card_op(ctx, m, p),
         "google_accounts" => Ok(json!({ "accounts": list_accounts(&ctx.root)? })),
         "google_disconnect" => {
             let email = p["email"].as_str().ok_or("Missing email")?;
@@ -183,7 +211,9 @@ pub fn host_call_with(ctx: &Context, method: &str, p: &Value) -> Result<Value, S
         }
         // Trigger saves validate their delivery against the Runtime; `host::dispatch` routes these to
         // `triggers::host_call(rt, ..)` first. This arm is the runtime-less path (tests, tooling).
-        m if triggers::is_host_command(m) => triggers::host_op(ctx, &triggers::StandaloneDelivery, m, p),
+        m if triggers::is_host_command(m) => {
+            triggers::host_op(ctx, &triggers::StandaloneDelivery, m, p)
+        }
         other => Err(format!("Unknown Google operation: {other}")),
     })
 }

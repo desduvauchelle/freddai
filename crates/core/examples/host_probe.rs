@@ -9,6 +9,9 @@ fn main() {
     };
     match result {
         Ok(value) => println!("{value}"),
-        Err(error) => { eprintln!("{error}"); std::process::exit(1); }
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
     }
 }

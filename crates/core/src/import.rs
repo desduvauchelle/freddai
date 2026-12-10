@@ -305,6 +305,10 @@ fn claude_transcript(path: &Path) -> Result<Transcript, String> {
             role: role.into(),
             text: text.into(),
             attachments: vec![],
+            origin: None,
+            at: None,
+            full: None,
+            quotes: vec![],
         });
     };
     loop {
@@ -603,6 +607,10 @@ fn codex_transcript(path: &Path) -> Result<Transcript, String> {
             role: role.into(),
             text: text.into(),
             attachments: vec![],
+            origin: None,
+            at: None,
+            full: None,
+            quotes: vec![],
         });
     }
     Ok(finish(messages, truncated))

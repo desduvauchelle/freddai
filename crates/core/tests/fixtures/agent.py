@@ -2,6 +2,7 @@ import sys,json,time
 provider=sys.argv[1]
 scenario=sys.argv[2] if len(sys.argv)>2 else ''
 model_selected=False
+launched=False
 def out(v): print(json.dumps(v),flush=True)
 for line in sys.stdin:
  v=json.loads(line)
@@ -12,6 +13,8 @@ for line in sys.stdin:
    assert v['params']['threadId']=='provider-session'
    assert v['params']['model']=='fixture-model'
    assert v['params']['approvalPolicy']=='on-request'
+   assert 'exact name Freddy' in v['params']['developerInstructions']
+   assert 'Freddai is the app' in v['params']['developerInstructions']
    out({'id':2,'result':{'thread':{'id':'provider-session'}}})
   elif v.get('method')=='turn/start':
    assert 'ATTACHMENT_FIXTURE_CONTENT' in json.dumps(v['params']['input'])
@@ -43,7 +46,26 @@ for line in sys.stdin:
     assert v['request']['persist']==False
     out({'type':'control_response','response':{'request_id':'freddai-title','subtype':'success','response':{'title':'Generated title'}}})
    else:out({'type':'control_response','response':{'request_id':'init','subtype':'success'}})
+  elif v.get('type')=='user' and scenario.startswith('silent-'):
+   if scenario=='silent-disconnect': sys.exit(0)
+   if scenario=='silent-compact':
+    out({'type':'system','subtype':'compact_boundary','compact_metadata':{'trigger':'manual'}})
+   out({'type':'result','subtype':'success','is_error':scenario=='silent-error','result':''})
+   if scenario=='silent-repeat': out({'type':'result','subtype':'success','is_error':False,'result':''})
+   if scenario=='silent-exit': sys.exit(0)
+  elif v.get('type')=='user' and scenario=='freeze':
+   out({'type':'system','subtype':'init','session_id':'provider-session'})
+   out({'type':'assistant','message':{'id':'m1','content':[{'type':'text','text':'Working on it.'}]}})
+   sys.stdin.readline()
+   time.sleep(3600)
   elif v.get('type')=='user' and scenario.startswith('bg-'):
+   if scenario in ('bg-stall','bg-wedged') and launched:
+    if scenario=='bg-stall' and 'treats them as dead' in json.dumps(v):
+     out({'type':'assistant','message':{'id':'m3','content':[{'type':'text','text':'Reconciled the dead agents.'}]}})
+     out({'type':'result','is_error':False})
+     sys.exit(0)
+    continue
+   launched=True
    out({'type':'system','subtype':'init','session_id':'provider-session'})
    for n,block in enumerate([{'type':'thinking','thinking':''},{'type':'text','text':'Started the agent.'},{'type':'tool_use','id':'toolu_bg','name':'Bash','input':{'command':'sleep 30','description':'Fixture command','run_in_background':True}} if 'bash' in scenario else {'type':'tool_use','id':'toolu_bg','name':'Agent','input':{'description':'Fixture agent','subagent_type':'general-purpose','run_in_background':True}}]):
     if block['type']=='text':
@@ -57,6 +79,7 @@ for line in sys.stdin:
    else:
     out({'type':'user','message':{'role':'user','content':[{'type':'tool_result','tool_use_id':'toolu_bg','content':[{'type':'text','text':'Async agent launched successfully.\nagentId: fixture-agent (internal)'}]}]}})
    out({'type':'result','is_error':False})
+   if scenario in ('bg-stall','bg-wedged'): continue
    if scenario=='bg-bash-hang':
     time.sleep(30)
     sys.exit(0)
@@ -101,6 +124,8 @@ for line in sys.stdin:
   elif method=='session/prompt':
    if provider in ['antigravity','opencode','cursor','copilot']: assert model_selected
    assert 'ATTACHMENT_FIXTURE_CONTENT' in json.dumps(v['params']['prompt'])
+   assert 'exact name Freddy' in v['params']['prompt'][-1]['text']
+   assert 'FRED-ee' in v['params']['prompt'][-1]['text']
    assert v['params']['sessionId']=='provider-session'
    out({'method':'session/update','params':{'sessionId':'wrong-thread','update':{'sessionUpdate':'session_info_update','title':'Wrong title'}}})
    out({'method':'session/update','params':{'sessionId':'provider-session','update':{'sessionUpdate':'session_info_update','title':'Generated title'}}})

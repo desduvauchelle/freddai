@@ -1,0 +1,6199 @@
+{
+ "_comment": "Shared by crates/core/src/scout_match.rs (Rust) and packages/app/src/desktop/scout/scout-match-vectors.test.ts (model.ts matchBucket/ownerFor). Expectations are hand-written; change both matchers together.",
+ "sources": [
+  {
+   "id": "s1",
+   "kind": "gmail",
+   "account": "Me@Example.com",
+   "label": "Gmail · Work",
+   "nickname": "  Work Inbox ",
+   "syncState": "live",
+   "paused": false
+  },
+  {
+   "id": "s2",
+   "kind": "gmail",
+   "account": "home@example.org",
+   "label": "Gmail · Home",
+   "syncState": "live",
+   "paused": false
+  }
+ ],
+ "match": [
+  {
+   "name": "from is: email exact, case-insensitive",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "is",
+       "value": "news@widgets.example"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "from is: display name",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "is",
+       "value": "widget news"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "from is: partial does not match",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "is",
+       "value": "widgets.example"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "from is_not: other address",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "is_not",
+       "value": "boss@example.com"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "from is_not: same address",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "is_not",
+       "value": "news@widgets.example"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "from is_in: domain suffix",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "is_in",
+       "value": "@widgets.example"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "from is_in: list, second entry exact",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "is_in",
+       "value": "a@b.c, news@widgets.example"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "from is_in: suffix must be at the end",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "is_in",
+       "value": "news@widgets"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "from contains substring",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "contains",
+       "value": "widgets"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "from doesnt_contain",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "doesnt_contain",
+       "value": "widgets"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "from mentions any of list",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "mentions",
+       "value": "nope, widget"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "from doesnt_mention list hit",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "doesnt_mention",
+       "value": "nope, widget"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "from empty value is: no value equals empty",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "is",
+       "value": ""
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "from empty value contains: everything contains empty",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "contains",
+       "value": ""
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "from missing sender: contains fails",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "contains",
+       "value": "x"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": null,
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "from missing sender: doesnt_contain passes",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "doesnt_contain",
+       "value": "x"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": null,
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "sender is: full 'Name <email>' form",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "sender",
+       "op": "is",
+       "value": "widget news <news@widgets.example>"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "sender contains company",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "sender",
+       "op": "contains",
+       "value": "acme"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Jo",
+     "email": "jo@x.io",
+     "company": "ACME Corp"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "sender contains: bot name with brackets",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "sender",
+       "op": "contains",
+       "value": "vercel[bot]"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "vercel[bot]",
+     "email": "notifications@github.com"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "sender without email: angle form has empty address",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "sender",
+       "op": "is",
+       "value": "jo <>"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Jo"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "to is: source account (lower-cased)",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "to",
+       "op": "is",
+       "value": "me@example.com"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "to is: item account differs from source account",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "to",
+       "op": "is",
+       "value": "other@example.com"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "other@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "to is: first thread message recipients",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "to",
+       "op": "is",
+       "value": "team@example.com"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": [
+      {
+       "id": "aa",
+       "from": {
+        "name": "N"
+       },
+       "to": [
+        "Team@Example.com"
+       ],
+       "at": 1,
+       "body": "hi"
+      }
+     ]
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "to ignores recipients of later thread messages",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "to",
+       "op": "is",
+       "value": "late@example.com"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": [
+      {
+       "id": "aa",
+       "from": {
+        "name": "N"
+       },
+       "to": [
+        "x@example.com"
+       ],
+       "at": 1,
+       "body": "hi"
+      },
+      {
+       "id": "bb",
+       "from": {
+        "name": "N"
+       },
+       "to": [
+        "late@example.com"
+       ],
+       "at": 2,
+       "body": "yo"
+      }
+     ]
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "to doesnt_contain unknown",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "to",
+       "op": "doesnt_contain",
+       "value": "zzz"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "subject_body contains title text",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "subject_body",
+       "op": "contains",
+       "value": "weekly digest"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "subject_body contains preview text",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "subject_body",
+       "op": "contains",
+       "value": "this week in widgets"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "subject_body mentions: one of list",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "subject_body",
+       "op": "mentions",
+       "value": "newsletter, unsubscribe"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "subject_body mentions: none of list",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "subject_body",
+       "op": "mentions",
+       "value": "invoice, receipt"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "subject_body doesnt_mention: none present",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "subject_body",
+       "op": "doesnt_mention",
+       "value": "invoice, receipt"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "subject_body doesnt_contain present",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "subject_body",
+       "op": "doesnt_contain",
+       "value": "unsubscribe"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "subject_body is: whole body must equal",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "subject_body",
+       "op": "is",
+       "value": "weekly digest"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "subject_body reads thread bodies",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "subject_body",
+       "op": "contains",
+       "value": "invoice attached"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": [
+      {
+       "id": "aa",
+       "from": {
+        "name": "N"
+       },
+       "at": 1,
+       "body": "Invoice ATTACHED"
+      }
+     ]
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "subject_body folds curly quotes",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "subject_body",
+       "op": "contains",
+       "value": "don't"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Don’t miss out",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "subject_body folds curly quotes in the rule too",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "subject_body",
+       "op": "contains",
+       "value": "don’t"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Don't miss out",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "subject_body value is trimmed",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "subject_body",
+       "op": "contains",
+       "value": "  digest  "
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "subject_body unicode lower-casing",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "subject_body",
+       "op": "contains",
+       "value": "été"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "ÉTÉ SALE",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "subject_body slack text",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "subject_body",
+       "op": "contains",
+       "value": "deploy"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "slack",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "slack",
+     "workspace": "w",
+     "channel": "c",
+     "sender": {
+      "name": "A"
+     },
+     "at": 1,
+     "text": "Deploy done",
+     "replies": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "subject_body todo description",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "subject_body",
+       "op": "contains",
+       "value": "call dentist"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "todo",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "todo",
+     "origin": "x",
+     "done": false,
+     "description": "Call dentist"
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "source is: source id",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "source",
+       "op": "is",
+       "value": "s1"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "source is: label",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "source",
+       "op": "is",
+       "value": "gmail · work"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "source is: nickname is trimmed",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "source",
+       "op": "is",
+       "value": "work inbox"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "source is: account",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "source",
+       "op": "is",
+       "value": "me@example.com"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "source is: other source's label",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "source",
+       "op": "is",
+       "value": "gmail · home"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "source contains label part",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "source",
+       "op": "contains",
+       "value": "work"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "source unknown source id still matches its own id",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "zz"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "source",
+       "op": "is",
+       "value": "zz"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "zz",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "attachment is: yes with an attachment",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "attachment",
+       "op": "is",
+       "value": "yes"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": [
+      {
+       "id": "aa",
+       "from": {
+        "name": "N"
+       },
+       "at": 1,
+       "body": "x",
+       "attachments": [
+        {
+         "name": "Invoice-123.PDF"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "attachment is: yes without attachment",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "attachment",
+       "op": "is",
+       "value": "yes"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "attachment is: no without attachment",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "attachment",
+       "op": "is",
+       "value": "no"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "attachment is: none with attachment",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "attachment",
+       "op": "is",
+       "value": "none"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": [
+      {
+       "id": "aa",
+       "from": {
+        "name": "N"
+       },
+       "at": 1,
+       "body": "x",
+       "attachments": [
+        {
+         "name": "Invoice-123.PDF"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "attachment is: false without attachment",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "attachment",
+       "op": "is",
+       "value": "false"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "attachment is_not: yes without attachment",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "attachment",
+       "op": "is_not",
+       "value": "yes"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "attachment is_not: no without attachment",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "attachment",
+       "op": "is_not",
+       "value": "no"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "attachment is: any other value counts as wanting one",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "attachment",
+       "op": "is",
+       "value": "pdf"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": [
+      {
+       "id": "aa",
+       "from": {
+        "name": "N"
+       },
+       "at": 1,
+       "body": "x",
+       "attachments": [
+        {
+         "name": "Invoice-123.PDF"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "attachment contains: file name",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "attachment",
+       "op": "contains",
+       "value": ".pdf"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": [
+      {
+       "id": "aa",
+       "from": {
+        "name": "N"
+       },
+       "at": 1,
+       "body": "x",
+       "attachments": [
+        {
+         "name": "Invoice-123.PDF"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "attachment contains: no attachments never contains",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "attachment",
+       "op": "contains",
+       "value": ".pdf"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "attachment doesnt_contain: no attachments",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "attachment",
+       "op": "doesnt_contain",
+       "value": ".pdf"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "attachment is_in: extension suffix",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "attachment",
+       "op": "is_in",
+       "value": ".docx, .pdf"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": [
+      {
+       "id": "aa",
+       "from": {
+        "name": "N"
+       },
+       "at": 1,
+       "body": "x",
+       "attachments": [
+        {
+         "name": "Invoice-123.PDF"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "attachment from draft",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "attachment",
+       "op": "is",
+       "value": "yes"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    },
+    "draft": {
+     "channel": "email",
+     "from": "a",
+     "to": [
+      "b"
+     ],
+     "body": "x",
+     "status": "waiting",
+     "attachments": [
+      {
+       "name": "a.txt"
+      }
+     ]
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "match all: one rule fails",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "is",
+       "value": "news@widgets.example"
+      },
+      {
+       "id": "r1",
+       "field": "subject_body",
+       "op": "contains",
+       "value": "invoice"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "match any: one rule passes",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "any",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "is",
+       "value": "news@widgets.example"
+      },
+      {
+       "id": "r1",
+       "field": "subject_body",
+       "op": "contains",
+       "value": "invoice"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "match any: none pass",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "any",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "is",
+       "value": "a@b.c"
+      },
+      {
+       "id": "r1",
+       "field": "subject_body",
+       "op": "contains",
+       "value": "invoice"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "match all: all pass",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "is",
+       "value": "news@widgets.example"
+      },
+      {
+       "id": "r1",
+       "field": "subject_body",
+       "op": "contains",
+       "value": "digest"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "no rules: never matches",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": []
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "no rules with description and skillCheck: never matches",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": []
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0,
+    "description": "all newsletters",
+    "skillCheck": {
+     "skill": "s",
+     "question": "is it?"
+    }
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "trigger any matches a meeting",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "any",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "contains",
+       "value": ""
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "meeting",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "meeting",
+     "start": 1,
+     "end": 2,
+     "attendees": [],
+     "account": "a"
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "trigger new_message rejects an event",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "contains",
+       "value": ""
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "event",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "event",
+     "start": 1,
+     "end": 2,
+     "attendees": []
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "trigger new_message rejects a meeting",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "contains",
+       "value": ""
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "meeting",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "meeting",
+     "start": 1,
+     "end": 2,
+     "attendees": [],
+     "account": "a"
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "trigger call_ends needs a meeting",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "call_ends",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "contains",
+       "value": ""
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "trigger call_ends matches a meeting",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "call_ends",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "contains",
+       "value": ""
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "meeting",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "meeting",
+     "start": 1,
+     "end": 2,
+     "attendees": [],
+     "account": "a"
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "trigger invite_arrives: email titled invite",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "invite_arrives",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "contains",
+       "value": ""
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "You are INVITED to lunch",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "trigger invite_arrives: plain email",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "invite_arrives",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "contains",
+       "value": ""
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "trigger invite_arrives: an event",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "invite_arrives",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "contains",
+       "value": ""
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "event",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "event",
+     "start": 1,
+     "end": 2,
+     "attendees": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "sourceIds empty matches nothing (an unbound bucket owns no mail)",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "contains",
+       "value": ""
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s2",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "sourceIds restricts to the listed source",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "contains",
+       "value": ""
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s2",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "sourceIds includes the item's source",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s2",
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "contains",
+       "value": ""
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "unknown op never matches",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "regex",
+       "value": ".*"
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "a disabled bucket still matches (owner filters it)",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": false,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "contains",
+       "value": ""
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "control: scoped bucket, same inbox, rules hit",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "contains",
+       "value": ""
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "item with no sourceId is covered by no bucket",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "contains",
+       "value": ""
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "missing sourceIds key is an unbound bucket and matches nothing",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "contains",
+       "value": ""
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "workspaceId on the bucket has no effect on matching",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": "w-other",
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "contains",
+       "value": ""
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "workspaceId null on the bucket has no effect on matching",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "contains",
+       "value": ""
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  }
+ ],
+ "owner": [
+  {
+   "name": "lowest priority number wins",
+   "buckets": [
+    {
+     "id": "late",
+     "name": "B",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 5,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "contains",
+        "value": ""
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "id": "early",
+     "name": "B",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 1,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "is",
+        "value": "news@widgets.example"
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    }
+   ],
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": "early"
+  },
+  {
+   "name": "file order breaks priority ties",
+   "buckets": [
+    {
+     "id": "first",
+     "name": "B",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 2,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "contains",
+        "value": ""
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "id": "second",
+     "name": "B",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 2,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "is",
+        "value": "news@widgets.example"
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    }
+   ],
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": "first"
+  },
+  {
+   "name": "skips disabled",
+   "buckets": [
+    {
+     "id": "off",
+     "name": "B",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": false,
+     "priority": 1,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "is",
+        "value": "news@widgets.example"
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "id": "on",
+     "name": "B",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 2,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "is",
+        "value": "news@widgets.example"
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    }
+   ],
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": "on"
+  },
+  {
+   "name": "skips suggested",
+   "buckets": [
+    {
+     "id": "sug",
+     "name": "B",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 1,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "is",
+        "value": "news@widgets.example"
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0,
+     "suggested": true
+    },
+    {
+     "id": "real",
+     "name": "B",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 2,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "is",
+        "value": "news@widgets.example"
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    }
+   ],
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": "real"
+  },
+  {
+   "name": "skips buckets that do not match",
+   "buckets": [
+    {
+     "id": "miss",
+     "name": "B",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 1,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "is",
+        "value": "a@b.c"
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "id": "hit",
+     "name": "B",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 9,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "is",
+        "value": "news@widgets.example"
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    }
+   ],
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": "hit"
+  },
+  {
+   "name": "no match gives null",
+   "buckets": [
+    {
+     "id": "miss",
+     "name": "B",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 1,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "is",
+        "value": "a@b.c"
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    }
+   ],
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": null
+  },
+  {
+   "name": "empty bucket never owns",
+   "buckets": [
+    {
+     "id": "empty",
+     "name": "B",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 1,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": []
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "id": "real",
+     "name": "B",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 2,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "is",
+        "value": "news@widgets.example"
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    }
+   ],
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": "real"
+  },
+  {
+   "name": "source-scoped bucket does not own another source",
+   "buckets": [
+    {
+     "id": "s2only",
+     "name": "B",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 1,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s2"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "is",
+        "value": "news@widgets.example"
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "id": "any",
+     "name": "B",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 2,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "is",
+        "value": "news@widgets.example"
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    }
+   ],
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": "any"
+  },
+  {
+   "name": "negative and fractional priorities sort numerically",
+   "buckets": [
+    {
+     "id": "a",
+     "name": "B",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 10,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "is",
+        "value": "news@widgets.example"
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "id": "b",
+     "name": "B",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": -3,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "is",
+        "value": "news@widgets.example"
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "id": "c",
+     "name": "B",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 0.5,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "is",
+        "value": "news@widgets.example"
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    }
+   ],
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": "b"
+  },
+  {
+   "name": "unbound bucket with the best priority does not own; the scoped bucket does",
+   "buckets": [
+    {
+     "id": "unbound",
+     "name": "unbound",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 1,
+     "trigger": "new_message",
+     "sourceIds": [],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "contains",
+        "value": ""
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "id": "scoped",
+     "name": "scoped",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 2,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "contains",
+        "value": ""
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    }
+   ],
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": "scoped"
+  },
+  {
+   "name": "unbound bucket alone owns nothing",
+   "buckets": [
+    {
+     "id": "unbound",
+     "name": "unbound",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 1,
+     "trigger": "new_message",
+     "sourceIds": [],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "contains",
+        "value": ""
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    }
+   ],
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": null
+  },
+  {
+   "name": "identical rules on different inboxes: inbox s1 mail goes to its own bucket",
+   "buckets": [
+    {
+     "id": "b-s2",
+     "name": "b-s2",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 1,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s2"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "contains",
+        "value": ""
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "id": "b-s1",
+     "name": "b-s1",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 2,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "contains",
+        "value": ""
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    }
+   ],
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": "b-s1"
+  },
+  {
+   "name": "identical rules on different inboxes: inbox s2 mail goes to its own bucket",
+   "buckets": [
+    {
+     "id": "b-s1",
+     "name": "b-s1",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 1,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "contains",
+        "value": ""
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "id": "b-s2",
+     "name": "b-s2",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 2,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s2"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "contains",
+        "value": ""
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    }
+   ],
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s2",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": "b-s2"
+  },
+  {
+   "name": "mail with no sourceId has no owner",
+   "buckets": [
+    {
+     "id": "scoped",
+     "name": "scoped",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 1,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "contains",
+        "value": ""
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    }
+   ],
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": null
+  },
+  {
+   "name": "missing priority sorts as 0 (before a positive priority)",
+   "buckets": [
+    {
+     "id": "five",
+     "name": "five",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 5,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "contains",
+        "value": ""
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "id": "nop",
+     "name": "nop",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "contains",
+        "value": ""
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    }
+   ],
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": "nop"
+  },
+  {
+   "name": "missing priority sorts as 0 (after a negative priority)",
+   "buckets": [
+    {
+     "id": "nop",
+     "name": "nop",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "contains",
+        "value": ""
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "id": "neg",
+     "name": "neg",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": -1,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "contains",
+        "value": ""
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    }
+   ],
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": "neg"
+  },
+  {
+   "name": "missing priority ties with priority 0: file order wins",
+   "buckets": [
+    {
+     "id": "nop",
+     "name": "nop",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "contains",
+        "value": ""
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "id": "zero",
+     "name": "zero",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 0,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "contains",
+        "value": ""
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    }
+   ],
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": "nop"
+  },
+  {
+   "name": "priority 0 first then missing priority: file order wins",
+   "buckets": [
+    {
+     "id": "zero",
+     "name": "zero",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "priority": 0,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "contains",
+        "value": ""
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "id": "nop",
+     "name": "nop",
+     "code": "BB",
+     "workspaceId": null,
+     "enabled": true,
+     "trigger": "new_message",
+     "sourceIds": [
+      "s1"
+     ],
+     "conditions": {
+      "match": "all",
+      "rules": [
+       {
+        "id": "r0",
+        "field": "from",
+        "op": "contains",
+        "value": ""
+       }
+      ]
+     },
+     "steps": [],
+     "stopIf": [],
+     "followThrough": false,
+     "createdAt": 0,
+     "updatedAt": 0
+    }
+   ],
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": "zero"
+  }
+ ]
+}

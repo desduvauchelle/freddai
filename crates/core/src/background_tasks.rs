@@ -3,9 +3,17 @@
 //! Claude Code answers `result` for the main agent while `Agent` calls made with `run_in_background`
 //! keep running, then wakes the main agent with a `<task-notification>` when they finish. The thread is
 //! only finished after every such task has reported back and the main agent has answered again.
+//!
+//! Holding must not be unbounded: Claude Code can lose its background sub-agents silently (no error, no notification).
+//! While held, the runtime treats child frames plus sub-agent transcript mtimes as liveness; after a silence it fails the
+//! running sub-agent rows and asks the main agent to reconcile, and terminates the process if even that gets no reply.
+//!
+//! A separate mid-turn freeze detector covers Claude Code freezing before any `result` (or while held): after `FREDDAI_FREEZE_SECS` (default 600) without frames,
+//! `process_health` probes the process (CPU time, child processes, ESTABLISHED TCP); if nothing moves between two probes it logs `ev=agent_process.frozen`, captures a `sample` and fails the turn.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -14,6 +22,8 @@ pub struct BackgroundTask {
     #[serde(default)]
     pub tool_use_id: Option<String>,
     pub description: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub activity: Vec<String>,
     /// Sub-agent type, e.g. `general-purpose`.
     #[serde(default)]
     pub kind: Option<String>,
@@ -22,19 +32,36 @@ pub struct BackgroundTask {
     #[serde(default)]
     pub summary: Option<String>,
     /// Stopped because Freddai/the agent process went away mid-run (not finished, not failed by itself):
-    /// the next resume asks the main agent to restart it.
+    /// the next resume asks the main agent to reconcile its saved identity and results.
     #[serde(default)]
     pub interrupted: bool,
+    /// The task that owns this one (a shell command started by a sub-agent): it ends when its parent is stopped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_task_id: Option<String>,
 }
 
+/// Summary on a row the user stopped through `Control::StopTask`.
+pub const STOPPED_BY_YOU: &str = "Stopped by you.";
+
 /// Summaries older versions wrote for interruption-stopped rows (they had no `interrupted` flag).
-const LEGACY_INTERRUPTED: [&str; 3] = [
+const LEGACY_INTERRUPTED: [&str; 2] = [
     "Freddai closed while this sub-agent was running.",
     "Interrupted by a Freddai update.",
-    "Stopped with the thread.",
 ];
 
 impl BackgroundTask {
+    fn record_activity(&mut self, text: &str) -> bool {
+        let entry: String = text.trim().chars().take(2000).collect();
+        if entry.is_empty() || self.activity.last() == Some(&entry) {
+            return false;
+        }
+        if self.activity.len() >= 64 {
+            self.activity.remove(0);
+        }
+        self.activity.push(entry);
+        true
+    }
+
     pub fn stopped_by_interruption(&self) -> bool {
         self.status == "stopped"
             && (self.interrupted
@@ -49,13 +76,14 @@ impl BackgroundTask {
 pub fn mark_interrupted(tasks: &mut [BackgroundTask], summary: &str) {
     for t in tasks.iter_mut().filter(|t| t.status == "running") {
         t.status = "stopped".into();
-        t.interrupted = true;
+        t.interrupted = summary != "Stopped by the user.";
         t.summary = Some(summary.into());
     }
 }
 
 /// Claude Code does not restart sub-agents when a session is resumed, so tell the main agent which ones died.
-/// Returns the text to prepend to the prompt and clears the interruption marker so it is only sent once.
+/// Returns a reconciliation request. Keep the marker until the provider observes the child running
+/// or finished; constructing a prompt is not evidence of a successful resumption.
 pub fn take_resume_preface(tasks: &mut [BackgroundTask]) -> Option<String> {
     let lost: Vec<&mut BackgroundTask> = tasks
         .iter_mut()
@@ -72,11 +100,33 @@ pub fn take_resume_preface(tasks: &mut [BackgroundTask]) -> Option<String> {
             t.kind.as_deref().unwrap_or("sub-agent"),
             t.id
         ));
-        t.interrupted = false;
-        t.summary = Some("Interrupted earlier; the main agent was asked to resume it.".into());
     }
-    text.push_str("Resume each one now in the background (SendMessage to its agentId resumes it from its transcript; if that isn't possible, relaunch it with the same task), then continue with the request below.");
+    text.push_str("Inspect each child's saved transcript and existing results first. If still unfinished, resume the existing agentId with SendMessage when supported. Do not blindly relaunch the task or repeat external actions whose outcome is uncertain; report uncertainty if its session cannot be reconciled. Then continue with the request below.");
     Some(text)
+}
+
+/// Where Claude Code appends a background sub-agent's transcript.
+pub(crate) fn subagent_transcript(
+    config_home: &Path,
+    cwd: &str,
+    provider_session: &str,
+    task_id: &str,
+) -> PathBuf {
+    let escaped = crate::project_move::claude_project_key(cwd);
+    config_home
+        .join("projects")
+        .join(escaped)
+        .join(provider_session)
+        .join("subagents")
+        .join(format!("agent-{task_id}.jsonl"))
+}
+
+/// Newest transcript mtime among the given files that exist.
+pub(crate) fn newest_mtime(paths: &[PathBuf]) -> Option<std::time::SystemTime> {
+    paths
+        .iter()
+        .filter_map(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
+        .max()
 }
 
 #[derive(Debug, PartialEq)]
@@ -98,6 +148,8 @@ pub(crate) struct Tracker {
     /// tool_use id of a `SendMessage` -> the background agent it addresses.
     resumes: HashMap<String, String>,
     result_seen: bool,
+    /// Tasks the user asked to stop (`stop_task` sent); their `stopped` outcome reads "Stopped by you.".
+    stop_requested: std::collections::HashSet<String>,
     /// Set once the last task reported back after a `result`; the main agent should now be woken.
     wake_since: Option<Instant>,
 }
@@ -172,6 +224,7 @@ impl Tracker {
         task.status = "running".into();
         task.interrupted = false;
         task.summary = None;
+        self.stop_requested.remove(id);
         true
     }
 
@@ -219,10 +272,21 @@ impl Tracker {
             description,
             kind,
             status: "running".into(),
+            activity: Vec::new(),
             summary: None,
             interrupted: false,
+            parent_task_id: None,
         });
         true
+    }
+
+    /// The user asked Claude Code to stop this task: remember it so the outcome is "Stopped by you.", not a failure.
+    pub(crate) fn request_stop(&mut self, id: &str) {
+        self.stop_requested.insert(id.into());
+    }
+    /// Claude Code rejected the stop request.
+    pub(crate) fn cancel_stop(&mut self, id: &str) {
+        self.stop_requested.remove(id);
     }
 
     fn finish(&mut self, id: &str, status: &str, summary: Option<&str>) -> bool {
@@ -232,20 +296,83 @@ impl Tracker {
         let Some(task) = self.tasks.iter_mut().find(|t| t.id == id) else {
             return false;
         };
+        let by_user = status == "stopped" && self.stop_requested.contains(id);
+        if by_user {
+            // The user's own stop: never an interruption, never a failure; later notifications keep the same wording.
+            let changed = task.status != "stopped"
+                || task.summary.as_deref() != Some(STOPPED_BY_YOU)
+                || task.interrupted;
+            task.status = "stopped".into();
+            task.interrupted = false;
+            task.summary = Some(STOPPED_BY_YOU.into());
+            self.end_children(id);
+            return changed;
+        }
+        if status != "stopped" {
+            self.stop_requested.remove(id);
+        }
         if task.status == status && summary.is_none() {
             return false;
         }
         task.status = status.into();
+        if matches!(status, "completed" | "failed") {
+            task.interrupted = false;
+        }
         if let Some(s) = summary.filter(|s| !s.is_empty()) {
             task.summary = Some(s.chars().take(300).collect());
         }
+        if status == "stopped" {
+            self.end_children(id);
+        }
         true
+    }
+
+    /// A stopped task takes the shell commands it started with it; their own notification may never arrive.
+    fn end_children(&mut self, parent: &str) {
+        let by_user = self.stop_requested.contains(parent);
+        for child in self
+            .tasks
+            .iter_mut()
+            .filter(|t| t.status == "running" && t.parent_task_id.as_deref() == Some(parent))
+        {
+            child.status = "stopped".into();
+            child.interrupted = false;
+            child.summary = Some(
+                if by_user {
+                    STOPPED_BY_YOU
+                } else {
+                    "Stopped with its parent."
+                }
+                .into(),
+            );
+        }
     }
 
     /// Feed one stream-json frame. Returns true when the task list changed.
     pub(crate) fn observe(&mut self, frame: &Value, now: Instant) -> bool {
         let before = self.pending();
-        let changed = self.apply(frame);
+        let mut changed = self.apply(frame);
+        let parent = frame["parent_tool_use_id"].as_str();
+        if frame["type"] == "assistant" && parent.is_some() {
+            if let Some(task) = self
+                .tasks
+                .iter_mut()
+                .find(|t| t.tool_use_id.as_deref() == parent)
+            {
+                for block in frame["message"]["content"].as_array().into_iter().flatten() {
+                    let entry = match block["type"].as_str() {
+                        Some("text") => block["text"].as_str().map(str::to_owned),
+                        Some("tool_use") => {
+                            block["name"].as_str().map(|name| format!("Using {name}"))
+                        }
+                        _ => None,
+                    };
+                    if let Some(entry) = entry {
+                        changed |= task.record_activity(&entry);
+                    }
+                }
+            }
+        }
         if self.result_seen && before > 0 && self.pending() == 0 {
             self.wake_since = Some(now);
         }
@@ -271,7 +398,8 @@ impl Tracker {
                             }
                         }
                     }
-                    if b["type"] == "tool_use" && matches!(b["name"].as_str(), Some("Bash" | "Monitor"))
+                    if b["type"] == "tool_use"
+                        && matches!(b["name"].as_str(), Some("Bash" | "Monitor"))
                     {
                         let monitor = b["name"] == "Monitor";
                         // A plain foreground Bash call is only recorded so an auto-backgrounded one can be recognised from its result.
@@ -323,10 +451,8 @@ impl Tracker {
                         .and_then(|t| self.shell_launches.get(t))
                         .filter(|_| tool.is_some_and(|t| !self.foreground.contains(t)))
                         .map(|l| l.1)
-                        .or_else(|| {
-                            kind.filter(|k| k.contains("monitor")).map(|_| "monitor")
-                        });
-                    match frame["task_id"].as_str() {
+                        .or_else(|| kind.filter(|k| k.contains("monitor")).map(|_| "monitor"));
+                    let started = match frame["task_id"].as_str() {
                         Some(id) if agent_like => {
                             self.start(id, tool, frame["description"].as_str(), None)
                         }
@@ -334,7 +460,32 @@ impl Tracker {
                             self.start(id, tool, frame["description"].as_str(), shell)
                         }
                         _ => false,
+                    };
+                    if let (Some(id), Some(parent)) =
+                        (frame["task_id"].as_str(), frame["parent_task_id"].as_str())
+                    {
+                        if let Some(task) = self
+                            .tasks
+                            .iter_mut()
+                            .find(|t| t.id == id && t.parent_task_id.is_none())
+                        {
+                            task.parent_task_id = Some(parent.into());
+                        }
                     }
+                    started
+                }
+                Some("task_progress") => {
+                    let Some(task) = self.tasks.iter_mut().find(|t| frame["task_id"] == t.id)
+                    else {
+                        return false;
+                    };
+                    if matches!(task.kind.as_deref(), Some("bash" | "monitor")) {
+                        return false;
+                    }
+                    frame["summary"]
+                        .as_str()
+                        .or_else(|| frame["description"].as_str())
+                        .is_some_and(|entry| task.record_activity(entry))
                 }
                 Some("task_notification") => frame["task_id"].as_str().is_some_and(|id| {
                     self.finish(
@@ -348,6 +499,8 @@ impl Tracker {
                 }),
                 _ => false,
             },
+            // An `isReplay` frame only echoes what Freddai wrote to stdin; it carries no tool results or notifications.
+            Some("user") if frame["isReplay"] == true => false,
             Some("user") => {
                 let mut changed = false;
                 for b in frame["message"]["content"].as_array().into_iter().flatten() {
@@ -370,14 +523,16 @@ impl Tracker {
                     if let Some((description, kind)) = self.shell_launches.get(tool).cloned() {
                         // "Command running in background with ID: <id>. Output is being written to: …" (explicit or auto-backgrounded).
                         for text in texts(&b["content"]) {
-                            if let Some(rest) = text.split("running in background with ID:").nth(1) {
+                            if let Some(rest) = text.split("running in background with ID:").nth(1)
+                            {
                                 if let Some(id) = rest
                                     .split_whitespace()
                                     .next()
                                     .map(|i| i.trim_end_matches(['.', ',']))
                                     .filter(|i| !i.is_empty())
                                 {
-                                    changed |= self.start(id, Some(tool), Some(&description), Some(kind));
+                                    changed |=
+                                        self.start(id, Some(tool), Some(&description), Some(kind));
                                 }
                             }
                         }
@@ -419,6 +574,44 @@ impl Tracker {
         }
     }
 
+    /// A `result` was seen and background tasks are still running.
+    pub(crate) fn holding(&self) -> bool {
+        self.result_seen && self.pending() > 0
+    }
+
+    /// Running sub-agents (not shell/monitor tasks, which may legitimately stay silent for hours): `(id, description, kind)`.
+    pub(crate) fn pending_agents(&self) -> Vec<(String, String, String)> {
+        self.tasks
+            .iter()
+            .filter(|t| {
+                t.status == "running" && !matches!(t.kind.as_deref(), Some("bash" | "monitor"))
+            })
+            .map(|t| {
+                (
+                    t.id.clone(),
+                    t.description.clone(),
+                    t.kind.clone().unwrap_or_else(|| "agent".into()),
+                )
+            })
+            .collect()
+    }
+
+    /// Mark the given running sub-agents failed. A later genuine notification still updates them via `finish`.
+    pub(crate) fn fail_ids(&mut self, ids: &[String], summary: &str) -> usize {
+        let mut n = 0;
+        for t in self
+            .tasks
+            .iter_mut()
+            .filter(|t| t.status == "running" && ids.contains(&t.id))
+        {
+            t.status = "failed".into();
+            t.interrupted = false;
+            t.summary = Some(summary.into());
+            n += 1;
+        }
+        n
+    }
+
     /// All tasks reported back but the main agent never produced its follow-up `result`.
     pub(crate) fn wake_overdue(&self, grace: Duration, now: Instant) -> bool {
         self.wake_since
@@ -430,7 +623,7 @@ impl Tracker {
         let mut n = 0;
         for t in self.tasks.iter_mut().filter(|t| t.status == "running") {
             t.status = status.into();
-            t.interrupted = status == "stopped";
+            t.interrupted = status == "stopped" && summary != "Stopped by the user.";
             t.summary = Some(summary.into());
             n += 1;
         }
@@ -443,6 +636,17 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    #[test]
+    fn subagent_transcript_path_escapes_the_working_directory() {
+        let p = subagent_transcript(
+            Path::new("/h/.claude"),
+            "/Users/denisduvauchelle/Documents/code/recursive-engine",
+            "sess-1",
+            "a1b2",
+        );
+        assert_eq!(p, PathBuf::from("/h/.claude/projects/-Users-denisduvauchelle-Documents-code-recursive-engine/sess-1/subagents/agent-a1b2.jsonl"));
+    }
+
     fn launch(t: &mut Tracker, tool: &str, agent: &str) {
         let now = Instant::now();
         t.observe(&json!({"type":"assistant","message":{"id":"m","content":[{"type":"tool_use","id":tool,"name":"Agent","input":{"description":"Show subagents","subagent_type":"general-purpose","run_in_background":true}}]}}), now);
@@ -450,6 +654,19 @@ mod tests {
     }
     fn notify(t: &mut Tracker, agent: &str, status: &str) {
         t.observe(&json!({"type":"system","subtype":"task_notification","task_id":agent,"status":status,"summary":"done"}), Instant::now());
+    }
+
+    #[test]
+    fn child_output_stays_with_the_matching_launch() {
+        let mut tracker = Tracker::default();
+        launch(&mut tracker, "tool-a", "a");
+        launch(&mut tracker, "tool-b", "b");
+        tracker.observe(&json!({"type":"assistant","parent_tool_use_id":"tool-b","message":{"content":[{"type":"text","text":"Inspecting files"},{"type":"tool_use","name":"Read"}]}}), Instant::now());
+        assert!(tracker.tasks()[0].activity.is_empty());
+        assert_eq!(
+            tracker.tasks()[1].activity,
+            ["Inspecting files", "Using Read"]
+        );
     }
 
     #[test]
@@ -526,7 +743,10 @@ mod tests {
         assert!(t.observe(&json!({"type":"system","subtype":"task_notification","task_id":"ba3","status":"completed","summary":"done"}), now));
         assert_eq!(t.pending(), 0);
         // The agent answers the wake-up, then the turn finishes normally.
-        t.observe(&json!({"type":"assistant","message":{"id":"m2","content":[]}}), now);
+        t.observe(
+            &json!({"type":"assistant","message":{"id":"m2","content":[]}}),
+            now,
+        );
         assert_eq!(t.on_result(), Settle::Finish);
     }
 
@@ -582,13 +802,15 @@ mod tests {
             description: format!("Task {id}"),
             kind: Some("general-purpose".into()),
             status: status.into(),
+            activity: Vec::new(),
             summary: None,
             interrupted,
+            parent_task_id: None,
         }
     }
 
     #[test]
-    fn resume_preface_lists_only_interrupted_sub_agents_with_ids_and_is_sent_once() {
+    fn resume_preface_retains_child_identity_until_observed_recovery() {
         let mut tasks = vec![
             task("a1", "stopped", true),
             task("a2", "completed", false),
@@ -611,7 +833,10 @@ mod tests {
                 "{other} leaked into {text}"
             );
         }
-        assert!(take_resume_preface(&mut tasks).is_none());
+        assert_eq!(
+            take_resume_preface(&mut tasks).as_deref(),
+            Some(text.as_str())
+        );
         let mut done = vec![task("x", "completed", false)];
         assert!(take_resume_preface(&mut done).is_none());
     }
@@ -648,5 +873,58 @@ mod tests {
         u.observe(&json!({"type":"assistant","message":{"content":[{"type":"tool_use","id":"sm","name":"SendMessage","input":{"to":"a1"}}]}}), now);
         assert!(!u.observe(&json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"sm","content":"no such agent","is_error":true}]}}), now));
         assert_eq!(u.pending(), 0);
+    }
+    #[test]
+    fn user_stop_ends_the_row_as_stopped_by_you_and_releases_the_hold() {
+        let now = Instant::now();
+        let mut t = Tracker::default();
+        t.observe(&json!({"type":"system","subtype":"task_started","task_id":"a","task_type":"local_agent","description":"Research"}), now);
+        t.observe(&json!({"type":"system","subtype":"task_started","task_id":"b","task_type":"local_agent","description":"Other"}), now);
+        assert_eq!(t.on_result(), Settle::Hold);
+        t.request_stop("a");
+        // Claude Code: task_updated killed, then the notification carrying the description as summary.
+        assert!(t.observe(&json!({"type":"system","subtype":"task_updated","task_id":"a","patch":{"status":"killed"}}), now));
+        assert!(!t.observe(&json!({"type":"system","subtype":"task_notification","task_id":"a","status":"stopped","summary":"Research"}), now), "second event for the same stop is not a change");
+        let a = &t.tasks()[0];
+        assert_eq!(
+            (a.status.as_str(), a.summary.as_deref(), a.interrupted),
+            ("stopped", Some(STOPPED_BY_YOU), false)
+        );
+        assert!(
+            !a.stopped_by_interruption(),
+            "a user stop is never reconciled on resume"
+        );
+        assert_eq!(
+            t.tasks()[1].status,
+            "running",
+            "only the requested row stops"
+        );
+        assert!(t.holding());
+        assert!(t.observe(&json!({"type":"system","subtype":"task_notification","task_id":"b","status":"stopped","summary":"Other"}), now));
+        assert_eq!(
+            t.tasks()[1].summary.as_deref(),
+            Some("Other"),
+            "a stop nobody asked for keeps the CLI's text"
+        );
+        assert!(!t.holding());
+    }
+
+    #[test]
+    fn stopping_an_agent_ends_its_child_shell_rows_and_replays_are_inert() {
+        let now = Instant::now();
+        let mut t = Tracker::default();
+        t.observe(&json!({"type":"system","subtype":"task_started","task_id":"a","task_type":"local_agent","description":"Research"}), now);
+        bash_launch(&mut t, "tb", true);
+        t.observe(&json!({"type":"system","subtype":"task_started","task_id":"b1","tool_use_id":"tb","task_type":"local_bash","parent_task_id":"a","owned_by_subagent":true}), now);
+        assert_eq!(t.tasks()[1].parent_task_id.as_deref(), Some("a"));
+        assert_eq!(t.pending(), 2);
+        // An echoed stdin message (`--replay-user-messages`) never counts as a notification or tool result.
+        assert!(!t.observe(&json!({"type":"user","isReplay":true,"message":{"content":"<task-notification><task-id>a</task-id><status>completed</status></task-notification>"}}), now));
+        assert_eq!(t.pending(), 2);
+        t.request_stop("a");
+        t.observe(&json!({"type":"system","subtype":"task_updated","task_id":"a","patch":{"status":"killed"}}), now);
+        assert_eq!(t.pending(), 0, "no phantom running child rows");
+        assert_eq!(t.tasks()[1].status, "stopped");
+        assert_eq!(t.tasks()[1].summary.as_deref(), Some(STOPPED_BY_YOU));
     }
 }

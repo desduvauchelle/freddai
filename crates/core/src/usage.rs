@@ -2,10 +2,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    sync::{Arc, Mutex},
     io::{BufRead, BufReader, Write},
     process::{Command, Stdio},
     sync::mpsc,
+    sync::{Arc, Mutex},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -170,7 +170,8 @@ fn query_rpc(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     #[cfg(windows)]
-    let (mut child, job) = crate::windows_process::spawn(&mut command).map_err(|e|e.to_string())?;
+    let (mut child, job) =
+        crate::windows_process::spawn(&mut command).map_err(|e| e.to_string())?;
     #[cfg(not(windows))]
     let mut child = command.spawn().map_err(|e| {
         let msg = "Could not start Codex. Check the CLI installation.".to_string();
@@ -219,7 +220,8 @@ fn query_rpc(
             };
             if v["id"] == 1 && !initialized {
                 if !v["error"].is_null() {
-                    *raw_error.borrow_mut() = v["error"]["message"].as_str().unwrap_or("").to_string();
+                    *raw_error.borrow_mut() =
+                        v["error"]["message"].as_str().unwrap_or("").to_string();
                     return Err("This Codex CLI could not initialize usage reporting.".into());
                 }
                 initialized = true;
@@ -227,27 +229,39 @@ fn query_rpc(
                 send(json!({"id":2,"method":method,"params":params}))?;
             } else if v["id"] == 3 && refreshed {
                 if !v["error"].is_null() || v["result"]["account"].is_null() {
-                    *raw_error.borrow_mut() = v["error"]["message"].as_str().unwrap_or("account/read returned no account").to_string();
+                    *raw_error.borrow_mut() = v["error"]["message"]
+                        .as_str()
+                        .unwrap_or("account/read returned no account")
+                        .to_string();
                     return Err(AUTH_EXPIRED_COPY.into());
                 }
                 request_id = 4;
                 send(json!({"id":request_id,"method":method,"params":params}))?;
             } else if v["id"] == request_id && initialized {
                 if !v["error"].is_null() {
-                    *raw_error.borrow_mut() = v["error"]["message"].as_str().unwrap_or("").to_string();
+                    *raw_error.borrow_mut() =
+                        v["error"]["message"].as_str().unwrap_or("").to_string();
                     // Classify internally; never expose raw provider bodies or credentials.
-                    let message = v["error"]["message"].as_str().unwrap_or("").to_ascii_lowercase();
+                    let message = v["error"]["message"]
+                        .as_str()
+                        .unwrap_or("")
+                        .to_ascii_lowercase();
                     let unauthorized = is_auth_error(&message);
                     if unauthorized && !refreshed && method == "account/rateLimits/read" {
                         refreshed = true;
-                        send(json!({"id":3,"method":"account/read","params":{"refreshToken":true}}))?;
+                        send(
+                            json!({"id":3,"method":"account/read","params":{"refreshToken":true}}),
+                        )?;
                         continue;
                     }
                     if unauthorized {
                         return Err(AUTH_EXPIRED_COPY.into());
                     }
                     if message.contains("429") || message.contains("too many requests") {
-                        return Err("Codex usage requests are temporarily rate limited. Try again shortly.".into());
+                        return Err(
+                            "Codex usage requests are temporarily rate limited. Try again shortly."
+                                .into(),
+                        );
                     }
                     return Err(
                         "The Codex request failed. Refresh usage and check account sign-in before retrying."
@@ -264,7 +278,13 @@ fn query_rpc(
     crate::runtime::terminate(&mut child);
     let _ = reader.join();
     if let Err(e) = &result {
-        log_failure("codex", method, e, &raw_error.borrow(), &last_stderr(&stderr_tail));
+        log_failure(
+            "codex",
+            method,
+            e,
+            &raw_error.borrow(),
+            &last_stderr(&stderr_tail),
+        );
     }
     result
 }
@@ -296,24 +316,7 @@ fn last_stderr(tail: &StderrTail) -> String {
         .unwrap_or_default()
 }
 fn redact(text: &str) -> String {
-    let mut prev_bearer = false;
-    let mut out = Vec::new();
-    for word in text.split_whitespace() {
-        let lower = word.to_ascii_lowercase();
-        let w = if prev_bearer {
-            "[redacted]".to_string()
-        } else if let Some(i) = word.find("eyJ") {
-            format!("{}[redacted]", &word[..i])
-        } else if lower.contains("token") && word.contains(['=', ':']) {
-            let i = word.find(['=', ':']).unwrap();
-            format!("{}[redacted]", &word[..=i])
-        } else {
-            word.to_string()
-        };
-        prev_bearer = lower == "bearer";
-        out.push(w);
-    }
-    out.join(" ")
+    crate::redact::redact_patterns(text)
 }
 /// Stable user-facing copy for an expired provider sign-in. The UI matches on `sign-in needed`
 /// (see `isAuthError` in packages/app/src/desktop/reconnect.ts) and shows a Reconnect button.
@@ -321,9 +324,21 @@ pub const AUTH_EXPIRED_COPY: &str = "Codex sign-in needed. Reconnect this accoun
 /// True when a provider error means the stored sign-in is no longer valid.
 pub fn is_auth_error(message: &str) -> bool {
     let m = message.to_ascii_lowercase();
-    ["refresh token was already used", "token_expired", "401", "unauthorized", "sign in again", "log out and sign in", "sign-in expired", "sign-in needed", "authentication required", "not logged in", "returned no account"]
-        .iter()
-        .any(|needle| m.contains(needle))
+    [
+        "refresh token was already used",
+        "token_expired",
+        "401",
+        "unauthorized",
+        "sign in again",
+        "log out and sign in",
+        "sign-in expired",
+        "sign-in needed",
+        "authentication required",
+        "not logged in",
+        "returned no account",
+    ]
+    .iter()
+    .any(|needle| m.contains(needle))
 }
 /// Result of really validating a provider sign-in (not just checking that credentials exist).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -333,9 +348,13 @@ pub enum AuthState {
     /// Credentials are missing or the provider says the sign-in is signed out.
     Required,
     /// The provider rejected the stored token (dead refresh token). Reconnect needed.
-    Expired { error: String },
+    Expired {
+        error: String,
+    },
     /// The check itself failed (network, timeout, CLI error). Status unknown, not "expired".
-    Unverified { error: String },
+    Unverified {
+        error: String,
+    },
 }
 /// Classify the outcome of a real token-validating read (usage / account read).
 pub fn classify_validation<T>(result: &Result<T, String>) -> AuthState {
@@ -358,10 +377,22 @@ mod tests {
     fn validation_classifies_valid_expired_and_unverifiable() {
         assert_eq!(classify_validation::<()>(&Ok(())), AuthState::Valid);
         let dead = "Your access token could not be refreshed because your refresh token was already used. Please log out and sign in again.";
-        assert!(matches!(classify_validation::<()>(&Err(dead.into())), AuthState::Expired { .. }));
-        assert!(matches!(classify_validation::<()>(&Err(AUTH_EXPIRED_COPY.into())), AuthState::Expired { .. }));
-        assert!(matches!(classify_validation::<()>(&Err("Usage request timed out. Try refreshing.".into())), AuthState::Unverified { .. }));
-        assert!(matches!(classify_validation::<()>(&Err("connection refused".into())), AuthState::Unverified { .. }));
+        assert!(matches!(
+            classify_validation::<()>(&Err(dead.into())),
+            AuthState::Expired { .. }
+        ));
+        assert!(matches!(
+            classify_validation::<()>(&Err(AUTH_EXPIRED_COPY.into())),
+            AuthState::Expired { .. }
+        ));
+        assert!(matches!(
+            classify_validation::<()>(&Err("Usage request timed out. Try refreshing.".into())),
+            AuthState::Unverified { .. }
+        ));
+        assert!(matches!(
+            classify_validation::<()>(&Err("connection refused".into())),
+            AuthState::Unverified { .. }
+        ));
     }
     #[test]
     fn classifies_auth_errors_but_not_other_failures() {
@@ -376,7 +407,11 @@ mod tests {
         ] {
             assert!(is_auth_error(m), "{m}");
         }
-        for m in ["429 too many requests", "Usage request timed out. Try refreshing.", "model not found"] {
+        for m in [
+            "429 too many requests",
+            "Usage request timed out. Try refreshing.",
+            "model not found",
+        ] {
             assert!(!is_auth_error(m), "{m}");
         }
     }
@@ -479,7 +514,10 @@ print(json.dumps({'id':2,'result':{'outcome':sys.argv[1]}}),flush=True)
     #[test]
     fn expired_usage_token_refreshes_once_then_retries_without_a_turn() {
         let mut cmd = Command::new("python3");
-        cmd.args(["-u", "-c", r#"import sys,json
+        cmd.args([
+            "-u",
+            "-c",
+            r#"import sys,json
 def read(): return json.loads(sys.stdin.readline())
 def reply(id, **v): print(json.dumps(dict(id=id,**v)),flush=True)
 assert read()['method']=='initialize'
@@ -491,15 +529,25 @@ x=read(); assert x['method']=='account/read' and x['params']=={'refreshToken':Tr
 reply(x['id'],result={'account':{'type':'chatgpt'}})
 x=read(); assert x['method']=='account/rateLimits/read'
 reply(x['id'],result={'rateLimits':{'primary':{'usedPercent':42}}})
-"#]);
+"#,
+        ]);
         #[cfg(unix)]
-        { use std::os::unix::process::CommandExt; cmd.process_group(0); }
-        assert_eq!(query(cmd, Duration::from_secs(2)).unwrap().windows[0].used_percent, 42.);
+        {
+            use std::os::unix::process::CommandExt;
+            cmd.process_group(0);
+        }
+        assert_eq!(
+            query(cmd, Duration::from_secs(2)).unwrap().windows[0].used_percent,
+            42.
+        );
     }
     #[test]
     fn repeated_auth_failure_is_bounded_and_redacted() {
         let mut cmd = Command::new("python3");
-        cmd.args(["-u", "-c", r#"import sys,json
+        cmd.args([
+            "-u",
+            "-c",
+            r#"import sys,json
 def read(): return json.loads(sys.stdin.readline())
 def reply(id, **v): print(json.dumps(dict(id=id,**v)),flush=True)
 read(); reply(1,result={}); read(); read()
@@ -509,9 +557,13 @@ reply(3,result={'account':{'type':'chatgpt'}})
 x=read(); assert x['id']==4
 reply(4,error={'message':'401 token_expired secret-body'})
 assert sys.stdin.readline()==''
-"#]);
+"#,
+        ]);
         #[cfg(unix)]
-        { use std::os::unix::process::CommandExt; cmd.process_group(0); }
+        {
+            use std::os::unix::process::CommandExt;
+            cmd.process_group(0);
+        }
         let error = query(cmd, Duration::from_secs(2)).unwrap_err();
         assert!(error.contains("Reconnect this account"));
         assert!(!error.contains("secret-body"));
@@ -544,7 +596,7 @@ pub fn read_claude(mut cmd: Command) -> Result<AccountUsage, String> {
     .stdout(Stdio::piped())
     .stderr(Stdio::piped());
     #[cfg(windows)]
-    let (mut child, job) = crate::windows_process::spawn(&mut cmd).map_err(|e|e.to_string())?;
+    let (mut child, job) = crate::windows_process::spawn(&mut cmd).map_err(|e| e.to_string())?;
     #[cfg(not(windows))]
     let mut child = cmd.spawn().map_err(|e| {
         log_failure("claude", "-p /usage", &e.to_string(), "", "");
@@ -587,7 +639,13 @@ pub fn read_claude(mut cmd: Command) -> Result<AccountUsage, String> {
     drop(job);
     crate::runtime::terminate(&mut child);
     if let Err(e) = &result {
-        log_failure("claude", "-p /usage", e, &raw_error.borrow(), &last_stderr(&stderr_tail));
+        log_failure(
+            "claude",
+            "-p /usage",
+            e,
+            &raw_error.borrow(),
+            &last_stderr(&stderr_tail),
+        );
     }
     result
 }
@@ -638,7 +696,9 @@ pub fn read_antigravity(mut cmd: Command) -> Result<AccountUsage, String> {
             }
             if v["event"] == "result" || v["event"] == "error" {
                 *raw_error.borrow_mut() = line.clone();
-                return Err("Antigravity usage unavailable for this account or CLI version.".into());
+                return Err(
+                    "Antigravity usage unavailable for this account or CLI version.".into(),
+                );
             }
         }
     })();
@@ -646,7 +706,13 @@ pub fn read_antigravity(mut cmd: Command) -> Result<AccountUsage, String> {
     drop(job);
     crate::runtime::terminate(&mut child);
     if let Err(e) = &result {
-        log_failure("antigravity", METHOD, e, &raw_error.borrow(), &last_stderr(&stderr_tail));
+        log_failure(
+            "antigravity",
+            METHOD,
+            e,
+            &raw_error.borrow(),
+            &last_stderr(&stderr_tail),
+        );
     }
     result
 }
@@ -697,7 +763,8 @@ pub fn parse_antigravity(data: &Value) -> Result<AccountUsage, String> {
             .as_millis() as u64,
     })
 }
-const COPILOT_NEEDS_GH: &str = "Copilot usage needs the GitHub CLI: install gh and run `gh auth login`.";
+const COPILOT_NEEDS_GH: &str =
+    "Copilot usage needs the GitHub CLI: install gh and run `gh auth login`.";
 /// Read Copilot's monthly premium-request quota via `gh api copilot_internal/user`. No model turn.
 pub fn read_copilot() -> Result<AccountUsage, String> {
     const METHOD: &str = "gh api copilot_internal/user";
@@ -722,7 +789,10 @@ pub fn read_copilot() -> Result<AccountUsage, String> {
             .spawn()
             .map_err(|e| fail(COPILOT_NEEDS_GH, String::new(), e.to_string()))?;
         let stderr_tail = capture_stderr(&mut child);
-        let mut stdout = child.stdout.take().ok_or_else(|| fail(COPILOT_NEEDS_GH, String::new(), "no stdout".into()))?;
+        let mut stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| fail(COPILOT_NEEDS_GH, String::new(), "no stdout".into()))?;
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let mut body = String::new();
@@ -733,15 +803,26 @@ pub fn read_copilot() -> Result<AccountUsage, String> {
             Ok(b) => b,
             Err(_) => {
                 crate::runtime::terminate(&mut child);
-                return Err(fail("Copilot usage request timed out. Try refreshing.", String::new(), last_stderr(&stderr_tail)));
+                return Err(fail(
+                    "Copilot usage request timed out. Try refreshing.",
+                    String::new(),
+                    last_stderr(&stderr_tail),
+                ));
             }
         };
-        let status = child.wait().map_err(|e| fail(COPILOT_NEEDS_GH, body.clone(), e.to_string()))?;
+        let status = child
+            .wait()
+            .map_err(|e| fail(COPILOT_NEEDS_GH, body.clone(), e.to_string()))?;
         if !status.success() {
             return Err(fail(COPILOT_NEEDS_GH, body, last_stderr(&stderr_tail)));
         }
-        let v: Value = serde_json::from_str(&body)
-            .map_err(|e| fail("Copilot returned an unreadable usage report.", body.clone(), e.to_string()))?;
+        let v: Value = serde_json::from_str(&body).map_err(|e| {
+            fail(
+                "Copilot returned an unreadable usage report.",
+                body.clone(),
+                e.to_string(),
+            )
+        })?;
         parse_copilot(&v)
             .map(|u| (u, String::new()))
             .map_err(|e| fail(&e, body, String::new()))
@@ -805,7 +886,7 @@ pub fn parse_claude(report: &Value) -> Result<AccountUsage, String> {
             let surface = r["scope"]["surface"]["display_name"].as_str();
             let (window, label) = match (kind, model.or(surface)) {
                 ("session", _) => ("session", "Session".to_string()),
-                ("weekly", None) => ("weekly", "All models".to_string()),
+                ("weekly" | "weekly_all", None) => ("weekly", "All models".to_string()),
                 ("weekly_scoped", _) | ("weekly", Some(_)) => (
                     "weekly",
                     match (model, surface) {
@@ -859,8 +940,20 @@ mod claude_tests {
         assert_eq!(u.windows[1].label, "Opus only");
         assert_eq!(u.windows[1].window, "weekly");
         let w=parse_claude(&json!({"rate_limits":{"limits":[{"kind":"weekly","percent":5},{"kind":"mystery","percent":1}]}})).unwrap();
-        assert_eq!((w.windows[0].label.as_str(), w.windows[0].window.as_str()), ("All models", "weekly"));
-        assert_eq!((w.windows[1].label.as_str(), w.windows[1].window.as_str()), ("mystery", "other"));
+        assert_eq!(
+            (w.windows[0].label.as_str(), w.windows[0].window.as_str()),
+            ("All models", "weekly")
+        );
+        assert_eq!(
+            (w.windows[1].label.as_str(), w.windows[1].window.as_str()),
+            ("mystery", "other")
+        );
+        let a=parse_claude(&json!({"rate_limits":{"limits":[{"kind":"weekly_all","percent":100},{"kind":"weekly_scoped","percent":82,"scope":{"model":{"display_name":"Fable"}}}]}})).unwrap();
+        assert_eq!(
+            (a.windows[0].label.as_str(), a.windows[0].window.as_str()),
+            ("All models", "weekly")
+        );
+        assert_eq!(a.windows[1].label, "Fable only");
     }
     #[test]
     fn only_local_usage_command_is_requested() {
@@ -894,13 +987,20 @@ mod antigravity_tests {
     #[test]
     fn parses_groups_into_session_and_weekly_windows() {
         let u = parse_antigravity(&sample()).unwrap();
-        let rows: Vec<_> = u.windows.iter().map(|w| (w.label.as_str(), w.window.as_str())).collect();
-        assert_eq!(rows, [
-            ("Gemini · Weekly", "weekly"),
-            ("Gemini · Session", "session"),
-            ("Claude & GPT · Session", "session"),
-            ("Argon · Weekly", "weekly"),
-        ]);
+        let rows: Vec<_> = u
+            .windows
+            .iter()
+            .map(|w| (w.label.as_str(), w.window.as_str()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("Gemini · Weekly", "weekly"),
+                ("Gemini · Session", "session"),
+                ("Claude & GPT · Session", "session"),
+                ("Argon · Weekly", "weekly"),
+            ]
+        );
         assert!((u.windows[0].used_percent - 0.01).abs() < 1e-6);
         assert_eq!(u.windows[1].used_percent, 0.0);
         assert_eq!(u.windows[2].used_percent, 75.0);

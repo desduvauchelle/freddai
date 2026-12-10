@@ -5,6 +5,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
+dom_query = "0.28"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 toml_edit = "0.25"
@@ -16,6 +17,12 @@ fs2 = "0.4"
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
 cron = "0.15"
+rusqlite = { version = "0.32", features = ["bundled"] }
+zstd = { version = "0.13", default-features = false }
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "rustls-tls"] }
+mailparse = "0.19"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "blocking"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

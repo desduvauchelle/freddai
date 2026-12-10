@@ -146,7 +146,7 @@ pub fn generate_codex(
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     #[cfg(windows)]
-    let (mut child, job) = crate::windows_process::spawn(&mut cmd).map_err(|e|e.to_string())?;
+    let (mut child, job) = crate::windows_process::spawn(&mut cmd).map_err(|e| e.to_string())?;
     #[cfg(not(windows))]
     let mut child = cmd.spawn().map_err(|e| format!("spawn failed: {e}"))?;
     #[cfg(not(windows))]

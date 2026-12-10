@@ -2,8 +2,8 @@
 //!
 //! On resume the CLI can inject its own turns (for example a `<task-notification>` for a background
 //! shell that died with the previous session) and emit a `result` for them. That result must not end
-//! the user's turn. A result is only trusted once the prompt was sent and some assistant output
-//! (text or a tool call) was seen for it.
+//! the user's turn. Empty successes without output or a compaction boundary get a grace period
+//! for a resumed notification's real answer. Silence after success is not an error.
 use serde_json::Value;
 use std::time::{Duration, Instant};
 
@@ -13,14 +13,13 @@ pub(crate) enum Verdict {
     Ignore(&'static str),
     /// Settle the turn normally.
     Finish,
-    /// A second result with no output for the prompt: fail loudly, never an empty `done`.
-    FinishEmpty,
 }
 
 #[derive(Default)]
 pub(crate) struct ResultGate {
     prompt_sent: bool,
     output: bool,
+    compacted: bool,
     placeholder: bool,
     ignored: u32,
     ignored_at: Option<Instant>,
@@ -31,6 +30,7 @@ impl ResultGate {
     pub(crate) fn prompt_sent(&mut self) {
         self.prompt_sent = true;
         self.output = false;
+        self.compacted = false;
         self.placeholder = false;
         self.ignored = 0;
         self.ignored_at = None;
@@ -50,9 +50,19 @@ impl ResultGate {
         if !self.prompt_sent {
             return;
         }
+        // A manual command can end at the boundary. During automatic compaction
+        // Claude still owes a result for the user prompt that triggered it.
+        if v["type"] == "system"
+            && v["subtype"] == "compact_boundary"
+            && v["compact_metadata"]["trigger"] == "manual"
+        {
+            self.compacted = true;
+        }
         let real = match v["type"].as_str() {
             Some("assistant") => v["message"]["content"].as_array().is_some_and(|b| {
-                if b.iter().any(|b| b["type"] == "text" && is_placeholder(b["text"].as_str().unwrap_or(""))) {
+                if b.iter().any(|b| {
+                    b["type"] == "text" && is_placeholder(b["text"].as_str().unwrap_or(""))
+                }) {
                     self.placeholder = true;
                 }
                 b.iter().any(|b| {
@@ -63,7 +73,10 @@ impl ResultGate {
             Some("stream_event") => {
                 let e = &v["event"];
                 (e["type"] == "content_block_start"
-                    && matches!(e["content_block"]["type"].as_str(), Some("text" | "tool_use")))
+                    && matches!(
+                        e["content_block"]["type"].as_str(),
+                        Some("text" | "tool_use")
+                    ))
                     || (e["type"] == "content_block_delta"
                         && matches!(
                             e["delta"]["type"].as_str(),
@@ -78,7 +91,13 @@ impl ResultGate {
         }
     }
     /// Classify a `result`. `pending` is the background-task count (those are handled by the tracker).
-    pub(crate) fn on_result(&mut self, v: &Value, is_error: bool, pending: usize, now: Instant) -> Verdict {
+    pub(crate) fn on_result(
+        &mut self,
+        v: &Value,
+        is_error: bool,
+        pending: usize,
+        now: Instant,
+    ) -> Verdict {
         if is_error {
             return Verdict::Finish;
         }
@@ -88,7 +107,7 @@ impl ResultGate {
         }
         // Slash commands answer with a result string and no assistant events.
         let answered = self.output || v["result"].as_str().is_some_and(|t| !is_empty_text(t));
-        if answered || pending > 0 {
+        if answered || self.compacted || pending > 0 {
             return Verdict::Finish;
         }
         self.ignored += 1;
@@ -96,12 +115,17 @@ impl ResultGate {
             self.ignored_at = Some(now);
             Verdict::Ignore("no_output_for_prompt")
         } else {
-            Verdict::FinishEmpty
+            Verdict::Finish
         }
+    }
+    /// A successful result is awaiting the resume-notification grace period.
+    pub(crate) fn has_empty_success(&self) -> bool {
+        self.ignored_at.is_some()
     }
     /// An empty result was ignored and nothing followed it for `grace`.
     pub(crate) fn overdue(&self, grace: Duration, now: Instant) -> bool {
-        self.ignored_at.is_some_and(|t| now.duration_since(t) > grace)
+        self.ignored_at
+            .is_some_and(|t| now.duration_since(t) > grace)
     }
 }
 
@@ -116,8 +140,6 @@ fn is_empty_text(t: &str) -> bool {
     t.trim().is_empty() || is_placeholder(t)
 }
 
-pub(crate) const EMPTY_TURN_ERROR: &str = "The agent finished without producing any output for your message. It may have been interrupted by a resumed background task. Send the message again.";
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,14 +152,57 @@ mod tests {
     }
 
     #[test]
+    fn compaction_without_text_completes_successfully() {
+        let mut gate = ResultGate::default();
+        gate.prompt_sent();
+        gate.observe(&json!({"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual"}}));
+        assert_eq!(
+            gate.on_result(&result(""), false, 0, Instant::now()),
+            Verdict::Finish
+        );
+    }
+
+    #[test]
+    fn auto_compaction_does_not_settle_the_users_prompt() {
+        let mut gate = ResultGate::default();
+        let now = Instant::now();
+        gate.prompt_sent();
+        gate.observe(&json!({"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"auto"}}));
+        assert_eq!(
+            gate.on_result(&result(""), false, 0, now),
+            Verdict::Ignore("no_output_for_prompt")
+        );
+        gate.observe(&text());
+        assert_eq!(
+            gate.on_result(&result("hi"), false, 0, now),
+            Verdict::Finish
+        );
+    }
+
+    #[test]
+    fn repeated_success_without_text_completes_successfully() {
+        let mut gate = ResultGate::default();
+        gate.prompt_sent();
+        let now = Instant::now();
+        gate.on_result(&result(""), false, 0, now);
+        assert_eq!(gate.on_result(&result(""), false, 0, now), Verdict::Finish);
+    }
+
+    #[test]
     fn resume_notification_result_does_not_end_user_turn() {
         let now = Instant::now();
         let mut g = ResultGate::default();
         // Synthetic notification turn finishes before the prompt is written.
-        assert_eq!(g.on_result(&result(""), false, 0, now), Verdict::Ignore("before_prompt_sent"));
+        assert_eq!(
+            g.on_result(&result(""), false, 0, now),
+            Verdict::Ignore("before_prompt_sent")
+        );
         g.prompt_sent();
         // ...or right after it, with no output for the prompt.
-        assert_eq!(g.on_result(&result(""), false, 0, now), Verdict::Ignore("no_output_for_prompt"));
+        assert_eq!(
+            g.on_result(&result(""), false, 0, now),
+            Verdict::Ignore("no_output_for_prompt")
+        );
         // Real answer then real result.
         g.observe(&text());
         assert!(g.has_output());
@@ -145,14 +210,17 @@ mod tests {
     }
 
     #[test]
-    fn empty_results_become_an_error_not_done() {
+    fn empty_successes_settle_after_resume_grace() {
         let now = Instant::now();
         let mut g = ResultGate::default();
         g.prompt_sent();
-        assert_eq!(g.on_result(&result(""), false, 0, now), Verdict::Ignore("no_output_for_prompt"));
+        assert_eq!(
+            g.on_result(&result(""), false, 0, now),
+            Verdict::Ignore("no_output_for_prompt")
+        );
         assert!(!g.overdue(Duration::from_secs(30), now));
         assert!(g.overdue(Duration::from_secs(30), now + Duration::from_secs(31)));
-        assert_eq!(g.on_result(&result(""), false, 0, now), Verdict::FinishEmpty);
+        assert_eq!(g.on_result(&result(""), false, 0, now), Verdict::Finish);
     }
 
     #[test]
@@ -164,7 +232,10 @@ mod tests {
         assert_eq!(g.on_result(&result(""), false, 0, now), Verdict::Finish);
         let mut g = ResultGate::default();
         g.prompt_sent();
-        assert_eq!(g.on_result(&result("Cost: $0"), false, 0, now), Verdict::Finish);
+        assert_eq!(
+            g.on_result(&result("Cost: $0"), false, 0, now),
+            Verdict::Finish
+        );
         let mut g = ResultGate::default();
         assert_eq!(g.on_result(&result(""), true, 0, now), Verdict::Finish);
         // Background tasks pending: the tracker decides (Hold), the gate must not swallow it.
@@ -187,8 +258,14 @@ mod tests {
         g.observe(&json!({"type":"assistant","message":{"content":[{"type":"text","text":" No response requested.\n"}]}}));
         assert!(!g.has_output());
         assert!(g.placeholder_seen());
-        assert_eq!(g.on_result(&result("No response requested."), false, 0, now), Verdict::Ignore("no_output_for_prompt"));
-        assert_eq!(g.on_result(&result("No response requested."), false, 0, now), Verdict::FinishEmpty);
+        assert_eq!(
+            g.on_result(&result("No response requested."), false, 0, now),
+            Verdict::Ignore("no_output_for_prompt")
+        );
+        assert_eq!(
+            g.on_result(&result("No response requested."), false, 0, now),
+            Verdict::Finish
+        );
         // Real text that merely contains the phrase still counts.
         let mut g = ResultGate::default();
         g.prompt_sent();

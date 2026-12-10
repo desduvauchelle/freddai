@@ -1,6 +1,4 @@
-use std::{
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 fn git(cwd: &Path, args: &[&str]) -> Result<String, String> {
     let out = crate::platform::quiet_command("git")
         .current_dir(cwd)

@@ -182,7 +182,7 @@ fn runtime_with_account(base: &Path, provider: &str, home: &Path) -> Runtime {
     fs::create_dir_all(&root).unwrap();
     fs::write(root.join("workspace.json"), json!({
         "accounts":[{"id":"acct","name":"Test","provider":provider,"color":"#fff","config_home":home}],
-        "projects":[],"sessions":[],"preferences":{"prefer_last":false,"fallback":null,"last":null}
+        "projects":[],"sessions":[],"preferences":{"last":null}
     }).to_string()).unwrap();
     Runtime::open(root).unwrap()
 }

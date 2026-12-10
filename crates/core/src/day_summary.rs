@@ -1,8 +1,8 @@
-//! AI-written daily summaries. A summary is generated only on an explicit request (never in the
-//! background), through a tool-free one-off side request to a connected agent, and cached on disk by
-//! local calendar date. Every failure is returned to the caller and logged as `day_summary.failed`.
+//! AI-written daily summaries. A summary is generated on an explicit request, or automatically once
+//! per day for each of the previous two local days (`auto_tick`, driven by the host loop), through a
+//! tool-free one-off side request to a connected agent, and cached on disk by local calendar date. Every failure is returned to the caller and logged as `day_summary.failed`.
 use crate::runtime::{Account, Database, Runtime, Session};
-use chrono::{Local, NaiveDate, TimeZone};
+use chrono::{Local, NaiveDate, NaiveDateTime, TimeZone, Timelike};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -11,7 +11,10 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::Mutex,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex,
+    },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -279,7 +282,7 @@ pub(crate) fn side_codex(
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     #[cfg(windows)]
-    let (mut child, job) = crate::windows_process::spawn(&mut cmd).map_err(|e|e.to_string())?;
+    let (mut child, job) = crate::windows_process::spawn(&mut cmd).map_err(|e| e.to_string())?;
     #[cfg(not(windows))]
     let mut child = cmd.spawn().map_err(|e| format!("spawn failed: {e}"))?;
     #[cfg(not(windows))]
@@ -394,8 +397,22 @@ pub(crate) fn side_claude(
         "--tools",
         "",
     ]);
-    if let Some(model) = model { cmd.args(["--model",model]); }
-    if let Some(effort) = effort { cmd.args(["--effort",effort]); }
+    if let Some(model) = model {
+        cmd.args(["--model", model]);
+    }
+    if let Some(effort) = effort {
+        cmd.args(["--effort", effort]);
+    }
+    side_text(cmd, cwd, prompt, timeout, "Claude")
+}
+
+pub(crate) fn side_text(
+    mut cmd: Command,
+    cwd: &str,
+    prompt: &str,
+    timeout: Duration,
+    provider: &str,
+) -> Result<String, String> {
     if !cwd.is_empty() {
         cmd.current_dir(cwd);
     }
@@ -403,7 +420,7 @@ pub(crate) fn side_claude(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     #[cfg(windows)]
-    let (mut child, job) = crate::windows_process::spawn(&mut cmd).map_err(|e|e.to_string())?;
+    let (mut child, job) = crate::windows_process::spawn(&mut cmd).map_err(|e| e.to_string())?;
     #[cfg(not(windows))]
     let mut child = cmd.spawn().map_err(|e| format!("spawn failed: {e}"))?;
     #[cfg(not(windows))]
@@ -430,14 +447,14 @@ pub(crate) fn side_claude(
     });
     let out = rx.recv_timeout(timeout);
     let result = match out {
-        Err(_) => Err("timed out waiting for Claude".to_string()),
-        Ok(Err(e)) => Err(format!("cannot read Claude output: {e}")),
+        Err(_) => Err(format!("timed out waiting for {provider}")),
+        Ok(Err(e)) => Err(format!("cannot read {provider} output: {e}")),
         Ok(Ok(text)) => {
             let status = child.wait().map_err(|e| e.to_string());
             match status {
                 Ok(s) if s.success() => Ok(text),
                 Ok(s) => Err(format!(
-                    "claude exited with {s}: {}",
+                    "{provider} exited with {s}: {}",
                     clip(&errs.join().unwrap_or_default(), 400)
                 )),
                 Err(e) => Err(e),
@@ -479,12 +496,33 @@ pub fn generate(
     }
     let (account, cwd) = pick_account(db, &threads).map_err(fail)?;
     crate::timing::log("host", format_args!("ev=day_summary.requested date={key} provider={} account={} threads={} route=side_request", account.provider, account.id, threads.len()));
-    let (model, effort) = crate::model_levels::resolve(&db.preferences.model_configuration, &account.provider, None, None, &|| make_cmd(account)).map_err(|e| fail(DayError::new("model_configuration", e)))?;
+    let (model, effort) = crate::model_levels::resolve(
+        &db.preferences.model_configuration,
+        &account.provider,
+        None,
+        None,
+        &|| make_cmd(account),
+    )
+    .map_err(|e| fail(DayError::new("model_configuration", e)))?;
     let cmd = make_cmd(account).map_err(|e| fail(DayError::new("provider_unavailable", e)))?;
     let prompt = build_prompt(date, &threads, INPUT_CAP);
     let raw = match account.provider.as_str() {
-        "codex" => side_codex(cmd, &cwd, &prompt, SIDE_TIMEOUT, model.as_deref(), effort.as_deref()),
-        _ => side_claude(cmd, &cwd, &prompt, SIDE_TIMEOUT, model.as_deref(), effort.as_deref()),
+        "codex" => side_codex(
+            cmd,
+            &cwd,
+            &prompt,
+            SIDE_TIMEOUT,
+            model.as_deref(),
+            effort.as_deref(),
+        ),
+        _ => side_claude(
+            cmd,
+            &cwd,
+            &prompt,
+            SIDE_TIMEOUT,
+            model.as_deref(),
+            effort.as_deref(),
+        ),
     }
     .map_err(|e| {
         fail(DayError::new(
@@ -505,7 +543,7 @@ pub fn generate(
         generated_at: now(),
         provider: account.provider.clone(),
         account: account.id.clone(),
-        model: model.unwrap_or_else(||"provider default".into()),
+        model: model.unwrap_or_else(|| "provider default".into()),
         threads: threads.len(),
     };
     write_cache(root, &summary).map_err(|e| fail(DayError::new("cache_write_failed", e)))?;
@@ -530,6 +568,13 @@ fn job(date: &str) -> Option<Job> {
         .unwrap()
         .as_ref()
         .and_then(|m| m.get(date).cloned())
+}
+/// Code of the in-memory failure recorded for `date` (if its last run failed).
+pub fn failure_code(date: &str) -> Option<String> {
+    match job(date) {
+        Some(Job::Failed(e)) => Some(e.code),
+        _ => None,
+    }
 }
 fn set_job(date: &str, j: Option<Job>) {
     let mut g = JOBS.lock().unwrap();
@@ -583,6 +628,12 @@ pub fn start(rt: &Runtime, date: &str, force: bool) -> Result<Value, String> {
     if !force && read_cache(&root, date).ok().flatten().is_some() {
         return state(rt, date);
     }
+    // Only the day's threads need transcripts; read them without loading every thread.
+    let bounds = day_bounds(&Local, day);
+    let within = |t: u64| bounds.is_some_and(|(start, end)| t >= start && t < end);
+    let db = rt.snapshot_with_transcripts(|s| {
+        within(s.updated) || s.last_user_message_at.is_some_and(within)
+    })?;
     {
         let mut g = JOBS.lock().unwrap();
         let m = g.get_or_insert_with(HashMap::new);
@@ -592,7 +643,7 @@ pub fn start(rt: &Runtime, date: &str, force: bool) -> Result<Value, String> {
         }
         m.insert(date.into(), Job::Running);
     }
-    let (db, date_owned) = (rt.snapshot(), date.to_owned());
+    let date_owned = date.to_owned();
     std::thread::spawn(move || {
         let result = generate(&db, &root, day, &Local, &|a| {
             crate::runtime::command(a, &root)
@@ -600,6 +651,185 @@ pub fn start(rt: &Runtime, date: &str, force: bool) -> Result<Value, String> {
         set_job(&date_owned, result.err().map(Job::Failed));
     });
     state(rt, date)
+}
+
+// ---------------------------------------------------------------- automatic daily run
+
+const AUTO_EVERY_MS: u64 = 60_000;
+const AUTO_MAX_ATTEMPTS: u32 = 3;
+const AUTO_FAILURE_BACKOFF_MS: u64 = 60 * 60 * 1000;
+const AUTO_NO_PROVIDER_BACKOFF_MS: u64 = 6 * 60 * 60 * 1000;
+static AUTO_LAST_TICK: AtomicU64 = AtomicU64::new(0);
+
+/// Per-date memory of automatic attempts (this process only).
+#[derive(Clone, Default)]
+struct AutoMemo {
+    attempts: u32,
+    started_at: u64,
+    /// The outcome of the latest attempt has been read from `JOBS` and logged.
+    reported: bool,
+    last_code: Option<String>,
+    failed_at: u64,
+}
+static AUTO: Mutex<Option<HashMap<String, AutoMemo>>> = Mutex::new(None);
+
+/// Whether an automatic run may try a date again after its last attempt failed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum AutoRetry {
+    Now,
+    Wait,
+    Never,
+}
+
+/// Pure backoff rule. `attempts` counts attempts so far including the failed one.
+pub fn auto_retry(code: &str, attempts: u32, last_attempt_ms: u64, now_ms: u64) -> AutoRetry {
+    let (wait, capped) = match code {
+        "no_activity" => return AutoRetry::Never,
+        "no_supported_provider" => (AUTO_NO_PROVIDER_BACKOFF_MS, false),
+        _ => (AUTO_FAILURE_BACKOFF_MS, true),
+    };
+    if capped && attempts >= AUTO_MAX_ATTEMPTS {
+        return AutoRetry::Never;
+    }
+    if now_ms.saturating_sub(last_attempt_ms) >= wait {
+        AutoRetry::Now
+    } else {
+        AutoRetry::Wait
+    }
+}
+
+/// Pure target selection from local wall-clock time: yesterday (only from 01:00) then the day
+/// before yesterday.
+pub fn auto_target_dates(now: NaiveDateTime) -> Vec<NaiveDate> {
+    let today = now.date();
+    let mut out = Vec::new();
+    if now.hour() >= 1 {
+        out.extend(today.pred_opt());
+    }
+    out.extend(today.pred_opt().and_then(|d| d.pred_opt()));
+    out
+}
+
+fn auto_memo(date: &str) -> Option<AutoMemo> {
+    AUTO.lock()
+        .unwrap()
+        .as_ref()
+        .and_then(|m| m.get(date).cloned())
+}
+fn set_auto_memo(date: &str, memo: AutoMemo) {
+    AUTO.lock()
+        .unwrap()
+        .get_or_insert_with(HashMap::new)
+        .insert(date.into(), memo);
+}
+fn any_job_running() -> bool {
+    JOBS.lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|m| m.values().any(|j| matches!(j, Job::Running)))
+}
+
+/// Host-loop hook: at most once a minute, starts one background summary for yesterday or the day
+/// before when none is cached. Never blocks on the provider call (`start` detaches it).
+pub fn auto_tick(rt: &Runtime) {
+    let now_ms = now();
+    if now_ms.saturating_sub(AUTO_LAST_TICK.load(Ordering::Relaxed)) < AUTO_EVERY_MS {
+        return;
+    }
+    AUTO_LAST_TICK.store(now_ms, Ordering::Relaxed);
+    let root = rt.root_dir();
+    auto_step(
+        Local::now().naive_local(),
+        now_ms,
+        &|d| read_cache(&root, d).ok().flatten().is_some(),
+        &|d| start(rt, d, false).map(|_| ()),
+    );
+}
+
+fn auto_step(
+    now_local: NaiveDateTime,
+    now_ms: u64,
+    cached: &dyn Fn(&str) -> bool,
+    start_fn: &dyn Fn(&str) -> Result<(), String>,
+) {
+    if any_job_running() {
+        return;
+    }
+    let today = now_local.date();
+    for day in auto_target_dates(now_local) {
+        let key = day.format("%Y-%m-%d").to_string();
+        if cached(&key) {
+            continue;
+        }
+        let mut memo = auto_memo(&key).unwrap_or_default();
+        if memo.attempts > 0 && !memo.reported {
+            if let Some(Job::Failed(e)) = job(&key) {
+                if e.at >= memo.started_at {
+                    memo.reported = true;
+                    memo.failed_at = e.at;
+                    memo.last_code = Some(e.code.clone());
+                    if matches!(e.code.as_str(), "no_activity" | "no_supported_provider") {
+                        crate::timing::log(
+                            "host",
+                            format_args!(
+                                "ev=day_summary.auto_skipped date={key} reason={}",
+                                e.code
+                            ),
+                        );
+                    } else {
+                        crate::timing::log("host", format_args!("ev=day_summary.auto_failed date={key} code={} attempt={} reason={:?}", e.code, memo.attempts, e.reason));
+                        if memo.attempts >= AUTO_MAX_ATTEMPTS {
+                            crate::timing::log(
+                                "host",
+                                format_args!(
+                                    "ev=day_summary.auto_gave_up date={key} attempts={}",
+                                    memo.attempts
+                                ),
+                            );
+                        }
+                    }
+                    set_auto_memo(&key, memo.clone());
+                }
+            }
+        }
+        if let Some(code) = &memo.last_code {
+            if auto_retry(code, memo.attempts, memo.failed_at, now_ms) != AutoRetry::Now {
+                continue;
+            }
+        } else if memo.attempts > 0 {
+            continue; // started, outcome not recorded yet
+        }
+        let catch_up = now_local.time()
+            > chrono::NaiveTime::from_hms_opt(1, 10, 0).unwrap_or_default()
+            || Some(day) != today.pred_opt();
+        let trigger = if catch_up { "catch_up" } else { "scheduled" };
+        crate::timing::log(
+            "host",
+            format_args!("ev=day_summary.auto_started date={key} trigger={trigger}"),
+        );
+        memo = AutoMemo {
+            attempts: memo.attempts + 1,
+            started_at: now_ms,
+            ..Default::default()
+        };
+        if let Err(reason) = start_fn(&key) {
+            crate::timing::log("host", format_args!("ev=day_summary.auto_failed date={key} code=start_failed attempt={} reason={reason:?}", memo.attempts));
+            if memo.attempts >= AUTO_MAX_ATTEMPTS {
+                crate::timing::log(
+                    "host",
+                    format_args!(
+                        "ev=day_summary.auto_gave_up date={key} attempts={}",
+                        memo.attempts
+                    ),
+                );
+            }
+            memo.reported = true;
+            memo.last_code = Some("start_failed".into());
+            memo.failed_at = now_ms;
+        }
+        set_auto_memo(&key, memo);
+        return;
+    }
 }
 
 #[cfg(test)]
@@ -611,7 +841,7 @@ mod tests {
         serde_json::from_value(json!({
             "accounts":[{"id":"a","name":"A","provider":"codex","color":"x"},{"id":"g","name":"G","provider":"grok","color":"x"}],
             "projects":[{"id":"p","name":"Project A","path":std::env::temp_dir(),"color":"x","policy":"p","account":null,"last":null}],
-            "sessions":sessions,"preferences":{"prefer_last":false,"fallback":null,"last":null}
+            "sessions":sessions,"preferences":{"last":null}
         })).unwrap()
     }
     fn sess(id: &str, account: &str, updated: u64, extra: Value) -> Value {
@@ -816,5 +1046,111 @@ mod tests {
         assert_eq!(read_cache(&root, "2026-05-10").unwrap(), None);
         let empty = generate(&db(vec![]), &root, d, &New_York, &fixture("codex")).unwrap_err();
         assert_eq!(empty.code, "no_activity");
+    }
+
+    fn at(y: i32, m: u32, d: u32, h: u32, mi: u32) -> NaiveDateTime {
+        NaiveDate::from_ymd_opt(y, m, d)
+            .unwrap()
+            .and_hms_opt(h, mi, 0)
+            .unwrap()
+    }
+    fn ymd(y: i32, m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+    #[test]
+    fn auto_targets_wait_for_one_am_for_yesterday() {
+        assert_eq!(
+            auto_target_dates(at(2026, 12, 5, 0, 30)),
+            vec![ymd(2026, 12, 3)]
+        );
+        assert_eq!(
+            auto_target_dates(at(2026, 12, 5, 1, 0)),
+            vec![ymd(2026, 12, 4), ymd(2026, 12, 3)]
+        );
+        assert_eq!(
+            auto_target_dates(at(2026, 12, 5, 14, 0)),
+            vec![ymd(2026, 12, 4), ymd(2026, 12, 3)]
+        );
+        // Month/year rollover and DST-change days (naive wall-clock input) do not panic.
+        assert_eq!(
+            auto_target_dates(at(2027, 1, 1, 2, 0)),
+            vec![ymd(2026, 12, 31), ymd(2026, 12, 30)]
+        );
+        assert_eq!(auto_target_dates(at(2026, 3, 8, 3, 0)).len(), 2);
+        assert_eq!(auto_target_dates(at(2026, 11, 1, 1, 30)).len(), 2);
+    }
+    #[test]
+    fn auto_retry_rules() {
+        let h = 60 * 60 * 1000;
+        assert_eq!(auto_retry("no_activity", 1, 0, 100 * h), AutoRetry::Never);
+        assert_eq!(
+            auto_retry("no_supported_provider", 1, 0, 5 * h),
+            AutoRetry::Wait
+        );
+        assert_eq!(
+            auto_retry("no_supported_provider", 1, 0, 6 * h),
+            AutoRetry::Now
+        );
+        assert_eq!(
+            auto_retry("no_supported_provider", 9, 0, 6 * h),
+            AutoRetry::Now
+        );
+        assert_eq!(
+            auto_retry("provider_failed", 1, 0, 59 * 60 * 1000),
+            AutoRetry::Wait
+        );
+        assert_eq!(auto_retry("provider_failed", 1, 0, h), AutoRetry::Now);
+        assert_eq!(auto_retry("provider_failed", 2, 0, h), AutoRetry::Now);
+        assert_eq!(
+            auto_retry("provider_failed", 3, 0, 100 * h),
+            AutoRetry::Never
+        );
+    }
+    #[test]
+    fn auto_step_starts_one_day_and_honours_backoff() {
+        use std::cell::RefCell;
+        // Unique far-future dates: statics are shared with other tests.
+        let now = at(2041, 6, 10, 14, 0);
+        let (y, dby) = ("2041-06-09", "2041-06-08");
+        let started = RefCell::new(Vec::<String>::new());
+        let start = |d: &str| {
+            started.borrow_mut().push(d.to_owned());
+            Ok(())
+        };
+        let none_cached = |_: &str| false;
+        let t0 = 1_000_000_000_000u64;
+        auto_step(now, t0, &none_cached, &start);
+        assert_eq!(*started.borrow(), vec![y]);
+        // Outcome not recorded yet: nothing for yesterday; the day before is next.
+        auto_step(now, t0 + 60_000, &none_cached, &start);
+        assert_eq!(*started.borrow(), vec![y, dby]);
+        // Yesterday fails: within 60 min no retry for it, the day before is still pending.
+        set_job(
+            y,
+            Some(Job::Failed(DayError {
+                code: "provider_failed".into(),
+                reason: "boom".into(),
+                at: t0 + 90_000,
+            })),
+        );
+        set_job(
+            dby,
+            Some(Job::Failed(DayError {
+                code: "no_activity".into(),
+                reason: "none".into(),
+                at: t0 + 90_000,
+            })),
+        );
+        auto_step(now, t0 + 120_000, &none_cached, &start);
+        assert_eq!(started.borrow().len(), 2);
+        // After the backoff, yesterday retries; no_activity never does.
+        auto_step(now, t0 + 90_000 + 3_600_000, &none_cached, &start);
+        assert_eq!(*started.borrow(), vec![y, dby, y]);
+        // Cached days are skipped.
+        let cached = |d: &str| d == y;
+        auto_step(now, t0 + 99_000_000, &cached, &start);
+        assert_eq!(started.borrow().len(), 3);
+        set_job(y, None);
+        set_job(dby, None);
     }
 }

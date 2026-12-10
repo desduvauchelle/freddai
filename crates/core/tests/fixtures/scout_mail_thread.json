@@ -1,0 +1,155 @@
+{
+ "messages": [
+  {
+   "attachmentList": [],
+   "labelIds": [
+    "DRAFT"
+   ],
+   "messageId": "1a1f083e6c5fd1b1",
+   "messageText": "draft",
+   "messageTimestamp": "2026-11-19T00:00:00Z",
+   "payload": {
+    "headers": []
+   },
+   "threadId": "1a1f083e6c5fd1af"
+  },
+  {
+   "attachmentList": [
+    {
+     "attachmentId": "ANGjdJ97kP4",
+     "filename": "report.pdf",
+     "mimeType": "application/pdf"
+    }
+   ],
+   "labelIds": [
+    "SENT"
+   ],
+   "messageId": "1a1f083e6c5fd1b0",
+   "messageText": "Thanks, see attached",
+   "messageTimestamp": "2026-11-18T22:00:00Z",
+   "payload": {
+    "body": {
+     "size": 0
+    },
+    "filename": "",
+    "headers": [
+     {
+      "name": "From",
+      "value": "Denis <desduvauchelle@gmail.com>"
+     },
+     {
+      "name": "To",
+      "value": "\"Clark, Caroline\" <c@arcade.software>, bob@x.com"
+     },
+     {
+      "name": "Cc",
+      "value": "Team <t@x.com>"
+     },
+     {
+      "name": "Subject",
+      "value": "Re: The new Arcade has landed"
+     }
+    ],
+    "mimeType": "multipart/mixed",
+    "partId": "",
+    "parts": [
+     {
+      "body": {
+       "size": 20
+      },
+      "filename": "",
+      "mimeType": "multipart/alternative",
+      "partId": "0",
+      "parts": []
+     },
+     {
+      "body": {
+       "attachmentId": "ANGjdJ97kP4",
+       "size": 1234
+      },
+      "filename": "report.pdf",
+      "mimeType": "application/pdf",
+      "partId": "1"
+     }
+    ]
+   },
+   "preview": {
+    "body": "Thanks",
+    "subject": "Re: x"
+   },
+   "sender": "Denis <desduvauchelle@gmail.com>",
+   "subject": "Re: The new Arcade has landed",
+   "threadId": "1a1f083e6c5fd1af",
+   "to": "x"
+  },
+  {
+   "attachmentList": [],
+   "labelIds": [
+    "CATEGORY_PROMOTIONS",
+    "INBOX"
+   ],
+   "messageId": "1a1f083e6c5fd1af",
+   "messageText": "AI video that doesn't look AI-made.",
+   "messageTimestamp": "2026-11-18T21:15:37Z",
+   "payload": {
+    "body": {
+     "size": 0
+    },
+    "filename": "",
+    "headers": [
+     {
+      "name": "From",
+      "value": "Arcade <noreply@arcade.software>"
+     },
+     {
+      "name": "To",
+      "value": "desduvauchelle@gmail.com"
+     },
+     {
+      "name": "Date",
+      "value": "Wed, 18 Nov 2026 21:15:37 +0000 (UTC)"
+     },
+     {
+      "name": "Reply-To",
+      "value": "security@arcade.software"
+     },
+     {
+      "name": "Subject",
+      "value": "The new Arcade has landed, with 50% off Pro"
+     }
+    ],
+    "mimeType": "multipart/alternative",
+    "partId": "",
+    "parts": [
+     {
+      "body": {
+       "data": "UGxhaW4gYm9keSDihpIgb2s",
+       "size": 17
+      },
+      "filename": "",
+      "mimeType": "text/plain",
+      "partId": "0"
+     },
+     {
+      "body": {
+       "data": "PHA-SHRtbCA8Yj5ib2R5PC9iPjwvcD4",
+       "size": 23
+      },
+      "filename": "",
+      "mimeType": "text/html",
+      "partId": "1"
+     }
+    ]
+   },
+   "preview": {
+    "body": "AI video",
+    "subject": "The new Arcade has landed, with 50% off Pro"
+   },
+   "sender": "Arcade <noreply@arcade.software>",
+   "subject": "The new Arcade has landed, with 50% off Pro",
+   "threadId": "1a1f083e6c5fd1af",
+   "to": "desduvauchelle@gmail.com"
+  }
+ ],
+ "threadId": "1a1f083e6c5fd1af"
+}

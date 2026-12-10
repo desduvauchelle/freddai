@@ -103,7 +103,7 @@ fn read_text(path: &Path) -> Res<Option<String>> {
         Err(e) => Err(format!("{}: cannot read ({e})", path.display())),
     }
 }
-fn read_json(path: &Path) -> Res<Value> {
+pub(crate) fn read_json(path: &Path) -> Res<Value> {
     match read_text(path)? {
         None => Ok(json!({})),
         Some(s) if s.trim().is_empty() => Ok(json!({})),
@@ -120,7 +120,7 @@ fn read_json(path: &Path) -> Res<Value> {
         }
     }
 }
-fn read_toml(path: &Path) -> Res<DocumentMut> {
+pub(crate) fn read_toml(path: &Path) -> Res<DocumentMut> {
     match read_text(path)? {
         None => Ok(DocumentMut::new()),
         Some(s) => s
@@ -166,7 +166,9 @@ fn write_text(ctx: &Ctx, path: &Path, content: &str) -> Res<()> {
         };
         let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%S%3fZ");
         // Multiple edits can occur in the same millisecond. Never overwrite an earlier backup.
-        let backup = ctx.backups.join(format!("{stamp}__{}__{tag}", uuid::Uuid::new_v4().simple()));
+        let backup = ctx
+            .backups
+            .join(format!("{stamp}__{}__{tag}", uuid::Uuid::new_v4().simple()));
         fs::copy(&target, &backup).map_err(|e| {
             format!(
                 "{}: backup failed, nothing was written ({e})",
@@ -230,6 +232,49 @@ fn edit_toml(ctx: &Ctx, path: &Path, f: impl FnOnce(&mut DocumentMut) -> Res<()>
         )
     })?;
     write_text(ctx, path, &after)
+}
+
+/// Backup-and-atomic-write JSON edit for other modules (shared skills toggles).
+pub(crate) fn edit_json_file(
+    backups: &Path,
+    path: &Path,
+    f: impl FnOnce(&mut Map<String, Value>) -> Res<()>,
+) -> Res<()> {
+    let ctx = Ctx {
+        provider: String::new(),
+        home: PathBuf::new(),
+        user_home: PathBuf::new(),
+        project: None,
+        backups: backups.to_path_buf(),
+    };
+    edit_json(&ctx, path, f)
+}
+/// Backup-and-atomic-write TOML edit (comments preserved) for other modules.
+pub(crate) fn edit_toml_file(
+    backups: &Path,
+    path: &Path,
+    f: impl FnOnce(&mut DocumentMut) -> Res<()>,
+) -> Res<()> {
+    let ctx = Ctx {
+        provider: String::new(),
+        home: PathBuf::new(),
+        user_home: PathBuf::new(),
+        project: None,
+        backups: backups.to_path_buf(),
+    };
+    edit_toml(&ctx, path, f)
+}
+
+/// Backup-and-atomic-write of a whole text file (follows a symlink, keeps permissions).
+pub(crate) fn write_text_file(backups: &Path, path: &Path, content: &str) -> Res<()> {
+    let ctx = Ctx {
+        provider: String::new(),
+        home: PathBuf::new(),
+        user_home: PathBuf::new(),
+        project: None,
+        backups: backups.to_path_buf(),
+    };
+    write_text(&ctx, path, content)
 }
 
 // ---------------------------------------------------------------- paths

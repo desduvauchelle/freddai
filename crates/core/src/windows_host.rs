@@ -151,6 +151,9 @@ pub(super) fn serve(root: &Path, rt: Runtime) -> Result<(), String> {
                     pipe.write_all(format!("{reply}\n").as_bytes()),
                 )
                 .await;
+                if super::EXIT_AFTER_REPLY.load(std::sync::atomic::Ordering::SeqCst) {
+                    std::process::exit(0);
+                }
                 // Do not disconnect/flush synchronously: the client drains the pipe and closes its handle.
             });
         }

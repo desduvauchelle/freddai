@@ -16,7 +16,10 @@ pub struct LoginState {
 pub fn find_url(line: &str) -> Option<String> {
     let i = line.find("https://")?;
     // Strip terminal colour codes that may trail the link.
-    let url: String = line[i..].chars().take_while(|c| !c.is_whitespace() && *c != '\u{1b}').collect();
+    let url: String = line[i..]
+        .chars()
+        .take_while(|c| !c.is_whitespace() && *c != '\u{1b}')
+        .collect();
     (url.len() > 12).then_some(url)
 }
 struct Entry {
@@ -75,7 +78,9 @@ impl LoginManager {
         if self.pending(&id) {
             self.cancel(&id);
             for _ in 0..50 {
-                if !self.pending(&id) { break; }
+                if !self.pending(&id) {
+                    break;
+                }
                 std::thread::sleep(Duration::from_millis(100));
             }
         }
@@ -98,7 +103,10 @@ impl LoginManager {
         let mut child = cmd
             .spawn()
             .map_err(|e| format!("Could not start sign-in: {e}"))?;
-        let streams: (Option<Box<dyn std::io::Read + Send>>, Option<Box<dyn std::io::Read + Send>>) = (
+        let streams: (
+            Option<Box<dyn std::io::Read + Send>>,
+            Option<Box<dyn std::io::Read + Send>>,
+        ) = (
             child.stdout.take().map(|s| Box::new(s) as _),
             child.stderr.take().map(|s| Box::new(s) as _),
         );
@@ -118,10 +126,15 @@ impl LoginManager {
             let (manager, id) = (self.clone(), id.clone());
             std::thread::spawn(move || {
                 use std::io::BufRead;
-                for line in std::io::BufReader::new(stream).lines().map_while(Result::ok) {
+                for line in std::io::BufReader::new(stream)
+                    .lines()
+                    .map_while(Result::ok)
+                {
                     if let Some(url) = find_url(&line) {
                         if let Some(e) = manager.0.lock().unwrap().get_mut(&id) {
-                            if e.state.status == "pending" { e.state.url = Some(url); }
+                            if e.state.status == "pending" {
+                                e.state.url = Some(url);
+                            }
                         }
                     }
                 }
@@ -199,9 +212,21 @@ mod tests {
     use super::*;
     fn cmd(script: &str) -> Command {
         #[cfg(not(windows))]
-        let mut c = { let mut c = Command::new("/bin/sh"); c.args(["-c", script]); c };
+        let mut c = {
+            let mut c = Command::new("/bin/sh");
+            c.args(["-c", script]);
+            c
+        };
         #[cfg(windows)]
-        let mut c = { let mut c = Command::new("powershell.exe"); c.args(["-NoProfile", "-Command", &script.replace("sleep 30", "Start-Sleep -Seconds 30")]); c };
+        let mut c = {
+            let mut c = Command::new("powershell.exe");
+            c.args([
+                "-NoProfile",
+                "-Command",
+                &script.replace("sleep 30", "Start-Sleep -Seconds 30"),
+            ]);
+            c
+        };
         crate::platform::hide_console(&mut c);
         c
     }
@@ -244,11 +269,20 @@ mod tests {
     #[test]
     fn captures_sign_in_url_and_restart_replaces_pending_login() {
         let m = LoginManager::default();
-        m.start("a".into(), cmd("echo 'navigate to this URL:'; echo 'https://auth.example.com/oauth?x=1'; sleep 30"), || Ok(true)).unwrap();
+        m.start(
+            "a".into(),
+            cmd(
+                "echo 'navigate to this URL:'; echo 'https://auth.example.com/oauth?x=1'; sleep 30",
+            ),
+            || Ok(true),
+        )
+        .unwrap();
         let mut url = None;
         for _ in 0..500 {
             url = m.state("a").and_then(|s| s.url);
-            if url.is_some() { break; }
+            if url.is_some() {
+                break;
+            }
             std::thread::sleep(Duration::from_millis(20));
         }
         assert_eq!(url.as_deref(), Some("https://auth.example.com/oauth?x=1"));

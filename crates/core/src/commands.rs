@@ -1,7 +1,7 @@
 //! Composer helpers: provider-aware slash command discovery, Codex custom prompt expansion and project file listing.
 //! Only commands that really execute are listed: Claude Code accepts them as stream-json prompt text, ACP agents
 //! advertise their own through `available_commands_update`, and Codex custom prompts are expanded by the host
-//! before the text is sent (Codex app-server has no slash command protocol).
+//! before the text is sent. Codex /compact maps to its dedicated app-server request.
 use serde::Serialize;
 use serde_json::Value;
 use std::{
@@ -349,12 +349,101 @@ fn dedupe(list: Vec<SlashCommand>) -> Vec<SlashCommand> {
     out
 }
 
+/// Skills a non-Claude harness loads itself, most specific first (project, then user, then Freddai's shared store).
+/// `home` is the provider's own config folder, `user_home` is the OS home (for `~/.agents` and `~/.claude`).
+fn provider_skills(
+    provider: &str,
+    home: Option<&Path>,
+    user_home: Option<&Path>,
+    project: Option<&Path>,
+    root: Option<&Path>,
+) -> Vec<SlashCommand> {
+    // (project-relative dirs, user dirs, reads `.agents`)
+    let (project_dirs, user_dirs, agents): (&[&str], Vec<PathBuf>, bool) = match provider {
+        "codex" => (
+            &[".agents/skills", ".codex/skills"][..],
+            home.map(|h| h.join("skills")).into_iter().collect(),
+            true,
+        ),
+        "gemini" => (
+            &[".gemini/skills", ".agents/skills"][..],
+            home.map(|h| h.join("skills")).into_iter().collect(),
+            true,
+        ),
+        "cursor" => (
+            &[
+                ".cursor/skills",
+                ".agents/skills",
+                ".claude/skills",
+                ".codex/skills",
+            ][..],
+            home.map(|h| h.join("skills")).into_iter().collect(),
+            true,
+        ),
+        "opencode" => (
+            &[".opencode/skills", ".agents/skills", ".claude/skills"][..],
+            home.map(|h| h.join("skills"))
+                .into_iter()
+                .chain(user_home.map(|u| u.join(".claude/skills")))
+                .collect(),
+            true,
+        ),
+        "copilot" => (
+            &[".github/skills", ".agents/skills", ".claude/skills"][..],
+            home.map(|h| h.join("skills")).into_iter().collect(),
+            true,
+        ),
+        _ => return vec![],
+    };
+    let mut out = Vec::new();
+    if let Some(p) = project {
+        for d in project_dirs {
+            out.extend(skill_dir(&p.join(d), "", "project-skill"));
+        }
+    }
+    for d in &user_dirs {
+        out.extend(skill_dir(d, "", "user-skill"));
+    }
+    if agents {
+        if let Some(u) = user_home {
+            out.extend(skill_dir(&u.join(".agents/skills"), "", "user-skill"));
+        }
+        if let Some(r) = root {
+            out.extend(skill_dir(&r.join("skills"), "", "shared-skill"));
+        }
+    }
+    out
+}
+
 /// `home` is the provider's configuration folder for the selected account (for example `~/.claude`).
 pub fn discover(
     provider: &str,
     home: Option<&Path>,
     project: Option<&Path>,
     session: Option<&str>,
+) -> Vec<SlashCommand> {
+    discover_with_root(provider, home, project, session, None)
+}
+
+/// Like [`discover`], also scanning Freddai's shared skill store at `<root>/skills` for providers that read `.agents`.
+pub fn discover_with_root(
+    provider: &str,
+    home: Option<&Path>,
+    project: Option<&Path>,
+    session: Option<&str>,
+    root: Option<&Path>,
+) -> Vec<SlashCommand> {
+    let user_home = crate::platform::home_dir();
+    discover_in(provider, home, user_home.as_deref(), project, session, root)
+}
+
+fn discover_in(
+    provider: &str,
+    home: Option<&Path>,
+    user_home: Option<&Path>,
+    project: Option<&Path>,
+    session: Option<&str>,
+    root: Option<&Path>,
 ) -> Vec<SlashCommand> {
     let mut list = match provider {
         "claude" => {
@@ -366,13 +455,26 @@ pub fn discover(
             }
             v
         }
-        "codex" => home.map(codex_commands).unwrap_or_default(),
+        "codex" => {
+            let mut v = vec![cmd(
+                "compact",
+                "Summarize the conversation to free up context",
+                "",
+                "builtin",
+            )];
+            v.extend(home.map(codex_commands).unwrap_or_default());
+            v.extend(provider_skills(provider, home, user_home, project, root));
+            v
+        }
         "gemini" | "antigravity" | "grok" | "opencode" | "cursor" | "copilot" => {
-            let mut v = session
-                .map(|s| recorded(&format!("session:{s}")))
-                .unwrap_or_default();
-            if v.is_empty() {
-                v = recorded(&format!("provider:{provider}"));
+            let mut v = provider_skills(provider, home, user_home, project, root);
+            v.extend(
+                session
+                    .map(|s| recorded(&format!("session:{s}")))
+                    .unwrap_or_default(),
+            );
+            if !v.iter().any(|c| c.source == "agent") {
+                v.extend(recorded(&format!("provider:{provider}")));
             }
             v
         }
@@ -387,19 +489,33 @@ pub fn default_home(provider: &str, configured: Option<&Path>) -> Option<PathBuf
     if let Some(p) = configured {
         return Some(p.to_path_buf());
     }
-    let folder = match provider {
-        "claude" => ".claude",
-        "codex" => ".codex",
+    let (key, folder) = match provider {
+        "claude" => ("CLAUDE_CONFIG_DIR", ".claude"),
+        "codex" => ("CODEX_HOME", ".codex"),
+        "gemini" => ("GEMINI_CLI_HOME", ".gemini"),
+        "cursor" => ("", ".cursor"),
+        "opencode" => ("", ".config/opencode"),
+        "copilot" => ("", ".copilot"),
         _ => return None,
     };
-    let key = if provider == "claude" {
-        "CLAUDE_CONFIG_DIR"
-    } else {
-        "CODEX_HOME"
-    };
-    std::env::var_os(key)
-        .map(PathBuf::from)
+    (!key.is_empty())
+        .then(|| std::env::var_os(key).map(PathBuf::from))
+        .flatten()
         .or_else(|| crate::platform::home_dir().map(|h| h.join(folder)))
+}
+
+/// Codex's compaction endpoint accepts no focus text or attachments.
+pub fn codex_compact(text: &str) -> Result<bool, String> {
+    let mut parts = text.split_whitespace();
+    if parts.next() != Some("/compact") {
+        return Ok(false);
+    }
+    if parts.next().is_some() {
+        return Err(
+            "ChatGPT /compact takes no additional instructions. Send /compact on its own.".into(),
+        );
+    }
+    Ok(true)
 }
 
 /// Expand `/prompts:name args` with the Codex custom prompt file. Other text is returned untouched.
@@ -510,7 +626,12 @@ fn walk_files(root: &Path) -> Vec<String> {
                     stack.push((e.path(), depth + 1));
                 }
             } else if let Ok(rel) = e.path().strip_prefix(root) {
-                out.push(rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"));
+                out.push(
+                    rel.components()
+                        .map(|c| c.as_os_str().to_string_lossy())
+                        .collect::<Vec<_>>()
+                        .join("/"),
+                );
                 if out.len() >= FILE_CAP {
                     out.sort();
                     return out;
@@ -605,7 +726,7 @@ mod tests {
     }
     #[test]
     fn acp_uses_advertised_commands_only() {
-        assert!(discover("gemini", None, None, Some("never-seen")).is_empty());
+        assert!(discover_in("gemini", None, None, None, Some("never-seen"), None).is_empty());
         record_acp(
             "t-acp",
             "grok",
@@ -616,14 +737,26 @@ mod tests {
         assert_eq!(discover("grok", None, None, None).len(), 1);
     }
     #[test]
+    fn codex_compact_is_available_without_custom_prompts() {
+        assert_eq!(
+            discover_in("codex", None, None, None, None, None)[0].name,
+            "compact"
+        );
+        assert!(codex_compact(" /compact \n").unwrap());
+        assert!(codex_compact("/compact keep tests").is_err());
+        assert!(!codex_compact("/compact.md").unwrap());
+        assert!(!codex_compact("Explain /compact").unwrap());
+    }
+    #[test]
     fn codex_lists_and_expands_custom_prompts() {
         let home = temp("codex-home");
         fs::create_dir_all(home.join("prompts")).unwrap();
         fs::write(home.join("prompts/fix.md"), "---\ndescription: Fix an issue\nargument-hint: ISSUE=<n>\n---\nFix $ISSUE. Also $1 and all: $ARGUMENTS. Cost $$5").unwrap();
-        let list = discover("codex", Some(&home), None, None);
-        assert_eq!(list.len(), 1);
-        assert_eq!(list[0].name, "prompts:fix");
-        assert_eq!(list[0].description, "Fix an issue");
+        let list = discover_in("codex", Some(&home), None, None, None, None);
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].name, "compact");
+        assert_eq!(list[1].name, "prompts:fix");
+        assert_eq!(list[1].description, "Fix an issue");
         let expanded = expand_codex_prompt("/prompts:fix ISSUE=42 extra", Some(&home)).unwrap();
         assert_eq!(
             expanded,
@@ -673,5 +806,98 @@ mod tests {
         let files = list_files(&root).unwrap();
         assert!(files.contains(&"keep.txt".to_string()));
         assert!(!files.contains(&"secret.txt".to_string()));
+    }
+    fn skill(dir: &Path, name: &str, desc: &str) {
+        fs::create_dir_all(dir.join(name)).unwrap();
+        fs::write(
+            dir.join(name).join("SKILL.md"),
+            format!("---\nname: {name}\ndescription: {desc}\n---\n"),
+        )
+        .unwrap();
+    }
+    #[test]
+    fn codex_sees_agents_and_shared_skills() {
+        let user = temp("sk-user");
+        let root = temp("sk-root");
+        let codex = user.join(".codex");
+        skill(&user.join(".agents/skills"), "agent-one", "From agents");
+        skill(&root.join("skills"), "shared-one", "From store");
+        let list = discover_in("codex", Some(&codex), Some(&user), None, None, Some(&root));
+        let by = |n: &str| {
+            list.iter()
+                .find(|c| c.name == n)
+                .unwrap_or_else(|| panic!("missing {n}: {list:?}"))
+        };
+        assert_eq!(by("agent-one").source, "user-skill");
+        assert_eq!(by("shared-one").source, "shared-skill");
+        assert_eq!(by("compact").source, "builtin");
+    }
+    #[cfg(unix)]
+    #[test]
+    fn claude_follows_symlinked_skill_dirs() {
+        let home = temp("sk-claude");
+        let root = temp("sk-claude-root");
+        skill(&root.join("skills"), "linked", "Via symlink");
+        fs::create_dir_all(home.join("skills")).unwrap();
+        std::os::unix::fs::symlink(root.join("skills/linked"), home.join("skills/linked")).unwrap();
+        let list = discover_in("claude", Some(&home), None, None, None, Some(&root));
+        let c = list
+            .iter()
+            .find(|c| c.name == "linked")
+            .expect("symlinked skill listed");
+        assert_eq!(
+            (c.source.as_str(), c.description.as_str()),
+            ("user-skill", "Via symlink")
+        );
+    }
+    #[test]
+    fn skills_dedupe_by_name_preferring_specific_source() {
+        let user = temp("sk-dd-user");
+        let root = temp("sk-dd-root");
+        let project = temp("sk-dd-project");
+        skill(&project.join(".agents/skills"), "dup", "project");
+        skill(&user.join(".agents/skills"), "dup", "user");
+        skill(&root.join("skills"), "dup", "shared");
+        let list = discover_in(
+            "gemini",
+            Some(&user.join(".gemini")),
+            Some(&user),
+            Some(&project),
+            None,
+            Some(&root),
+        );
+        let dups: Vec<_> = list.iter().filter(|c| c.name == "dup").collect();
+        assert_eq!(dups.len(), 1);
+        assert_eq!(
+            (dups[0].source.as_str(), dups[0].description.as_str()),
+            ("project-skill", "project")
+        );
+    }
+    #[test]
+    fn cursor_lists_project_claude_skills_and_merges_agent_commands() {
+        let user = temp("sk-cur-user");
+        let project = temp("sk-cur-project");
+        skill(
+            &project.join(".claude/skills"),
+            "from-claude",
+            "Claude skill",
+        );
+        record_acp(
+            "t-cur",
+            "cursor",
+            &serde_json::json!([{"name":"/web","description":"Search"}]),
+        );
+        let list = discover_in(
+            "cursor",
+            Some(&user.join(".cursor")),
+            Some(&user),
+            Some(&project),
+            Some("t-cur"),
+            None,
+        );
+        assert!(list
+            .iter()
+            .any(|c| c.name == "from-claude" && c.source == "project-skill"));
+        assert!(list.iter().any(|c| c.name == "web" && c.source == "agent"));
     }
 }

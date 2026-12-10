@@ -72,11 +72,13 @@ pub fn default_secret_store(root: &Path) -> Arc<dyn SecretStore> {
     #[cfg(target_os = "macos")]
     {
         let _ = root;
-        Arc::new(KeychainSecretStore)
+        Arc::new(KeychainSecretStore::default())
     }
     #[cfg(not(target_os = "macos"))]
     {
-        Arc::new(FileSecretStore::new(root.join("google").join("secrets.json")))
+        Arc::new(FileSecretStore::new(
+            root.join("google").join("secrets.json"),
+        ))
     }
 }
 
@@ -97,14 +99,25 @@ impl SecretStore for MemorySecretStore {
         "memory"
     }
     fn get(&self, name: &str) -> Result<Option<String>, String> {
-        Ok(self.map.lock().unwrap_or_else(|e| e.into_inner()).get(name).cloned())
+        Ok(self
+            .map
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(name)
+            .cloned())
     }
     fn set(&self, name: &str, value: &str) -> Result<(), String> {
-        self.map.lock().unwrap_or_else(|e| e.into_inner()).insert(name.into(), value.into());
+        self.map
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(name.into(), value.into());
         Ok(())
     }
     fn delete(&self, name: &str) -> Result<(), String> {
-        self.map.lock().unwrap_or_else(|e| e.into_inner()).remove(name);
+        self.map
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(name);
         Ok(())
     }
 }
@@ -117,15 +130,29 @@ pub struct FileSecretStore {
 
 impl FileSecretStore {
     pub fn new(path: PathBuf) -> Self {
-        FileSecretStore { path, lock: Mutex::new(()) }
+        FileSecretStore {
+            path,
+            lock: Mutex::new(()),
+        }
+    }
+    /// Store at an explicit path (same as [`FileSecretStore::new`]; used by the vault).
+    pub fn at(path: PathBuf) -> Self {
+        Self::new(path)
     }
     fn load(&self) -> Result<BTreeMap<String, String>, String> {
         match fs::read_to_string(&self.path) {
             Ok(text) if text.trim().is_empty() => Ok(BTreeMap::new()),
-            Ok(text) => serde_json::from_str(&text)
-                .map_err(|e| format!("Google secrets file {} is corrupt: {e}", self.path.display())),
+            Ok(text) => serde_json::from_str(&text).map_err(|e| {
+                format!(
+                    "Google secrets file {} is corrupt: {e}",
+                    self.path.display()
+                )
+            }),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
-            Err(e) => Err(format!("Cannot read Google secrets file {}: {e}", self.path.display())),
+            Err(e) => Err(format!(
+                "Cannot read Google secrets file {}: {e}",
+                self.path.display()
+            )),
         }
     }
     fn save(&self, map: &BTreeMap<String, String>) -> Result<(), String> {
@@ -160,7 +187,24 @@ impl SecretStore for FileSecretStore {
 
 /// macOS Keychain generic passwords: service `com.freddai.google`, account = the secret name.
 #[cfg(target_os = "macos")]
-pub struct KeychainSecretStore;
+pub struct KeychainSecretStore {
+    service: &'static str,
+}
+
+#[cfg(target_os = "macos")]
+impl KeychainSecretStore {
+    /// Keychain store under a different service name (the vault uses `com.freddai.vault`).
+    pub const fn with_service(service: &'static str) -> Self {
+        KeychainSecretStore { service }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Default for KeychainSecretStore {
+    fn default() -> Self {
+        Self::with_service(KEYCHAIN_SERVICE)
+    }
+}
 
 #[cfg(target_os = "macos")]
 impl SecretStore for KeychainSecretStore {
@@ -169,7 +213,7 @@ impl SecretStore for KeychainSecretStore {
     }
     fn get(&self, name: &str) -> Result<Option<String>, String> {
         use security_framework::passwords::get_generic_password;
-        match get_generic_password(KEYCHAIN_SERVICE, name) {
+        match get_generic_password(self.service, name) {
             Ok(bytes) => String::from_utf8(bytes)
                 .map(Some)
                 .map_err(|e| format!("Keychain item for {name} is not valid UTF-8: {e}")),
@@ -178,11 +222,11 @@ impl SecretStore for KeychainSecretStore {
         }
     }
     fn set(&self, name: &str, value: &str) -> Result<(), String> {
-        security_framework::passwords::set_generic_password(KEYCHAIN_SERVICE, name, value.as_bytes())
+        security_framework::passwords::set_generic_password(self.service, name, value.as_bytes())
             .map_err(|e| format!("Keychain write failed for {name}: {e}"))
     }
     fn delete(&self, name: &str) -> Result<(), String> {
-        match security_framework::passwords::delete_generic_password(KEYCHAIN_SERVICE, name) {
+        match security_framework::passwords::delete_generic_password(self.service, name) {
             Ok(()) => Ok(()),
             Err(e) if e.code() == ERR_SEC_ITEM_NOT_FOUND => Ok(()),
             Err(e) => Err(format!("Keychain delete failed for {name}: {e}")),
@@ -215,7 +259,10 @@ pub fn load_tokens(secrets: &dyn SecretStore, email: &str) -> Result<Option<Toke
 }
 
 pub fn save_tokens(secrets: &dyn SecretStore, email: &str, tokens: &Tokens) -> Result<(), String> {
-    secrets.set(email, &serde_json::to_string(tokens).map_err(|e| e.to_string())?)
+    secrets.set(
+        email,
+        &serde_json::to_string(tokens).map_err(|e| e.to_string())?,
+    )
 }
 
 // ------------------------------------------------------------------ files
@@ -300,7 +347,11 @@ pub fn get_account(root: &Path, email: &str) -> Result<Option<Account>, String> 
 pub fn upsert_account(root: &Path, account: Account) -> Result<(), String> {
     let _g = lock();
     let mut file = load_accounts(root)?;
-    match file.accounts.iter_mut().find(|a| a.email.eq_ignore_ascii_case(&account.email)) {
+    match file
+        .accounts
+        .iter_mut()
+        .find(|a| a.email.eq_ignore_ascii_case(&account.email))
+    {
         Some(existing) => *existing = account,
         None => file.accounts.push(account),
     }
@@ -337,7 +388,8 @@ pub fn remove_account(root: &Path, email: &str) -> Result<bool, String> {
     let _g = lock();
     let mut file = load_accounts(root)?;
     let before = file.accounts.len();
-    file.accounts.retain(|a| !a.email.eq_ignore_ascii_case(email));
+    file.accounts
+        .retain(|a| !a.email.eq_ignore_ascii_case(email));
     let removed = file.accounts.len() != before;
     if removed {
         save_accounts(root, &file)?;
@@ -383,7 +435,10 @@ pub fn client_id(root: &Path) -> Result<Option<String>, String> {
         Ok(text) => {
             let v: Value = serde_json::from_str(&text)
                 .map_err(|e| format!("Google config {} is corrupt: {e}", path.display()))?;
-            Ok(v["clientId"].as_str().map(str::to_owned).filter(|s| !s.is_empty()))
+            Ok(v["clientId"]
+                .as_str()
+                .map(str::to_owned)
+                .filter(|s| !s.is_empty()))
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!("Cannot read {}: {e}", path.display())),
@@ -402,7 +457,10 @@ pub fn config_get(ctx: &Context) -> Result<Value, String> {
     let (has_secret, secret_error) = match client_secret(ctx) {
         Ok(secret) => (secret.is_some(), None),
         Err(e) => {
-            log_event("google.config_secret_unreadable", json!({"storage": ctx.secrets.kind(), "error": e}));
+            log_event(
+                "google.config_secret_unreadable",
+                json!({"storage": ctx.secrets.kind(), "error": e}),
+            );
             (false, Some(e))
         }
     };
@@ -417,14 +475,19 @@ pub fn config_get(ctx: &Context) -> Result<Value, String> {
     Ok(out)
 }
 
-pub fn config_set(ctx: &Context, client_id: &str, client_secret: Option<&str>) -> Result<Value, String> {
+pub fn config_set(
+    ctx: &Context,
+    client_id: &str,
+    client_secret: Option<&str>,
+) -> Result<Value, String> {
     let client_id = client_id.trim();
     if client_id.is_empty() {
         return Err("Google OAuth client ID is required".into());
     }
     {
         let _g = lock();
-        let bytes = serde_json::to_vec_pretty(&json!({ "clientId": client_id })).map_err(|e| e.to_string())?;
+        let bytes = serde_json::to_vec_pretty(&json!({ "clientId": client_id }))
+            .map_err(|e| e.to_string())?;
         write_atomic(&google_dir(&ctx.root).join("config.json"), &bytes, false)?;
     }
     if let Some(secret) = client_secret.map(str::trim).filter(|s| !s.is_empty()) {

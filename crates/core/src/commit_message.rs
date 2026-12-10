@@ -88,12 +88,32 @@ pub fn generate(
             account.provider
         ),
     );
-    let (model, effort) = crate::model_levels::resolve(&db.preferences.model_configuration, &account.provider, None, None, &|| make_cmd(account))?;
+    let (model, effort) = crate::model_levels::resolve(
+        &db.preferences.model_configuration,
+        &account.provider,
+        None,
+        None,
+        &|| make_cmd(account),
+    )?;
     let cmd = make_cmd(account).map_err(|e| format!("{} is unavailable: {e}", account.provider))?;
     let prompt = build_prompt(stat, diff);
     let raw = match account.provider.as_str() {
-        "codex" => side_codex(cmd, &p.path, &prompt, SIDE_TIMEOUT, model.as_deref(), effort.as_deref()),
-        _ => side_claude(cmd, &p.path, &prompt, SIDE_TIMEOUT, model.as_deref(), effort.as_deref()),
+        "codex" => side_codex(
+            cmd,
+            &p.path,
+            &prompt,
+            SIDE_TIMEOUT,
+            model.as_deref(),
+            effort.as_deref(),
+        ),
+        _ => side_claude(
+            cmd,
+            &p.path,
+            &prompt,
+            SIDE_TIMEOUT,
+            model.as_deref(),
+            effort.as_deref(),
+        ),
     }
     .map_err(|e| format!("{} request failed: {e}", account.provider))?;
     let msg = clean(&raw);
@@ -184,7 +204,7 @@ mod tests {
     }
     #[test]
     fn unsupported_or_missing_agent_is_an_error() {
-        let db: Database = serde_json::from_value(json!({"accounts":[],"projects":[{"id":"p","name":"p","path":"/tmp","color":"x","policy":"p","account":null,"last":null}],"sessions":[],"preferences":{"prefer_last":false,"fallback":null,"last":null}})).unwrap_or_else(|e| panic!("{e}"));
+        let db: Database = serde_json::from_value(json!({"accounts":[],"projects":[{"id":"p","name":"p","path":"/tmp","color":"x","policy":"p","account":null,"last":null}],"sessions":[],"preferences":{"last":null}})).unwrap_or_else(|e| panic!("{e}"));
         let e = generate(&db, "p", "", "", &|_| Err("no".into())).unwrap_err();
         assert!(e.contains("no default agent"), "{e}");
         assert!(generate(&db, "zzz", "", "", &|_| Err("no".into())).is_err());

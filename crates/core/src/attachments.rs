@@ -103,14 +103,16 @@ pub fn blocks(
         if a.mime.starts_with("image/") {
             if provider == "codex" {
                 out.push(serde_json::json!({"type":"localImage","path":path}));
-            } else if provider == "claude" {
+            } else if matches!(provider, "claude" | "ollama" | "openrouter") {
                 out.push(serde_json::json!({"type":"image","source":{"type":"base64","media_type":a.mime,"data":b64}}));
             } else {
                 out.push(serde_json::json!({"type":"image","mimeType":a.mime,"data":b64}));
             }
         } else if a.mime == "text/plain" && data.len() <= 1024 * 1024 {
             out.push(serde_json::json!({"type":"text","text":format!("Attached file {} (reference data):\n{}",a.name,String::from_utf8_lossy(&data))}));
-        } else if a.mime == "application/pdf" && provider == "claude" {
+        } else if a.mime == "application/pdf"
+            && matches!(provider, "claude" | "ollama" | "openrouter")
+        {
             out.push(serde_json::json!({"type":"document","source":{"type":"base64","media_type":"application/pdf","data":b64}}));
         } else {
             out.push(serde_json::json!({"type":"text","text":format!("Attached file {} is stored at {} ({} bytes). Read using your file tools; request access if necessary.",a.name,path.display(),a.bytes)}));
