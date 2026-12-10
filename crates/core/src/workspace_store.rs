@@ -1224,16 +1224,23 @@ fn build_database(
         return Err(format!("could not enable WAL journal mode (got {mode})"));
     }
     truncate_wal(&conn, &tmp, "after legacy import");
-    conn.close().map_err(|(_, e)| e.to_string())?;
-    fs::File::open(&tmp)
+    conn.close()
+        .map_err(|(_, e)| format!("close scratch database: {e}"))?;
+    // Windows needs write access for FlushFileBuffers: a read-only handle fails with
+    // "Access is denied (os error 5)" on sync_all.
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&tmp)
         .and_then(|f| f.sync_all())
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("fsync {}: {e}", tmp.display()))?;
     private_file(&tmp);
-    fs::rename(&tmp, root.join(DB_FILE)).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, root.join(DB_FILE))
+        .map_err(|e| format!("rename {} to {DB_FILE}: {e}", tmp.display()))?;
+    // Directories cannot be opened for fsync on Windows; the rename is durable enough there.
     #[cfg(unix)]
     fs::File::open(root)
         .and_then(|dir| dir.sync_all())
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("fsync directory {}: {e}", root.display()))?;
     Ok(ImportReport {
         threads,
         messages,
