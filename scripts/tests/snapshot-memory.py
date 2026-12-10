@@ -9,7 +9,7 @@ with tempfile.TemporaryDirectory(prefix='freddai-memory-') as directory:
                      updated=1, provider_id=None, pending=None, error=None,
                      messages=[dict(id='tool', role='tool', text=text)]) for i in range(128)]
     with (root / 'workspace.json').open('w') as f:
-        json.dump(dict(accounts=[], projects=[], sessions=sessions, queues=[], preferences={"prefer_last": False}, schedules=[]), f)
+        json.dump(dict(accounts=[], projects=[], sessions=sessions, queues=[], preferences={}, schedules=[]), f)
     del sessions, text
     with (root / 'host.log').open('w') as log:
         process = subprocess.Popen([binary, '--host', directory], stdout=log, stderr=log)

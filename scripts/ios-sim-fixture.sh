@@ -18,8 +18,14 @@ if [ "$state" != Booted ]; then xcrun simctl boot "$device"; fi
 xcrun simctl bootstatus "$device" -b
 export VITE_COMPANION_FIXTURE=1
 export VITE_COMPANION_FIXTURE_MANY="${VITE_COMPANION_FIXTURE_MANY:-}"
+# Relay-like latency for every fake Mac call, e.g. 300-1500 (ms). Empty = instant.
+export VITE_COMPANION_FIXTURE_LATENCY="${VITE_COMPANION_FIXTURE_LATENCY:-}"
 # Replies never complete in the fixture, so a sent follow-up stays in the queued-message strip (layout tests).
 export VITE_COMPANION_FIXTURE_STALL="${VITE_COMPANION_FIXTURE_STALL:-1}"
+# A heavy real account's data shape (36 projects, 1,567 threads, 58 Master Chief to-dos), placeholder text only.
+export VITE_COMPANION_FIXTURE_REAL_SHAPE="${VITE_COMPANION_FIXTURE_REAL_SHAPE:-}"
+# Fixture-only automation, e.g. nested-sheets (opens a thread, then Settings, then Add project over it, then closes them).
+export VITE_COMPANION_FIXTURE_SCENARIO="${VITE_COMPANION_FIXTURE_SCENARIO:-}"
 pnpm --filter @freddai/native tauri ios build --debug --ci --target aarch64-sim
 app="apps/native/src-tauri/gen/apple/build/arm64-sim/Freddai.app"
 [ -d "$app" ] || { echo "Simulator Freddai.app not found" >&2; exit 1; }

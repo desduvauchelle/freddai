@@ -13,9 +13,11 @@ final class VoiceRecorder: NSObject, AVAudioRecorderDelegate {
   private(set) var fileURL: URL?
   private var previousIdleTimerDisabled: Bool?
   private var startedAt = Date()
+  /// When false the owner (the voice call) holds the audio session for its whole lifetime, so start/stop/cancel never touch category or activation.
+  var manageSession = true
   var elapsed: TimeInterval { min(Date().timeIntervalSince(startedAt), Self.maxSeconds) }
 
-  /// Called once per second-ish with elapsed seconds while recording.
+  /// Called on each metering tick with elapsed seconds while recording.
   var onTick: ((TimeInterval) -> Void)?
   /// Called when the cap is reached; the owner should treat it like a release.
   var onLimit: (() -> Void)?
@@ -38,13 +40,15 @@ final class VoiceRecorder: NSObject, AVAudioRecorderDelegate {
   }
 
   /// Starts recording. Throws a user-presentable error if the session or file cannot be set up.
-  func start() throws {
+  func start(meterInterval: TimeInterval = 0.08) throws {
     guard !isRecording else { return }
-    let session = AVAudioSession.sharedInstance()
-    try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
-    // iOS otherwise suppresses the composer’s start haptic while the microphone is active.
-    try session.setAllowHapticsAndSystemSoundsDuringRecording(true)
-    try session.setActive(true)
+    if manageSession {
+      let session = AVAudioSession.sharedInstance()
+      try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
+      // iOS otherwise suppresses the composer’s start haptic while the microphone is active.
+      try session.setAllowHapticsAndSystemSoundsDuringRecording(true)
+      try session.setActive(true)
+    }
     let dir = AttachmentStore.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let url = dir.appendingPathComponent("dictation.m4a")
@@ -67,7 +71,7 @@ final class VoiceRecorder: NSObject, AVAudioRecorderDelegate {
     UIApplication.shared.isIdleTimerDisabled = true
     fileURL = url
     startedAt = Date()
-    timer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
+    timer = Timer.scheduledTimer(withTimeInterval: meterInterval, repeats: true) { [weak self] _ in
       guard let self = self, self.recorder != nil else { return }
       self.onTick?(self.elapsed)
     }
@@ -85,7 +89,7 @@ final class VoiceRecorder: NSObject, AVAudioRecorderDelegate {
     recorder.stop()
     self.recorder = nil
     fileURL = nil
-    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    if manageSession { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
     if seconds < Self.minSeconds {
       AttachmentStore.discard([url.path])
       return nil

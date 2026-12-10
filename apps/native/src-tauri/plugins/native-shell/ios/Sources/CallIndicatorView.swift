@@ -6,6 +6,18 @@ struct CallState: Decodable, Equatable {
   var startedAt: Double?   // epoch milliseconds
   var muted: Bool = false
   var phase: String = "idle"
+  /// True when the controls belong in the owning thread, replacing its composer (instead of the header indicator).
+  var inline: Bool = false
+  /// Plain-words phase ("Listening", "Speaking"…), error text (kept visible until dismissed) and the Speak-replies toggle.
+  var label: String?
+  var error: String?
+  var speakable: Bool = false
+  var speak: Bool = false
+  var canRetry: Bool = false
+  /// "Just listen": speech is captured but not sent. `listenPreview` is the one-line tail of the captured text.
+  var listenOnly: Bool = false
+  var listenWords: Int = 0
+  var listenPreview: String?
 
   static let none = CallState()
 
@@ -20,16 +32,26 @@ struct CallState: Decodable, Equatable {
     startedAt = try? c.decodeIfPresent(Double.self, forKey: .startedAt)
     muted = (try? c.decodeIfPresent(Bool.self, forKey: .muted)) ?? false
     phase = (try? c.decodeIfPresent(String.self, forKey: .phase)) ?? "idle"
+    inline = (try? c.decodeIfPresent(Bool.self, forKey: .inline)) ?? false
+    label = try? c.decodeIfPresent(String.self, forKey: .label)
+    error = try? c.decodeIfPresent(String.self, forKey: .error)
+    speakable = (try? c.decodeIfPresent(Bool.self, forKey: .speakable)) ?? false
+    speak = (try? c.decodeIfPresent(Bool.self, forKey: .speak)) ?? false
+    canRetry = (try? c.decodeIfPresent(Bool.self, forKey: .canRetry)) ?? false
+    listenOnly = (try? c.decodeIfPresent(Bool.self, forKey: .listenOnly)) ?? false
+    listenWords = (try? c.decodeIfPresent(Int.self, forKey: .listenWords)) ?? 0
+    listenPreview = try? c.decodeIfPresent(String.self, forKey: .listenPreview)
   }
-  private enum CodingKeys: String, CodingKey { case active, startedAt, muted, phase }
+  private enum CodingKeys: String, CodingKey { case active, startedAt, muted, phase, inline, label, error, speakable, speak, canRetry, listenOnly, listenWords, listenPreview }
 }
 
 /// Compact header group shown in place of the phone button while a call is active:
-/// waveform, `m:ss` timer (ticks natively), mute toggle, red hang-up.
+/// waveform, `m:ss` timer (ticks natively), pause/resume listening, red hang-up.
 final class CallIndicatorView: UIView {
   var onMute: (() -> Void)?
   var onHangup: (() -> Void)?
-  let waveform = UIImageView(image: UIImage(systemName: "waveform"))
+  /// Same bar waveform as the in-place call controls, at header size; fixed size so no state moves the timer or buttons.
+  let waveform = CallWaveView(bars: 5, height: 18)
   let timerLabel = UILabel()
   let muteButton = UIButton(type: .system)
   let hangupButton = UIButton(type: .system)
@@ -39,8 +61,6 @@ final class CallIndicatorView: UIView {
 
   override init(frame: CGRect) {
     super.init(frame: frame)
-    waveform.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
-    waveform.contentMode = .scaleAspectFit
     waveform.setContentHuggingPriority(.required, for: .horizontal)
     timerLabel.font = .monospacedDigitSystemFont(ofSize: 15, weight: .medium)
     timerLabel.textColor = .label
@@ -86,24 +106,18 @@ final class CallIndicatorView: UIView {
     let changed = new != state
     state = new
     guard changed else { return }
-    muteButton.setImage(UIImage(systemName: new.muted ? "mic.slash" : "mic"), for: .normal)
+    muteButton.setImage(UIImage(systemName: new.muted ? "play.fill" : "pause.fill"), for: .normal)
     muteButton.tintColor = new.muted ? .systemRed : .label
-    muteButton.accessibilityLabel = new.muted ? "Unmute" : "Mute"
-    waveform.tintColor = new.phase == "error" ? .systemRed : .label
+    muteButton.accessibilityLabel = new.muted ? "Resume listening" : "Pause listening"
+    muteButton.accessibilityValue = new.muted ? "Listening paused" : nil
+    waveform.style = new.waveStyle
     waveform.isHidden = compact
-    updateWaveformEffect()
     refreshTime()
     if new.active { startTimer() } else { stopTimer() }
   }
 
-  private var animates: Bool { !state.muted && ["listening", "hearing", "speaking", "transcribing", "working"].contains(state.phase) }
-
-  private func updateWaveformEffect() {
-    if #available(iOS 17.0, *) {
-      if animates { waveform.addSymbolEffect(.variableColor.iterative, options: .repeating) }
-      else { waveform.removeAllSymbolEffects() }
-    }
-  }
+  /// Native call meter level (same feed as the in-place controls).
+  func setLevel(_ level: CGFloat) { waveform.push(level) }
 
   static func format(elapsed seconds: Int) -> String {
     let s = max(0, seconds)
@@ -118,9 +132,9 @@ final class CallIndicatorView: UIView {
   private func refreshTime() {
     let text = elapsedText
     if timerLabel.text != text { timerLabel.text = text }
-    let phase = state.muted ? "\(state.phase), muted" : state.phase
+    let phase = state.muted ? "Listening paused" : state.phase
     waveform.isAccessibilityElement = false
-    timerLabel.accessibilityLabel = "Commander call, \(phase), \(text)"
+    timerLabel.accessibilityLabel = "Master Chief call, \(phase), \(text)"
     accessibilityLabel = timerLabel.accessibilityLabel
   }
 
@@ -129,7 +143,6 @@ final class CallIndicatorView: UIView {
     let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.refreshTime() }
     RunLoop.main.add(t, forMode: .common)
     timer = t
-    updateWaveformEffect()
   }
 
   private func stopTimer() { timer?.invalidate(); timer = nil }

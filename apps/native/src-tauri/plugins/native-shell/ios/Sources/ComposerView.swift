@@ -9,7 +9,7 @@ final class ComposerView: UIView, UITextViewDelegate {
   private let field = UIView()
   private let chipsScroll = UIScrollView()
   private let chipsStack = UIStackView()
-  private let textView = UITextView()
+  private let textView = PastingTextView()
   private let placeholderLabel = UILabel()
   private let sendButton = UIButton(type: .system)
   private var hasModel = false
@@ -45,13 +45,21 @@ final class ComposerView: UIView, UITextViewDelegate {
   private var sendProgress: CGFloat = 0
   private var permissionGeneration = 0
   private var recording = false
+  /// True while the draft text was filled by dictation; cleared when the text is emptied or sent.
+  private var draftFromVoice = false
   private var heightConstraint: NSLayoutConstraint!
   private var chipsHeight: NSLayoutConstraint!
   private let maxLines: CGFloat = 6
   private(set) var files: [AttachedFile] = []
 
   weak var presenter: UIViewController?
-  var onSend: ((String, [AttachedFile]) -> Void)?
+  /// Returns the top-most presented controller; set by the shell so pickers/alerts stack over any sheet instead of being dropped.
+  var presenterProvider: (() -> UIViewController?)?
+  private func presentOnTop(_ controller: UIViewController) {
+    guard let top = presenterProvider?() ?? TopPresenter.topMost(from: presenter) else { NavLog.diag("composer.present.failed no presenter for \(type(of: controller))"); return }
+    top.present(controller, animated: true)
+  }
+  var onSend: ((String, [AttachedFile], Bool) -> Void)?
   var onVoiceRecorded: ((String, Int, String, [AttachedFile]) -> Void)?
   var onVoiceError: ((String) -> Void)?
 
@@ -145,6 +153,8 @@ final class ComposerView: UIView, UITextViewDelegate {
     sendButton.translatesAutoresizingMaskIntoConstraints = false
     sendButton.accessibilityLabel = "Send"
     sendButton.addTarget(self, action: #selector(send), for: .touchUpInside)
+    sendButton.addTarget(self, action: #selector(sendPressDown), for: [.touchDown, .touchDragEnter])
+    sendButton.addTarget(self, action: #selector(sendPressUp), for: [.touchUpInside, .touchUpOutside, .touchCancel, .touchDragExit])
     field.addSubview(sendButton)
 
     var mic = UIButton.Configuration.plain()
@@ -236,9 +246,11 @@ final class ComposerView: UIView, UITextViewDelegate {
     recorder.onTick = { [weak self] seconds in self?.showElapsed(seconds) }
     recorder.onLimit = { [weak self] in self?.finishRecording() }
 
-    picker.present = { [weak self] controller in self?.presenter?.present(controller, animated: true) }
+    picker.present = { [weak self] controller in self?.presentOnTop(controller) }
     picker.onFiles = { [weak self] files in self?.add(files) }
     picker.onError = { [weak self] message in self?.alert(title: "Couldn’t attach", message: message) }
+    textView.canAttachPastedImages = { [weak self] in !(self?.recording ?? false) && self?.voiceState != "transcribing" }
+    textView.onPasteImages = { [weak self] providers in self?.pasteImages(providers) }
 
     field.addLayoutGuide(controlRow)
     heightConstraint = textView.heightAnchor.constraint(equalToConstant: 44)
@@ -263,7 +275,8 @@ final class ComposerView: UIView, UITextViewDelegate {
 
       agentButton.leadingAnchor.constraint(equalTo: attachButton.trailingAnchor, constant: 4),
       agentButton.centerYAnchor.constraint(equalTo: controlRow.centerYAnchor),
-      agentButton.widthAnchor.constraint(equalToConstant: 132),
+      // Sized to its title + caret (capped) so the trailing caret can never be laid over a stale title width.
+      agentButton.widthAnchor.constraint(lessThanOrEqualToConstant: 200),
       agentButton.heightAnchor.constraint(equalToConstant: 32),
       modelButton.leadingAnchor.constraint(equalTo: agentButton.trailingAnchor),
       modelButton.centerYAnchor.constraint(equalTo: controlRow.centerYAnchor),
@@ -338,6 +351,7 @@ final class ComposerView: UIView, UITextViewDelegate {
     agentConfig.image = UIImage(systemName: "arrowtriangle.down.fill"); agentConfig.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 8, weight: .semibold); agentConfig.imagePlacement = .trailing; agentConfig.imagePadding = 4; agentConfig.title = [agent, model].compactMap { $0 }.joined(separator: " · "); agentConfig.titleLineBreakMode = .byTruncatingTail
     agentConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in var outgoing = incoming; outgoing.font = UIFont.systemFont(ofSize: 11); return outgoing }
     agentButton.configuration = agentConfig
+    agentButton.invalidateIntrinsicContentSize(); agentButton.setNeedsLayout()
     var levelConfig = modelButton.configuration ?? .plain()
     levelConfig.image = nil; levelConfig.title = model
     levelConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in var outgoing = incoming; outgoing.font = UIFont.systemFont(ofSize: 11); return outgoing }
@@ -383,11 +397,22 @@ final class ComposerView: UIView, UITextViewDelegate {
     return true
   }
 
+  /// Pasted pasteboard images become attachment chips; failures are always shown.
+  private func pasteImages(_ providers: [NSItemProvider]) {
+    guard hasRoom() else { return }
+    PastedImages.load(providers, taken: files.map(\.name)) { [weak self] loaded, failures in
+      guard let self = self else { return }
+      if !loaded.isEmpty { self.add(loaded) }
+      if failures > 0 {
+        self.alert(title: "Couldn’t attach", message: failures == 1 ? "The pasted image could not be read." : "\(failures) pasted images could not be read.")
+      }
+    }
+  }
+
   private func alert(title: String, message: String) {
-    guard let presenter = presenter, presenter.presentedViewController == nil else { return }
     let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
     alert.addAction(UIAlertAction(title: "OK", style: .default))
-    presenter.present(alert, animated: true)
+    presentOnTop(alert)
   }
 
   /// Adds picked files, enforcing 20 files, 25 MB each and 100 MB per message. Refused files are deleted and explained in one alert.
@@ -449,6 +474,7 @@ final class ComposerView: UIView, UITextViewDelegate {
       self.superview?.layoutIfNeeded()
     }, completion: { [weak self] _ in
       removed.forEach { $0.removeFromSuperview() }
+      added.forEach { Effects.squashSettle($0) }
       if let self = self { self.chipsScroll.isHidden = self.files.isEmpty }
     })
   }
@@ -471,19 +497,40 @@ final class ComposerView: UIView, UITextViewDelegate {
     if textView.bounds.width != lastWidth { lastWidth = textView.bounds.width; refresh() }
   }
 
-  @objc private func send() {
+  @objc private func sendPressDown() {
+    Motion.animate { self.sendButton.transform = CGAffineTransform(scaleX: 0.94, y: 0.94) }
+  }
+
+  @objc private func sendPressUp() {
+    Motion.animate { self.sendButton.transform = .identity }
+  }
+
+  override var keyCommands: [UIKeyCommand]? {
+    [UIKeyCommand(input: "\r", modifierFlags: .command, action: #selector(steerSend))]
+  }
+
+  @objc private func steerSend() { if textView.isFirstResponder { submit(steer: true) } }
+  @objc private func send() { submit(steer: false) }
+  private func submit(steer: Bool) {
     let text = textView.text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty else { return }
     let sending = files
+    // Voice-originated sends get a confetti cone from the send control; typed sends only squash the button.
+    if draftFromVoice {
+      UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+      Effects.confetti(in: self, from: convert(sendButton.center, from: sendButton.superview))
+    }
+    draftFromVoice = false
     textView.text = ""
     // The tmp copies stay on disk until JS confirms the send; a rejected send hands them back via `setText`.
     setFiles([])
-    onSend?(text, sending)
+    onSend?(text, sending, steer)
   }
 
   /// Replaces the text; when `restored` is given, also replaces the attachment chips (files that vanished are skipped).
   func setText(_ text: String, files restored: [AttachedFile]? = nil) {
     textView.text = text
+    draftFromVoice = false
     if let restored = restored { setFiles(restored.filter(AttachmentStore.exists)) }
     refresh()
   }
@@ -496,6 +543,7 @@ final class ComposerView: UIView, UITextViewDelegate {
     let current = textView.text ?? ""
     textView.text = current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? add : current.trimmingCharacters(in: .whitespaces.union(.newlines)) + " " + add
     textView.selectedRange = NSRange(location: (textView.text as NSString).length, length: 0)
+    draftFromVoice = true
     refresh()
     if submit { send() }
   }
@@ -532,7 +580,9 @@ final class ComposerView: UIView, UITextViewDelegate {
       voiceStatusLabel.textColor = .label
       voiceStatusLabel.isHidden = false
       voiceSpinner.stopAnimating()
+      startRecordingGlow()
     } else {
+      stopRecordingGlow()
       micButton.backgroundColor = tintColor
       micButton.configuration?.baseForegroundColor = .white
       voiceStatusLabel.textColor = .secondaryLabel
@@ -543,6 +593,53 @@ final class ComposerView: UIView, UITextViewDelegate {
     if transcribing && !recording { attachButton.alpha = 0; attachButton.isUserInteractionEnabled = false }
   }
 
+
+  private static let glowKey = "freddai.recording-glow"
+
+  /// Red glow pulse on the mic while recording (shadow radius and opacity 0 -> 10 / 0.8, 1.1s autoreverse). Skipped under Reduce Motion.
+  private func startRecordingGlow() {
+    guard !Motion.reduced else { return }
+    let layer = micButton.layer
+    guard layer.animation(forKey: ComposerView.glowKey) == nil else { return }
+    layer.shadowColor = UIColor.systemRed.cgColor
+    layer.shadowOffset = .zero
+    layer.shadowPath = UIBezierPath(ovalIn: CGRect(x: 0, y: 0, width: 34, height: 34)).cgPath
+    let radius = CABasicAnimation(keyPath: "shadowRadius")
+    radius.fromValue = 0
+    radius.toValue = 10
+    let opacity = CABasicAnimation(keyPath: "shadowOpacity")
+    opacity.fromValue = 0
+    opacity.toValue = 0.8
+    let group = CAAnimationGroup()
+    group.animations = [radius, opacity]
+    group.duration = 1.1
+    group.autoreverses = true
+    group.repeatCount = .infinity
+    group.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+    layer.add(group, forKey: ComposerView.glowKey)
+  }
+
+  private func stopRecordingGlow() {
+    micButton.layer.removeAnimation(forKey: ComposerView.glowKey)
+  }
+
+  private func micPressDown() {
+    guard !Motion.reduced else { return }
+    micButton.layer.removeAnimation(forKey: "freddai.mic-release")
+    Motion.animate { self.micButton.transform = CGAffineTransform(scaleX: 0.92, y: 0.92) }
+  }
+
+  /// Spring back past 1 to 1.06 and settle (0.32s).
+  private func micPressUp() {
+    guard !Motion.reduced else { return }
+    micButton.transform = .identity
+    let bounce = CAKeyframeAnimation(keyPath: "transform.scale")
+    bounce.values = [0.92, 1.06, 1.0]
+    bounce.keyTimes = [0, 0.55, 1]
+    bounce.duration = 0.32
+    bounce.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeInEaseOut)]
+    micButton.layer.add(bounce, forKey: "freddai.mic-release")
+  }
 
   private func presentTranscription(_ active: Bool, completed: Bool) {
     guard active != transcriptionPresented else { return }
@@ -645,6 +742,7 @@ final class ComposerView: UIView, UITextViewDelegate {
   @objc private func micHold(_ gesture: UILongPressGestureRecognizer) {
     switch gesture.state {
     case .began:
+      micPressDown()
       guard !recording, !micPressing else { return }
       micDownAt = ProcessInfo.processInfo.systemUptime
       recordingFeedback.prepare()
@@ -682,6 +780,7 @@ final class ComposerView: UIView, UITextViewDelegate {
       if recording { presentRecording(true, armed: armed, progress: sendProgress, cancelProgress: cancelProgress, fingerInWindow: gesture.location(in: nil)) }
       if recording { showElapsed(recorder.elapsed) }
     case .ended:
+      micPressUp()
       guard micPressing else { return }
       if RecordingSwipe.shouldCancel(origin: micOrigin, end: gesture.location(in: self)) { cancelRecording(); return }
       sendArmed = RecordingSwipe.shouldSend(origin: micOrigin, end: gesture.location(in: self))
@@ -694,6 +793,7 @@ final class ComposerView: UIView, UITextViewDelegate {
         showElapsed(recorder.elapsed)
       }
     case .cancelled, .failed:
+      micPressUp()
       cancelRecording()
     default:
       break
@@ -770,6 +870,7 @@ final class ComposerView: UIView, UITextViewDelegate {
     UIImpactFeedbackGenerator(style: .light).impactOccurred()
     let text = textView.text ?? ""
     let capturedFiles = files
+    draftFromVoice = false
     textView.text = ""
     setFiles([])
     onVoiceRecorded?(result.url.path, result.durationMs, text, capturedFiles)
@@ -777,7 +878,10 @@ final class ComposerView: UIView, UITextViewDelegate {
 
   override func resignFirstResponder() -> Bool { textView.resignFirstResponder() }
 
-  func textViewDidChange(_ textView: UITextView) { refresh(animated: true) }
+  func textViewDidChange(_ textView: UITextView) {
+    if textView.text.isEmpty { draftFromVoice = false }
+    refresh(animated: true)
+  }
 
   private func refresh(animated: Bool = false) {
     updatePrimaryAction()

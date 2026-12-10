@@ -3,8 +3,13 @@
 use super::resample::resample_to_16k_mono;
 use std::{fs::File, path::Path};
 use symphonia::core::{
-    audio::SampleBuffer, codecs::{DecoderOptions, CODEC_TYPE_NULL}, errors::Error,
-    formats::FormatOptions, io::MediaSourceStream, meta::MetadataOptions, probe::Hint,
+    audio::SampleBuffer,
+    codecs::{DecoderOptions, CODEC_TYPE_NULL},
+    errors::Error,
+    formats::FormatOptions,
+    io::MediaSourceStream,
+    meta::MetadataOptions,
+    probe::Hint,
 };
 
 pub fn decode_to_16k_mono(path: &Path) -> Result<Vec<f32>, String> {
@@ -14,7 +19,12 @@ pub fn decode_to_16k_mono(path: &Path) -> Result<Vec<f32>, String> {
         hint.with_extension(ext);
     }
     let probed = symphonia::default::get_probe()
-        .format(&hint, MediaSourceStream::new(Box::new(file), Default::default()), &FormatOptions::default(), &MetadataOptions::default())
+        .format(
+            &hint,
+            MediaSourceStream::new(Box::new(file), Default::default()),
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
         .map_err(|e| format!("Unsupported or unreadable audio file: {e}"))?;
     let mut format = probed.format;
     let track = format
@@ -54,7 +64,7 @@ pub fn decode_to_16k_mono(path: &Path) -> Result<Vec<f32>, String> {
     if samples.is_empty() || rate == 0 || channels == 0 {
         return Err("Audio file contained no audio".into());
     }
-    Ok(resample_to_16k_mono(&samples, rate, channels))
+    resample_to_16k_mono(&samples, rate, channels)
 }
 
 #[cfg(test)]
@@ -73,7 +83,9 @@ pub(crate) fn wav_bytes(rate: u32, channels: u16, samples: &[i16]) -> Vec<u8> {
     b.extend(16u16.to_le_bytes());
     b.extend(b"data");
     b.extend(data_len.to_le_bytes());
-    for s in samples { b.extend(s.to_le_bytes()); }
+    for s in samples {
+        b.extend(s.to_le_bytes());
+    }
     b
 }
 
@@ -85,7 +97,9 @@ mod tests {
     fn decodes_small_wav_to_16k_mono() {
         let root = super::super::settings::test_root("wav");
         let p = root.join("a.wav");
-        let samples: Vec<i16> = (0..8000).map(|i| ((i as f32 / 20.0).sin() * 8000.0) as i16).collect();
+        let samples: Vec<i16> = (0..8000)
+            .map(|i| ((i as f32 / 20.0).sin() * 8000.0) as i16)
+            .collect();
         std::fs::write(&p, wav_bytes(8000, 1, &samples)).unwrap();
         let out = decode_to_16k_mono(&p).unwrap();
         assert!((out.len() as i64 - 16_000).abs() < 512, "got {}", out.len());

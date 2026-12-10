@@ -11,7 +11,7 @@ def call(name, **args):
 try:
     if len(sys.argv) == 2:
         window = next(w for w in call('computer_windows') if w['bundle_id']=='com.apple.Safari')
-        o = call('computer_observe', window_id=window['window_id'])
+        o = call('computer_observe',window_id=window['window_id'],interactive_only=False,max_nodes=500)
         fields = [e for e in o['elements'] if e.get('AXRole') in ('AXTextField', 'AXComboBox') and any(label in e.get('AXDescription','').lower() for label in ('address', 'smart search'))]
         assert fields, f"Safari address bar missing from {len(o['elements'])} observed elements"
         print('Safari address bar is observable.')
@@ -23,7 +23,7 @@ try:
         for attempt in range(15):
             windows = [w for w in call('computer_windows') if w['bundle_id']==bundle and 'Example Domain' in w['title']]
             if windows:
-                o = call('computer_observe', window_id=windows[0]['window_id'])
+                o = call('computer_observe',window_id=windows[0]['window_id'],interactive_only=False,max_nodes=500)
                 assert any(e.get('AXRole')=='AXWebArea' and 'Example Domain' in json.dumps(e) for e in o['elements']), 'Browser/sidebar title alone is insufficient'
                 if marker not in json.dumps(o['elements']):
                     time.sleep(.5)

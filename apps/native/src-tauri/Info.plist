@@ -2,7 +2,22 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.freddai.desktop.deeplink</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>freddai</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Freddai uses the microphone for push-to-talk dictation into the composer.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Freddai reads and organises your mail through the Mail app, and reads and adds events in the Calendar app, when you choose Apple Mail as the mail connection.</string>
 </dict>
 </plist>

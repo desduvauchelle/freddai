@@ -93,7 +93,7 @@ jobs:
         if: runner.os == 'macOS'
         env:
           FREDDAI_COMPUTER_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-        run: bash scripts/build-computer-use.sh && bash scripts/build-bug-walk.sh
+        run: bash scripts/build-computer-use.sh && bash scripts/build-show-and-tell.sh
       - name: Build workspace tests
         shell: bash
         run: |
@@ -104,7 +104,7 @@ jobs:
         shell: bash
         run: |
           command -v timeout >/dev/null 2>&1 || timeout() { shift; "$@"; }
-          timeout 15m cargo test -p freddai-core -p scout-core -p tauri-plugin-native-shell
+          timeout 15m cargo test -p freddai-core -p tauri-plugin-native-shell
       - name: Test native crate
         shell: bash
         run: |

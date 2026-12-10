@@ -583,6 +583,60 @@ final class CompanionLayoutTests: XCTestCase {
     XCTAssertFalse(RecordingSwipe.shouldSend(origin: origin, end: CGPoint(x: 160, y: 390)))
   }
 
+  func testCardMenuSuppressedOnMicAndWhileRecording() {
+    let mic = CGRect(x: 100, y: 50, width: 44, height: 44)
+    let create = CGRect(x: 40, y: 50, width: 44, height: 44)
+    XCTAssertFalse(DashboardCardView.menuAllowed(at: CGPoint(x: 122, y: 72), excluded: [mic, create], recording: false))
+    XCTAssertFalse(DashboardCardView.menuAllowed(at: CGPoint(x: 150, y: 72), excluded: [mic, create], recording: false))
+    XCTAssertFalse(DashboardCardView.menuAllowed(at: CGPoint(x: 62, y: 72), excluded: [mic, create], recording: false))
+    XCTAssertTrue(DashboardCardView.menuAllowed(at: CGPoint(x: 200, y: 200), excluded: [mic, create], recording: false))
+    XCTAssertFalse(DashboardCardView.menuAllowed(at: CGPoint(x: 200, y: 200), excluded: [mic, create], recording: true))
+    let card = DashboardCardView(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
+    let micView = UIButton(frame: mic); card.addSubview(micView)
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 300)); window.addSubview(card); window.isHidden = false
+    card.visibilityAction = {}
+    card.menuExcludedViews = [micView]
+    let interaction = UIContextMenuInteraction(delegate: card)
+    XCTAssertNil(card.contextMenuInteraction(interaction, configurationForMenuAtLocation: CGPoint(x: 122, y: 72)))
+    XCTAssertNotNil(card.contextMenuInteraction(interaction, configurationForMenuAtLocation: CGPoint(x: 250, y: 250)))
+    card.isRecordingActive = { true }
+    XCTAssertNil(card.contextMenuInteraction(interaction, configurationForMenuAtLocation: CGPoint(x: 250, y: 250)))
+  }
+
+  @MainActor
+  func testPinnedGroupCardMenu() throws {
+    let json = #"""
+    {"connected":true,"busy":false,"agent":"x","workspaces":[{"id":"w1","name":"W1"},{"id":"w2","name":"W2"}],
+     "projects":[
+      {"id":"a","name":"Alpha","color":"#4f8cff","assistant":"","activity":"","model":"","canStart":true,"pinned":true},
+      {"id":"b","name":"Beta","color":"#34c759","assistant":"","activity":"","model":"","canStart":true}],
+     "projectGroups":[{"id":"__pinned__","name":"Pinned","projects":["a"]},{"id":"w1","name":"W1","projects":["b"]}]}
+    """#
+    let model = try JSONDecoder().decode(DashboardModel.self, from: Data(json.utf8))
+    XCTAssertEqual(model.projects[0].pinned, true)
+    XCTAssertNil(model.projects[1].pinned, "a model without pinned must decode")
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+    let dashboard = DashboardView(frame: window.bounds)
+    window.addSubview(dashboard); window.isHidden = false
+    defer { window.isHidden = true }
+    var actions: [DashboardActionPayload] = []
+    dashboard.onAction = { actions.append($0) }
+    dashboard.apply(model); dashboard.layoutIfNeeded()
+    func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
+    let cards = descendants(dashboard).compactMap { $0 as? DashboardCardView }
+    XCTAssertEqual(cards.count, 2)
+    func titles(_ card: DashboardCardView) throws -> [String] {
+      let menu = card.buildMenu()
+      return menu.children.compactMap { ($0 as? UIAction)?.title }
+    }
+    let pinned = try titles(cards[0])
+    XCTAssertEqual(pinned, ["Unpin project", "Hide project"])
+    let other = try titles(cards[1])
+    XCTAssertEqual(other.first, "Pin project")
+    XCTAssertTrue(other.contains("Remove from workspace"))
+    XCTAssertTrue(other.contains("Move to another workspace…"))
+  }
+
   @MainActor
   func testDashboardRecordingControlsStayAbovePressedMic() {
     for size in [CGSize(width: 393, height: 852), CGSize(width: 768, height: 1024), CGSize(width: 1194, height: 834)] {
@@ -712,6 +766,59 @@ final class CompanionLayoutTests: XCTestCase {
       XCTAssertTrue(descendants(dashboard).contains { ($0 as? UIActivityIndicatorView)?.isAnimating == true })
       try apply(false)
       XCTAssertEqual(frames(), idle)
+    }
+  }
+
+  @MainActor
+  func testDashboardRecentSectionSitsBetweenCardsAndStatsAndOpensThread() throws {
+    func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
+    let json = """
+    {"connected":true,"busy":false,"agent":"Project defaults","projects":[
+    {"id":"a","name":"A","color":"#777777","assistant":"","activity":"","model":"","canStart":true}],
+    "recentThreads":[
+    {"id":"r1","title":"First recent","project":"a","projectName":"Alpha","status":"running","unread":false,"extra":1},
+    {"id":"r2","title":"Second recent","project":"b","projectName":"Beta","status":"idle","unread":true}],
+    "stats":{"tiles":[{"label":"Threads","value":"3"}]}}
+    """
+    let dashboard = DashboardView(frame: CGRect(x: 0, y: 0, width: 393, height: 1400))
+    var actions: [DashboardActionPayload] = []
+    dashboard.onAction = { actions.append($0) }
+    dashboard.apply(try JSONDecoder().decode(DashboardModel.self, from: Data(json.utf8)))
+    dashboard.layoutIfNeeded(); dashboard.layoutIfNeeded()
+    let all = descendants(dashboard)
+    let recent = try XCTUnwrap(all.first { $0.accessibilityIdentifier == "dashboard-recent" })
+    let r1 = try XCTUnwrap(all.first { $0.accessibilityIdentifier == "dashboard-recent-r1" } as? UIButton)
+    XCTAssertNotNil(all.first { $0.accessibilityIdentifier == "dashboard-recent-r2" })
+    XCTAssertNil(all.first { $0.accessibilityIdentifier == "dashboard-needs-you" })
+    XCTAssertTrue(all.contains { ($0 as? UILabel)?.text == "RECENT" })
+    let recentFrame = recent.convert(recent.bounds, to: dashboard)
+    let cards = all.filter { $0 is DashboardCardView }.map { $0.convert($0.bounds, to: dashboard) }
+    let stats = try XCTUnwrap(all.first { $0.accessibilityIdentifier == "dashboard-stats" })
+    let statsFrame = stats.convert(stats.bounds, to: dashboard)
+    XCTAssertFalse(cards.isEmpty)
+    XCTAssertGreaterThanOrEqual(recentFrame.minY, cards.map(\.maxY).max() ?? .infinity, "Recent must sit below the project cards")
+    XCTAssertLessThanOrEqual(recentFrame.maxY, statsFrame.minY, "Recent must sit above Stats")
+    XCTAssertTrue((r1.accessibilityLabel ?? "").contains("First recent"))
+    r1.sendActions(for: .touchUpInside)
+    XCTAssertEqual(actions.map(\.action), ["thread"])
+    XCTAssertEqual(actions.first?.project, "a")
+    XCTAssertEqual(actions.first?.thread, "r1")
+  }
+
+  @MainActor
+  func testDashboardRecentSectionHiddenWhenEmptyOrMissing() throws {
+    func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
+    for extra in ["", ",\"recentThreads\":[]", ",\"recentThreads\":null"] {
+      let json = """
+      {"connected":true,"busy":false,"agent":"Project defaults","projects":[
+      {"id":"a","name":"A","color":"#777777","assistant":"","activity":"","model":"","canStart":true}]\(extra)}
+      """
+      let dashboard = DashboardView(frame: CGRect(x: 0, y: 0, width: 393, height: 1000))
+      dashboard.apply(try JSONDecoder().decode(DashboardModel.self, from: Data(json.utf8)))
+      dashboard.layoutIfNeeded()
+      let all = descendants(dashboard)
+      XCTAssertFalse(all.contains { $0.accessibilityIdentifier?.hasPrefix("dashboard-recent") == true }, "extra=\(extra)")
+      XCTAssertFalse(all.contains { ($0 as? UILabel)?.text == "RECENT" }, "extra=\(extra)")
     }
   }
 
@@ -1073,17 +1180,21 @@ final class CompanionLayoutTests: XCTestCase {
     XCTAssertLessThanOrEqual(view.frame.width, 200, "group must fit beside the other bar items")
     XCTAssertEqual(view.timerLabel.text, "1:23")
     XCTAssertEqual(view.hangupButton.accessibilityLabel, "End call")
-    XCTAssertEqual(view.muteButton.accessibilityLabel, "Mute")
+    XCTAssertEqual(view.muteButton.accessibilityLabel, "Pause listening")
     XCTAssertGreaterThanOrEqual(view.hangupButton.bounds.width, 44)
-    XCTAssertTrue(view.accessibilityLabel?.hasPrefix("Commander call, listening, 1:2") ?? false)
+    XCTAssertTrue(view.accessibilityLabel?.hasPrefix("Master Chief call, listening, 1:2") ?? false)
     // No UIApplication in the unit-test host, so sendActions is a no-op: fire the wired selectors directly.
     for (button, name) in [(view.muteButton, "muteTapped"), (view.hangupButton, "hangupTapped")] {
       XCTAssertTrue(button.actions(forTarget: view, forControlEvent: .touchUpInside)?.contains(name) ?? false)
       view.perform(Selector(name))
     }
     XCTAssertEqual(actions, ["mute", "hangup"])
+    let listeningFrames = [view.muteButton.frame, view.hangupButton.frame]
     view.apply(CallState(active: true, startedAt: nil, muted: true, phase: "paused"))
-    XCTAssertEqual(view.muteButton.accessibilityLabel, "Unmute")
+    view.layoutIfNeeded()
+    XCTAssertEqual(view.muteButton.accessibilityLabel, "Resume listening")
+    XCTAssertEqual(view.muteButton.accessibilityValue, "Listening paused")
+    XCTAssertEqual([view.muteButton.frame, view.hangupButton.frame], listeningFrames)
     view.compact = true
     XCTAssertTrue(view.waveform.isHidden)
     let ok = try JSONDecoder().decode(CallState.self, from: Data(#"{"active":true,"startedAt":1000,"muted":true,"phase":"hearing"}"#.utf8))
@@ -1092,5 +1203,202 @@ final class CompanionLayoutTests: XCTestCase {
     let bad = try JSONDecoder().decode(CallState.self, from: Data(#"{"active":"yes","phase":7}"#.utf8))
     XCTAssertFalse(bad.active)
     XCTAssertEqual(bad.phase, "idle")
+  }
+
+  func testPasteDecisionPrefersRealTextButNotLoneURLs() {
+    XCTAssertEqual(PasteDecision.decide(imageCount: 1, text: nil), .attachImages)
+    XCTAssertEqual(PasteDecision.decide(imageCount: 1, text: "  \n"), .attachImages)
+    XCTAssertEqual(PasteDecision.decide(imageCount: 1, text: "https://example.com/a.png"), .attachImages)
+    XCTAssertEqual(PasteDecision.decide(imageCount: 1, text: "file:///tmp/a.png"), .attachImages)
+    XCTAssertEqual(PasteDecision.decide(imageCount: 1, text: "see https://example.com"), .pasteText)
+    XCTAssertEqual(PasteDecision.decide(imageCount: 1, text: "Quarterly numbers"), .pasteText)
+    XCTAssertEqual(PasteDecision.decide(imageCount: 0, text: nil), .pasteText)
+  }
+
+  func testPastedImageNamesAreUnique() {
+    XCTAssertEqual(PastedImages.uniqueNames(extensions: ["png"], taken: []), ["Pasted image.png"])
+    XCTAssertEqual(PastedImages.uniqueNames(extensions: ["png"], taken: ["Pasted image.png"]), ["Pasted image 2.png"])
+    XCTAssertEqual(PastedImages.uniqueNames(extensions: ["png", "jpg", "png"], taken: []), ["Pasted image.png", "Pasted image 2.jpg", "Pasted image 3.png"])
+    XCTAssertEqual(PastedImages.uniqueNames(extensions: ["png"], taken: ["pasted image.PNG", "Pasted image 2.png"]), ["Pasted image 3.png"])
+  }
+
+  func testPastedImageProvidersBecomeNamedAttachments() throws {
+    UIGraphicsBeginImageContext(CGSize(width: 8, height: 8))
+    UIColor.red.setFill(); UIRectFill(CGRect(x: 0, y: 0, width: 8, height: 8))
+    let image = try XCTUnwrap(UIGraphicsGetImageFromCurrentImageContext())
+    UIGraphicsEndImageContext()
+    let providers = [NSItemProvider(object: image), NSItemProvider(object: image)]
+    let done = expectation(description: "loaded")
+    var result: ([AttachedFile], Int) = ([], -1)
+    PastedImages.load(providers, taken: ["Pasted image.png"]) { files, failures in result = (files, failures); done.fulfill() }
+    wait(for: [done], timeout: 10)
+    XCTAssertEqual(result.1, 0)
+    XCTAssertEqual(result.0.count, 2)
+    XCTAssertEqual(result.0.map(\.name).first, "Pasted image 2.png")
+    XCTAssertEqual(Set(result.0.map(\.name)).count, 2)
+    for file in result.0 { XCTAssertTrue(file.isImage); XCTAssertTrue(AttachmentStore.exists(file)); XCTAssertGreaterThan(file.bytes, 0) }
+    AttachmentStore.discard(result.0.map(\.path))
+  }
+
+  // MARK: Paste end to end (real ComposerView + PastingTextView + UIPasteboard)
+
+  override func tearDown() {
+    UIPasteboard.general.items = []
+    super.tearDown()
+  }
+
+  private func descendants(of view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants(of: $0) } }
+
+  private func makePasteImage(_ color: UIColor = .systemTeal) -> UIImage {
+    let format = UIGraphicsImageRendererFormat(); format.scale = 1
+    return UIGraphicsImageRenderer(size: CGSize(width: 120, height: 90), format: format).image { ctx in
+      color.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 120, height: 90))
+      UIColor.white.setFill(); ctx.fill(CGRect(x: 20, y: 20, width: 40, height: 40))
+    }
+  }
+
+  @MainActor
+  private func hostComposer() throws -> (UIWindow, ComposerView, PastingTextView) {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 260))
+    let root = UIViewController()
+    window.rootViewController = root
+    let composer = ComposerView()
+    root.view.addSubview(composer)
+    composer.frame = CGRect(x: 0, y: 40, width: 393, height: 200)
+    window.isHidden = false
+    composer.layoutIfNeeded()
+    let tv = try XCTUnwrap(descendants(of: composer).first { $0 is PastingTextView } as? PastingTextView)
+    return (window, composer, tv)
+  }
+
+  @MainActor
+  private func waitForFiles(_ composer: ComposerView, count: Int, timeout: TimeInterval = 10) {
+    let deadline = Date().addingTimeInterval(timeout)
+    while composer.files.count < count && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    composer.layoutIfNeeded()
+  }
+
+  @MainActor
+  private func settle(_ seconds: TimeInterval = 0.6) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+
+  @MainActor
+  func testPasteImageOnlyPasteboardAttachesPNGChipsEndToEnd() throws {
+    let (window, composer, tv) = try hostComposer()
+    defer { window.isHidden = true; composer.files.forEach { AttachmentStore.discard([$0.path]) } }
+    UIPasteboard.general.items = []
+    UIPasteboard.general.image = makePasteImage()
+    XCTAssertTrue(UIPasteboard.general.hasImages)
+    XCTAssertFalse(UIPasteboard.general.hasStrings)
+    XCTAssertTrue(tv.canPerformAction(#selector(UIResponderStandardEditActions.paste(_:)), withSender: nil))
+    tv.paste(nil)
+    waitForFiles(composer, count: 1)
+    XCTAssertEqual(composer.files.count, 1)
+    let first = try XCTUnwrap(composer.files.first)
+    XCTAssertEqual(first.mime, "image/png")
+    XCTAssertEqual(first.name, "Pasted image.png")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: first.path))
+    XCTAssertGreaterThan(try XCTUnwrap(FileManager.default.attributesOfItem(atPath: first.path)[.size] as? Int), 0)
+    XCTAssertEqual(tv.text ?? "", "")
+    XCTAssertEqual(descendants(of: composer).compactMap { $0 as? AttachmentChip }.count, 1)
+
+    UIPasteboard.general.items = []
+    UIPasteboard.general.image = makePasteImage(.systemOrange)
+    tv.paste(nil)
+    waitForFiles(composer, count: 2)
+    XCTAssertEqual(composer.files.map(\.name), ["Pasted image.png", "Pasted image 2.png"])
+    XCTAssertEqual(composer.files.count, 2)
+    for f in composer.files { XCTAssertTrue(FileManager.default.fileExists(atPath: f.path)); XCTAssertGreaterThan(f.bytes, 0) }
+    settle()
+    composer.layoutIfNeeded()
+    let chips = descendants(of: composer).compactMap { $0 as? AttachmentChip }
+    XCTAssertEqual(chips.count, 2)
+    XCTAssertTrue(chips.allSatisfy { !$0.isHidden && $0.window != nil })
+
+    let shotBounds = CGRect(x: 0, y: 0, width: 393, height: 260)
+    let image = UIGraphicsImageRenderer(bounds: shotBounds).image { ctx in
+      UIColor.systemBackground.setFill(); ctx.fill(shotBounds)
+      window.rootViewController?.view.layer.render(in: ctx.cgContext)
+    }
+    try FileManager.default.createDirectory(atPath: "/tmp/freddai-paste-delivery", withIntermediateDirectories: true)
+    try XCTUnwrap(image.pngData()).write(to: URL(fileURLWithPath: "/tmp/freddai-paste-delivery/ios-composer-paste.png"))
+    let shot = XCTAttachment(image: image); shot.name = "Composer with pasted image chips"; shot.lifetime = .keepAlways; add(shot)
+  }
+
+  @MainActor
+  func testPasteTextOnlyInsertsTextAndNoAttachment() throws {
+    let (window, composer, tv) = try hostComposer()
+    defer { window.isHidden = true }
+    UIPasteboard.general.items = []
+    UIPasteboard.general.string = "plain pasted words"
+    XCTAssertFalse(UIPasteboard.general.hasImages)
+    tv.paste(nil)
+    settle()
+    XCTAssertEqual(tv.text, "plain pasted words")
+    XCTAssertTrue(composer.files.isEmpty)
+    XCTAssertTrue(descendants(of: composer).compactMap { $0 as? AttachmentChip }.isEmpty)
+  }
+
+  @MainActor
+  func testPasteImageWithRealTextInsertsTextAndImageWithLoneURLAttaches() throws {
+    let (window, composer, tv) = try hostComposer()
+    defer { window.isHidden = true; composer.files.forEach { AttachmentStore.discard([$0.path]) } }
+    let png = try XCTUnwrap(makePasteImage().pngData())
+    UIPasteboard.general.items = [["public.png": png, "public.utf8-plain-text": "Quarterly numbers"]]
+    XCTAssertTrue(UIPasteboard.general.hasImages)
+    XCTAssertTrue(UIPasteboard.general.hasStrings)
+    tv.paste(nil)
+    settle(1.0)
+    XCTAssertEqual(tv.text, "Quarterly numbers")
+    XCTAssertTrue(composer.files.isEmpty)
+
+    UIPasteboard.general.items = [["public.png": png, "public.utf8-plain-text": "https://example.com/a.png"]]
+    tv.paste(nil)
+    waitForFiles(composer, count: 1)
+    XCTAssertEqual(composer.files.count, 1)
+    XCTAssertEqual(composer.files.first?.name, "Pasted image.png")
+    XCTAssertEqual(tv.text, "Quarterly numbers")
+  }
+
+  @MainActor
+  func testPasteHEICOnlyPasteboardBecomesPNGOrJPEGAttachment() throws {
+    let (window, composer, tv) = try hostComposer()
+    defer { window.isHidden = true; composer.files.forEach { AttachmentStore.discard([$0.path]) } }
+    let image = makePasteImage()
+    var typeUsed = "public.heic"
+    var data: Data? = nil
+    if #available(iOS 17.0, *) { data = image.heicData() }
+    if data == nil { typeUsed = "public.tiff"; data = image.cgImage.flatMap { cg in
+      let out = NSMutableData()
+      guard let dest = CGImageDestinationCreateWithData(out, "public.tiff" as CFString, 1, nil) else { return nil }
+      CGImageDestinationAddImage(dest, cg, nil); return CGImageDestinationFinalize(dest) ? out as Data : nil } }
+    let payload = try XCTUnwrap(data, "neither HEIC nor TIFF could be encoded")
+    // Probe how hasImages treats other encodings (diagnostic output only).
+    if let tiff = image.cgImage.flatMap({ cg -> Data? in
+      let out = NSMutableData()
+      guard let dest = CGImageDestinationCreateWithData(out, "public.tiff" as CFString, 1, nil) else { return nil }
+      CGImageDestinationAddImage(dest, cg, nil); return CGImageDestinationFinalize(dest) ? out as Data : nil }) {
+      UIPasteboard.general.items = [["public.tiff": tiff]]
+      print("PASTE-HEIC-REPORT probe tiff-only hasImages=\(UIPasteboard.general.hasImages)")
+    }
+    if let jpg = image.jpegData(compressionQuality: 0.9) {
+      UIPasteboard.general.items = [[typeUsed: payload, "public.jpeg": jpg]]
+      print("PASTE-HEIC-REPORT probe heic+jpeg hasImages=\(UIPasteboard.general.hasImages)")
+    }
+    UIPasteboard.general.items = [[typeUsed: payload]]
+    let hasImages = UIPasteboard.general.hasImages
+    let canPaste = tv.canPerformAction(#selector(UIResponderStandardEditActions.paste(_:)), withSender: nil)
+    let providerTypes = UIPasteboard.general.itemProviders.map(\.registeredTypeIdentifiers)
+    print("PASTE-HEIC-REPORT type=\(typeUsed) bytes=\(payload.count) hasImages=\(hasImages) canPerformPaste=\(canPaste) providerTypes=\(providerTypes)")
+    // hasImages is false for HEIC-only pasteboards; PastingTextView must still offer Paste.
+    XCTAssertTrue(canPaste)
+    tv.paste(nil)
+    waitForFiles(composer, count: 1)
+    XCTAssertEqual(composer.files.count, 1, "providerTypes=\(providerTypes)")
+    let file = try XCTUnwrap(composer.files.first)
+    print("PASTE-HEIC-REPORT attached name=\(file.name) mime=\(file.mime) bytes=\(file.bytes)")
+    XCTAssertTrue(["image/png", "image/jpeg"].contains(file.mime))
+    XCTAssertTrue(file.name.hasSuffix(".png") || file.name.hasSuffix(".jpg"))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+    XCTAssertGreaterThan(file.bytes, 0)
   }
 }

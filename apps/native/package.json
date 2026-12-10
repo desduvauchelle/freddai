@@ -5,18 +5,17 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc && vite build --configLoader runner",
     "typecheck": "tsc",
     "preview": "vite preview",
     "tauri": "tauri",
-    "build:ios": "vite build --config vite.ios.config.ts",
+    "build:ios": "vite build --config vite.ios.config.ts --configLoader runner",
     "ios:sim:fixture": "bash ../../scripts/ios-sim-fixture.sh",
-    "build:android": "vite build --config vite.android.config.ts",
+    "build:android": "vite build --config vite.android.config.ts --configLoader runner",
     "dev:android": "vite --config vite.android.config.ts --host 0.0.0.0"
   },
   "dependencies": {
     "@freddai/app": "workspace:*",
-    "@freddai/scout": "workspace:*",
     "@freddai/shared": "workspace:*",
     "@freddai/ui": "workspace:*",
     "@tauri-apps/api": "^2.12.4",

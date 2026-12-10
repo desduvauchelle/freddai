@@ -25,6 +25,9 @@ class ComposerRecorder(private val activity: AppCompatActivity, private val butt
     /** Send button that follows the thumb once the user slides up; set by the owner (composer or dashboard). */
     var sendTarget: android.view.View? = null
     var cancelTarget: android.view.View? = null
+    /** Screen centre of the send control (or the mic) at the moment a recording ended; confetti origin for voice sends. */
+    var releasePoint: FloatArray? = null
+        private set
     private var beginHook: (() -> Unit)? = null
     private var held = false
     private var downAt = 0L
@@ -49,6 +52,14 @@ class ComposerRecorder(private val activity: AppCompatActivity, private val butt
             handler.postDelayed(this, 80)
         }
     }
+    /** Red ring pulsing out of the mic (r 14 -> 36dp, alpha .45 -> 0, 1.1s loop) while recording. */
+    private val glow = object : Runnable {
+        override fun run() {
+            if (recorder == null) return
+            anchor.fxAtCenter { x, y -> ring(x, y, 0xffd3414c.toInt(), 14f, 36f, 1100, 0.45f) }
+            handler.postDelayed(this, 1100)
+        }
+    }
     private val permission = activity.activityResultRegistry.register(permissionKey, ActivityResultContracts.RequestPermission()) { allowed ->
         if (held && permissionGeneration == generation) {
             if (allowed) start() else { finish(true); error("Microphone access is off. Enable it in Android Settings → Freddai → Permissions.") }
@@ -63,6 +74,7 @@ class ComposerRecorder(private val activity: AppCompatActivity, private val butt
                 MotionEvent.ACTION_DOWN -> {
                     ownsTouch = !held
                     if (!ownsTouch) return@setOnTouchListener true
+                    view.micPop()
                     anchor = view; beginHook = onBegin
                     downAt = SystemClock.elapsedRealtime()
                     originX = event.rawX; originY = event.rawY; sendArmed = false; cancelArmed = false; begin(); prepareFollow(); view.parent?.requestDisallowInterceptTouchEvent(true) }
@@ -130,7 +142,7 @@ class ComposerRecorder(private val activity: AppCompatActivity, private val butt
             capture.prepare(); capture.start(); anchor.keepScreenOn = true; started = SystemClock.elapsedRealtime()
             anchor.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             anchor.announceForAccessibility("Recording. Activate again to finish.")
-            handler.post(tick)
+            handler.post(tick); handler.post(glow)
         } catch (_: Exception) { finish(true); error("Could not start the microphone. Check Freddai's microphone permission.") }
     }
     private fun followEnabled() = android.provider.Settings.Global.getFloat(activity.contentResolver,
@@ -177,7 +189,10 @@ class ComposerRecorder(private val activity: AppCompatActivity, private val butt
     fun dispose() { cancel(); permission.unregister() }
     private fun finish(cancel: Boolean) {
         if (!held) return
-        held = false; generation++; handler.removeCallbacks(tick)
+        held = false; generation++; handler.removeCallbacks(tick); handler.removeCallbacks(glow)
+        releasePoint = (sendTarget?.takeIf { it.visibility == android.view.View.VISIBLE && it.width > 0 } ?: anchor).let { v ->
+            val loc = IntArray(2); v.getLocationOnScreen(loc); floatArrayOf(loc[0] + v.width / 2f, loc[1] + v.height / 2f)
+        }
         anchor.keepScreenOn = false
         val capture = recorder; recorder = null
         val destination = file; file = null

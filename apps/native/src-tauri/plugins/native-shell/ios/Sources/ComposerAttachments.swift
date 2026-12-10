@@ -62,6 +62,13 @@ enum AttachmentStore {
     return AttachedFile(path: destination.path, name: destination.lastPathComponent, mime: mime, bytes: Int64(data.count))
   }
 
+  /// Renames a stored file inside its private folder.
+  static func rename(_ file: AttachedFile, to name: String) throws -> AttachedFile {
+    let destination = file.url.deletingLastPathComponent().appendingPathComponent(name)
+    if destination.path != file.path { try FileManager.default.moveItem(at: file.url, to: destination) }
+    return AttachedFile(path: destination.path, name: name, mime: file.mime, bytes: file.bytes)
+  }
+
   static func isManaged(_ url: URL) -> Bool {
     url.resolvingSymlinksInPath().path.hasPrefix(root.resolvingSymlinksInPath().path + "/")
   }
@@ -116,30 +123,17 @@ final class AttachmentPicker: NSObject, PHPickerViewControllerDelegate, UIImageP
   func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
     picker.dismiss(animated: true)
     guard !results.isEmpty else { return }
-    let group = DispatchGroup()
-    let lock = NSLock()
-    var collected: [(Int, AttachedFile)] = []
-    var failures = 0
-    for (index, result) in results.enumerated() {
-      let provider = result.itemProvider
+    AttachmentProviderLoader.load(results.map(\.itemProvider), one: { provider, finish in
       let types = provider.registeredTypeIdentifiers
       guard let type = types.first(where: { UTType($0)?.conforms(to: .image) == true || UTType($0)?.conforms(to: .movie) == true }) ?? types.first else {
-        failures += 1
-        continue
+        finish(nil)
+        return
       }
-      group.enter()
-      provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in
-        defer { group.leave() }
-        // The system deletes `url` when this handler returns, so copy it now.
-        let file = url.flatMap { try? AttachmentStore.ingest($0, suggestedName: provider.suggestedName, mimeHint: UTType(type)?.preferredMIMEType) }
-        lock.lock(); defer { lock.unlock() }
-        if let file = file { collected.append((index, file)) } else { failures += 1 }
-      }
-    }
-    group.notify(queue: .main) { [weak self] in
-      if !collected.isEmpty { self?.onFiles?(collected.sorted { $0.0 < $1.0 }.map { $0.1 }) }
+      AttachmentProviderLoader.loadFile(provider, type: type, name: provider.suggestedName, finish)
+    }, completion: { [weak self] files, failures in
+      if !files.isEmpty { self?.onFiles?(files) }
       if failures > 0 { self?.onError?("\(failures) of the selected items could not be read.") }
-    }
+    })
   }
 
   func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
@@ -164,6 +158,150 @@ final class AttachmentPicker: NSObject, PHPickerViewControllerDelegate, UIImageP
     }
     if !files.isEmpty { onFiles?(files) }
     if failures > 0 { onError?("\(failures) of the selected files could not be read.") }
+  }
+}
+
+/// Loads NSItemProviders (photo picker results, pasteboard items) into tmp copies off the main thread, keeping order and counting failures.
+enum AttachmentProviderLoader {
+  /// `one` loads a single provider and must call `finish` exactly once (nil = failure). `completion` runs on `queue` (main by default) with files in provider order.
+  static func load(
+    _ providers: [NSItemProvider], notifyOn queue: DispatchQueue = .main,
+    one: (NSItemProvider, @escaping (AttachedFile?) -> Void) -> Void,
+    completion: @escaping ([AttachedFile], Int) -> Void
+  ) {
+    let group = DispatchGroup()
+    let lock = NSLock()
+    var collected: [(Int, AttachedFile)] = []
+    var failures = 0
+    for (index, provider) in providers.enumerated() {
+      group.enter()
+      one(provider) { file in
+        lock.lock(); defer { lock.unlock() }
+        if let file = file { collected.append((index, file)) } else { failures += 1 }
+        group.leave()
+      }
+    }
+    group.notify(queue: queue) {
+      completion(collected.sorted { $0.0 < $1.0 }.map { $0.1 }, failures)
+    }
+  }
+
+  /// Copies the provider's file representation for `type` into the attachment store.
+  static func loadFile(_ provider: NSItemProvider, type: String, name: String?, _ finish: @escaping (AttachedFile?) -> Void) {
+    provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in
+      // The system deletes `url` when this handler returns, so copy it now.
+      finish(url.flatMap { try? AttachmentStore.ingest($0, suggestedName: name, mimeHint: UTType(type)?.preferredMIMEType) })
+    }
+  }
+}
+
+/// Decides what a Paste does when the pasteboard may hold both text and images. Pure so it can be unit tested.
+enum PasteDecision {
+  case attachImages
+  case pasteText
+
+  /// A lone http(s)/file URL (Safari "Copy Image" adds one next to the image) is not real text.
+  static func isRealText(_ string: String?) -> Bool {
+    let trimmed = (string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty { return false }
+    if !trimmed.contains(where: \.isWhitespace), let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(), ["http", "https", "file"].contains(scheme) { return false }
+    return true
+  }
+
+  static func decide(imageCount: Int, text: String?) -> PasteDecision {
+    imageCount > 0 && !isRealText(text) ? .attachImages : .pasteText
+  }
+}
+
+/// Turns pasted pasteboard images into attachments the Mac agent can read (PNG/JPEG/GIF/WebP only).
+enum PastedImages {
+  static let baseName = "Pasted image"
+  private static let passthrough: [(UTType, String)] = [(.png, "png"), (.jpeg, "jpg"), (.gif, "gif"), (.webP, "webp")]
+
+  static func isImageProvider(_ provider: NSItemProvider) -> Bool {
+    provider.registeredTypeIdentifiers.contains { UTType($0)?.conforms(to: .image) == true }
+  }
+
+  /// "Pasted image.png", then "Pasted image 2.png" ... skipping names already in `taken` (case-insensitive) or used earlier in the batch.
+  static func uniqueNames(extensions: [String], taken: [String]) -> [String] {
+    // Compare stems so a batch never has "Pasted image.png" next to "Pasted image.jpg".
+    var used = Set(taken.map { (($0 as NSString).deletingPathExtension).lowercased() })
+    return extensions.map { ext in
+      var n = 1
+      var stem: String
+      repeat {
+        stem = n == 1 ? baseName : "\(baseName) \(n)"
+        n += 1
+      } while used.contains(stem.lowercased())
+      used.insert(stem.lowercased())
+      return stem + "." + ext
+    }
+  }
+
+  /// Loads one provider: registered PNG/JPEG/GIF/WebP as-is, anything else (HEIC, TIFF...) re-encoded as PNG (alpha) or JPEG.
+  static func loadOne(_ provider: NSItemProvider, _ finish: @escaping (AttachedFile?) -> Void) {
+    let types = provider.registeredTypeIdentifiers
+    if let (type, ext) = passthrough.first(where: { types.contains($0.0.identifier) }) {
+      AttachmentProviderLoader.loadFile(provider, type: type.identifier, name: baseName + "." + ext, finish)
+      return
+    }
+    guard provider.canLoadObject(ofClass: UIImage.self) else { finish(nil); return }
+    _ = provider.loadObject(ofClass: UIImage.self) { object, _ in
+      guard let image = object as? UIImage else { finish(nil); return }
+      let alpha: Bool
+      switch image.cgImage?.alphaInfo {
+      case .some(.none), .some(.noneSkipFirst), .some(.noneSkipLast), nil: alpha = false
+      default: alpha = true
+      }
+      let encoded = alpha ? image.pngData().map { ($0, "png", "image/png") } : image.jpegData(compressionQuality: 0.9).map { ($0, "jpg", "image/jpeg") }
+      guard let (data, ext, mime) = encoded else { finish(nil); return }
+      finish(try? AttachmentStore.write(data, name: baseName + "." + ext, mime: mime))
+    }
+  }
+
+  /// Loads and names pasted images off the main thread; `completion` runs on main.
+  static func load(_ providers: [NSItemProvider], taken: [String], completion: @escaping ([AttachedFile], Int) -> Void) {
+    AttachmentProviderLoader.load(providers, notifyOn: .global(qos: .userInitiated), one: loadOne) { files, failures in
+      let names = uniqueNames(extensions: files.map { ($0.name as NSString).pathExtension }, taken: taken)
+      var named: [AttachedFile] = []
+      var failed = failures
+      for (file, name) in zip(files, names) {
+        if let renamed = try? AttachmentStore.rename(file, to: name) { named.append(renamed) } else { failed += 1; AttachmentStore.discard([file.path]) }
+      }
+      DispatchQueue.main.async { completion(named, failed) }
+    }
+  }
+}
+
+/// UITextView that offers and handles Paste for image-only pasteboards (UIKit hides Paste when there is no text).
+final class PastingTextView: UITextView {
+  /// Receives the image item providers when a paste should become attachments.
+  var onPasteImages: (([NSItemProvider]) -> Void)?
+  /// Return false while attaching makes no sense (recording, transcribing).
+  var canAttachPastedImages: () -> Bool = { true }
+
+  /// Metadata only: reading contents here would trigger the iOS paste prompt. `hasImages` alone is false for HEIC-only pasteboards.
+  private static var pasteboardHasImage: Bool {
+    let board = UIPasteboard.general
+    if board.hasImages { return true }
+    return (board.types(forItemSet: nil) ?? []).joined().contains { UTType($0)?.conforms(to: .image) == true }
+  }
+
+  private var attachReady: Bool { onPasteImages != nil && isEditable && canAttachPastedImages() }
+
+  override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+    if action == #selector(paste(_:)), attachReady, Self.pasteboardHasImage { return true }
+    return super.canPerformAction(action, withSender: sender)
+  }
+
+  override func paste(_ sender: Any?) {
+    guard attachReady, Self.pasteboardHasImage else { super.paste(sender); return }
+    let providers = UIPasteboard.general.itemProviders.filter(PastedImages.isImageProvider)
+    let text = UIPasteboard.general.hasStrings ? UIPasteboard.general.string : nil
+    switch PasteDecision.decide(imageCount: providers.count, text: text) {
+    case .attachImages: onPasteImages?(providers)
+    case .pasteText: super.paste(sender)
+    }
   }
 }
 

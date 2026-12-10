@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-stop-show-and-tell-recording"
+description = "Enables the stop_show_and_tell_recording command without any pre-configured scope."
+commands.allow = ["stop_show_and_tell_recording"]
+
+[[permission]]
+identifier = "deny-stop-show-and-tell-recording"
+description = "Denies the stop_show_and_tell_recording command without any pre-configured scope."
+commands.deny = ["stop_show_and_tell_recording"]

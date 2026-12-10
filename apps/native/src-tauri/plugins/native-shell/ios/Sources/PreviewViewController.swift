@@ -6,6 +6,8 @@ import WebKit
 final class PreviewViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
   /// Called once when the user closes the preview (button or interactive dismissal), not on programmatic teardown.
   var onDismissed: (() -> Void)?
+  /// A `freddai://` link was activated in the page. The host validates it (Rust `deep_link`) and routes it in-app.
+  var onDeepLink: ((URL) -> Void)?
 
   private let webView: WKWebView
   private let bar = UIView()
@@ -208,6 +210,12 @@ final class PreviewViewController: UIViewController, WKNavigationDelegate, WKUID
     let scheme = url.scheme?.lowercased() ?? ""
     if ["about", "blob", "data", "ws", "wss"].contains(scheme) { decisionHandler(.allow); return }
     if (scheme == "http" || scheme == "https"), Self.isLoopback(url) { decisionHandler(.allow); return }
+    if scheme == "freddai", action.targetFrame?.isMainFrame ?? true {
+      // Our own scheme: never bounce through UIApplication.open. Hand the raw URL to the app router and close the preview.
+      decisionHandler(.cancel)
+      openDeepLink(url)
+      return
+    }
     if action.targetFrame?.isMainFrame ?? true {
       // External link or app scheme (mailto:, tel:, https://other.example): hand to the system.
       UIApplication.shared.open(url, options: [:], completionHandler: nil)
@@ -215,10 +223,22 @@ final class PreviewViewController: UIViewController, WKNavigationDelegate, WKUID
     decisionHandler(.cancel)
   }
 
+  private func openDeepLink(_ url: URL) {
+    guard let onDeepLink else {
+      setStatus(message: "Cannot open this Freddai link from the preview.", error: true)
+      return
+    }
+    onDeepLink(url)
+    // Leave the preview so the routed thread is visible; closeTapped also tears the tunnel down.
+    closeTapped()
+  }
+
   // target=_blank / window.open: stay in this web view when it is a loopback page.
   func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
     if action.targetFrame == nil, let url = action.request.url {
-      if Self.isLoopback(url) { webView.load(action.request) } else { UIApplication.shared.open(url, options: [:], completionHandler: nil) }
+      if Self.isLoopback(url) { webView.load(action.request) }
+      else if url.scheme?.lowercased() == "freddai" { openDeepLink(url) }
+      else { UIApplication.shared.open(url, options: [:], completionHandler: nil) }
     }
     return nil
   }

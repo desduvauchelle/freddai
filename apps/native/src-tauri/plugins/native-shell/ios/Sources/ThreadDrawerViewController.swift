@@ -31,7 +31,7 @@ struct ThreadGroupModel: Decodable, Equatable {
   var olderRemaining: Int = 0
   var olderLabel: String = ""
   var olderExpanded: Bool = false
-  /// "commander" marks the Commander-in-Chief project: listed first, with the mascot, opening its screen on tap.
+  /// "commander" marks the Master Chief project: listed first, with the mascot, opening its screen on tap.
   var kind: String? = nil
 }
 
@@ -69,10 +69,12 @@ struct ProductUsageModel: Decodable, Equatable {
   var weekly: String?
   var weeklyRemaining: Double?
   var status: String?
+  var summary: String?
+  var color: String?
 
   /// Old payloads (no session/weekly/status) fall back to the single capacity/reset row.
   var isLegacy: Bool { session == nil && weekly == nil && status == nil }
-  var cardHeight: CGFloat { isLegacy ? 36 : (status != nil ? 34 : 58) }
+  var cardHeight: CGFloat { summary != nil ? 48 : isLegacy ? 36 : (status != nil ? 34 : 58) }
 }
 
 /// A bounded footer: product identity, remaining capacity, then reset time.
@@ -168,6 +170,39 @@ final class ProductUsageFooterView: UIView {
     card.accessibilityLabel = product.isLegacy
       ? "\(product.product), \(product.name), \(product.capacity), \(product.reset)"
       : ([product.product, product.name, product.status, product.session.map { "5 hour, \($0)" }, product.weekly.map { "Week, \($0)" }].compactMap { $0 }).joined(separator: ", ")
+    if let summary = product.summary {
+      card.accessibilityLabel = "\(product.product), \(product.name), \(summary)"
+      let identity = UILabel()
+      identity.text = "\(product.product) · \(product.name)"
+      identity.font = .systemFont(ofSize: 12, weight: .medium)
+      let detail = UILabel()
+      detail.text = summary
+      detail.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+      detail.textColor = .secondaryLabel
+      detail.numberOfLines = 2
+      let text = UIStackView(arrangedSubviews: [identity, detail])
+      text.axis = .vertical
+      let ring = UIImageView(image: UIGraphicsImageRenderer(size: CGSize(width: 26, height: 26)).image { _ in
+        let path = UIBezierPath(ovalIn: CGRect(x: 2, y: 2, width: 22, height: 22))
+        path.lineWidth = 2
+        UIColor.tertiaryLabel.setStroke(); path.stroke()
+        if let remaining = product.remaining, remaining > 0 {
+          let hex = UInt32((product.color ?? "59b99a").replacingOccurrences(of: "#", with: ""), radix: 16) ?? 0x59b99a
+          let color = UIColor(red: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: product.stale ? 0.45 : 1)
+          (remaining <= 10 ? UIColor.systemOrange : color).setStroke()
+          let arc = UIBezierPath(arcCenter: CGPoint(x: 13, y: 13), radius: 11, startAngle: -.pi / 2, endAngle: -.pi / 2 + 2 * .pi * CGFloat(remaining) / 100, clockwise: true)
+          arc.lineWidth = 2; arc.stroke()
+        }
+      })
+      ring.widthAnchor.constraint(equalToConstant: 26).isActive = true
+      ring.heightAnchor.constraint(equalToConstant: 26).isActive = true
+      let content = UIStackView(arrangedSubviews: [ring, text])
+      content.spacing = 6; content.alignment = .center
+      content.translatesAutoresizingMaskIntoConstraints = false
+      card.addSubview(content)
+      NSLayoutConstraint.activate([content.leadingAnchor.constraint(equalTo: card.leadingAnchor), content.trailingAnchor.constraint(equalTo: card.trailingAnchor), content.topAnchor.constraint(equalTo: card.topAnchor), content.bottomAnchor.constraint(equalTo: card.bottomAnchor), card.heightAnchor.constraint(equalToConstant: 48)])
+      return card
+    }
     if !product.isLegacy { return makeUsageCard(product, card: card) }
     let identity = UILabel()
     let text = NSMutableAttributedString(string: product.product, attributes: [.font: UIFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: UIColor.label.withAlphaComponent(0.72)])
@@ -309,10 +344,13 @@ private enum DrawerItem: Hashable {
 // MARK: Drawer
 
 /// Native thread list: header (title, connection, dashboard), search + filter menu, per-project sections.
-final class ThreadDrawerViewController: UIViewController, UICollectionViewDelegate, UICollectionViewDragDelegate, UICollectionViewDropDelegate, UITextFieldDelegate {
+final class ThreadDrawerViewController: UIViewController, UICollectionViewDelegate, UICollectionViewDragDelegate, UICollectionViewDropDelegate {
+  /// Returns the top-most presented controller (set by the plugin) so alerts stack over any sheet.
+  var presenterProvider: (() -> UIViewController?)?
   var onDashboard: (() -> Void)?
   var onSettings: (() -> Void)?
   var onSelectThread: ((String) -> Void)?
+  var onPinThread: ((String, Bool) -> Void)?
   var onSearch: ((String) -> Void)?
   var onSetFilter: ((String, String, String?) -> Void)?
   var onNewThread: ((String) -> Void)?
@@ -334,7 +372,6 @@ final class ThreadDrawerViewController: UIViewController, UICollectionViewDelega
   private var collectionView: UICollectionView!
   private var dataSource: UICollectionViewDiffableDataSource<String, DrawerItem>!
   private let usageFooter = ProductUsageFooterView()
-  private let searchField = UISearchTextField()
   private let filterButton = UIButton(type: .system)
   private let connectionIcon = UIImageView(image: UIImage(systemName: "desktopcomputer"))
   private let dashboardTile = NavTileButton()
@@ -342,7 +379,6 @@ final class ThreadDrawerViewController: UIViewController, UICollectionViewDelega
   private let chipsScroll = UIScrollView()
   private let chipsStack = UIStackView()
   private var activeFilterCount = 0
-  private var searchDebounce: DispatchWorkItem?
   private let emptySection = "__empty__"
   private let recentSection = "__recent__"
 
@@ -382,7 +418,7 @@ final class ThreadDrawerViewController: UIViewController, UICollectionViewDelega
       let details = (self.model?.productUsage ?? []).map { $0.details }.joined(separator: "\n\n────────\n\n")
       let alert = UIAlertController(title: "Product usage", message: details, preferredStyle: .alert)
       alert.addAction(UIAlertAction(title: "Done", style: .cancel))
-      self.present(alert, animated: true)
+      if let top = self.presenterProvider?() ?? TopPresenter.topMost(from: self) { top.present(alert, animated: true) }
     }
 
 
@@ -450,14 +486,6 @@ final class ThreadDrawerViewController: UIViewController, UICollectionViewDelega
     titleRow.alignment = .center
     titleRow.spacing = 8
 
-    searchField.placeholder = "Search projects and threads"
-    searchField.returnKeyType = .search
-    searchField.autocorrectionType = .no
-    searchField.autocapitalizationType = .none
-    searchField.delegate = self
-    searchField.accessibilityLabel = "Search threads"
-    searchField.addTarget(self, action: #selector(searchChanged), for: .editingChanged)
-
     filterButton.setImage(UIImage(systemName: "line.3.horizontal.decrease.circle"), for: .normal)
     filterButton.showsMenuAsPrimaryAction = true
     filterButton.accessibilityLabel = "Filter threads"
@@ -466,10 +494,6 @@ final class ThreadDrawerViewController: UIViewController, UICollectionViewDelega
     filterButton.heightAnchor.constraint(equalToConstant: 40).isActive = true
     filterButton.setPreferredSymbolConfiguration(UIImage.SymbolConfiguration(pointSize: 22, weight: .regular), forImageIn: .normal)
 
-    let searchRow = UIStackView(arrangedSubviews: [searchField, filterButton])
-    searchRow.axis = .horizontal
-    searchRow.alignment = .center
-    searchRow.spacing = 6
 
     // Add project + Settings share one icon style at the trailing edge of the title row.
     func iconButton(_ symbol: String, label: String, id: String, hint: String? = nil, action: @escaping () -> Void) -> UIButton {
@@ -491,7 +515,7 @@ final class ThreadDrawerViewController: UIViewController, UICollectionViewDelega
 
     // Navigation row: Dashboard and Commander as equal-width tiles.
     configureNavTile(dashboardTile, title: "Dashboard", image: UIImage(systemName: "square.grid.2x2"), id: "companion-dashboard", hint: nil) { [weak self] in self?.onDashboard?() }
-    configureNavTile(commanderTile, title: "Commander", image: Self.commanderTileImage(), id: "drawer-commander", hint: "Opens Commander") { [weak self] in self?.onSelectThread?("commander:open") }
+    configureNavTile(commanderTile, title: "Master Chief", image: Self.commanderTileImage(), id: "drawer-commander", hint: "Opens Master Chief") { [weak self] in self?.onSelectThread?("commander:open") }
     commanderTile.isHidden = true
     let navRow = UIStackView(arrangedSubviews: [dashboardTile, commanderTile])
     navRow.axis = .horizontal
@@ -514,6 +538,13 @@ final class ThreadDrawerViewController: UIViewController, UICollectionViewDelega
       chipsStack.trailingAnchor.constraint(equalTo: chipsScroll.contentLayoutGuide.trailingAnchor),
       chipsScroll.heightAnchor.constraint(equalTo: chipsStack.heightAnchor, constant: 8),
     ])
+    let globalSearchTile = NavTileButton()
+    configureNavTile(globalSearchTile, title: "Global search", image: UIImage(systemName: "magnifyingglass"), id: "companion-global-search", hint: "Search threads and projects") { [weak self] in self?.onSelectThread?("search:open") }
+    // The filter menu button stays reachable beside the full-width Global search tile.
+    let searchRow = UIStackView(arrangedSubviews: [globalSearchTile, filterButton])
+    searchRow.axis = .horizontal
+    searchRow.alignment = .center
+    searchRow.spacing = 6
     let column = UIStackView(arrangedSubviews: [titleRow, navRow, searchRow, chipsScroll])
     column.axis = .vertical
     column.spacing = 10
@@ -575,16 +606,6 @@ final class ThreadDrawerViewController: UIViewController, UICollectionViewDelega
     onSetView?(view)
     if let model = model { apply(model) }
   }
-
-  @objc private func searchChanged() {
-    searchDebounce?.cancel()
-    let text = searchField.text ?? ""
-    let work = DispatchWorkItem { [weak self] in self?.onSearch?(text) }
-    searchDebounce = work
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: work)
-  }
-
-  func textFieldShouldReturn(_ textField: UITextField) -> Bool { textField.resignFirstResponder(); return true }
 
   func setConnection(state: String, message: String?) {
     switch state {
@@ -660,6 +681,22 @@ final class ThreadDrawerViewController: UIViewController, UICollectionViewDelega
     onMoveProject?(project, target, after)
   }
 
+  func collectionView(_ collectionView: UICollectionView, contextMenuConfigurationForItemAt indexPath: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? {
+    guard let item = dataSource.itemIdentifier(for: indexPath) else { return nil }
+    let row: ThreadRowModel?
+    switch item {
+    case .thread(let id): row = rows[id]
+    case .recent(let id): row = recentRows[id]
+    default: return nil
+    }
+    guard let row, row.pinned != nil else { return nil }
+    return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+      UIMenu(children: [UIAction(title: row.pinned == true ? "Unpin thread" : "Pin thread", image: UIImage(systemName: "pin")) { _ in
+        self?.onPinThread?(row.id, row.pinned != true)
+      }])
+    }
+  }
+
   // MARK: Data source
 
   private func configureDataSource() {
@@ -670,7 +707,7 @@ final class ThreadDrawerViewController: UIViewController, UICollectionViewDelega
       cell.configure(group: group, collapsed: self.collapsedProjects.contains(project)) { [weak self] in self?.onNewThread?(project) }
     }
     let threadReg = UICollectionView.CellRegistration<ThreadCell, String> { [weak self] cell, _, id in
-      if let row = self?.rows[id] { cell.configure(row) }
+      if let row = self?.rows[id] { cell.configure(row); cell.onUnpin = { [weak self] in self?.onPinThread?(id, false) } }
     }
     let olderReg = UICollectionView.CellRegistration<OlderRowCell, String> { [weak self] cell, _, project in
       let group = self?.groups[project]
@@ -681,7 +718,7 @@ final class ThreadDrawerViewController: UIViewController, UICollectionViewDelega
         onLess: { [weak self] in self?.onShowLess?(project) })
     }
     let recentReg = UICollectionView.CellRegistration<ThreadCell, String> { [weak self] cell, _, id in
-      if let row = self?.recentRows[id] { cell.configure(row, showProject: true) }
+      if let row = self?.recentRows[id] { cell.configure(row, showProject: true); cell.onUnpin = { [weak self] in self?.onPinThread?(id, false) } }
     }
     let moreReg = UICollectionView.CellRegistration<TextRowCell, String> { cell, _, _ in
       cell.configure(text: "Show more", color: .tintColor, centered: false, button: true)
@@ -734,7 +771,7 @@ final class ThreadDrawerViewController: UIViewController, UICollectionViewDelega
     // Prefer the filter-independent `commander` field; older JS only has the (filterable) group.
     let commanderName = new.commander?.name ?? new.groups.first { $0.kind == "commander" }?.label
     commanderTile.isHidden = commanderName == nil
-    // The tile is always titled "Commander"; VoiceOver gets the full name.
+    // The tile is always titled "Master Chief"; VoiceOver gets the full name.
     if let commanderName, !commanderName.isEmpty { commanderTile.accessibilityLabel = commanderName }
     for group in listGroups where !recentMode && sections.insert(group.project).inserted {
       snapshot.appendSections([group.project])
@@ -778,10 +815,45 @@ final class ThreadDrawerViewController: UIViewController, UICollectionViewDelega
     let existing = Set(dataSource.snapshot().itemIdentifiers)
     let toReconfigure = changed.filter { existing.contains($0) }
     if !toReconfigure.isEmpty { snapshot.reconfigureItems(toReconfigure) }
-    dataSource.apply(snapshot, animatingDifferences: view.window != nil && !existing.isEmpty) { [weak self] in self?.syncSelection() }
+    // Threads that just moved from running/starting to done get a one-shot completion ping on their visible cell.
+    var completed: [DrawerItem] = []
+    var currentStatus: [String: String] = [:]
+    for (id, row) in rows { currentStatus[id] = row.status }
+    for (id, row) in recentRows where currentStatus[id] == nil { currentStatus[id] = row.status }
+    #if DEBUG
+    DebugLog.shell("drawer apply rows=\(rows.count) recent=\(recentRows.count) lastAppliedStatusNil=\(lastAppliedStatus == nil)")
+    #endif
+    if let previous = lastAppliedStatus {
+      for (id, status) in currentStatus where Self.isActiveStatus(previous[id] ?? "") && Self.isDoneStatus(status) {
+        if rows[id] != nil { completed.append(.thread(id)) }
+        if recentRows[id] != nil && currentView == "recent" { completed.append(.recent(id)) }
+      }
+    }
+    lastAppliedStatus = currentStatus
+    dataSource.apply(snapshot, animatingDifferences: view.window != nil && !existing.isEmpty) { [weak self] in
+      self?.syncSelection()
+      self?.celebrate(completed)
+    }
 
     rebuildFilterMenu(new)
-    if !searchField.isFirstResponder, (searchField.text ?? "") != new.filters.query { searchField.text = new.filters.query }
+  }
+
+  /// Last applied status per thread id; nil until the first snapshot lands so a cold start never pings.
+  private var lastAppliedStatus: [String: String]?
+
+  private static func isActiveStatus(_ status: String) -> Bool { status == "running" || status == "starting" }
+  /// Allow-list: the only raw status dotClass() (desktop/interrupted.ts) maps to the Done dot. The web sends the raw `thread.status` (unread is a separate flag), so "done" stays "done" for unread replies too.
+  private static func isDoneStatus(_ status: String) -> Bool { status == "done" }
+
+  private func celebrate(_ items: [DrawerItem]) {
+    guard !items.isEmpty, view.window != nil else { return }
+    var pinged = false
+    for item in items {
+      guard let path = dataSource.indexPath(for: item), let cell = collectionView.cellForItem(at: path) as? ThreadCell else { continue }
+      cell.celebrateCompletion()
+      pinged = true
+    }
+    if pinged { UINotificationFeedbackGenerator().notificationOccurred(.success) }
   }
 
   /// Re-renders visible rows so relative times ("5 min ago") are fresh whenever the drawer opens.
@@ -834,14 +906,6 @@ final class ThreadDrawerViewController: UIViewController, UICollectionViewDelega
 }
 
 // MARK: Cells
-
-private func color(fromHex hex: String) -> UIColor? {
-  var h = hex.trimmingCharacters(in: .whitespaces)
-  if h.hasPrefix("#") { h.removeFirst() }
-  if h.count == 3 { h = h.map { "\($0)\($0)" }.joined() }
-  guard h.count == 6, let v = UInt32(h, radix: 16) else { return nil }
-  return UIColor(red: CGFloat((v >> 16) & 0xff) / 255, green: CGFloat((v >> 8) & 0xff) / 255, blue: CGFloat(v & 0xff) / 255, alpha: 1)
-}
 
 private extension UIFont {
   func bold() -> UIFont {
@@ -1033,7 +1097,7 @@ final class ProjectHeaderCell: UICollectionViewListCell {
       icon.tintColor = nil
       icon.accessibilityIdentifier = "drawer-commander-icon"
       accessibilityLabel = group.label
-      accessibilityHint = "Opens Commander"
+      accessibilityHint = "Opens Master Chief"
       accessibilityTraits = [.button, .header]
       label.text = group.label
       label.font = UIFont.preferredFont(forTextStyle: .headline)
@@ -1066,6 +1130,9 @@ final class StatusIndicatorView: UIView {
   private static let pulseKey = "freddai.running-pulse"
   private let dot = UIView()
   private var pulsing = false
+  private var rowId: String?
+  private var lastStatus: String?
+  private var restingColor: UIColor?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -1110,9 +1177,37 @@ final class StatusIndicatorView: UIView {
     dot.layer.add(group, forKey: StatusIndicatorView.pulseKey)
   }
 
+  /// Completion ping: the dot pops 1 -> 1.6 -> 1 while it turns done-green, then settles back to its resting look.
+  func celebrateCompletion() {
+    guard window != nil else { return }
+    let resting = restingColor
+    dot.isHidden = false
+    dot.backgroundColor = Effects.doneGreen
+    Effects.ring(in: self, at: dot.center, color: Effects.doneGreen)
+    if !Motion.reduced {
+      let pop = CAKeyframeAnimation(keyPath: "transform.scale")
+      pop.values = [1.0, 1.6, 1.0]
+      pop.keyTimes = [0, 0.4, 1]
+      pop.duration = 0.42
+      pop.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(controlPoints: 0.3, 1.6, 0.5, 1)]
+      dot.layer.add(pop, forKey: "freddai.pop")
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+      guard let self = self, self.restingColor == resting else { return }
+      Motion.crossfade(self) {
+        self.dot.backgroundColor = resting
+        self.dot.isHidden = resting == nil
+      }
+    }
+  }
+
   /// Returns a spoken description of the status ("" when there is nothing to announce).
   @discardableResult
-  func configure(status: String, unread: Bool) -> String {
+  func configure(status: String, unread: Bool, rowId: String? = nil) -> String {
+    // Same row, different status: crossfade the dot instead of snapping it.
+    let animateChange = rowId != nil && rowId == self.rowId && lastStatus != nil && lastStatus != status
+    self.rowId = rowId
+    lastStatus = status
     var dotColor: UIColor?
     var spoken = ""
     pulsing = status == "running" || status == "starting" || status == "sending"
@@ -1125,8 +1220,12 @@ final class StatusIndicatorView: UIView {
     case "failed", "error": dotColor = .systemRed; spoken = "Failed"
     default: if unread { dotColor = .systemBlue; spoken = "Unread reply" }
     }
-    dot.backgroundColor = dotColor
-    dot.isHidden = dotColor == nil
+    restingColor = dotColor
+    let apply = { [dot] in
+      dot.backgroundColor = dotColor
+      dot.isHidden = dotColor == nil
+    }
+    if animateChange { Motion.crossfade(self, apply) } else { apply() }
     // Re-evaluated on every configure so a reused cell never keeps (or loses) a previous row's pulse.
     refreshPulse()
     return spoken
@@ -1137,22 +1236,20 @@ final class ThreadCell: UICollectionViewListCell {
   private let indicator = StatusIndicatorView()
   private let scheduleIcon = UIImageView(image: UIImage(systemName: "calendar.badge.clock"))
   private var scheduleWidth: NSLayoutConstraint!
+  var onUnpin: (() -> Void)?
+  @objc private func unpin() { onUnpin?() }
   private let pinIcon = UIImageView(image: UIImage(systemName: "pin.fill"))
   private var pinWidth: NSLayoutConstraint!
   private let titleLabel = UILabel()
-  private let projectLabel = UILabel()
+  private let projectPill = ProjectPillView()
   private var pointerInside = false
 
   override init(frame: CGRect) {
     super.init(frame: frame)
-    projectLabel.font = .preferredFont(forTextStyle: .caption1)
-    projectLabel.adjustsFontForContentSizeCategory = true
-    projectLabel.numberOfLines = 1
-    projectLabel.lineBreakMode = .byTruncatingTail
-    projectLabel.isHidden = true
-    let textStack = UIStackView(arrangedSubviews: [titleLabel, projectLabel])
+    projectPill.isHidden = true
+    let textStack = UIStackView(arrangedSubviews: [titleLabel, projectPill])
     textStack.axis = .vertical
-    textStack.spacing = 1
+    textStack.spacing = 2; textStack.alignment = .leading
     textStack.translatesAutoresizingMaskIntoConstraints = false
     titleLabel.numberOfLines = 1
     titleLabel.lineBreakMode = .byTruncatingTail
@@ -1168,9 +1265,11 @@ final class ThreadCell: UICollectionViewListCell {
     scheduleIcon.translatesAutoresizingMaskIntoConstraints = false
     contentView.addSubview(scheduleIcon)
     scheduleWidth = scheduleIcon.widthAnchor.constraint(equalToConstant: 0)
-    pinIcon.tintColor = .secondaryLabel
+    pinIcon.isUserInteractionEnabled = true
+    pinIcon.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(unpin)))
+    pinIcon.tintColor = .systemYellow
     pinIcon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 14)
-    pinIcon.contentMode = .scaleAspectFit
+    pinIcon.contentMode = .center
     pinIcon.translatesAutoresizingMaskIntoConstraints = false
     contentView.addSubview(pinIcon)
     pinWidth = pinIcon.widthAnchor.constraint(equalToConstant: 0)
@@ -1183,7 +1282,7 @@ final class ThreadCell: UICollectionViewListCell {
       textStack.trailingAnchor.constraint(equalTo: pinIcon.leadingAnchor, constant: -6),
       pinIcon.trailingAnchor.constraint(equalTo: scheduleIcon.leadingAnchor),
       pinIcon.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-      pinIcon.heightAnchor.constraint(equalToConstant: 20),
+      pinIcon.heightAnchor.constraint(equalToConstant: 44),
       pinWidth,
       scheduleIcon.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -28),
       scheduleIcon.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
@@ -1207,13 +1306,31 @@ final class ThreadCell: UICollectionViewListCell {
   override func prepareForReuse() {
     super.prepareForReuse()
     pointerInside = false
+    contentView.transform = .identity
+  }
+
+  /// Press feel: the content settles to .98 and the fill darkens slightly, then springs back on release.
+  override var isHighlighted: Bool {
+    didSet {
+      guard isHighlighted != oldValue else { return }
+      let pressed = isHighlighted
+      Motion.animate { [weak self] in self?.contentView.transform = pressed ? CGAffineTransform(scaleX: 0.98, y: 0.98) : .identity }
+    }
+  }
+
+  /// Dot pop + ring + sparkles + a soft green sweep across the row.
+  func celebrateCompletion() {
+    indicator.celebrateCompletion()
+    let dotCenter = contentView.convert(indicator.center, to: self)
+    Effects.sparkles(in: self, at: dotCenter)
+    Effects.sweep(on: self, color: Effects.doneGreen)
   }
 
   override func updateConfiguration(using state: UICellConfigurationState) {
     // Selection and pointer hover fill the drawer width; text keeps its inset.
     var background = UIBackgroundConfiguration.clear()
     if state.isSelected || state.isHighlighted || pointerInside {
-      background.backgroundColor = state.isSelected ? .tertiarySystemFill : .quaternarySystemFill
+      background.backgroundColor = (state.isSelected || state.isHighlighted) ? .tertiarySystemFill : .quaternarySystemFill
       background.cornerRadius = 0
     }
     background.backgroundInsets = NSDirectionalEdgeInsets.zero
@@ -1224,17 +1341,17 @@ final class ThreadCell: UICollectionViewListCell {
     scheduleIcon.isHidden = row.scheduled != true
     scheduleWidth.constant = row.scheduled == true ? 20 : 0
     let project = showProject ? (row.projectLabel ?? "") : ""
-    projectLabel.text = project
-    projectLabel.textColor = color(fromHex: row.projectColor ?? "") ?? .secondaryLabel
-    projectLabel.isHidden = project.isEmpty
+    projectPill.configure(name: project, colorHex: row.projectColor)
+    projectPill.isHidden = project.isEmpty
     contentView.alpha = row.faded == true ? 0.65 : 1
     pinIcon.isHidden = row.pinned != true
-    pinWidth.constant = row.pinned == true ? 20 : 0
+    pinWidth.constant = row.pinned == true ? 44 : 0
+    accessibilityCustomActions = row.pinned == true ? [UIAccessibilityCustomAction(name: "Unpin thread", actionHandler: { [weak self] _ in self?.onUnpin?(); return true })] : nil
     titleLabel.text = row.title
     let body = UIFont.preferredFont(forTextStyle: .body)
     let font = row.unread ? body.bold() : body
     titleLabel.font = font
-    let spoken = indicator.configure(status: row.status, unread: row.unread)
+    let spoken = indicator.configure(status: row.status, unread: row.unread, rowId: row.id)
     accessibilityLabel = (row.pinned == true ? "Pinned, " : "") + row.title + (project.isEmpty ? "" : ", \(project)")
     accessibilityValue = [spoken, row.scheduled == true ? "Scheduled task" : ""].filter { !$0.isEmpty }.joined(separator: ", ")
     accessibilityTraits = .button

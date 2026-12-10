@@ -64,7 +64,10 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("Native test app setup failed");
     app.run(|_, event| {
-        if let tauri::RunEvent::ExitRequested { api, code: None, .. } = event {
+        if let tauri::RunEvent::ExitRequested {
+            api, code: None, ..
+        } = event
+        {
             api.prevent_exit();
         }
     });

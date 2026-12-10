@@ -9,7 +9,9 @@ const root = createRoot(document.getElementById('root')!);
 // Simulator-only fixture mode: VITE_COMPANION_FIXTURE=1 at build time. Replaced by `false` in device builds, so the dynamic import is dead code and never bundled.
 if (import.meta.env.VITE_COMPANION_FIXTURE === '1') {
   void import('@freddai/app/mobile-fixture').then(({ createFixtureClient }) => {
-    const client = createFixtureClient({ many: import.meta.env.VITE_COMPANION_FIXTURE_MANY === '1', stallReplies: import.meta.env.VITE_COMPANION_FIXTURE_STALL === '1' });
+    // VITE_COMPANION_FIXTURE_LATENCY="300-1500" delays every fake Mac call like the relay does.
+    const latency = /^(\d+)-(\d+)$/.exec(import.meta.env.VITE_COMPANION_FIXTURE_LATENCY ?? '');
+    const client = createFixtureClient({ many: import.meta.env.VITE_COMPANION_FIXTURE_MANY === '1', stallReplies: import.meta.env.VITE_COMPANION_FIXTURE_STALL === '1', latencyMs: latency ? [Number(latency[1]), Number(latency[2])] : undefined, realShape: import.meta.env.VITE_COMPANION_FIXTURE_REAL_SHAPE === '1' });
     root.render(<StrictMode><MobileApp client={client} onPairAgain={() => {}} /></StrictMode>);
   });
 } else {

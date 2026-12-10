@@ -60,9 +60,16 @@ fn assert_affordance_disabled(config: &objc2_web_kit::WKWebViewConfiguration) {
     let reported: &'static objc2::runtime::AnyClass = unsafe { msg_send![&view, class] };
     writing_tools::disable_affordance(&view);
     writing_tools::disable_affordance(&view);
-    assert_eq!(view.class(), runtime_class, "Installation must never change WebKit isa");
+    assert_eq!(
+        view.class(),
+        runtime_class,
+        "Installation must never change WebKit isa"
+    );
     let after: &'static objc2::runtime::AnyClass = unsafe { msg_send![&view, class] };
-    assert_eq!(after, reported, "Installation must preserve AppKit class identity");
+    assert_eq!(
+        after, reported,
+        "Installation must preserve AppKit class identity"
+    );
     let html = NSString::from_str(
         r#"<textarea autofocus>hello composer</textarea><script>
 onload = () => {

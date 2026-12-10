@@ -9,10 +9,10 @@ fi
 scheme=CompanionLayoutTests
 if [ "${1:-}" = --ui ]; then
   scheme=CompanionLayoutUITests
-  FREDDAI_SIM_DEVICE="$device" bash scripts/ios-sim-fixture.sh
+  [ -n "${FREDDAI_SKIP_FIXTURE_BUILD:-}" ] || FREDDAI_SIM_DEVICE="$device" bash scripts/ios-sim-fixture.sh
 fi
 mkdir -p output/ios-layout-tests
 xcodegen generate --spec scripts/tests/ios-layout/project.yml --project-root output/ios-layout-tests --project output/ios-layout-tests
 xcodebuild test -project output/ios-layout-tests/CompanionLayoutTests.xcodeproj \
   -scheme "$scheme" -destination "platform=iOS Simulator,id=$device" \
-  -derivedDataPath output/ios-layout-tests/DerivedData CODE_SIGNING_ALLOWED=NO
+  -derivedDataPath output/ios-layout-tests/DerivedData CODE_SIGNING_ALLOWED=NO ${XCODEBUILD_EXTRA:-}

@@ -4,12 +4,13 @@
   "windows": [
     "main",
     "thread-*",
+    "board-*",
     "app-*",
-    "bug-walk-pill"
+    "show-and-tell-pill"
   ],
   "permissions": [
     "core:default",
-    { "identifier": "opener:allow-open-url", "allow": [{ "url": "http://*" }, { "url": "https://*" }] },
+    { "identifier": "opener:allow-open-url", "allow": [{ "url": "http://*" }, { "url": "https://*" }, { "url": "mailto:*" }] },
     "opener:allow-reveal-item-in-dir",
     { "identifier": "opener:allow-open-path", "allow": [{ "path": "$HOME/**" }, { "path": "/tmp/**" }, { "path": "/private/tmp/**" }, { "path": "/private/var/folders/**" }] },
     "dialog:allow-open",

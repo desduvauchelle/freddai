@@ -1,4 +1,5 @@
-"""Two native fixtures must be running: target and --witness (foreground).
+"""A native fixture must be running and NOT frontmost (launch it with --no-activate).
+Keyboard/scroll/click-fallback coverage is in computer-use-background-input.py.
 Verifies actual target state plus unchanged foreground app and mouse location.
 """
 import json, subprocess, sys, time, base64
@@ -18,7 +19,7 @@ try:
  before=desktop()
  w=next(w for w in data(call('computer_windows')) if w['title']=='Freddai Computer Test Fixture')
  assert before['pid']!=w['pid'], 'Target must be in background'
- o=data(call('computer_observe',window_id=w['window_id']))
+ o=data(call('computer_observe',window_id=w['window_id'],interactive_only=False,max_nodes=500))
  old=int(next(e['value'].split(': ')[1] for e in o['elements'] if e.get('value','').startswith('Count: ')))
  button=next(e for e in o['elements'] if e.get('AXTitle')=='Increment')
  b=button['bounds'];x=round(b['x']+b['width']/2);y=round(b['y']+b['height']/2)
@@ -35,10 +36,7 @@ try:
  else:
   assert after['mouse']==before['mouse'], 'Mouse changed during test (human movement also triggers this check)'
   print('Background field editing verified; foreground app and real pointer remained unchanged.')
- r=call('computer_action',observation=o['observation'],action='key',key='return')
- assert r.get('isError') and 'unavailable in background' in r['content'][0]['text'],r
- print('Unsupported background key refused without falling back.')
- o=data(call('computer_observe',window_id=w['window_id']))
+ o=data(call('computer_observe',window_id=w['window_id'],interactive_only=False,max_nodes=500))
  r=call('computer_action',observation=o['observation'],action='hover',x=x,y=y);data(r)
  overlays=desktop()['overlays']; assert overlays, 'Agent cursor window is not visible'
  subprocess.run(['/usr/sbin/screencapture','-x','-l',str(overlays[0]),'/tmp/freddai-background-cursor.png'],check=True)

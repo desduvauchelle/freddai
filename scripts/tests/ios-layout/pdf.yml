@@ -1,0 +1,17 @@
+name: PdfViewerUITests
+options:
+  deploymentTarget:
+    iOS: '16.0'
+targets:
+  PdfViewerUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/PdfViewerUITests.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.freddai.pdf-ui-tests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGNING_ALLOWED: NO
+    scheme:
+      testTargets: [PdfViewerUITests]

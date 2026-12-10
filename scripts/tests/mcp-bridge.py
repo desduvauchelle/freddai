@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import select
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -61,8 +62,12 @@ with tempfile.TemporaryDirectory(prefix='freddai-mcp-test-') as tmp:
         assert request(bridge, 12, 'ping')['result'] == {}
         bridge.stdin.close()
         assert bridge.wait(timeout=5) == 0
-        workspace = json.loads((root / 'workspace.json').read_text())
-        assert workspace['accounts'] == [] and workspace['sessions'] == [] and workspace['schedules'] == []
+        # Workspace state lives in workspace.db (SQLite); read it without writing.
+        db = sqlite3.connect(f"file:{root / 'workspace.db'}?mode=ro", uri=True)
+        kv = dict(db.execute('SELECT key, value FROM kv'))
+        assert json.loads(kv['accounts']) == [] and json.loads(kv['schedules']) == []
+        assert db.execute('SELECT COUNT(*) FROM sessions').fetchone()[0] == 0
+        db.close()
         print('PASS: signed stdio handshake, catalog, readiness, reads, validation, missing-ID errors, clean EOF, zero accounts/turns')
     finally:
         if bridge and bridge.poll() is None:

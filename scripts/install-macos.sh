@@ -36,9 +36,13 @@ if [ -z "$identity" ]; then
     exit 1
   fi
 fi
-codesign --force --options runtime --timestamp --identifier com.freddai.computer --sign "$identity" "target/release/bundle/macos/Freddai.app/Contents/Resources/computer-use/Freddai Computer.app"
-codesign --force --options runtime --timestamp --identifier com.freddai.bugwalk --sign "$identity" "target/release/bundle/macos/Freddai.app/Contents/Resources/bug-walk/Freddai Bug Walk.app"
-codesign --force --options runtime --entitlements apps/native/src-tauri/Entitlements.plist --timestamp --identifier com.freddai.desktop --sign "$identity" target/release/bundle/macos/Freddai.app
+# FREDDAI_CODESIGN_TIMESTAMP=0 drops the Apple timestamp for a local install when
+# timestamp.apple.com is unreachable. Loud on purpose: never use it for distribution.
+ts="--timestamp"
+if [ "${FREDDAI_CODESIGN_TIMESTAMP:-1}" = "0" ]; then ts="--timestamp=none"; echo 'WARNING: signing WITHOUT a timestamp (FREDDAI_CODESIGN_TIMESTAMP=0); local install only.' >&2; fi
+codesign --force --options runtime $ts --identifier com.freddai.computer --sign "$identity" "target/release/bundle/macos/Freddai.app/Contents/Resources/computer-use/Freddai Computer.app"
+codesign --force --options runtime $ts --identifier com.freddai.showandtell --sign "$identity" "target/release/bundle/macos/Freddai.app/Contents/Resources/show-and-tell/Freddai Show and Tell.app"
+codesign --force --options runtime --entitlements apps/native/src-tauri/Entitlements.plist $ts --identifier com.freddai.desktop --sign "$identity" target/release/bundle/macos/Freddai.app
 python3 - <<'PY'
 import os, subprocess, tempfile, uuid
 from pathlib import Path
@@ -83,3 +87,24 @@ if [ "$resolved" != "/Applications/Freddai.app/" ]; then
 fi
 echo "Bundle id resolves to: $resolved"
 echo "Installed build: $(cat /Applications/Freddai.app/Contents/Resources/build-sha)"
+# Relaunch the desktop app so the new build is what's on screen. Opt out with FREDDAI_NO_RELAUNCH=1.
+if [ "${FREDDAI_NO_RELAUNCH:-}" = "1" ]; then
+  echo 'Relaunch skipped (FREDDAI_NO_RELAUNCH=1).'
+else
+  # Match the process name, not the command line: agent CLIs carry the freddai-native path in their args.
+  # -a: BSD pgrep skips its own ancestors, and installs usually run from inside a Freddai session.
+  window_pids() { for p in $(pgrep -a -x freddai-native); do ps -o command= -p "$p" | grep -Eq ' --(host|companion-server|watch-process|mcp)( |$)' || echo "$p"; done; }
+  if [ -n "$(window_pids)" ]; then
+    echo 'Quitting the running Freddai app window...'
+    osascript -e 'tell application id "com.freddai.desktop" to quit' || true
+    for _ in $(seq 1 60); do [ -z "$(window_pids)" ] && break; sleep 0.5; done
+    if [ -n "$(window_pids)" ]; then
+      echo "ERROR: Freddai did not quit within 30s (pids: $(window_pids | tr '\n' ' ')). Quit it yourself, then run: open /Applications/Freddai.app" >&2
+      exit 1
+    fi
+  fi
+  open /Applications/Freddai.app
+  for _ in $(seq 1 30); do [ -n "$(window_pids)" ] && break; sleep 0.5; done
+  if [ -z "$(window_pids)" ]; then echo 'ERROR: Freddai did not start after relaunch.' >&2; exit 1; fi
+  echo "Relaunched Freddai (pid $(window_pids | tr '\n' ' '))"
+fi

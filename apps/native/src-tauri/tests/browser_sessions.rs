@@ -4,6 +4,25 @@ mod browser;
 #[cfg(target_os = "macos")]
 #[path = "../src/writing_tools.rs"]
 mod writing_tools;
+// browser.rs reaches these through `crate::`, so they must sit at the test crate root.
+#[cfg(target_os = "macos")]
+#[allow(dead_code)]
+#[path = "../src/deep_link.rs"]
+mod deep_link;
+#[cfg(target_os = "macos")]
+#[allow(dead_code)]
+#[path = "../src/vault_session.rs"]
+mod vault_session;
+/// Test stub for the desktop host: this regression never talks to the agent host.
+#[cfg(target_os = "macos")]
+#[allow(dead_code)]
+mod desktop {
+    #[derive(Clone)]
+    pub(crate) struct Host;
+    pub(crate) async fn rpc(_host: Host, _method: &'static str, _p: serde_json::Value) -> Result<serde_json::Value, String> {
+        Err("desktop host is not available in this test".into())
+    }
+}
 #[cfg(target_os = "macos")]
 fn main() {
     use tauri::Manager;

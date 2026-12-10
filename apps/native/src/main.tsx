@@ -4,26 +4,29 @@ import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { DesktopApp } from "@freddai/app/desktop";
-import { RecordingPill } from "@freddai/app/bug-walk-pill";
+import { HostSpeechRoot } from "@freddai/app/speech-roots";
+import { RecordingPill } from "@freddai/app/show-and-tell-pill";
+import { BoardWindow } from "@freddai/app/board-window";
 import { MobileApp } from "@freddai/app/mobile";
 import { nativeCompanionClient } from "@freddai/app/mobile-client";
 import "@freddai/ui/styles.css";
 
 function LocalEntry({ onboarding }: { onboarding: boolean }) {
   const [choosing, setChoosing] = useState(onboarding);
-  return choosing ? <RoleOnboarding onLocal={() => setChoosing(false)} /> : <DesktopApp />;
+  return choosing ? <RoleOnboarding onLocal={() => setChoosing(false)} /> : <HostSpeechRoot><DesktopApp /></HostSpeechRoot>;
 }
 
 // Native platform owns routing; window size never unmounts active desktop work.
 async function boot() {
-  // The bug walk recording pill is its own always-on-top window that loads this same page.
-  if (new URLSearchParams(window.location.search).get("bug-walk-pill") === "1") {
+  // The show and tell recording pill is its own always-on-top window that loads this same page.
+  if (new URLSearchParams(window.location.search).get("show-and-tell-pill") === "1") {
     createRoot(document.getElementById("root")!).render(<RecordingPill />);
     return;
   }
-  if (new URLSearchParams(window.location.search).get("app") === "scout") {
-    const { ScoutApp } = await import("@freddai/scout");
-    createRoot(document.getElementById("root")!).render(<StrictMode><ScoutApp /></StrictMode>);
+  // A standalone board window loads this same page with `?board=<id>` and shows only that board.
+  const boardWindow = new URLSearchParams(window.location.search).get("board");
+  if (boardWindow && isTauri()) {
+    createRoot(document.getElementById("root")!).render(<StrictMode><BoardWindow boardId={boardWindow} /></StrictMode>);
     return;
   }
   const platform = isTauri() ? await invoke<string>("platform") : "browser";

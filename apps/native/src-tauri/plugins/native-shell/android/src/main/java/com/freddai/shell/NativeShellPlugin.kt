@@ -1,6 +1,7 @@
 package com.freddai.shell
 
 import android.app.Activity
+import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 import android.view.Gravity
@@ -36,6 +37,11 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
     private var voiceEnabled = false
     private var voiceBusy = false
     private var composerRecorder: ComposerRecorder? = null
+    private var sendButton: View? = null
+    /** True once transcription filled the draft; cleared when the field empties or the draft is sent. */
+    private var voiceOrigin = false
+    private val lastStatus = HashMap<String, String>()
+    private var statusBefore = HashMap<String, String>()
     private lateinit var voiceStatus: RecordingStatusView
     private lateinit var mainPanel: LinearLayout
     private lateinit var drawerSurface: FrameLayout
@@ -54,7 +60,6 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
     private lateinit var title: TextView
     private lateinit var connection: Button
     private lateinit var list: LinearLayout
-    private lateinit var search: EditText
     private lateinit var viewFilter: Button
     private lateinit var dashboardTile: Button
     private lateinit var commanderTile: Button
@@ -69,6 +74,7 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
     private var sheetIndex = 0
     private var sheetParams: ViewGroup.LayoutParams? = null
     private var sheetBackdrop: View? = null
+    private var sheetHandle: View? = null
     private var sheetDestinationReady = false
     private var backNav = false
     private var sheetNavigation = false
@@ -78,6 +84,7 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
         if (threadSheet != null) return
         val parent = drawer.parent as? ViewGroup ?: return
         sheetDestinationReady = false
+        sheetBackdrop?.let { stale -> (stale.parent as? ViewGroup)?.removeView(stale); sheetBackdrop = null }
         sheetParent = parent; sheetIndex = parent.indexOfChild(drawer); sheetParams = drawer.layoutParams
         val bitmap = android.graphics.Bitmap.createBitmap(drawer.width.coerceAtLeast(1), drawer.height.coerceAtLeast(1), android.graphics.Bitmap.Config.ARGB_8888)
         drawer.draw(android.graphics.Canvas(bitmap))
@@ -99,6 +106,13 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
             isFitToContents = false
             expandedOffset = (parent.height * 0.1f).toInt()
             state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+            // Dragged past the midpoint: settle closed. HIDDEN makes BottomSheetDialog call cancel(), which marks cancelledByUser.
+            addBottomSheetCallback(object : com.google.android.material.bottomsheet.BottomSheetBehavior.BottomSheetCallback() {
+                override fun onStateChanged(sheet: View, newState: Int) {
+                    if (newState == com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_HALF_EXPANDED) state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_HIDDEN
+                }
+                override fun onSlide(sheet: View, slideOffset: Float) {}
+            })
         }
         var cancelledByUser = false
         dialog.setOnCancelListener { cancelledByUser = true }
@@ -107,9 +121,21 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
             parent.addView(drawer, sheetIndex.coerceAtMost(parent.childCount), sheetParams)
             sheetBackdrop?.bringToFront()
             threadSheet = null; sheetParent = null
+            sheetHandle?.visibility = View.GONE; ViewCompat.requestApplyInsets(drawer)
             if (cancelledByUser) event("navBack")
             revealSheetDestination()
+            // Safety net: a backdrop left over the app swallows every touch, so never wait forever for the web layer's answer.
+            sheetBackdrop?.let { pending ->
+                pending.postDelayed({
+                    if (threadSheet == null && sheetBackdrop === pending) {
+                        android.util.Log.w("FreddaiNav", "backdrop.forceRemoved after restore timeout — web layer never confirmed navBack")
+                        (pending.parent as? ViewGroup)?.removeView(pending)
+                        sheetBackdrop = null
+                    }
+                }, 800)
+            }
         }
+        sheetHandle?.visibility = View.VISIBLE; ViewCompat.requestApplyInsets(drawer)
         dialog.show()
         dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.layoutParams?.height = ViewGroup.LayoutParams.MATCH_PARENT
     }
@@ -146,26 +172,32 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
     }
     @Volatile private var installed = false
     private var installAttempts = 0
-    private var updatingSearch = false
     private val files = mutableListOf<JSONObject>()
     private val attachments get() = File(host.cacheDir, "freddai-attachments").apply { mkdirs() }
     private val store by lazy { CredentialStore(host.applicationContext) }
     private var back: OnBackPressedCallback? = null
     private var filePicker: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
-    private fun picker(): androidx.activity.result.ActivityResultLauncher<Array<String>> {
-        filePicker?.let { return it }
-        return (host as AppCompatActivity).activityResultRegistry.register("freddai-attachments", ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-            // Content providers may read from the network: never copy on the UI thread.
-            Thread {
-                val added = mutableListOf<JSONObject>()
-                var failed = false
-                for (uri in uris) {
+    private class AttachSource(val uri: android.net.Uri, val mimeHint: String?)
+
+    /** Copies content URIs into the attachments cache on a background thread, then adds chips on the UI thread.
+     *  [pasted] applies paste-only naming and re-encoding; [retain] keeps a content payload (and its URI grant) alive until the copy ends. */
+    private fun attachUris(sources: List<AttachSource>, pasted: Boolean, retain: Any?) {
+        val takenNames = if (pasted) files.map { it.optString("name") }.toMutableList() else mutableListOf()
+        // Content providers may read from the network: never copy on the UI thread.
+        Thread {
+            val added = mutableListOf<JSONObject>()
+            var failed = false
+            try {
+                for (source in sources) {
+                    val uri = source.uri
                     var target: File? = null
                     try {
                         var name = "Attachment"
+                        var displayName: String? = null
                         host.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                            if (it.moveToFirst()) name = it.getString(0) ?: name
+                            if (it.moveToFirst()) { displayName = it.getString(0); name = displayName ?: name }
                         }
+                        var mime = host.contentResolver.getType(uri) ?: (if (pasted) source.mimeHint else null) ?: "application/octet-stream"
                         val destination = File(attachments, UUID.randomUUID().toString())
                         target = destination
                         var count = 0L
@@ -177,20 +209,85 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
                                 output.write(buffer, 0, n)
                             }
                         } }
-                        added.add(JSONObject().put("path", destination.absolutePath).put("name", name)
-                            .put("mime", host.contentResolver.getType(uri) ?: "application/octet-stream").put("bytes", count))
-                    } catch (_: Exception) { target?.delete(); failed = true }
-                }
-                host.runOnUiThread {
-                    for (file in added) {
-                        if (files.size >= 20 || files.sumOf { it.optLong("bytes") } + file.optLong("bytes") > 100L * 1024 * 1024) {
-                            discard(file.getString("path")); failed = true
-                        } else files.add(file)
+                        var finalFile = destination
+                        if (pasted) {
+                            if (PastedImagePolicy.needsReencode(mime)) {
+                                val converted = File(attachments, UUID.randomUUID().toString())
+                                val reencoded = try { reencodeImage(destination, converted) } finally { destination.delete(); target = converted }
+                                mime = reencoded; finalFile = converted; count = converted.length()
+                                require(count <= 25L * 1024 * 1024)
+                            }
+                            name = PastedImagePolicy.name(displayName, mime, takenNames)
+                            takenNames.add(name)
+                        }
+                        added.add(JSONObject().put("path", finalFile.absolutePath).put("name", name)
+                            .put("mime", mime).put("bytes", count))
+                    } catch (e: Throwable) {
+                        target?.delete(); failed = true
+                        if (pasted) android.util.Log.w("FreddaiPasteImage", "pastedImageAttachFailed uri=$uri", e)
+                        else android.util.Log.w("FreddaiAttach", "attachFailed uri=$uri", e)
                     }
-                    renderChips()
-                    if (failed) AlertDialog.Builder(host).setMessage("Some files could not be attached. Use up to 20 files, 25 MB each and 100 MB per message.").setPositiveButton("OK", null).show()
                 }
-            }.start()
+            } finally {
+                // Referencing the payload here keeps its read grant (incl. keyboard InputContentInfo) valid for the whole copy.
+                if (retain != null) android.util.Log.d("FreddaiPasteImage", "pasteCopyFinished")
+            }
+            host.runOnUiThread {
+                for (file in added) {
+                    if (files.size >= 20 || files.sumOf { it.optLong("bytes") } + file.optLong("bytes") > 100L * 1024 * 1024) {
+                        discard(file.getString("path")); failed = true
+                    } else files.add(file)
+                }
+                renderChips()
+                if (failed) AlertDialog.Builder(host).setMessage(
+                    if (pasted) "The pasted image could not be attached. Use up to 20 files, 25 MB each and 100 MB per message."
+                    else "Some files could not be attached. Use up to 20 files, 25 MB each and 100 MB per message."
+                ).setPositiveButton("OK", null).show()
+            }
+        }.start()
+    }
+
+    /** Decodes [source] (HEIC, BMP, ...) and writes PNG (alpha) or JPEG to [dest]; returns the output MIME type. */
+    private fun reencodeImage(source: File, dest: File): String {
+        val bitmap = if (android.os.Build.VERSION.SDK_INT >= 28) {
+            android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(source)) { decoder, _, _ ->
+                decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+        } else android.graphics.BitmapFactory.decodeFile(source.absolutePath)
+        requireNotNull(bitmap) { "Image could not be decoded" }
+        try {
+            val png = bitmap.hasAlpha()
+            dest.outputStream().use { out ->
+                check(bitmap.compress(if (png) android.graphics.Bitmap.CompressFormat.PNG else android.graphics.Bitmap.CompressFormat.JPEG, 95, out)) { "Image could not be encoded" }
+            }
+            return if (png) "image/png" else "image/jpeg"
+        } finally { bitmap.recycle() }
+    }
+
+    /** Receives pasted / keyboard-inserted / dropped content. Images are attached; anything else is returned for the default text paste. */
+    private fun receiveContent(payload: androidx.core.view.ContentInfoCompat): androidx.core.view.ContentInfoCompat? {
+        val clip = payload.clip
+        val accepted = mutableListOf<android.content.ClipData.Item>()
+        val sources = mutableListOf<AttachSource>()
+        val description = clip.description
+        for (i in 0 until clip.itemCount) {
+            val item = clip.getItemAt(i)
+            val uri = item.uri ?: continue
+            val mime = try { host.contentResolver.getType(uri) } catch (e: Exception) { null }
+                ?: if (clip.itemCount == 1) (0 until description.mimeTypeCount).map { description.getMimeType(it) }.firstOrNull { PastedImagePolicy.isImageMime(it) } else null
+            if (PastedImagePolicy.shouldAttach(true, mime, item.text)) { accepted.add(item); sources.add(AttachSource(uri, mime)) }
+        }
+        if (sources.isEmpty()) return payload
+        val split = payload.partition(androidx.core.util.Predicate { accepted.contains(it) })
+        val attach = split.first
+        if (attach != null) attachUris(sources, true, attach)
+        return split.second
+    }
+
+    private fun picker(): androidx.activity.result.ActivityResultLauncher<Array<String>> {
+        filePicker?.let { return it }
+        return (host as AppCompatActivity).activityResultRegistry.register("freddai-attachments", ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            attachUris(uris.map { AttachSource(it, null) }, false, null)
         }.also { filePicker = it }
     }
     // Tauri retains plugin instances when Android recreates its Activity. Bind the new
@@ -260,7 +357,7 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
         val text = "%d:%02d".format(seconds / 60, seconds % 60)
         if (callTime.text != text) callTime.text = text
         val phase = if (callMuted) "$callPhase, muted" else callPhase
-        callGroup?.contentDescription = "Commander call, $phase, $text"
+        callGroup?.contentDescription = "Master Chief call, $phase, $text"
     }
     /** Cheap and idempotent: set_mode re-invokes this with the same values; it never touches the dashboard or web view. */
     private fun applyCall() {
@@ -338,6 +435,23 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
             navigation.addView(button("Start call") { event("threadAction", JSONObject().put("action", "call")) }.apply { tag = "start-call"; text = "☎"; layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)) })
             navigation.addView(buildCallGroup())
             navigation.addView(button("More") { showActions() }.apply { text = "⋮"; tag = "more"; layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)) })
+            navigation.addView(button("Close conversation") { event("threadAction", JSONObject().put("action", "closeSheet")) }.apply {
+                text = "×"
+                contentDescription = "Close conversation"
+                tag = "close-sheet"
+                layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+            })
+            sheetHandle = FrameLayout(host).apply {
+                tag = "sheet-drag-handle"; visibility = View.GONE
+                contentDescription = "Drag handle"; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                isClickable = false; isFocusable = false
+                addView(View(host).apply {
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = dp(2).toFloat()
+                        setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(secondaryText(), 0x66))
+                    }
+                }, FrameLayout.LayoutParams(dp(36), dp(4), Gravity.CENTER))
+            }.also { content.addView(it, LinearLayout.LayoutParams(-1, dp(32))) }
             content.addView(navigation)
             contentWebView = webView
             content.addView(webView, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -350,12 +464,23 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
             composer.addView(HorizontalScrollView(host).apply { addView(chips) })
             val row = LinearLayout(host).apply { gravity = Gravity.BOTTOM }
             row.addView(button("Attach") { showAttachments() }.apply { text = "+"; textSize = 24f; layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)) })
-            editor = EditText(host).apply {
+            editor = androidx.appcompat.widget.AppCompatEditText(host).apply {
+                ViewCompat.setOnReceiveContentListener(this, arrayOf("image/*", "text/*")) { _, payload -> receiveContent(payload) }
+                setOnKeyListener { _, key, event ->
+                    val steer = key == android.view.KeyEvent.KEYCODE_ENTER && (event.isCtrlPressed || event.isMetaPressed) && !event.isShiftPressed && !event.isAltPressed
+                    if (steer && event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) sendComposer(true)
+                    steer
+                }
                 hint = oldHint; setText(draft); minLines = 1; maxLines = 6
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                    override fun afterTextChanged(s: android.text.Editable?) { if (s.isNullOrEmpty()) voiceOrigin = false }
+                })
             }
             composer.addView(editor, LinearLayout.LayoutParams(-1, -2))
-            row.addView(button("Send") { sendComposer() }.apply { primaryAction() })
+            row.addView(button("Send") { sendComposer() }.apply { primaryAction(); pressable(0.92f); sendButton = this })
             voiceStatus = RecordingStatusView(host).apply { textSize = 13f; gravity = Gravity.BOTTOM or Gravity.RIGHT; setPadding(0, 0, dp(56), dp(14)); visibility = View.GONE }
             val transcriptionStatus = TextView(host).apply {
                 textSize = 14f; text = "Transcribing…"; visibility = View.GONE
@@ -446,14 +571,6 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
                 host.theme.resolveAttribute(android.R.attr.colorBackground, color, true)
                 setBackgroundColor(color.data) }
             sidebarView = sidebar
-            search = EditText(host).apply { hint = "Search threads"; setSingleLine(true) }
-            search.addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    if (!updatingSearch) event("search", JSONObject().put("query", s.toString()))
-                }
-                override fun afterTextChanged(s: Editable?) {}
-            })
             val headerRow = LinearLayout(host).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), 0, 0, 0) }
             headerRow.addView(TextView(host).apply { text = "Freddai"; textSize = 20f; setTypeface(typeface, android.graphics.Typeface.BOLD); setSingleLine(true) }, LinearLayout.LayoutParams(0, -2, 1f))
             fun headerIcon(label: String, icon: Int, action: () -> Unit) = ImageButton(host).apply {
@@ -469,10 +586,18 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
             }
             val navigation = LinearLayout(host).apply { setPadding(dp(12), 0, dp(12), dp(4)) }
             navigation.addView(tile("Dashboard") { event("dashboard"); closeDrawer() }.also { dashboardTile = it }, LinearLayout.LayoutParams(0, dp(48), 1f))
-            commanderTile = tile("Commander") { composerRecorder?.cancel(); event("selectThread", JSONObject().put("id", "commander:open")); closeDrawer() }.apply { visibility = View.GONE }
+            commanderTile = tile("Master Chief") { composerRecorder?.cancel(); event("selectThread", JSONObject().put("id", "commander:open")); closeDrawer() }.apply { visibility = View.GONE }
             navigation.addView(commanderTile, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(8) })
             sidebar.addView(navigation)
-            sidebar.addView(search)
+            sidebar.addView(tile("Global search") {
+                composerRecorder?.cancel(); event("selectThread", JSONObject().put("id", "search:open")); closeDrawer()
+                // Let the WebView take focus and raise the IME so the web search input can focus.
+                contentWebView.postDelayed({
+                    contentWebView.requestFocus()
+                    (host.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                        .showSoftInput(contentWebView, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                }, 250)
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
             val filters = LinearLayout(host)
             viewFilter = button("Projects") {
                 AlertDialog.Builder(host).setTitle("Thread view")
@@ -497,7 +622,7 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
             ViewCompat.setOnApplyWindowInsetsListener(drawer) { _, insets ->
                 val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
                 val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
-                content.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, keyboard.bottom))
+                content.setPadding(bars.left, if (threadSheet != null) 0 else bars.top, bars.right, maxOf(bars.bottom, keyboard.bottom))
                 sidebar.setPadding(bars.left, bars.top, 0, maxOf(bars.bottom, keyboard.bottom))
                 WindowInsetsCompat.CONSUMED
             }
@@ -514,7 +639,7 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
     }
     private fun closeDrawer() {
         (host.getSystemService(Activity.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
-            .hideSoftInputFromWindow(search.windowToken, 0)
+            .hideSoftInputFromWindow(sidebarView.windowToken, 0)
         if (!persistentSidebar) drawer.closeDrawer(Gravity.START)
     }
     private fun resizeDashboardWeb() {
@@ -524,14 +649,14 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
         if (contentWebView.parent !== target) {
             (contentWebView.parent as? ViewGroup)?.removeView(contentWebView)
             if (embedded) target.addView(contentWebView, FrameLayout.LayoutParams(-1, -1))
-            else contentRoot.addView(contentWebView, 1, LinearLayout.LayoutParams(-1, 0, 1f))
+            else contentRoot.addView(contentWebView, contentRoot.indexOfChild(navigation) + 1, LinearLayout.LayoutParams(-1, 0, 1f))
         }
         if (embedded && contentWebView.layoutParams.height != -1) contentWebView.layoutParams = FrameLayout.LayoutParams(-1, -1)
     }
     private fun updateSidebar() {
         if (!::sidebarView.isInitialized || !drawer.isAttachedToWindow) return
         val density = host.resources.displayMetrics.density
-        val wide = mode != "other" && host.resources.configuration.smallestScreenWidthDp >= 600 && drawer.width / density >= 900 && drawer.width > drawer.height
+        val wide = !sheetNavigation && mode != "other" && host.resources.configuration.smallestScreenWidthDp >= 600 && drawer.width / density >= 900 && drawer.width > drawer.height
         if (wide == persistentSidebar) return
         drawer.closeDrawer(Gravity.START, false)
         (sidebarView.parent as? ViewGroup)?.removeView(sidebarView)
@@ -539,7 +664,7 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
         sidebarView.visibility = View.VISIBLE
         if (wide) mainPanel.addView(sidebarView, 0, LinearLayout.LayoutParams(dp(320), -1))
         else drawerSurface.addView(sidebarView, FrameLayout.LayoutParams(-1, -1))
-        drawer.setDrawerLockMode(if (wide || mode == "other") DrawerLayout.LOCK_MODE_LOCKED_CLOSED else DrawerLayout.LOCK_MODE_UNLOCKED)
+        drawer.setDrawerLockMode(if (wide || sheetNavigation || mode == "other") DrawerLayout.LOCK_MODE_LOCKED_CLOSED else DrawerLayout.LOCK_MODE_UNLOCKED)
     }
     private fun applyMode() {
         val visible = mode != "other"
@@ -548,6 +673,7 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
         dashboard.visibility = if (mode == "dashboard" && !dashboardModel.optBoolean("expanded")) View.VISIBLE else View.GONE
         resizeDashboardWeb()
         applyCall()
+        navigation.findViewWithTag<View>("close-sheet")?.visibility = if (sheetNavigation && mode == "conversation") View.VISIBLE else View.GONE
         navigation.findViewWithTag<View>("more")?.visibility = if (mode == "callReview") View.GONE else View.VISIBLE
         navigation.visibility = if (visible) View.VISIBLE else View.GONE
         composer.visibility = if (mode == "conversation" || mode == "new") View.VISIBLE else View.GONE
@@ -556,13 +682,16 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
             menuButton.text = if (backNav) "←" else "☰"
             menuButton.contentDescription = if (backNav) "Back" else "Threads"
         }
-        drawer.setDrawerLockMode(if (visible && !persistentSidebar && mode != "project" && mode != "callReview" && !backNav) DrawerLayout.LOCK_MODE_UNLOCKED else DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
+        drawer.setDrawerLockMode(if (visible && !sheetNavigation && !persistentSidebar && mode != "project" && mode != "callReview" && !backNav) DrawerLayout.LOCK_MODE_UNLOCKED else DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
         back?.isEnabled = visible
         updateSidebar()
     }
     @Command fun ping(invoke: Invoke) { host.runOnUiThread { ensureShell(); invoke.resolve(JSObject().put("installed", installed && drawer.isAttachedToWindow).put("nativeDashboardContent", true).put("threadSheet", true).put("newThreadSheet", true).put("projectSheet", true)) } }
     @Command fun setMode(invoke: Invoke) = ui(invoke) {
         val args = invoke.getArgs()
+        val delegate = (host as? AppCompatActivity)?.delegate
+        val nightMode = if (args.optBoolean("forceLight")) androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO else androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_UNSPECIFIED
+        if (delegate != null && delegate.localNightMode != nightMode) delegate.localNightMode = nightMode
         if (args.optString("mode", "other") !in listOf("new", "conversation", "commander")) composerRecorder?.cancel()
         // Commander is a conversation with its own web header; Android has no transparent-bar variant, so it uses the plain conversation chrome.
         val nextMode = args.optString("mode", "other")
@@ -583,7 +712,7 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
             threadSheet?.dismiss()
             revealSheetDestination()
         }
-        if (mode != "other" && mode != "project" && mode != "callReview" && args.optBoolean("openDrawer")) {
+        if (!sheetNavigation && mode != "other" && mode != "project" && mode != "callReview" && args.optBoolean("openDrawer")) {
             if (persistentSidebar) sidebarView.visibility = View.VISIBLE else drawer.openDrawer(Gravity.START)
         }
     }
@@ -594,8 +723,17 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
     }
     private fun renderSettings() {
         if (!::modelButton.isInitialized) return
-        val state = when (meta.optString("runState")) { "running" -> "Running"; "waiting" -> "Needs you"; "failed" -> "Failed"; else -> "" }
-        subtitle.text = listOf(state, meta.optString("project")).filter { it.isNotBlank() }.joinToString(" · ")
+        val project = meta.optString("project")
+        val label = listOf(meta.optString("attention"), project).filter { it.isNotBlank() }.joinToString(" · ")
+        subtitle.text = android.text.SpannableString(label).apply {
+            if (project.isNotBlank()) {
+                val start = length - project.length
+                setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                runCatching { android.graphics.Color.parseColor(meta.optString("projectColor")) }.getOrNull()?.let {
+                    setSpan(android.text.style.ForegroundColorSpan(it), start, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+        }
         subtitle.visibility = if (subtitle.text.isEmpty()) View.GONE else View.VISIBLE
         for ((button, key) in listOf< Pair<android.view.View, String> >(agentButton to "agent", modelButton to "model", accessButton to "access")) {
             button.visibility = if (meta.isNull(key) || !meta.has(key)) View.GONE else View.VISIBLE
@@ -613,8 +751,6 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
     @Command fun setThreadMeta(invoke: Invoke) = ui(invoke) { meta = invoke.getArgs().getJSONObject("meta"); renderSettings() }
     @Command fun setThreads(invoke: Invoke) = ui(invoke) {
         model = invoke.getArgs().getJSONObject("model")
-        val query = model.optJSONObject("filters")?.optString("query") ?: ""
-        if (search.text.toString() != query) { updatingSearch = true; search.setText(query); updatingSearch = false }
         renderThreads()
     }
     private var pendingView: String? = null
@@ -659,12 +795,21 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
             val highlight = android.util.TypedValue(); host.theme.resolveAttribute(if (isSelected) android.R.attr.colorControlHighlight else android.R.attr.selectableItemBackground, highlight, true)
             if (isSelected) setBackgroundColor(highlight.data) else setBackgroundResource(highlight.resourceId)
             setOnClickListener { composerRecorder?.cancel(); event("selectThread", JSONObject().put("id", id)); closeDrawer() }
+            pressable(0.98f)
+            if (thread.has("pinned")) setOnLongClickListener {
+                val pinned = thread.optBoolean("pinned")
+                android.app.AlertDialog.Builder(host).setItems(arrayOf(if (pinned) "Unpin thread" else "Pin thread")) { _, _ ->
+                    event("threadAction", JSONObject().put("thread", id).put("action", if (pinned) "unpin" else "pin"))
+                }.show()
+                true
+            }
         }
-        val dot = threadStatusIndicator(host, status, thread.optBoolean("unread"))
+        val before = statusBefore[id]; lastStatus[id] = status
+        val dot = threadStatusIndicator(host, status, thread.optBoolean("unread"), before, row)
         row.addView(dot, LinearLayout.LayoutParams(dp(20), dp(48)))
         val titles = column().apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
         titles.addView(TextView(host).apply {
-            text = (if (thread.optBoolean("pinned")) "📌 " else "") + thread.getString("title"); textSize = 16f; setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.END
+            text = thread.getString("title"); textSize = 16f; setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.END
             if (thread.optBoolean("unread")) setTypeface(typeface, android.graphics.Typeface.BOLD)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         })
@@ -674,6 +819,13 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         })
         row.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
+        if (thread.optBoolean("pinned")) row.addView(TextView(host).apply {
+            text = "📌"; textSize = 14f
+            contentDescription = "Unpin thread"
+            setOnClickListener { event("threadAction", JSONObject().put("thread", id).put("action", "unpin")) }
+            gravity = Gravity.CENTER
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
         if (thread.optBoolean("scheduled")) row.addView(android.widget.ImageView(host).apply {
             setImageResource(android.R.drawable.ic_menu_recent_history)
             imageTintList = android.content.res.ColorStateList.valueOf(0xff8e8e93.toInt())
@@ -682,6 +834,7 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
         list.addView(row, LinearLayout.LayoutParams(-1, -2))
     }
     private fun renderThreads() {
+        statusBefore = HashMap(lastStatus)
         list.removeAllViews()
         if (pendingView != null && pendingView == model.optString("view", "projects")) pendingView = null
         renderViewToggle(); renderHeaderExtras()
@@ -729,7 +882,30 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
                     product.optString("product"), product.optString("name"), status,
                     session?.let { "5 hour, $it" }, weekly?.let { "Week, $it" }
                 ).joinToString(", ")
-                if (!legacy) {
+                val summary = str("summary")
+                if (summary != null) {
+                    card.contentDescription = product.optString("product") + ", " + product.optString("name") + ", " + summary
+                    val line = LinearLayout(host).apply { gravity = Gravity.CENTER_VERTICAL }
+                    line.addView(object : View(host) {
+                        override fun onDraw(canvas: android.graphics.Canvas) {
+                            super.onDraw(canvas)
+                            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE; strokeWidth = dp(2).toFloat(); color = secondary; alpha = 60 }
+                            val bounds = android.graphics.RectF(dp(2).toFloat(), dp(2).toFloat(), dp(24).toFloat(), dp(24).toFloat())
+                            canvas.drawOval(bounds, paint)
+                            if (!product.isNull("remaining")) {
+                                val remaining = product.optDouble("remaining").coerceIn(0.0, 100.0)
+                                paint.color = if (remaining <= 10) android.graphics.Color.rgb(233, 182, 103) else try { android.graphics.Color.parseColor(product.optString("color")) } catch (_: Exception) { secondary }
+                                paint.alpha = if (product.optBoolean("stale")) 115 else 255
+                                canvas.drawArc(bounds, -90f, (remaining * 3.6).toFloat(), false, paint)
+                            }
+                        }
+                    }, LinearLayout.LayoutParams(dp(26), dp(26)))
+                    val text = LinearLayout(host).apply { orientation = LinearLayout.VERTICAL }
+                    text.addView(TextView(host).apply { this.text = product.optString("product") + " · " + product.optString("name"); textSize = 12f; setTextColor(secondary) })
+                    text.addView(TextView(host).apply { this.text = summary; textSize = 12f; maxLines = 2 })
+                    line.addView(text, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
+                    card.addView(line)
+                } else if (!legacy) {
                     card.addView(TextView(host).apply {
                         text = product.optString("product") + " · " + product.optString("name"); textSize = 12f
                         setTextColor(secondary); setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
@@ -854,7 +1030,7 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
         val groups = model.optJSONArray("groups") ?: JSONArray()
         val commander = model.optJSONObject("commander") ?: (0 until groups.length()).map { groups.getJSONObject(it) }.firstOrNull { it.optString("kind") == "commander" }
         commanderTile.visibility = if (commander == null) View.GONE else View.VISIBLE
-        if (commander != null) { val name = commander.optString("name").ifEmpty { commander.optString("label") }.ifEmpty { "Commander" }; commanderTile.text = "Commander"; commanderTile.contentDescription = name }
+        if (commander != null) { val name = commander.optString("name").ifEmpty { commander.optString("label") }.ifEmpty { "Master Chief" }; commanderTile.text = "Master Chief"; commanderTile.contentDescription = name }
         filterChips.removeAllViews()
         val filters = model.optJSONObject("filters") ?: JSONObject()
         listOf(Triple("workspace", "workspaceOptions", "workspace"), Triple("project", "projectOptions", "project"), Triple("status", "statusOptions", "status")).forEach { (field, optionsKey, noun) ->
@@ -875,12 +1051,15 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
     }
     private fun showActions() {
         val options = mutableListOf("New thread" to "new")
+        if (meta.optBoolean("canClearStatus")) options.add("Clear status" to "clear_status")
         if (meta.optBoolean("canPin")) options.add(if (meta.optBoolean("pinned")) "Unpin thread" to "unpin" else "Pin thread" to "pin")
         options.add("Start call" to "call")
-        listOf("canStop" to ("Stop" to "stop"), "canReview" to ("Review" to "review"), "canArchive" to ("Archive" to "archive"), "canDelete" to ("Delete" to "delete")).forEach { (flag, option) -> if (meta.optBoolean(flag)) options.add(option) }
+        if (meta.optBoolean("stopping")) options.add("Stopping…" to "stopping")
+        listOf("canStop" to ("Stop" to "stop"), "canReview" to ("Review" to "review"), "canArchive" to ("Archive" to "archive"), "canDelete" to ("Delete" to "delete")).forEach { (flag, option) -> if (meta.optBoolean(flag) && !(flag == "canStop" && meta.optBoolean("stopping"))) options.add(option) }
         AlertDialog.Builder(host).setTitle(meta.optString("project", "Thread"))
             .setItems(options.map { it.first }.toTypedArray()) { _, index ->
                 val action = options[index].second
+                if (action == "stopping") return@setItems
                 if (action == "new") event("newThread", JSONObject().put("project", ""))
                 else if (action == "delete") AlertDialog.Builder(host).setTitle("Delete thread?")
                     .setMessage("Move this thread to Deleted on your Mac? This also stops active work.")
@@ -888,10 +1067,13 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
                 else event("threadAction", JSONObject().put("action", action))
             }.show()
     }
-    private fun sendComposer() {
+    private fun sendComposer(steer: Boolean = false) {
         val text = editor.text.toString()
         if (text.isBlank() && files.isEmpty()) return
-        event("composerSend", JSONObject().put("text", text).put("files", JSONArray(files)))
+        event("composerSend", JSONObject().put("steer", steer).put("text", text).put("files", JSONArray(files)))
+        // Voice-originated drafts celebrate from the send button; typed sends only get the button squash.
+        if (voiceOrigin) sendButton?.let { it.fxAtCenter { x, y -> confetti(x, y) }; it.confirmHaptic() }
+        voiceOrigin = false
         editor.setText(""); files.clear(); renderChips()
     }
     private fun registerCamera() {
@@ -970,16 +1152,19 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
     @Command fun appendComposerText(invoke: Invoke) = ui(invoke) {
         val current = editor.text.toString(); val add = invoke.getArgs().optString("text")
         editor.setText(if (current.isBlank()) add else current.trimEnd() + " " + add); editor.setSelection(editor.length())
+        if (add.isNotBlank()) voiceOrigin = true
         if (invoke.getArgs().optBoolean("submit")) sendComposer()
     }
     @Command fun discardFiles(invoke: Invoke) = ui(invoke) {
         val paths = invoke.getArgs().getJSONArray("paths"); for (i in 0 until paths.length()) discard(paths.getString(i))
     }
-    @Command fun bugWalkRecordingAvailable(invoke: Invoke) { invoke.resolve(JSObject().put("available", false)) }
-    @Command fun startBugWalkRecording(invoke: Invoke) { invoke.reject("Screen recording for bug walks isn't supported on Android") }
-    @Command fun stopBugWalkRecording(invoke: Invoke) { invoke.reject("Screen recording for bug walks isn't supported on Android") }
-    @Command fun cancelBugWalkRecording(invoke: Invoke) { invoke.reject("Screen recording for bug walks isn't supported on Android") }
-    @Command fun pickBugWalkVideo(invoke: Invoke) { invoke.reject("Screen recording for bug walks isn't supported on Android") }
+    @Command fun showAndTellRecordingAvailable(invoke: Invoke) { invoke.resolve(JSObject().put("available", false)) }
+    @Command fun startShowAndTellRecording(invoke: Invoke) { invoke.reject("Screen recording for show and tells isn't supported on Android") }
+    @Command fun stopShowAndTellRecording(invoke: Invoke) { invoke.reject("Screen recording for show and tells isn't supported on Android") }
+    @Command fun cancelShowAndTellRecording(invoke: Invoke) { invoke.reject("Screen recording for show and tells isn't supported on Android") }
+    @Command fun pickShowAndTellVideo(invoke: Invoke) { invoke.reject("Screen recording for show and tells isn't supported on Android") }
+    // Android dialogs and bottom sheets are separate windows above the activity, so there is nothing to lift: no-op.
+    @Command fun setWebOverlay(invoke: Invoke) { invoke.resolve(JSObject()) }
     @Command fun pickOption(invoke: Invoke) {
         host.runOnUiThread {
             val args = invoke.getArgs()
@@ -999,6 +1184,7 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
                         previousGroup = group
                     }
                     val row = LinearLayout(host).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(52); setPadding(dp(8), dp(8), dp(8), dp(8)); isFocusable = true; isClickable = true; isEnabled = !option.optBoolean("disabled") }
+                    if (option.optBoolean("exhausted")) { row.alpha = 0.45f; row.contentDescription = option.getString("label") + ", usage limit reached" }
                     if (option.optString("color").isNotBlank()) row.addView(TextView(host).apply { text = "●"; textSize = 20f; setPadding(0, 0, dp(12), 0); try { setTextColor(android.graphics.Color.parseColor(option.getString("color"))) } catch (_: Exception) {} })
                     row.addView(TextView(host).apply { text = option.getString("label") + (option.optString("detail").takeIf { it.isNotBlank() }?.let { "\n$it" } ?: "") + (if (option.optString("id") == args.optString("selected")) " ✓" else "") + (if (option.has("children")) " ›" else ""); textSize = 16f }, LinearLayout.LayoutParams(0, -2, 1f))
                     row.setOnClickListener {

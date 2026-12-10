@@ -174,7 +174,11 @@ final class DrawerContainerViewController: UIViewController, UIGestureRecognizer
     dimView.alpha = maxDim * min(max(value, 0), 1)
   }
 
+  /// Diagnostic snapshot for the "[commander-diag]" touch-blocker probe.
+  var diagState: String { "progress=\(progress) open=\(isOpen) dimUI=\(dimView.isUserInteractionEnabled) dimA=\(String(format: "%.2f", dimView.alpha)) animating=\(animator != nil) enabled=\(drawerEnabled) sidebar=\(usesSidebar)" }
+
   private func syncInteraction(open: Bool) {
+    NavLog.diag("drawer.syncInteraction open=\(open) \(diagState)")
     let modal = open && !usesSidebar
     dimView.isUserInteractionEnabled = modal
     drawerSurface.isHidden = !open && progress <= 0.001
@@ -236,7 +240,8 @@ final class DrawerContainerViewController: UIViewController, UIGestureRecognizer
       self.dimView.alpha = self.maxDim * target
     }
     anim.addCompletion { [weak self] position in
-      guard let self = self, position == .end else { return }
+      guard let self = self else { return }
+      if position != .end { NavLog.diag("drawer.animation completion position=\(position.rawValue) (NOT .end: syncInteraction skipped) target=\(target) \(self.diagState)"); return }
       self.animator = nil
       self.progress = target
       self.syncInteraction(open: open)

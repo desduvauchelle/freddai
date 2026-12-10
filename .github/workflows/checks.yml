@@ -22,7 +22,6 @@ jobs:
       - run: pnpm typecheck
       - run: node --test apps/web/tests/*.test.mjs services/relay/server.test.mjs
       - run: pnpm --filter @freddai/shared test
-      - run: pnpm --filter @freddai/scout test
       - run: pnpm build
   core:
     runs-on: ubuntu-latest
@@ -30,4 +29,3 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --locked -p freddai-core
-      - run: cargo test --locked -p scout-core

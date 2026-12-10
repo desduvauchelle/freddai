@@ -2,7 +2,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     time::Duration,
 };
@@ -14,6 +14,8 @@ pub(crate) struct Host {
     upgrade_attempt: std::sync::Arc<std::sync::Mutex<Option<std::time::Instant>>>,
     /// Key of the last logged upgrade event, so a persistent refusal is logged once, not per poll.
     upgrade_note: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+    /// Set when a start attempt ended in a `storage.*` error; blocks automatic restarts until `retry_host_start`.
+    start_latch: std::sync::Arc<std::sync::Mutex<crate::storage_upgrade::StartLatch>>,
 }
 /// Minimum gap between automatic idle-upgrade attempts while the host is out of date.
 const UPGRADE_RETRY_INTERVAL: Duration = Duration::from_secs(10);
@@ -25,13 +27,24 @@ fn upgrade_attempt_due(since_last_attempt: Option<Duration>, running_in_view: us
 fn running_sessions(reply: &Value) -> usize {
     reply["sessions"].as_array().map_or(0, |s| {
         s.iter()
-            .filter(|x| matches!(x["status"].as_str(), Some("running" | "starting" | "waiting")))
+            .filter(|x| {
+                matches!(
+                    x["status"].as_str(),
+                    Some("running" | "starting" | "waiting")
+                )
+            })
             .count()
     })
 }
 impl Host {
     pub(crate) fn new(root: PathBuf, binary: PathBuf) -> Self {
-        Self { root, binary, upgrade_attempt: Default::default(), upgrade_note: Default::default() }
+        Self {
+            root,
+            binary,
+            upgrade_attempt: Default::default(),
+            upgrade_note: Default::default(),
+            start_latch: Default::default(),
+        }
     }
     fn retry_idle_upgrade(&self, running: usize) -> Result<bool, String> {
         // One serialized attempt every ten seconds, including when overlapping refreshes arrive.
@@ -51,9 +64,44 @@ impl Host {
     fn log_upgrade(&self, event: &str, reason: &str, running: Option<usize>) {
         let key = format!("{event}|{reason}");
         let mut note = self.upgrade_note.lock().unwrap();
-        if note.as_deref() == Some(key.as_str()) { return; }
+        if note.as_deref() == Some(key.as_str()) {
+            return;
+        }
         *note = Some(key);
-        eprintln!("{}", json!({"event": event, "reason": reason, "running": running}));
+        eprintln!(
+            "{}",
+            json!({"event": event, "reason": reason, "running": running})
+        );
+    }
+    /// Latches a storage failure so no poll or retry re-runs the failing import/migration.
+    fn latch_storage_failure(&self, failure: crate::storage_upgrade::StartFailure) {
+        eprintln!(
+            "{}",
+            json!({"event": "host_start.storage_error_latched", "code": failure.code, "message": failure.message})
+        );
+        self.start_latch.lock().unwrap().record(failure);
+    }
+    /// Refuses an automatic start while latched, logging the first suppression and every 200th after.
+    fn guard_start(&self) -> Result<(), String> {
+        self.start_latch.lock().unwrap().guard().map_err(|(failure, n)| {
+            if n == 1 || n % 200 == 0 {
+                eprintln!("{}", json!({"event": "host_start.suppressed_after_storage_error", "code": failure.code, "suppressed": n}));
+            }
+            failure.paused_text()
+        })
+    }
+    /// Reaps a host that outlived the startup wait; if it later exits with a storage error, latch it.
+    fn reap_start_child(&self, mut child: std::process::Child) {
+        let host = self.clone();
+        std::thread::spawn(move || {
+            if let Ok(status) = child.wait() {
+                if status.code() == Some(3) {
+                    host.latch_storage_failure(crate::storage_upgrade::take_host_storage_error(
+                        &host.root,
+                    ));
+                }
+            }
+        });
     }
     fn upgrade_resolved(&self) {
         if self.upgrade_note.lock().unwrap().take().is_some() {
@@ -68,8 +116,14 @@ const LSREGISTER: &str = "/System/Library/Frameworks/CoreServices.framework/Fram
 fn lsregister_unregister(bundle: &std::path::Path) {
     match Command::new(LSREGISTER).arg("-u").arg(bundle).output() {
         Ok(o) if o.status.success() => {}
-        Ok(o) => eprintln!("{}", json!({"event":"host_cache.lsregister_failed","path":bundle.to_string_lossy(),"status":o.status.code(),"stderr":String::from_utf8_lossy(&o.stderr)})),
-        Err(e) => eprintln!("{}", json!({"event":"host_cache.lsregister_failed","path":bundle.to_string_lossy(),"error":e.to_string()})),
+        Ok(o) => eprintln!(
+            "{}",
+            json!({"event":"host_cache.lsregister_failed","path":bundle.to_string_lossy(),"status":o.status.code(),"stderr":String::from_utf8_lossy(&o.stderr)})
+        ),
+        Err(e) => eprintln!(
+            "{}",
+            json!({"event":"host_cache.lsregister_failed","path":bundle.to_string_lossy(),"error":e.to_string()})
+        ),
     }
 }
 #[cfg(not(target_os = "macos"))]
@@ -78,28 +132,64 @@ fn lsregister_unregister(_: &std::path::Path) {}
 #[cfg(target_os = "macos")]
 fn prune_host_cache(root: &std::path::Path) {
     let dir = root.join("host-binaries");
-    let Ok(entries) = fs::read_dir(&dir) else { return };
-    let ps = Command::new("/bin/ps").args(["-axo", "command="]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
-    let Ok(ps) = ps else { eprintln!("{}", json!({"event":"host_cache.prune_skipped","reason":"ps failed"})); return };
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return;
+    };
+    let ps = Command::new("/bin/ps")
+        .args(["-axo", "command="])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+    let Ok(ps) = ps else {
+        eprintln!(
+            "{}",
+            json!({"event":"host_cache.prune_skipped","reason":"ps failed"})
+        );
+        return;
+    };
     let agent = std::env::var_os("HOME")
-        .and_then(|h| fs::read_to_string(PathBuf::from(h).join("Library/LaunchAgents/com.freddai.host.plist")).ok())
+        .and_then(|h| {
+            fs::read_to_string(PathBuf::from(h).join("Library/LaunchAgents/com.freddai.host.plist"))
+                .ok()
+        })
         .unwrap_or_default();
     let cutoff = Duration::from_secs(3 * 24 * 3600);
     let mut pruned = 0usize;
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.extension().is_none_or(|e| e != "app") { continue; }
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue };
-        if name.starts_with('.') { continue; }
-        let age = entry.metadata().ok().and_then(|m| m.created().or_else(|_| m.modified()).ok()).and_then(|t| t.elapsed().ok());
-        if age.is_none_or(|a| a < cutoff) { continue; }
+        if path.extension().is_none_or(|e| e != "app") {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if name.starts_with('.') {
+            continue;
+        }
+        let age = entry
+            .metadata()
+            .ok()
+            .and_then(|m| m.created().or_else(|_| m.modified()).ok())
+            .and_then(|t| t.elapsed().ok());
+        if age.is_none_or(|a| a < cutoff) {
+            continue;
+        }
         let needle = path.to_string_lossy();
-        let canon = fs::canonicalize(&path).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-        if ps.contains(needle.as_ref()) || (!canon.is_empty() && ps.contains(&canon)) || agent.contains(needle.as_ref()) { continue; }
+        let canon = fs::canonicalize(&path)
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if ps.contains(needle.as_ref())
+            || (!canon.is_empty() && ps.contains(&canon))
+            || agent.contains(needle.as_ref())
+        {
+            continue;
+        }
         lsregister_unregister(&path);
         match fs::remove_dir_all(&path) {
             Ok(()) => pruned += 1,
-            Err(e) => eprintln!("{}", json!({"event":"host_cache.prune_failed","path":needle,"error":e.to_string()})),
+            Err(e) => eprintln!(
+                "{}",
+                json!({"event":"host_cache.prune_failed","path":needle,"error":e.to_string()})
+            ),
         }
     }
     eprintln!("{}", json!({"event":"host_cache.pruned","count":pruned}));
@@ -156,7 +246,11 @@ fn cache_host_binary(exe: &std::path::Path, root: &std::path::Path) -> Result<Pa
         .map_err(|e| e.to_string());
     }
     // Unbundled development executables do not depend on a bundle Info.plist.
-    let target = dir.join(if cfg!(windows) { format!("{name}.exe") } else { name });
+    let target = dir.join(if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name
+    });
     if !target.exists() {
         fs::copy(exe, &target).map_err(|e| e.to_string())?;
     }
@@ -180,7 +274,9 @@ fn verify_bundle(bundle: &std::path::Path) -> Result<(), String> {
 // Windows GetModuleFileName (current_exe) and canonicalize can spell the same
 // executable differently (notably the \\?\ prefix). Compare resolved paths there.
 fn host_build_matches(build: Option<&str>, binary: &std::path::Path) -> bool {
-    if build == binary.to_str() { return true; }
+    if build == binary.to_str() {
+        return true;
+    }
     #[cfg(windows)]
     if let Some(build) = build {
         if let (Ok(actual), Ok(expected)) = (fs::canonicalize(build), fs::canonicalize(binary)) {
@@ -197,11 +293,19 @@ mod windows_host_identity_tests {
         let exe = std::env::current_exe().unwrap();
         let canonical = fs::canonicalize(&exe).unwrap();
         let extended = canonical.to_str().unwrap();
-        let regular = extended.strip_prefix(r"\\?\").expect("Windows canonical path prefix");
+        let regular = extended
+            .strip_prefix(r"\\?\")
+            .expect("Windows canonical path prefix");
         assert!(host_build_matches(Some(regular), &canonical));
-        assert!(host_build_matches(Some(extended), std::path::Path::new(regular)));
+        assert!(host_build_matches(
+            Some(extended),
+            std::path::Path::new(regular)
+        ));
         assert!(!host_build_matches(None, &canonical));
-        assert!(!host_build_matches(Some("missing-other-build.exe"), &canonical));
+        assert!(!host_build_matches(
+            Some("missing-other-build.exe"),
+            &canonical
+        ));
     }
 }
 fn ensure_host(host: &Host) -> Result<(), String> {
@@ -216,10 +320,72 @@ fn ensure_host_inner(host: &Host, running: Option<usize>) -> Result<(), String> 
     }
     result
 }
+/// How long to wait for a previous host (shutting down or still starting) to release `host.lock`.
+const WORKSPACE_RELEASE_DEADLINE: Duration = Duration::from_secs(15);
+#[derive(Debug, PartialEq)]
+enum WorkspaceWait {
+    /// The workspace lock is free: safe to spawn a host.
+    FreeToSpawn,
+    /// A host with the expected build is already serving: do not spawn.
+    HostRunning,
+}
+/// Block until `<root>/host.lock` is free, or a correct host is already answering.
+/// Spawning while an old host still holds the lock makes the new host exit 1 ("already owns").
+fn wait_for_workspace_release(host: &Host, deadline: Duration) -> Result<WorkspaceWait, String> {
+    use fs2::FileExt;
+    let start = std::time::Instant::now();
+    let mut logged = false;
+    let mut watch = crate::storage_upgrade::Watch::new();
+    loop {
+        if freddai_core::host::call(&host.root, "hello", json!({}))
+            .is_ok_and(|reply| host_build_matches(reply["build"].as_str(), &host.binary))
+        {
+            host.upgrade_resolved();
+            watch.finish(None);
+            return Ok(WorkspaceWait::HostRunning);
+        }
+        let probe = fs::OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(host.root.join("host.lock"))
+            .map_err(|e| format!("Cannot open the workspace lock: {e}"))?;
+        if probe.try_lock_exclusive().is_ok() {
+            let _ = FileExt::unlock(&probe);
+            watch.finish(None);
+            return Ok(WorkspaceWait::FreeToSpawn);
+        }
+        drop(probe);
+        if !logged {
+            logged = true;
+            host.log_upgrade(
+                "host_upgrade.waiting_for_lock",
+                "workspace lock held by another host",
+                None,
+            );
+        }
+        // A host that is importing or migrating storage heartbeats; wait while it does.
+        let upgrading = crate::storage_upgrade::storage_upgrade_status(&host.root)
+            .filter(|s| crate::storage_upgrade::pid_alive(s.pid));
+        if let Some(status) = upgrading {
+            watch.live(status);
+        } else if start.elapsed() >= deadline {
+            watch.finish(Some("workspace still locked"));
+            return Err(format!(
+                "A background host still holds the workspace after {} s while it is shutting down or starting. Quit Freddai (⌘Q) and reopen it from Applications.",
+                deadline.as_secs().max(1)
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
 fn ensure_host_core(host: &Host, running: Option<usize>) -> Result<(), String> {
     let binary = host.binary.clone();
     if let Ok(reply) = freddai_core::host::call(&host.root, "hello", json!({})) {
-        if reply["version"] == freddai_core::host::VERSION && host_build_matches(reply["build"].as_str(), &binary) {
+        if reply["version"] == freddai_core::host::VERSION
+            && host_build_matches(reply["build"].as_str(), &binary)
+        {
             host.upgrade_resolved();
             return Ok(());
         }
@@ -228,6 +394,12 @@ fn ensure_host_core(host: &Host, running: Option<usize>) -> Result<(), String> {
             return Ok(());
         }
         std::thread::sleep(Duration::from_millis(300));
+    }
+    host.guard_start()?;
+    if let WorkspaceWait::HostRunning =
+        wait_for_workspace_release(host, WORKSPACE_RELEASE_DEADLINE)?
+    {
+        return Ok(());
     }
     let mut cmd = freddai_core::platform::quiet_command(binary);
     cmd.arg("--host")
@@ -251,55 +423,342 @@ fn ensure_host_core(host: &Host, running: Option<usize>) -> Result<(), String> {
     #[cfg(windows)]
     {
         let log_path = host.root.join("host.log");
-        let log = fs::OpenOptions::new().create(true).append(true).open(log_path).map_err(|e| e.to_string())?;
+        let log = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log_path)
+            .map_err(|e| e.to_string())?;
         cmd.stderr(Stdio::from(log));
     }
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
-    for _ in 0..50 {
+    let mut watch = crate::storage_upgrade::Watch::new();
+    let child_pid = child.id();
+    let mut ticks = 0;
+    while ticks < 50 {
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-            return Err(format!("Background host exited during startup ({status}). {}", if cfg!(windows) { format!("See {} for details.", host.root.join("host.log").display()) } else { "See ~/Library/Logs/Freddai/native.log for details.".into() }));
+            // Another host may have won the race for the workspace lock and be serving already.
+            if freddai_core::host::call(&host.root, "hello", json!({}))
+                .is_ok_and(|reply| host_build_matches(reply["build"].as_str(), &host.binary))
+            {
+                host.upgrade_resolved();
+                watch.finish(None);
+                return Ok(());
+            }
+            watch.finish(Some("host exited"));
+            if status.code() == Some(3) {
+                host.latch_storage_failure(crate::storage_upgrade::take_host_storage_error(
+                    &host.root,
+                ));
+            }
+            let lock_hint = match status.code() {
+                Some(1) => " The workspace lock was held by another host process.",
+                Some(3) => " Freddai could not open or import its workspace database (storage error). Your threads were not loaded and workspace.json was left untouched.",
+                _ => "",
+            };
+            return Err(format!(
+                "Background host exited during startup ({status}).{lock_hint} {}",
+                if cfg!(windows) {
+                    format!("See {} for details.", host.root.join("host.log").display())
+                } else {
+                    "See ~/Library/Logs/Freddai/native.log for details.".into()
+                }
+            ));
         }
         if freddai_core::host::call(&host.root, "hello", json!({}))
-            .is_ok_and(|reply| host_build_matches(reply["build"].as_str(), &host.binary)) {
+            .is_ok_and(|reply| host_build_matches(reply["build"].as_str(), &host.binary))
+        {
             std::thread::spawn(move || {
                 let _ = child.wait();
             });
             host.upgrade_resolved();
+            watch.finish(None);
             return Ok(());
         }
+        // While this host reports storage-upgrade progress, the startup budget does not tick.
+        if let Some(status) =
+            crate::storage_upgrade::read_raw(&host.root).filter(|s| s.pid == child_pid)
+        {
+            if status.is_live(crate::storage_upgrade::now_ms()) {
+                watch.live(status);
+                std::thread::sleep(Duration::from_millis(100));
+                continue;
+            }
+            let last = watch.last().unwrap_or(&status).describe();
+            eprintln!(
+                "{}",
+                json!({"event": "storage_upgrade.stalled", "last": last, "pid": child_pid})
+            );
+            let message = format!("The background host stopped reporting progress while upgrading storage (last: {last}). See ~/Library/Logs/Freddai/native.log.");
+            watch.finish(Some(&message));
+            host.latch_storage_failure(crate::storage_upgrade::StartFailure {
+                code: "storage.upgrade_stalled".into(),
+                message: message.clone(),
+            });
+            host.reap_start_child(child);
+            return Err(message);
+        }
+        if watch.active() {
+            // Upgrade finished (file removed): the host is about to open its socket. Give it a fresh budget.
+            watch.finish(None);
+            ticks = 0;
+        }
+        ticks += 1;
         std::thread::sleep(Duration::from_millis(100));
     }
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
+    host.reap_start_child(child);
     Err("Background host did not start. An older active host may need stopping before this upgrade.".into())
 }
-/// Apply a pending host update now, interrupting running threads. The host stops and persists its
-/// sessions (resumable by a new message), exits, and the installed binary is started in its place.
-pub(crate) fn force_upgrade_host(host: &Host) -> Result<usize, String> {
-    let result = (|| {
-        let reply = freddai_core::host::call(&host.root, "upgrade_force", json!({})).map_err(|e| {
-            if e.contains("Unknown host command") {
-                "The running background host predates forced restart. Quit Freddai (⌘Q) and reopen it from Applications.".to_string()
-            } else { e }
-        })?;
-        let interrupted = reply["interrupted"].as_u64().unwrap_or(0) as usize;
-        // Wait for the old host to release its socket before starting the installed one.
-        for _ in 0..50 {
-            if freddai_core::host::call(&host.root, "hello", json!({})).is_err() { break; }
-            std::thread::sleep(Duration::from_millis(100));
+/// Threads interrupted by "Restart now", persisted so the list survives the host swap.
+const RESTART_RESUME_FILE: &str = "restart-resume.json";
+/// A resume list older than this belongs to a restart nobody is waiting on any more.
+const RESTART_RESUME_MAX_AGE_MS: u64 = 10 * 60 * 1000;
+fn running_session_ids(reply: &Value) -> Vec<String> {
+    reply["sessions"].as_array().map_or_else(Vec::new, |s| {
+        s.iter()
+            .filter(|x| {
+                matches!(
+                    x["status"].as_str(),
+                    Some("running" | "starting" | "waiting")
+                )
+            })
+            .filter_map(|x| x["id"].as_str().map(String::from))
+            .collect()
+    })
+}
+fn write_restart_resume(root: &Path, ids: &[String]) -> Result<(), String> {
+    let mut all = read_restart_resume(root);
+    for id in ids {
+        if !all.contains(id) {
+            all.push(id.clone());
         }
+    }
+    let body = json!({"at": crate::storage_upgrade::now_ms(), "threads": all}).to_string();
+    fs::write(root.join(RESTART_RESUME_FILE), body)
+        .map_err(|e| format!("Cannot record the threads to resume: {e}"))
+}
+/// Thread ids waiting to be resumed; a stale or unreadable file counts as empty.
+pub(crate) fn read_restart_resume(root: &Path) -> Vec<String> {
+    let Ok(text) = fs::read_to_string(root.join(RESTART_RESUME_FILE)) else {
+        return vec![];
+    };
+    let Ok(v) = serde_json::from_str::<Value>(&text) else {
+        return vec![];
+    };
+    let at = v["at"].as_u64().unwrap_or(0);
+    if crate::storage_upgrade::now_ms().saturating_sub(at) > RESTART_RESUME_MAX_AGE_MS {
+        return vec![];
+    }
+    v["threads"].as_array().map_or_else(Vec::new, |a| {
+        a.iter()
+            .filter_map(|x| x.as_str().map(String::from))
+            .collect()
+    })
+}
+#[cfg(unix)]
+fn descendant_pids(root_pid: u32) -> Vec<u32> {
+    let Ok(out) = Command::new("/bin/ps")
+        .args(["-A", "-o", "pid=,ppid="])
+        .output()
+    else {
+        return vec![];
+    };
+    let rows: Vec<(u32, u32)> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| {
+            let mut it = l.split_whitespace();
+            Some((it.next()?.parse().ok()?, it.next()?.parse().ok()?))
+        })
+        .collect();
+    let mut found = vec![root_pid];
+    let mut i = 0;
+    while i < found.len() {
+        let parent = found[i];
+        for (pid, ppid) in &rows {
+            if *ppid == parent && !found.contains(pid) {
+                found.push(*pid);
+            }
+        }
+        i += 1;
+    }
+    found.remove(0);
+    found
+}
+/// Pids (other than ours) that have the workspace lock file open: the running host.
+#[cfg(unix)]
+fn host_pids(root: &Path) -> Vec<u32> {
+    let Ok(out) = Command::new("/usr/sbin/lsof")
+        .arg("-t")
+        .arg(root.join("host.lock"))
+        .output()
+    else {
+        return vec![];
+    };
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| l.trim().parse::<u32>().ok())
+        .filter(|p| *p != std::process::id())
+        .collect()
+}
+/// Terminate the old host (SIGTERM, then SIGKILL after 5 s) and the agent CLIs it spawned. Returns the
+/// pids killed, or an error when no host process could be found.
+#[cfg(unix)]
+fn terminate_old_host(root: &Path) -> Result<Vec<u32>, String> {
+    let hosts = host_pids(root);
+    if hosts.is_empty() {
+        return Err("no host process holds the workspace lock".into());
+    }
+    // CLI children are in their own process groups, so find them by ancestry before the host dies.
+    // Anything that started its own session (preview servers) is meant to outlive the host.
+    let children: Vec<u32> = hosts
+        .iter()
+        .flat_map(|h| descendant_pids(*h))
+        .filter(|p| unsafe { libc::getsid(*p as i32) } != *p as i32)
+        .collect();
+    for h in &hosts {
+        unsafe {
+            libc::kill(*h as i32, libc::SIGTERM);
+        }
+    }
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while hosts.iter().any(|h| crate::storage_upgrade::pid_alive(*h))
+        && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    for h in &hosts {
+        if crate::storage_upgrade::pid_alive(*h) {
+            unsafe {
+                libc::kill(*h as i32, libc::SIGKILL);
+            }
+        }
+    }
+    for c in &children {
+        unsafe {
+            libc::killpg(*c as i32, libc::SIGKILL);
+            libc::kill(*c as i32, libc::SIGKILL);
+        }
+    }
+    let mut all = hosts;
+    all.extend(children);
+    // Let the OS release the lock and socket.
+    std::thread::sleep(Duration::from_millis(300));
+    Ok(all)
+}
+#[cfg(not(unix))]
+fn terminate_old_host(_root: &Path) -> Result<Vec<u32>, String> {
+    Err("forced termination is not supported on this platform".into())
+}
+/// Apply a pending host update now, interrupting running threads. The host stops and persists its
+/// sessions, exits, and the installed binary is started in its place. If the host cannot stop
+/// cleanly it is terminated, loudly. Returns `{interrupted, resume, forced}`: the thread ids to
+/// resume once the new host is up (also persisted in `restart-resume.json` until the UI confirms).
+pub(crate) fn force_upgrade_host(host: &Host) -> Result<Value, String> {
+    let result = (|| {
+        // Record who is running before anything stops, so the new host's boot recovery cannot lose them.
+        let running = freddai_core::host::call(
+            &host.root,
+            "snapshot_since",
+            json!({"revision": 0, "hostId": null, "openThreads": []}),
+        )
+        .map(|r| running_session_ids(&r))
+        .unwrap_or_default();
+        write_restart_resume(&host.root, &running)?;
+        let mut forced = false;
+        let interrupted = match freddai_core::host::call(&host.root, "upgrade_force", json!({})) {
+            Ok(reply) => {
+                let n = reply["interrupted"].as_u64().unwrap_or(0) as usize;
+                // Wait for the old host to release its socket before starting the installed one.
+                for _ in 0..50 {
+                    if freddai_core::host::call(&host.root, "hello", json!({})).is_err() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                n
+            }
+            Err(reason) => {
+                forced = true;
+                match terminate_old_host(&host.root) {
+                    Ok(killed) => eprintln!(
+                        "{}",
+                        json!({"event": "host.restart_forced", "reason": reason, "remaining": running, "killed_pids": killed})
+                    ),
+                    Err(why) => {
+                        eprintln!(
+                            "{}",
+                            json!({"event": "host.restart_forced", "reason": reason, "remaining": running, "terminate_failed": why})
+                        );
+                        let _ = fs::remove_file(host.root.join(RESTART_RESUME_FILE));
+                        return Err(format!("{reason}. The old host could not be terminated ({why}). Quit Freddai (⌘Q) and reopen it from Applications."));
+                    }
+                }
+                running.len()
+            }
+        };
         ensure_host_inner(host, None)?;
-        Ok(interrupted)
+        Ok(
+            json!({"interrupted": interrupted, "resume": read_restart_resume(&host.root), "forced": forced}),
+        )
     })();
     match &result {
-        Ok(n) => eprintln!("{}", json!({"event": "host_upgrade.forced", "interrupted": n})),
-        Err(e) => eprintln!("{}", json!({"event": "host_upgrade.force_failed", "reason": e})),
+        Ok(v) => eprintln!(
+            "{}",
+            json!({"event": "host_upgrade.forced", "interrupted": v["interrupted"], "forced": v["forced"]})
+        ),
+        Err(e) => eprintln!(
+            "{}",
+            json!({"event": "host_upgrade.force_failed", "reason": e})
+        ),
     }
     result
 }
+/// The UI finished auto-resuming: log the outcome and drop the persisted list.
 #[tauri::command]
-async fn restart_host_now(h: State<'_, Host>) -> Result<usize, String> {
+fn restart_resume_done(h: State<'_, Host>, resumed: usize, failed: Vec<String>) {
+    eprintln!(
+        "{}",
+        json!({"event": "host.restart_resumed", "count": resumed, "failed": failed})
+    );
+    let _ = fs::remove_file(h.root.join(RESTART_RESUME_FILE));
+}
+/// Error text while the host is upgrading storage; the UI treats it as a state, not a failure.
+const STORAGE_UPGRADING: &str = "Upgrading storage…";
+#[tauri::command]
+fn storage_upgrade_status(h: State<'_, Host>) -> Option<crate::storage_upgrade::Status> {
+    crate::storage_upgrade::storage_upgrade_status(&h.root)
+}
+#[tauri::command]
+fn storage_start_failure(h: State<'_, Host>) -> Option<crate::storage_upgrade::StartFailure> {
+    h.start_latch.lock().unwrap().current()
+}
+/// Explicit "Try again" after a storage error: clears the latch and starts the host once.
+#[tauri::command]
+async fn retry_host_start(h: State<'_, Host>) -> Result<(), String> {
+    let host = h.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || retry_host_start_blocking(&host))
+        .await
+        .map_err(|e| e.to_string())?
+}
+fn retry_host_start_blocking(host: &Host) -> Result<(), String> {
+    let cleared = host.start_latch.lock().unwrap().clear();
+    eprintln!(
+        "{}",
+        json!({"event": "host_start.retry_requested", "previous_code": cleared.as_ref().map(|f| f.code.as_str())})
+    );
+    // A prior attempt's detached host may still be starting; a fresh error file must not be mistaken for it.
+    let _ = fs::remove_file(host.root.join(crate::storage_upgrade::START_ERROR_FILE));
+    ensure_host(host)?;
+    // Startup skipped these when the first attempt failed.
+    if startup_status() {
+        configure_start_at_login(host, true)?;
+    }
+    #[cfg(target_os = "macos")]
+    crate::companion_server::ensure(host.root.clone(), host.binary.clone())?;
+    eprintln!("{}", json!({"event": "host_start.retry_succeeded"}));
+    Ok(())
+}
+#[tauri::command]
+async fn restart_host_now(h: State<'_, Host>) -> Result<Value, String> {
     let host = h.inner().clone();
     tauri::async_runtime::spawn_blocking(move || force_upgrade_host(&host))
         .await
@@ -322,12 +781,16 @@ pub(crate) fn call_with_recovery(host: &Host, method: &str, p: Value) -> Result<
                 result
             }
         }
+        Err(e) if e.contains("host is unavailable") && crate::storage_upgrade::storage_upgrade_status(&host.root).is_some() => {
+            // The host is importing/migrating storage; ensure_host is already waiting on it. Do not queue behind it.
+            Err(STORAGE_UPGRADING.into())
+        }
         Err(e) if e.contains("host is unavailable") => {
             ensure_host(host)?;
             freddai_core::host::call(&host.root, method, p)
         }
         Err(e) if method == "thread_action" && e == "Unknown thread action"
-            && matches!(p["action"].as_str(), Some("purge" | "archive" | "delete" | "restore" | "unarchive" | "move" | "pin" | "unpin")) => {
+            && matches!(p["action"].as_str(), Some("purge" | "archive" | "delete" | "restore" | "unarchive" | "move" | "pin" | "unpin" | "clear_status" | "dismiss_failure")) => {
             // A preserved host can outlive the UI that introduced this action.
             // Upgrade only through the host's idle handshake; never stop active work.
             ensure_host(host)?;
@@ -338,24 +801,70 @@ pub(crate) fn call_with_recovery(host: &Host, method: &str, p: Value) -> Result<
                 other => other,
             }
         }
-        Err(e) if (method == "steer_message" && e.contains("Unknown host command"))
-            || (method == "queue_action" && matches!(p["action"].as_str(), Some("steer" | "edit")) && e == "Unknown queue action") => {
-            Err("The background host needs an update for steering and queue editing. Let active work finish, save your draft, then quit and reopen Freddai.".into())
+        Err(e) if (matches!(method, "steer_message" | "stop_background_task") && e.contains("Unknown host command"))
+            || (method == "queue_action" && matches!(p["action"].as_str(), Some("steer" | "edit" | "move")) && e == "Unknown queue action") => {
+            Err("The background host needs an update for steering, stopping sub-agents and queue editing. Let active work finish, save your draft, then quit and reopen Freddai.".into())
         }
         other => other,
     }
 }
 #[tauri::command]
-fn vscode_available() -> bool { crate::project_editor::available() }
+fn vscode_available() -> bool {
+    crate::project_editor::available()
+}
 #[tauri::command]
 async fn open_project_vscode(h: State<'_, Host>, project: String) -> Result<(), String> {
-    let snapshot = rpc(h.inner().clone(), "snapshot", json!({})).await?;
-    let db = serde_json::from_value(snapshot).map_err(|e| format!("Could not read projects: {e}"))?;
-    tauri::async_runtime::spawn_blocking(move || crate::project_editor::open(&db, &project)).await.map_err(|e| e.to_string())?
+    let snapshot = metadata_snapshot(h.inner().clone()).await?;
+    let db =
+        serde_json::from_value(snapshot).map_err(|e| format!("Could not read projects: {e}"))?;
+    tauri::async_runtime::spawn_blocking(move || crate::project_editor::open(&db, &project))
+        .await
+        .map_err(|e| e.to_string())?
+}
+/// Projects, accounts, queues, schedules and session metadata without any transcript. The unscoped
+/// `snapshot` serialises every message of every thread and exceeds the host reply cap on large workspaces.
+pub(crate) async fn metadata_snapshot(host: Host) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        match call_with_recovery(&host, "companion_snapshot", json!({"thread": null})) {
+            // Hosts older than 1.0.2: the scoped desktop projection (bodies dropped, reply read incrementally).
+            Err(e) if e.contains("Unknown host command") => call_with_recovery(
+                &host,
+                "snapshot_since",
+                json!({"revision": 0, "hostId": null, "openThreads": []}),
+            ),
+            other => other,
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 /// Set when the account order changes so the next `snapshot_since` is answered with a full snapshot
 /// (an "unchanged" reply would never carry the re-sorted accounts).
-pub(crate) static ACCOUNT_ORDER_DIRTY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(crate) static ACCOUNT_ORDER_DIRTY: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+/// Rewrites the host's bare `Unknown host command: <m>` (a stale host that predates the command) into guidance the user can act on.
+fn explain_rpc_error(method: &str, err: &str) -> String {
+    if method != "snapshot_since" && err.contains("Unknown host command") {
+        return format!("Freddai's background host is still running the previous version, so \"{method}\" is not available yet. Click \"Restart now\" in the update banner (or quit and reopen Freddai) and try again. (host said: {err})");
+    }
+    err.to_string()
+}
+fn truncate_chars(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        s.to_string()
+    } else {
+        format!("{}…", s.chars().take(max).collect::<String>())
+    }
+}
+/// Thread actions go through the stale-host recovery path so an action the running host predates
+/// (e.g. `dismiss_failure`) fails with an explanation instead of a bare "Unknown thread action".
+fn host_call_for_rpc(host: &Host, method: &str, p: Value) -> Result<Value, String> {
+    if method == "thread_action" {
+        call_with_recovery(host, method, p)
+    } else {
+        freddai_core::host::call(&host.root, method, p)
+    }
+}
 pub(crate) async fn rpc(host: Host, method: &'static str, p: Value) -> Result<Value, String> {
     let called = std::time::Instant::now();
     tauri::async_runtime::spawn_blocking(move || {
@@ -363,7 +872,9 @@ pub(crate) async fn rpc(host: Host, method: &'static str, p: Value) -> Result<Va
         if method == "snapshot" || method == "snapshot_since" {
             let call_start = std::time::Instant::now();
             let force_full = method == "snapshot_since" && ACCOUNT_ORDER_DIRTY.swap(false, std::sync::atomic::Ordering::SeqCst);
-            let mut result = match call_with_recovery(&host, if force_full { "snapshot" } else { method }, p.clone()) {
+            // Revision 0 forces a complete (but still openThreads-scoped) reply; the unscoped `snapshot` would exceed the reply cap.
+            let params = if force_full { let mut q = p.clone(); q["revision"] = json!(0); q["hostId"] = Value::Null; q } else { p.clone() };
+            let mut result = match call_with_recovery(&host, method, params) {
                 // A host started by an older build has no incremental snapshot; use the full one.
                 // Revision 0 and host id "legacy" make the client replace its whole state each poll.
                 Err(e) if method == "snapshot_since" && e.contains("Unknown host command") => {
@@ -421,6 +932,9 @@ pub(crate) async fn rpc(host: Host, method: &'static str, p: Value) -> Result<Va
                     gap.map(|g| format!("{g:.1}")).unwrap_or_else(|| "none".into())
                 ),
             );
+            // Real host capabilities (its hello), never compile-time: the host may predate this app until restarted.
+            let capabilities = crate::companion_operations::host_capabilities(&host.root);
+            if !capabilities.is_null() { result["host_capabilities"] = capabilities; }
             if result["desktopProjection"] != true {
                 if let Some(open) = p.get("openThreads").filter(|v| v.is_array()) {
                     let ids: Vec<String> = serde_json::from_value(open.clone()).map_err(|e| e.to_string())?;
@@ -429,7 +943,16 @@ pub(crate) async fn rpc(host: Host, method: &'static str, p: Value) -> Result<Va
             }
             return Ok(result);
         }
-        freddai_core::host::call(&host.root, method, p)
+        let result = host_call_for_rpc(&host, method, p)
+            .map_err(|e| explain_rpc_error(method, &e));
+        let total_ms = freddai_core::timing::ms(called);
+        match &result {
+            // Failures always log; successes only when slow or a thread action.
+            Err(e) => freddai_core::timing::log("app", format_args!("ev=tauri_rpc method={method} total_ms={total_ms:.2} spawn_queue_ms={queue_ms:.2} ok=false error={:?}", truncate_chars(e, 200))),
+            Ok(_) if method == "thread_action" || total_ms >= 250.0 => freddai_core::timing::log("app", format_args!("ev=tauri_rpc method={method} total_ms={total_ms:.2} spawn_queue_ms={queue_ms:.2} ok=true")),
+            Ok(_) => {}
+        }
+        result
     })
     .await
     .map_err(|e| e.to_string())?
@@ -438,35 +961,181 @@ pub(crate) async fn rpc(host: Host, method: &'static str, p: Value) -> Result<Va
 /// running, restarting a shared one if its agent's process group died. Returns `{status, url}` with status
 /// `listening`; `preview_server_confirm`/`preview_server_starting` are errors the UI handles (confirm shows a Start button, starting retries every 2 s); errors are `"<code>: <detail>"` strings.
 #[tauri::command]
-async fn preview_open(h: State<'_, Host>, thread_id: String, url: String, start: Option<bool>) -> Result<Value, String> {
+async fn preview_open(
+    h: State<'_, Host>,
+    thread_id: String,
+    url: String,
+    start: Option<bool>,
+) -> Result<Value, String> {
     let root = h.root.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || preview_open_blocking(&root, &url, start.unwrap_or(false), std::time::Duration::from_secs(5)))
-        .await
-        .map_err(|e| e.to_string())?;
+    let projects = project_dev_servers_or_none(h.inner().clone()).await;
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        preview_open_blocking(
+            &root,
+            &url,
+            start.unwrap_or(false),
+            std::time::Duration::from_secs(5),
+            &projects,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     match &result {
-        Ok(v) => eprintln!("preview_desktop_open thread={thread_id} port={} status={}", v["port"], v["status"].as_str().unwrap_or("?")),
+        Ok(v) => eprintln!(
+            "preview_desktop_open thread={thread_id} port={} status={}",
+            v["port"],
+            v["status"].as_str().unwrap_or("?")
+        ),
         Err(e) => eprintln!("preview_desktop_open thread={thread_id} status=error error={e:?}"),
     }
     result
 }
-fn preview_open_blocking(root: &std::path::Path, url: &str, start: bool, wait: std::time::Duration) -> Result<Value, String> {
-    let (port, path) = crate::preview_host::parse_localhost_url(url).map_err(|e| format!("{e}: expected http://localhost:<port>"))?;
+fn preview_open_blocking(
+    root: &std::path::Path,
+    url: &str,
+    start: bool,
+    wait: std::time::Duration,
+    projects: &[freddai_core::project_server::Entry],
+) -> Result<Value, String> {
+    let (port, path) = crate::preview_host::parse_localhost_url(url)
+        .map_err(|e| format!("{e}: expected http://localhost:<port>"))?;
     crate::preview_host::import_shared(root);
-    freddai_core::preview_grants::check_port(port as u64).map_err(|reason| format!("preview_not_granted: {reason}"))?;
+    freddai_core::preview_grants::check_port(port as u64)
+        .map_err(|reason| format!("preview_not_granted: {reason}"))?;
     let normalized = format!("http://localhost:{port}{path}");
     let ready = json!({"status": "listening", "url": normalized, "port": port});
-    if freddai_core::preview_grants::is_listening(port) { return Ok(ready); }
-    // Only a shared port can carry a command, so only shared ports are ever spawned.
-    if !crate::preview_host::is_granted(port) { return Err(format!("preview_port_unreachable: nothing listening on {port}")); }
+    if freddai_core::preview_grants::is_listening(port) {
+        return Ok(ready);
+    }
+    // A project's dev-server port is always granted (the 12 h share expiry must not break its links) and
+    // starts with the project's command. Otherwise only a shared port can carry a command.
+    let project = freddai_core::project_server::for_port(projects, port);
+    if project.is_none() && !crate::preview_host::is_granted(port) {
+        return Err(format!(
+            "preview_port_unreachable: nothing listening on {port}"
+        ));
+    }
     // `preview_server_confirm` and `preview_server_starting` come back as Err strings; the UI handles both.
-    crate::preview_host::server_status(root, port, start, wait)?;
+    crate::preview_host::server_status(root, port, start, wait, project)?;
     Ok(ready)
+}
+
+/// Projects with a dev server, from the host. Errors are `project_server_unavailable: ...`.
+pub(crate) async fn project_dev_servers(
+    host: Host,
+) -> Result<Vec<freddai_core::project_server::Entry>, String> {
+    let reply = rpc(host, "project_dev_servers", json!({}))
+        .await
+        .map_err(|e| {
+            eprintln!(
+                "{}",
+                json!({"event": "project_server.list_failed", "reason": e})
+            );
+            format!("project_server_unavailable: {e}")
+        })?;
+    freddai_core::project_server::parse(reply)
+}
+/// For preview links only: a host that cannot list project servers is logged and treated as none, so
+/// share-based previews keep working.
+async fn project_dev_servers_or_none(host: Host) -> Vec<freddai_core::project_server::Entry> {
+    project_dev_servers(host).await.unwrap_or_else(|e| {
+        eprintln!(
+            "{}",
+            json!({"event": "project_server.preview_without_projects", "reason": e})
+        );
+        vec![]
+    })
+}
+async fn project_server_blocking(
+    host: Host,
+    f: impl FnOnce(&std::path::Path, &[freddai_core::project_server::Entry]) -> Result<Value, String>
+        + Send
+        + 'static,
+) -> Result<Value, String> {
+    let root = host.root.clone();
+    let entries = project_dev_servers(host).await?;
+    tauri::async_runtime::spawn_blocking(move || f(&root, &entries))
+        .await
+        .map_err(|e| format!("project_server_failed: {e}"))?
+}
+/// Project dev servers (project menu + sidebar). Every command returns the status JSON of
+/// `freddai_core::project_server`; errors are `"<code>: <detail>"`.
+#[tauri::command]
+async fn project_server_status(h: State<'_, Host>, project: String) -> Result<Value, String> {
+    project_server_blocking(h.inner().clone(), move |root, e| {
+        Ok(freddai_core::project_server::status(root, e, &project))
+    })
+    .await
+}
+#[tauri::command]
+async fn project_server_start(h: State<'_, Host>, project: String) -> Result<Value, String> {
+    project_server_blocking(h.inner().clone(), move |root, e| {
+        freddai_core::project_server::start(root, e, &project, std::time::Duration::from_secs(5))
+    })
+    .await
+}
+#[tauri::command]
+async fn project_server_stop(h: State<'_, Host>, project: String) -> Result<Value, String> {
+    project_server_blocking(h.inner().clone(), move |root, e| {
+        freddai_core::project_server::stop(root, e, &project)
+    })
+    .await
+}
+#[tauri::command]
+async fn project_servers_status(h: State<'_, Host>) -> Result<Value, String> {
+    project_server_blocking(h.inner().clone(), |root, e| {
+        Ok(freddai_core::project_server::all_status(root, e))
+    })
+    .await
+}
+#[tauri::command]
+pub(crate) async fn preview_port_listening(port: u16) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        freddai_core::project_server::port_listening(port as u64)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 async fn agent_config(h: State<'_, Host>, request: Value) -> Result<Value, String> {
-    let request: freddai_core::agent_config::Request = serde_json::from_value(request).map_err(|e| format!("agent config request: {e}"))?;
+    let request: freddai_core::agent_config::Request =
+        serde_json::from_value(request).map_err(|e| format!("agent config request: {e}"))?;
     let root = h.root.clone();
     tauri::async_runtime::spawn_blocking(move || freddai_core::agent_config::handle(&root, request))
+        .await
+        .map_err(|e| e.to_string())?
+}
+/// Skills request with the Claude/Codex homes of Freddai's real accounts (from the host's account
+/// list, never guessed from folders) merged into whatever the caller passed.
+pub(crate) fn skills_with_accounts(
+    host: &Host,
+    mut request: freddai_core::skills::Request,
+) -> Result<Value, String> {
+    let snapshot = call_with_recovery(
+        host,
+        "snapshot_since",
+        json!({"revision": 0, "hostId": null, "openThreads": [], "loadedThreads": []}),
+    )
+    .map_err(|e| format!("skills: cannot read the account list from the host: {e}"))?;
+    let (claude, codex) = freddai_core::skills::account_homes(&host.root, &snapshot["accounts"]);
+    for h in claude {
+        if !request.claude_homes.contains(&h) {
+            request.claude_homes.push(h);
+        }
+    }
+    for h in codex {
+        if !request.codex_homes.contains(&h) {
+            request.codex_homes.push(h);
+        }
+    }
+    freddai_core::skills::handle(&host.root, request)
+}
+#[tauri::command]
+async fn skills(h: State<'_, Host>, request: Value) -> Result<Value, String> {
+    let request: freddai_core::skills::Request =
+        serde_json::from_value(request).map_err(|e| format!("skills request: {e}"))?;
+    let host = h.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || skills_with_accounts(&host, request))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -476,8 +1145,12 @@ async fn git_history(path: String) -> Result<crate::git_history::GitHistory, Str
         .await
         .map_err(|e| e.to_string())?
 }
-async fn git_blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
+async fn git_blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 async fn git_status(path: String) -> Result<crate::git_actions::GitStatusSummary, String> {
@@ -489,14 +1162,27 @@ async fn git_diff_file(path: String, file: String, group: String) -> Result<Stri
 }
 #[tauri::command]
 async fn git_stage(path: String, files: Option<Vec<String>>) -> Result<(), String> {
-    git_blocking(move || match files { Some(f) => crate::git_actions::stage(&path, &f), None => crate::git_actions::stage_all(&path) }).await
+    git_blocking(move || match files {
+        Some(f) => crate::git_actions::stage(&path, &f),
+        None => crate::git_actions::stage_all(&path),
+    })
+    .await
 }
 #[tauri::command]
 async fn git_unstage(path: String, files: Option<Vec<String>>) -> Result<(), String> {
-    git_blocking(move || match files { Some(f) => crate::git_actions::unstage(&path, &f), None => crate::git_actions::unstage_all(&path) }).await
+    git_blocking(move || match files {
+        Some(f) => crate::git_actions::unstage(&path, &f),
+        None => crate::git_actions::unstage_all(&path),
+    })
+    .await
 }
 #[tauri::command]
-async fn git_discard(path: String, file: String, group: String, code: String) -> Result<(), String> {
+async fn git_discard(
+    path: String,
+    file: String,
+    group: String,
+    code: String,
+) -> Result<(), String> {
     git_blocking(move || crate::git_actions::discard(&path, &file, &group, &code)).await
 }
 #[tauri::command]
@@ -517,7 +1203,8 @@ async fn git_branches(path: String) -> Result<crate::git_actions::BranchList, St
 }
 #[tauri::command]
 async fn git_switch_branch(path: String, name: String, create: Option<bool>) -> Result<(), String> {
-    git_blocking(move || crate::git_actions::switch_branch(&path, &name, create.unwrap_or(false))).await
+    git_blocking(move || crate::git_actions::switch_branch(&path, &name, create.unwrap_or(false)))
+        .await
 }
 #[tauri::command]
 async fn git_pr_status(path: String) -> Result<crate::git_actions::PrStatus, String> {
@@ -533,62 +1220,177 @@ async fn git_ship_preview(path: String) -> Result<crate::git_actions::ShipPrevie
 }
 /// Starts an AI commit-message suggestion (project's default agent, side request); poll the state.
 #[tauri::command]
-async fn git_commit_message_start(h: State<'_, Host>, project: String, stat: String, diff: String) -> Result<Value, String> {
-    rpc(h.inner().clone(), "commit_message_start", json!({"project":project,"stat":stat,"diff":diff})).await
+async fn git_commit_message_start(
+    h: State<'_, Host>,
+    project: String,
+    stat: String,
+    diff: String,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "commit_message_start",
+        json!({"project":project,"stat":stat,"diff":diff}),
+    )
+    .await
 }
 #[tauri::command]
 async fn git_commit_message_state(h: State<'_, Host>, project: String) -> Result<Value, String> {
-    rpc(h.inner().clone(), "commit_message_state", json!({"project":project})).await
+    rpc(
+        h.inner().clone(),
+        "commit_message_state",
+        json!({"project":project}),
+    )
+    .await
 }
 #[tauri::command]
 pub(crate) async fn open_app_window(app: tauri::AppHandle, id: String) -> Result<(), String> {
-    let base = app.config().app.windows.first().cloned().ok_or("Missing window configuration")?;
+    let base = app
+        .config()
+        .app
+        .windows
+        .first()
+        .cloned()
+        .ok_or("Missing window configuration")?;
     crate::app_windows::open(app, base, id).await
+}
+
+/// Temporary: lets the webview write drag diagnostics to stderr (-> ~/Library/Logs/Freddai/native.log).
+#[tauri::command]
+pub(crate) fn drag_debug_log(line: String) {
+    eprintln!("[drag-debug] {line}");
+}
+
+/// Voice-call diagnostics from the webview (`voiceLog`): the frontend's console is not persisted on desktop, so each line is written to stderr (-> native.log).
+#[tauri::command]
+pub(crate) fn voice_log(line: String) {
+    eprintln!(
+        "ev=voice_ui {}",
+        line.chars().take(2000).collect::<String>()
+    );
 }
 
 #[tauri::command]
 pub(crate) fn focus_main_window(app: tauri::AppHandle) -> Result<(), String> {
-    let window = app.get_webview_window("main").ok_or("Main window is not available")?;
+    let window = app
+        .get_webview_window("main")
+        .ok_or("Main window is not available")?;
     window.unminimize().map_err(|e| e.to_string())?;
     window.show().map_err(|e| e.to_string())?;
     window.set_focus().map_err(|e| e.to_string())
 }
 
+/// One standalone window per board: it shows only that board, kept live by the same host polling.
+#[tauri::command]
+async fn open_board_window(
+    app: tauri::AppHandle,
+    h: State<'_, Host>,
+    board: String,
+) -> Result<(), String> {
+    let host = h.inner().clone();
+    let list = tauri::async_runtime::spawn_blocking(move || crate::board_restore::list(&host))
+        .await
+        .map_err(|e| e.to_string())??;
+    let title = crate::board_windows::title_in(&list, &board)?;
+    let base = app
+        .config()
+        .app
+        .windows
+        .first()
+        .cloned()
+        .ok_or("Missing window configuration")?;
+    crate::board_restore::open_tracked(app, base, board, &title, None).await
+}
+
 /// Each thread gets one workspace webview backed by the same host, never a new agent.
 #[tauri::command]
-async fn open_thread_window(app: tauri::AppHandle, h: State<'_, Host>, session: String) -> Result<(), String> {
-    let snapshot = rpc(h.inner().clone(), "snapshot", json!({})).await?;
-    let thread = snapshot["sessions"].as_array()
-        .and_then(|sessions| sessions.iter().find(|t| t["id"].as_str() == Some(session.as_str())))
-        .ok_or("Thread no longer exists")?;
-    let base = app.config().app.windows.first().cloned().ok_or("Missing window configuration")?;
-    crate::thread_windows::open(app, base, session, thread["title"].as_str().unwrap_or("Thread")).await
+async fn open_thread_window(
+    app: tauri::AppHandle,
+    h: State<'_, Host>,
+    session: String,
+) -> Result<(), String> {
+    // Only the title is needed. The full `snapshot` carries every transcript and exceeds the host
+    // message cap on large databases, so use the projected summary snapshot the main window polls.
+    let host = h.inner().clone();
+    let summaries =
+        tauri::async_runtime::spawn_blocking(move || crate::thread_restore::summaries(&host))
+            .await
+            .map_err(|e| e.to_string())??;
+    let title = crate::thread_windows::title_in(&summaries, &session)?;
+    let base = app
+        .config()
+        .app
+        .windows
+        .first()
+        .cloned()
+        .ok_or("Missing window configuration")?;
+    crate::thread_restore::open_tracked(app, base, session, &title, None).await
 }
 
 #[tauri::command]
 async fn snapshot(h: State<'_, Host>) -> Result<Value, String> {
-    rpc(h.inner().clone(), "snapshot", json!({})).await
+    // Webview callers (account removal) need session metadata only, never every transcript.
+    metadata_snapshot(h.inner().clone()).await
 }
 #[tauri::command]
-async fn snapshot_since(h: State<'_, Host>, revision: u64, host_id: Option<String>, open_threads: Option<Vec<String>>) -> Result<Value, String> {
+async fn snapshot_since(
+    h: State<'_, Host>,
+    revision: u64,
+    host_id: Option<String>,
+    open_threads: Option<Vec<String>>,
+    loaded_threads: Option<Vec<String>>,
+) -> Result<Value, String> {
     // Older hosts ignore openThreads; request whole changed sessions so compatibility projection is lossless.
-    rpc(h.inner().clone(), "snapshot_since", json!({"revision": revision, "hostId": host_id, "messageDeltas": open_threads.is_none(), "openThreads":open_threads})).await
+    // loadedThreads: open threads whose full transcript the webview already holds; the host sends every other open thread whole.
+    rpc(h.inner().clone(), "snapshot_since", json!({"revision": revision, "hostId": host_id, "messageDeltas": open_threads.is_none(), "openThreads":open_threads, "loadedThreads": loaded_threads})).await
 }
 #[tauri::command]
-async fn tool_text(h: State<'_, Host>, thread: String, message: String, offset: u64, hash: Option<String>) -> Result<Value, String> {
+async fn tool_text(
+    h: State<'_, Host>,
+    thread: String,
+    message: String,
+    offset: u64,
+    hash: Option<String>,
+) -> Result<Value, String> {
     let host = h.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        match call_with_recovery(&host, "tool_text", json!({"thread":thread,"message":message,"offset":offset,"hash":hash})) {
+        match call_with_recovery(
+            &host,
+            "tool_text",
+            json!({"thread":thread,"message":message,"offset":offset,"hash":hash}),
+        ) {
             Err(e) if e.contains("Unknown host command") => {
                 let db = call_with_recovery(&host, "snapshot", json!({}))?;
-                let text = db["sessions"].as_array().and_then(|sessions| sessions.iter().find(|s| s["id"] == thread))
-                    .and_then(|s| s["messages"].as_array()).and_then(|messages| messages.iter().find(|m| m["id"] == message && m["role"] == "tool"))
-                    .and_then(|m| m["text"].as_str()).ok_or("Tool output unavailable")?;
+                let text = db["sessions"]
+                    .as_array()
+                    .and_then(|sessions| sessions.iter().find(|s| s["id"] == thread))
+                    .and_then(|s| s["messages"].as_array())
+                    .and_then(|messages| {
+                        messages
+                            .iter()
+                            .find(|m| m["id"] == message && m["role"] == "tool")
+                    })
+                    .and_then(|m| m["text"].as_str())
+                    .ok_or("Tool output unavailable")?;
                 freddai_core::desktop_snapshot::text_chunk(text, offset as usize, hash.as_deref())
             }
             other => other,
         }
-    }).await.map_err(|e| e.to_string())?
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+async fn thread_history(
+    h: State<'_, Host>,
+    thread: String,
+    before: Option<String>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "thread_history",
+        json!({"thread":thread,"before":before}),
+    )
+    .await
 }
 #[tauri::command]
 async fn detect_agents(h: State<'_, Host>) -> Result<Value, String> {
@@ -599,7 +1401,12 @@ async fn detect_existing_sign_ins(h: State<'_, Host>) -> Result<Value, String> {
     rpc(h.inner().clone(), "detect_existing_sign_ins", json!({})).await
 }
 #[tauri::command]
-async fn connect_existing(h: State<'_, Host>, provider: String, name: Option<String>, color: Option<String>) -> Result<Value, String> {
+async fn connect_existing(
+    h: State<'_, Host>,
+    provider: String,
+    name: Option<String>,
+    color: Option<String>,
+) -> Result<Value, String> {
     rpc(
         h.inner().clone(),
         "connect_existing",
@@ -608,12 +1415,30 @@ async fn connect_existing(h: State<'_, Host>, provider: String, name: Option<Str
     .await
 }
 #[tauri::command]
-async fn save_claude_login(h: State<'_, Host>, name: String, color: String) -> Result<Value, String> {
-    rpc(h.inner().clone(), "save_claude_login", json!({"name":name,"color":color})).await
+async fn recolor_account(
+    h: State<'_, Host>,
+    account: String,
+    color: String,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "recolor_account",
+        json!({"account":account,"color":color}),
+    )
+    .await
 }
 #[tauri::command]
-async fn rename_account(h: State<'_, Host>, account: String, name: String) -> Result<Value, String> {
-    rpc(h.inner().clone(), "rename_account", json!({"account":account,"name":name})).await
+async fn rename_account(
+    h: State<'_, Host>,
+    account: String,
+    name: String,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "rename_account",
+        json!({"account":account,"name":name}),
+    )
+    .await
 }
 #[tauri::command]
 async fn remove_account(h: State<'_, Host>, account: String) -> Result<Value, String> {
@@ -640,7 +1465,12 @@ async fn add_account(
 }
 #[tauri::command]
 async fn import_project(h: State<'_, Host>, path: String, color: String) -> Result<Value, String> {
-    rpc(h.inner().clone(), "import_project", json!({"path":path,"color":color})).await
+    rpc(
+        h.inner().clone(),
+        "import_project",
+        json!({"path":path,"color":color}),
+    )
+    .await
 }
 #[tauri::command]
 async fn import_candidates(h: State<'_, Host>) -> Result<Value, String> {
@@ -648,7 +1478,38 @@ async fn import_candidates(h: State<'_, Host>) -> Result<Value, String> {
 }
 #[tauri::command]
 async fn import_sessions(h: State<'_, Host>, sessions: Value) -> Result<Value, String> {
-    rpc(h.inner().clone(), "import_sessions", json!({"sessions":sessions})).await
+    rpc(
+        h.inner().clone(),
+        "import_sessions",
+        json!({"sessions":sessions}),
+    )
+    .await
+}
+#[tauri::command]
+async fn set_project_hidden(
+    h: State<'_, Host>,
+    project: String,
+    hidden: bool,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "set_project_hidden",
+        json!({"project":project,"hidden":hidden}),
+    )
+    .await
+}
+#[tauri::command]
+async fn set_project_pinned(
+    h: State<'_, Host>,
+    project: String,
+    pinned: bool,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "set_project_pinned",
+        json!({"project":project,"pinned":pinned}),
+    )
+    .await
 }
 #[tauri::command]
 async fn save_project(h: State<'_, Host>, project: Value) -> Result<Value, String> {
@@ -660,36 +1521,121 @@ async fn save_project(h: State<'_, Host>, project: Value) -> Result<Value, Strin
     .await
 }
 #[tauri::command]
-async fn commander_state(h: State<'_, Host>) -> Result<Value, String> {
-    rpc(h.inner().clone(), "commander_state", json!({})).await
+async fn commander_state(h: State<'_, Host>, project: Option<String>) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "commander_state",
+        with_project(json!({}), project),
+    )
+    .await
 }
 #[tauri::command]
-async fn commander_todos(h: State<'_, Host>) -> Result<Value, String> {
-    rpc(h.inner().clone(), "commander_todos", json!({})).await
+async fn commander_todos(h: State<'_, Host>, project: Option<String>) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "commander_todos",
+        with_project(json!({}), project),
+    )
+    .await
 }
 #[tauri::command]
-async fn commander_todo_save(h: State<'_, Host>, todo: Value) -> Result<Value, String> {
-    rpc(h.inner().clone(), "commander_todo_save", json!({"todo":todo})).await
+async fn commander_todo_save(
+    h: State<'_, Host>,
+    todo: Value,
+    project: Option<String>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "commander_todo_save",
+        with_project(json!({"todo":todo}), project),
+    )
+    .await
 }
 #[tauri::command]
-async fn commander_notes(h: State<'_, Host>) -> Result<Value, String> {
-    rpc(h.inner().clone(), "commander_notes", json!({})).await
+async fn commander_notes(h: State<'_, Host>, project: Option<String>) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "commander_notes",
+        with_project(json!({}), project),
+    )
+    .await
 }
 #[tauri::command]
-async fn commander_note_read(h: State<'_, Host>, name: String) -> Result<Value, String> {
-    rpc(h.inner().clone(), "commander_note_read", json!({"name":name})).await
+async fn commander_note_read(
+    h: State<'_, Host>,
+    name: String,
+    project: Option<String>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "commander_note_read",
+        with_project(json!({"name":name}), project),
+    )
+    .await
 }
 #[tauri::command]
-async fn commander_note_write(h: State<'_, Host>, name: String, body: String) -> Result<Value, String> {
-    rpc(h.inner().clone(), "commander_note_write", json!({"name":name,"body":body})).await
+async fn commander_note_write(
+    h: State<'_, Host>,
+    name: String,
+    body: String,
+    project: Option<String>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "commander_note_write",
+        with_project(json!({"name":name,"body":body}), project),
+    )
+    .await
 }
 #[tauri::command]
-async fn commander_proposals(h: State<'_, Host>) -> Result<Value, String> {
-    rpc(h.inner().clone(), "commander_proposals", json!({})).await
+async fn commander_note_delete(
+    h: State<'_, Host>,
+    name: String,
+    project: Option<String>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "commander_note_delete",
+        with_project(json!({"name":name}), project),
+    )
+    .await
 }
 #[tauri::command]
-async fn commander_proposal_respond(h: State<'_, Host>, id: String, approve: bool, prompt: Option<String>) -> Result<Value, String> {
-    rpc(h.inner().clone(), "commander_proposal_respond", json!({"id":id,"approve":approve,"prompt":prompt})).await
+async fn commander_proposals(h: State<'_, Host>, project: Option<String>) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "commander_proposals",
+        with_project(json!({}), project),
+    )
+    .await
+}
+#[tauri::command]
+async fn commander_proposal_respond(
+    h: State<'_, Host>,
+    id: String,
+    approve: bool,
+    prompt: Option<String>,
+    project: Option<String>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "commander_proposal_respond",
+        with_project(json!({"id":id,"approve":approve,"prompt":prompt}), project),
+    )
+    .await
+}
+#[tauri::command]
+async fn commander_review_action(
+    h: State<'_, Host>,
+    id: String,
+    action: String,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "commander_review_action",
+        json!({"id":id,"action":action}),
+    )
+    .await
 }
 #[tauri::command]
 async fn commander_settings_get(h: State<'_, Host>) -> Result<Value, String> {
@@ -697,34 +1643,305 @@ async fn commander_settings_get(h: State<'_, Host>) -> Result<Value, String> {
 }
 #[tauri::command]
 async fn commander_settings_save(h: State<'_, Host>, settings: Value) -> Result<Value, String> {
-    rpc(h.inner().clone(), "commander_settings_save", json!({"settings":settings})).await
+    rpc(
+        h.inner().clone(),
+        "commander_settings_save",
+        json!({"settings":settings}),
+    )
+    .await
 }
 #[tauri::command]
 async fn commander_profile(h: State<'_, Host>) -> Result<Value, String> {
     rpc(h.inner().clone(), "commander_profile", json!({})).await
 }
 #[tauri::command]
-async fn commander_profile_save(h: State<'_, Host>, name: Option<String>, soul: Option<String>, user: Option<String>, reason: Option<String>) -> Result<Value, String> {
-    rpc(h.inner().clone(), "commander_profile_save", json!({"name":name,"soul":soul,"user":user,"reason":reason})).await
+async fn commander_profile_save(
+    h: State<'_, Host>,
+    name: Option<String>,
+    soul: Option<String>,
+    user: Option<String>,
+    reason: Option<String>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "commander_profile_save",
+        json!({"name":name,"soul":soul,"user":user,"reason":reason}),
+    )
+    .await
 }
 #[tauri::command]
-async fn commander_revision_restore(h: State<'_, Host>, file: String, at: String) -> Result<Value, String> {
-    rpc(h.inner().clone(), "commander_revision_restore", json!({"file":file,"at":at})).await
+async fn commander_revision_restore(
+    h: State<'_, Host>,
+    file: String,
+    at: String,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "commander_revision_restore",
+        json!({"file":file,"at":at}),
+    )
+    .await
 }
 #[tauri::command]
-async fn commander_memory(h: State<'_, Host>) -> Result<Value, String> {
-    rpc(h.inner().clone(), "commander_memory", json!({})).await
+async fn commander_memory(h: State<'_, Host>, project: Option<String>) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "commander_memory",
+        with_project(json!({}), project),
+    )
+    .await
 }
 #[tauri::command]
-async fn commander_memory_save(h: State<'_, Host>, memory: Value) -> Result<Value, String> {
-    rpc(h.inner().clone(), "commander_memory_save", json!({"memory":memory})).await
+async fn commander_memory_save(
+    h: State<'_, Host>,
+    memory: Value,
+    project: Option<String>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "commander_memory_save",
+        with_project(json!({"memory":memory}), project),
+    )
+    .await
+}
+/// Adds the managed-project id to host params only when present, so the Master Chief wire format is unchanged.
+fn with_project(mut params: Value, project: Option<String>) -> Value {
+    if let Some(project) = project {
+        params["project"] = json!(project);
+    }
+    params
 }
 #[tauri::command]
-async fn project_objective_set(h: State<'_, Host>, project: String, objective: Option<String>) -> Result<Value, String> {
-    rpc(h.inner().clone(), "project_objective_set", json!({"project":project,"objective":objective})).await
+async fn manager_ensure(h: State<'_, Host>, project: String) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "manager_ensure",
+        json!({"project":project}),
+    )
+    .await
 }
 #[tauri::command]
-async fn commander_settings_set(h: State<'_, Host>, request: tauri::ipc::Request<'_>) -> Result<Value, String> {
+async fn commander_activity(
+    h: State<'_, Host>,
+    project: Option<String>,
+    limit: Option<u32>,
+) -> Result<Value, String> {
+    let mut params = with_project(json!({}), project);
+    if let Some(limit) = limit {
+        params["limit"] = json!(limit);
+    }
+    rpc(h.inner().clone(), "commander_activity", params).await
+}
+#[tauri::command]
+async fn boards_list(h: State<'_, Host>, include_archived: Option<bool>) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "boards_list",
+        json!({"includeArchived":include_archived}),
+    )
+    .await
+}
+#[tauri::command]
+async fn boards_get(h: State<'_, Host>, id: String, version: Option<u32>) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "boards_get",
+        json!({"id":id,"version":version}),
+    )
+    .await
+}
+#[tauri::command]
+async fn boards_refresh(h: State<'_, Host>, id: String) -> Result<Value, String> {
+    rpc(h.inner().clone(), "boards_refresh", json!({"id":id})).await
+}
+#[tauri::command]
+async fn boards_action(
+    h: State<'_, Host>,
+    id: String,
+    action: String,
+    version: Option<u32>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "boards_action",
+        json!({"id":id,"action":action,"version":version}),
+    )
+    .await
+}
+#[tauri::command]
+async fn crm_list_contacts(
+    h: State<'_, Host>,
+    query: Option<String>,
+    include_archived: Option<bool>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "crm_list_contacts",
+        json!({"query":query,"includeArchived":include_archived}),
+    )
+    .await
+}
+#[tauri::command]
+async fn crm_get_contact(
+    h: State<'_, Host>,
+    id: Option<String>,
+    email: Option<String>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "crm_get_contact",
+        json!({"id":id,"email":email}),
+    )
+    .await
+}
+#[tauri::command]
+async fn crm_save_contact(h: State<'_, Host>, contact: Value) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "crm_save_contact",
+        json!({"contact":contact}),
+    )
+    .await
+}
+#[tauri::command]
+async fn crm_archive_contact(
+    h: State<'_, Host>,
+    id: String,
+    archived: bool,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "crm_archive_contact",
+        json!({"id":id,"archived":archived}),
+    )
+    .await
+}
+#[tauri::command]
+async fn crm_delete_contact(h: State<'_, Host>, id: String) -> Result<Value, String> {
+    rpc(h.inner().clone(), "crm_delete_contact", json!({"id":id})).await
+}
+#[tauri::command]
+async fn crm_add_activity(h: State<'_, Host>, input: Value) -> Result<Value, String> {
+    rpc(h.inner().clone(), "crm_add_activity", input).await
+}
+#[tauri::command]
+async fn crm_update_activity(
+    h: State<'_, Host>,
+    id: String,
+    patch: Value,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "crm_update_activity",
+        json!({"id":id,"patch":patch}),
+    )
+    .await
+}
+#[tauri::command]
+async fn crm_delete_activity(h: State<'_, Host>, id: String) -> Result<Value, String> {
+    rpc(h.inner().clone(), "crm_delete_activity", json!({"id":id})).await
+}
+#[tauri::command]
+async fn vault_list(h: State<'_, Host>) -> Result<Value, String> {
+    rpc(h.inner().clone(), "vault_list", json!({})).await
+}
+#[tauri::command]
+async fn vault_save(
+    h: State<'_, Host>,
+    handle: Option<String>,
+    label: String,
+    origin: String,
+    username: String,
+    password: String,
+    selectors: Option<Value>,
+) -> Result<Value, String> {
+    rpc(h.inner().clone(), "vault_save", json!({"handle":handle,"label":label,"origin":origin,"username":username,"password":password,"selectors":selectors})).await
+}
+#[tauri::command]
+async fn vault_delete(
+    app: tauri::AppHandle,
+    h: State<'_, Host>,
+    handle: String,
+) -> Result<Value, String> {
+    let out = rpc(h.inner().clone(), "vault_delete", json!({"handle":handle})).await?;
+    // The signed-in session goes with the login. A failure is logged and never blocks the delete.
+    crate::vault_session::remove_store(&app, &handle).await;
+    Ok(out)
+}
+#[tauri::command]
+async fn vault_operations(h: State<'_, Host>, limit: Option<u64>) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "vault_operations",
+        json!({"limit":limit}),
+    )
+    .await
+}
+#[tauri::command]
+async fn vault_handoffs(h: State<'_, Host>) -> Result<Value, String> {
+    rpc(h.inner().clone(), "vault_handoffs", json!({})).await
+}
+#[tauri::command]
+async fn vault_handoff_resolve(
+    h: State<'_, Host>,
+    id: String,
+    outcome: String,
+    note: Option<String>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "vault_handoff_resolve",
+        json!({"id":id,"outcome":outcome,"note":note}),
+    )
+    .await
+}
+#[tauri::command]
+async fn commander_procedures(
+    h: State<'_, Host>,
+    include_inactive: Option<bool>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "commander_procedures",
+        json!({"include_inactive":include_inactive.unwrap_or(true)}),
+    )
+    .await
+}
+#[tauri::command]
+async fn commander_procedure_save(h: State<'_, Host>, procedure: Value) -> Result<Value, String> {
+    rpc(h.inner().clone(), "commander_procedure_save", procedure).await
+}
+#[tauri::command]
+async fn project_manager_avatar_set(
+    h: State<'_, Host>,
+    project: String,
+    avatar: Option<Value>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "project_manager_avatar_set",
+        json!({"project":project,"avatar":avatar}),
+    )
+    .await
+}
+#[tauri::command]
+async fn project_objective_set(
+    h: State<'_, Host>,
+    project: String,
+    objective: Option<String>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "project_objective_set",
+        json!({"project":project,"objective":objective}),
+    )
+    .await
+}
+#[tauri::command]
+async fn commander_settings_set(
+    h: State<'_, Host>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<Value, String> {
     // Read the raw body: an explicit `null` clears a setting, an absent key leaves it alone.
     let tauri::ipc::InvokeBody::Json(body) = request.body() else {
         return Err("commander_settings_set expects a JSON object".into());
@@ -735,7 +1952,12 @@ async fn commander_settings_set(h: State<'_, Host>, request: tauri::ipc::Request
             p.insert(key.into(), value.clone());
         }
     }
-    rpc(h.inner().clone(), "commander_settings_set", Value::Object(p)).await
+    rpc(
+        h.inner().clone(),
+        "commander_settings_set",
+        Value::Object(p),
+    )
+    .await
 }
 #[tauri::command]
 async fn load_project_order(h: State<'_, Host>) -> Result<Option<Vec<String>>, String> {
@@ -756,16 +1978,27 @@ async fn save_account_order(h: State<'_, Host>, order: Vec<String>) -> Result<()
     Ok(())
 }
 #[tauri::command]
-async fn save_thread_list(h: State<'_, Host>, settings: crate::thread_list_settings::ThreadListSettings) -> Result<(), String> {
+async fn save_thread_list(
+    h: State<'_, Host>,
+    settings: crate::thread_list_settings::ThreadListSettings,
+) -> Result<(), String> {
     let dir = h.root.join("companion");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join("thread-list.json");
     let temporary = dir.join("thread-list.json.tmp");
-    std::fs::write(&temporary, serde_json::to_vec(&settings).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    std::fs::write(
+        &temporary,
+        serde_json::to_vec(&settings).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
     std::fs::rename(temporary, path).map_err(|e| e.to_string())
 }
 #[tauri::command]
-async fn save_preferences(h: State<'_, Host>, preferences: Option<Value>, patch: Option<Value>) -> Result<Value, String> {
+async fn save_preferences(
+    h: State<'_, Host>,
+    preferences: Option<Value>,
+    patch: Option<Value>,
+) -> Result<Value, String> {
     rpc(
         h.inner().clone(),
         "save_preferences",
@@ -831,43 +2064,163 @@ async fn account_usage(h: State<'_, Host>, account: String) -> Result<Value, Str
     .await
 }
 #[tauri::command]
+async fn vanity_stats(
+    h: State<'_, Host>,
+    day_starts: Vec<u64>,
+    hour_starts: Vec<u64>,
+    month_starts: Option<Vec<u64>>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "vanity_stats",
+        json!({"day_starts":day_starts,"hour_starts":hour_starts,"month_starts":month_starts.unwrap_or_default()}),
+    )
+    .await
+}
+#[tauri::command]
 async fn day_summary(h: State<'_, Host>, date: String) -> Result<Value, String> {
     rpc(h.inner().clone(), "day_summary", json!({"date":date})).await
 }
 #[tauri::command]
-async fn summarize_day(h: State<'_, Host>, date: String, force: Option<bool>) -> Result<Value, String> {
-    rpc(h.inner().clone(), "summarize_day", json!({"date":date,"force":force.unwrap_or(false)})).await
+async fn summarize_day(
+    h: State<'_, Host>,
+    date: String,
+    force: Option<bool>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "summarize_day",
+        json!({"date":date,"force":force.unwrap_or(false)}),
+    )
+    .await
 }
 #[tauri::command]
 async fn launch(
     h: State<'_, Host>,
-    project: String,
+    project: Option<String>,
     account: Option<String>,
     prompt: String,
     existing: Option<String>,
     options: Option<Value>,
+    scout: Option<bool>,
 ) -> Result<Value, String> {
-    rpc(h.inner().clone(),"launch",json!({"project":project,"account":account,"prompt":prompt,"existing":existing,"options":options})).await
+    let project = launch_project_arg(project, scout.unwrap_or(false))?;
+    rpc(h.inner().clone(),"launch",json!({"project":project,"account":account,"prompt":prompt,"existing":existing,"options":options,"scout":scout.unwrap_or(false)})).await
+}
+/// A launch needs a project, except Scout's own agent runs (`scout: true`): those send an empty project and core
+/// runs them in its hidden Scout workspace. Any other launch without a project fails loudly instead of landing there.
+fn launch_project_arg(project: Option<String>, scout: bool) -> Result<String, String> {
+    match project.filter(|p| !p.trim().is_empty()) {
+        Some(p) => Ok(p),
+        None if scout => Ok(String::new()),
+        None => Err("Missing project: choose a project to start a thread.".into()),
+    }
+}
+#[cfg(test)]
+mod launch_project_tests {
+    use super::launch_project_arg;
+    #[test]
+    fn scout_launch_without_project_is_accepted_as_empty() {
+        assert_eq!(launch_project_arg(None, true), Ok(String::new()));
+        assert_eq!(
+            launch_project_arg(Some("  ".into()), true),
+            Ok(String::new())
+        );
+    }
+    #[test]
+    fn non_scout_launch_without_project_is_rejected() {
+        for p in [None, Some(String::new()), Some("  ".into())] {
+            let err = launch_project_arg(p, false).unwrap_err();
+            assert!(err.contains("Missing project"), "{err}");
+        }
+    }
+    #[test]
+    fn launch_with_project_passes_through() {
+        assert_eq!(
+            launch_project_arg(Some("p1".into()), false),
+            Ok("p1".into())
+        );
+        assert_eq!(launch_project_arg(Some("p1".into()), true), Ok("p1".into()));
+    }
 }
 #[tauri::command]
-async fn list_slash_commands(h: State<'_, Host>, session: Option<String>, project: Option<String>, account: Option<String>) -> Result<Value, String> {
-    rpc(h.inner().clone(), "list_slash_commands", json!({"session":session,"project":project,"account":account})).await
+async fn list_slash_commands(
+    h: State<'_, Host>,
+    session: Option<String>,
+    project: Option<String>,
+    account: Option<String>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "list_slash_commands",
+        json!({"session":session,"project":project,"account":account}),
+    )
+    .await
 }
 #[tauri::command]
-async fn list_project_files(h: State<'_, Host>, session: Option<String>, project: Option<String>) -> Result<Value, String> {
-    rpc(h.inner().clone(), "list_project_files", json!({"session":session,"project":project})).await
+async fn list_project_files(
+    h: State<'_, Host>,
+    session: Option<String>,
+    project: Option<String>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "list_project_files",
+        json!({"session":session,"project":project}),
+    )
+    .await
 }
 #[tauri::command]
-async fn queue_message(h: State<'_, Host>, session: String, prompt: String, options: Value) -> Result<Value, String> {
-    rpc(h.inner().clone(), "queue_message", json!({"session":session,"prompt":prompt,"options":options})).await
+async fn queue_message(
+    h: State<'_, Host>,
+    session: String,
+    prompt: String,
+    options: Value,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "queue_message",
+        json!({"session":session,"prompt":prompt,"options":options}),
+    )
+    .await
 }
 #[tauri::command]
-async fn steer_message(h: State<'_, Host>, session: String, prompt: String, options: Value) -> Result<Value, String> {
-    rpc(h.inner().clone(), "steer_message", json!({"session":session,"prompt":prompt,"options":options})).await
+async fn steer_message(
+    h: State<'_, Host>,
+    session: String,
+    prompt: String,
+    options: Value,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "steer_message",
+        json!({"session":session,"prompt":prompt,"options":options}),
+    )
+    .await
 }
 #[tauri::command]
-async fn queue_action(h: State<'_, Host>, session: String, action: String, message: Option<String>, prompt: Option<String>) -> Result<Value, String> {
-    rpc(h.inner().clone(), "queue_action", json!({"session":session,"action":action,"message":message,"prompt":prompt})).await
+async fn stop_background_task(
+    h: State<'_, Host>,
+    session: String,
+    task_id: String,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "stop_background_task",
+        json!({"session":session,"task_id":task_id}),
+    )
+    .await
+}
+#[tauri::command]
+async fn queue_action(
+    h: State<'_, Host>,
+    session: String,
+    action: String,
+    message: Option<String>,
+    prompt: Option<String>,
+    before: Option<String>,
+) -> Result<Value, String> {
+    rpc(h.inner().clone(), "queue_action", json!({"session":session,"action":action,"message":message,"prompt":prompt,"before":before})).await
 }
 #[tauri::command]
 async fn stop(h: State<'_, Host>, session: String) -> Result<Value, String> {
@@ -880,11 +2233,26 @@ async fn respond(
     request_id: String,
     allow: bool,
     answers: Value,
+    scope: Option<String>,
 ) -> Result<Value, String> {
     rpc(
         h.inner().clone(),
         "respond",
-        json!({"session":session,"requestId":request_id,"allow":allow,"answers":answers}),
+        json!({"session":session,"requestId":request_id,"allow":allow,"answers":answers,"scope":scope}),
+    )
+    .await
+}
+/// Live access-mode switch ("ask" | "bypass"): applies to the running turn too, not just the next message.
+#[tauri::command]
+async fn set_permission_mode(
+    h: State<'_, Host>,
+    session: String,
+    mode: String,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "set_permission_mode",
+        json!({"session":session,"mode":mode}),
     )
     .await
 }
@@ -897,31 +2265,143 @@ async fn stage_attachments(h: State<'_, Host>, paths: Vec<String>) -> Result<Val
     )
     .await
 }
+/// Pasted clipboard files: bytes are written to a private temp dir, staged through the existing
+/// `stage_attachments` host RPC (older hosts keep working), and the temp dir is always removed.
 #[tauri::command]
-async fn generated_file(h: State<'_, Host>, thread: String, href: String, offset: u64, length: Option<u64>) -> Result<Value, String> {
+async fn stage_pasted_files(
+    h: State<'_, Host>,
+    files: Vec<crate::pasted_files::PastedFile>,
+) -> Result<Value, String> {
+    let temp = tauri::async_runtime::spawn_blocking(move || crate::pasted_files::prepare(files))
+        .await
+        .map_err(|e| e.to_string())??;
+    rpc(
+        h.inner().clone(),
+        "stage_attachments",
+        json!({"paths":temp.paths}),
+    )
+    .await
+}
+#[tauri::command]
+async fn generated_file(
+    h: State<'_, Host>,
+    thread: String,
+    href: String,
+    offset: u64,
+    length: Option<u64>,
+) -> Result<Value, String> {
     generated_chunk(h.inner().clone(), thread, href, offset, length).await
+}
+#[tauri::command]
+async fn markdown_file_read(
+    h: State<'_, Host>,
+    thread: String,
+    href: String,
+    known: Option<u64>,
+) -> Result<Value, String> {
+    markdown_read_call(h.inner().clone(), thread, href, known).await
+}
+#[tauri::command]
+async fn markdown_file_write(
+    h: State<'_, Host>,
+    thread: String,
+    href: String,
+    text: String,
+    expected: Option<u64>,
+) -> Result<Value, String> {
+    markdown_write_call(h.inner().clone(), thread, href, text, expected).await
+}
+/// No snapshot fallback here: the panel polls, and a full snapshot per poll is far too heavy. A stale host fails loudly instead.
+const MARKDOWN_STALE_HOST: &str =
+    "markdown_io: Restart Freddai so the background host can open and save Markdown files";
+pub(crate) async fn markdown_read_call(
+    h: Host,
+    thread: String,
+    href: String,
+    known: Option<u64>,
+) -> Result<Value, String> {
+    rpc(
+        h,
+        "markdown_file_read",
+        json!({"thread":thread,"href":href,"known":known}),
+    )
+    .await
+    .map_err(|e| {
+        if e.contains("Unknown host command") {
+            MARKDOWN_STALE_HOST.to_string()
+        } else {
+            e
+        }
+    })
+}
+pub(crate) async fn markdown_write_call(
+    h: Host,
+    thread: String,
+    href: String,
+    text: String,
+    expected: Option<u64>,
+) -> Result<Value, String> {
+    rpc(
+        h,
+        "markdown_file_write",
+        json!({"thread":thread,"href":href,"text":text,"expected":expected}),
+    )
+    .await
+    .map_err(|e| {
+        if e.contains("Unknown host command") {
+            MARKDOWN_STALE_HOST.to_string()
+        } else {
+            e
+        }
+    })
 }
 /// Opens a thread-referenced local HTML file in the browser panel: validated by the host reader, then served by `local_preview`.
 #[tauri::command]
-async fn preview_file_url(h: State<'_, Host>, thread: String, href: String) -> Result<Value, String> {
+async fn preview_file_url(
+    h: State<'_, Host>,
+    thread: String,
+    href: String,
+) -> Result<Value, String> {
     let part = generated_chunk(h.inner().clone(), thread, href, 0, None).await?;
-    let path = part["path"].as_str().ok_or("Restart Freddai so the background host can resolve file paths")?.to_string();
+    let path = part["path"]
+        .as_str()
+        .ok_or("Restart Freddai so the background host can resolve file paths")?
+        .to_string();
     let url = crate::local_preview::register(std::path::Path::new(&path))?;
     Ok(json!({"url":url,"path":path}))
 }
-pub(crate) async fn generated_chunk(h: Host, thread: String, href: String, offset: u64, length: Option<u64>) -> Result<Value, String> {
-    match rpc(h.clone(), "generated_file", json!({"thread":thread,"href":href,"offset":offset,"length":length})).await {
-        Err(e) if e.contains("Unknown host command") => {}, // preserved older host: retain existing preview compatibility
+pub(crate) async fn generated_chunk(
+    h: Host,
+    thread: String,
+    href: String,
+    offset: u64,
+    length: Option<u64>,
+) -> Result<Value, String> {
+    match rpc(
+        h.clone(),
+        "generated_file",
+        json!({"thread":thread,"href":href,"offset":offset,"length":length}),
+    )
+    .await
+    {
+        Err(e) if e.contains("Unknown host command") => {} // preserved older host: retain existing preview compatibility
         other => return other,
     }
-    let db: freddai_core::runtime::Database = serde_json::from_value(rpc(h.clone(), "snapshot", json!({})).await?).map_err(|e|e.to_string())?;
-    tauri::async_runtime::spawn_blocking(move || freddai_core::generated_files::chunk(&db, &thread, &href, offset, length)).await.map_err(|e|e.to_string())?
+    let db: freddai_core::runtime::Database =
+        serde_json::from_value(rpc(h.clone(), "snapshot", json!({})).await?)
+            .map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        freddai_core::generated_files::chunk(&db, &thread, &href, offset, length)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 async fn preview_attachment(h: State<'_, Host>, id: String) -> Result<String, String> {
     let root = h.root.clone();
     tauri::async_runtime::spawn_blocking(move || freddai_core::attachments::preview(&root, &id))
-        .await.map_err(|e| e.to_string())?
+        .await
+        .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 async fn capture_screenshot(h: State<'_, Host>) -> Result<Value, String> {
@@ -936,32 +2416,72 @@ async fn capture_screenshot(h: State<'_, Host>) -> Result<Value, String> {
         Ok(Outcome::Captured) => {
             screen_grab::event("screen_grab.captured", "staging");
             // Same import as the file picker and drag-drop, so the host copies and de-duplicates it.
-            let staged = rpc(h.inner().clone(), "stage_attachments", json!({"paths":[png.to_string_lossy()]})).await;
-            if let Err(e) = &staged { screen_grab::event("screen_grab.stage_failed", e); }
+            let staged = rpc(
+                h.inner().clone(),
+                "stage_attachments",
+                json!({"paths":[png.to_string_lossy()]}),
+            )
+            .await;
+            if let Err(e) = &staged {
+                screen_grab::event("screen_grab.stage_failed", e);
+            }
             staged
         }
-        Ok(Outcome::Cancelled) => { screen_grab::event("screen_grab.cancelled", "no file produced"); Ok(Value::Null) }
-        Ok(Outcome::Failed(message)) => { screen_grab::event("screen_grab.failed", &message); Err(message) }
-        Err(e) => { screen_grab::event("screen_grab.failed", &e); Err(e) }
+        Ok(Outcome::Cancelled) => {
+            screen_grab::event("screen_grab.cancelled", "no file produced");
+            Ok(Value::Null)
+        }
+        Ok(Outcome::Failed(message)) => {
+            screen_grab::event("screen_grab.failed", &message);
+            Err(message)
+        }
+        Err(e) => {
+            screen_grab::event("screen_grab.failed", &e);
+            Err(e)
+        }
     };
     let _ = fs::remove_dir_all(&dir);
     result
 }
 #[tauri::command]
-async fn thread_action(h: State<'_, Host>, session: String, action: String, project: Option<String>) -> Result<Value, String> {
-    rpc(h.inner().clone(), "thread_action", json!({"session":session,"action":action,"project":project})).await
+async fn thread_action(
+    h: State<'_, Host>,
+    session: String,
+    action: String,
+    project: Option<String>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "thread_action",
+        json!({"session":session,"action":action,"project":project}),
+    )
+    .await
 }
 #[tauri::command]
 async fn mark_read(h: State<'_, Host>, thread: String, at: u64) -> Result<Value, String> {
-    rpc(h.inner().clone(), "mark_read", json!({"thread":thread,"at":at})).await
+    rpc(
+        h.inner().clone(),
+        "mark_read",
+        json!({"thread":thread,"at":at}),
+    )
+    .await
 }
 #[tauri::command]
 async fn merge_read(h: State<'_, Host>, cursors: Value) -> Result<Value, String> {
     rpc(h.inner().clone(), "merge_read", json!({"cursors":cursors})).await
 }
 #[tauri::command]
-async fn rename_session(h: State<'_, Host>, session: String, title: String) -> Result<Value, String> {
-    rpc(h.inner().clone(), "rename_session", json!({"session":session,"title":title})).await
+async fn rename_session(
+    h: State<'_, Host>,
+    session: String,
+    title: String,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "rename_session",
+        json!({"session":session,"title":title}),
+    )
+    .await
 }
 #[tauri::command]
 async fn remove_worktree(h: State<'_, Host>, session: String) -> Result<Value, String> {
@@ -1009,16 +2529,38 @@ async fn google_config_get(h: State<'_, Host>) -> Result<Value, String> {
     rpc(h.inner().clone(), "google_config_get", json!({})).await
 }
 #[tauri::command]
-async fn google_config_set(h: State<'_, Host>, client_id: String, client_secret: Option<String>) -> Result<Value, String> {
-    rpc(h.inner().clone(), "google_config_set", json!({"clientId":client_id,"clientSecret":client_secret})).await
+async fn google_config_set(
+    h: State<'_, Host>,
+    client_id: String,
+    client_secret: Option<String>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "google_config_set",
+        json!({"clientId":client_id,"clientSecret":client_secret}),
+    )
+    .await
 }
 #[tauri::command]
-async fn google_connect_start(h: State<'_, Host>, services: Option<Vec<String>>) -> Result<Value, String> {
-    rpc(h.inner().clone(), "google_connect_start", json!({"services":services})).await
+async fn google_connect_start(
+    h: State<'_, Host>,
+    services: Option<Vec<String>>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "google_connect_start",
+        json!({"services":services}),
+    )
+    .await
 }
 #[tauri::command]
 async fn google_connect_status(h: State<'_, Host>, flow_id: String) -> Result<Value, String> {
-    rpc(h.inner().clone(), "google_connect_status", json!({"flowId":flow_id})).await
+    rpc(
+        h.inner().clone(),
+        "google_connect_status",
+        json!({"flowId":flow_id}),
+    )
+    .await
 }
 #[tauri::command]
 async fn google_accounts(h: State<'_, Host>) -> Result<Value, String> {
@@ -1026,7 +2568,99 @@ async fn google_accounts(h: State<'_, Host>) -> Result<Value, String> {
 }
 #[tauri::command]
 async fn google_disconnect(h: State<'_, Host>, email: String) -> Result<Value, String> {
-    rpc(h.inner().clone(), "google_disconnect", json!({"email":email})).await
+    rpc(
+        h.inner().clone(),
+        "google_disconnect",
+        json!({"email":email}),
+    )
+    .await
+}
+#[tauri::command]
+async fn crm_contact_history(
+    h: State<'_, Host>,
+    email: String,
+    account: Option<String>,
+    max_emails: Option<u32>,
+    months_back: Option<u32>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "crm_contact_history",
+        json!({"email":email,"account":account,"maxEmails":max_emails,"monthsBack":months_back}),
+    )
+    .await
+}
+#[tauri::command]
+async fn crm_gmail_message(
+    h: State<'_, Host>,
+    account: String,
+    message_id: String,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "crm_gmail_message",
+        json!({"account":account,"messageId":message_id}),
+    )
+    .await
+}
+#[tauri::command]
+async fn gmail_cards_capability(h: State<'_, Host>) -> Result<Value, String> {
+    let hello = rpc(h.inner().clone(), "hello", json!({})).await?;
+    Ok(crate::companion_operations::gmail_cards_capability(&hello))
+}
+#[tauri::command]
+async fn gmail_card_message(
+    h: State<'_, Host>,
+    account: Option<String>,
+    message_id: Option<String>,
+    thread_id: Option<String>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "gmail_card_message",
+        json!({"account":account,"message_id":message_id,"thread_id":thread_id}),
+    )
+    .await
+}
+#[tauri::command]
+async fn gmail_card_draft_get(
+    h: State<'_, Host>,
+    account: Option<String>,
+    draft_id: String,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "gmail_card_draft_get",
+        json!({"account":account,"draft_id":draft_id}),
+    )
+    .await
+}
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn gmail_card_draft_save(
+    h: State<'_, Host>,
+    account: Option<String>,
+    draft_id: String,
+    to: Vec<String>,
+    cc: Vec<String>,
+    bcc: Vec<String>,
+    subject: String,
+    body: String,
+) -> Result<Value, String> {
+    rpc(h.inner().clone(), "gmail_card_draft_save", json!({"account":account,"draft_id":draft_id,"to":to,"cc":cc,"bcc":bcc,"subject":subject,"body":body})).await
+}
+#[tauri::command]
+async fn gmail_card_draft_send(
+    h: State<'_, Host>,
+    account: Option<String>,
+    draft_id: String,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "gmail_card_draft_send",
+        json!({"account":account,"draft_id":draft_id}),
+    )
+    .await
 }
 #[tauri::command]
 async fn google_triggers(h: State<'_, Host>) -> Result<Value, String> {
@@ -1034,11 +2668,433 @@ async fn google_triggers(h: State<'_, Host>) -> Result<Value, String> {
 }
 #[tauri::command]
 async fn google_trigger_save(h: State<'_, Host>, trigger: Value) -> Result<Value, String> {
-    rpc(h.inner().clone(), "google_trigger_save", json!({"trigger":trigger})).await
+    rpc(
+        h.inner().clone(),
+        "google_trigger_save",
+        json!({"trigger":trigger}),
+    )
+    .await
+}
+#[tauri::command]
+async fn email_followups_status(h: State<'_, Host>) -> Result<Value, String> {
+    rpc(h.inner().clone(), "email_followups_status", json!({})).await
 }
 #[tauri::command]
 async fn google_trigger_delete(h: State<'_, Host>, id: String) -> Result<Value, String> {
     rpc(h.inner().clone(), "google_trigger_delete", json!({"id":id})).await
+}
+#[tauri::command]
+async fn openrouter_status(h: State<'_, Host>) -> Result<Value, String> {
+    rpc(h.inner().clone(), "openrouter_status", json!({})).await
+}
+#[tauri::command]
+async fn openrouter_set_key(h: State<'_, Host>, key: Option<String>) -> Result<Value, String> {
+    rpc(h.inner().clone(), "openrouter_set_key", json!({"key":key})).await
+}
+#[tauri::command]
+async fn openrouter_check_model(h: State<'_, Host>, model: String) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "openrouter_check_model",
+        json!({"model":model}),
+    )
+    .await
+}
+#[tauri::command]
+async fn openrouter_decision_models(h: State<'_, Host>) -> Result<Value, String> {
+    rpc(h.inner().clone(), "openrouter_decision_models", json!({})).await
+}
+#[tauri::command]
+async fn connectors_status(h: State<'_, Host>) -> Result<Value, String> {
+    rpc(h.inner().clone(), "connectors_status", json!({})).await
+}
+#[tauri::command]
+async fn connectors_set_credential(
+    h: State<'_, Host>,
+    value: Option<String>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "connectors_set_credential",
+        json!({"value":value}),
+    )
+    .await
+}
+#[tauri::command]
+async fn connectors_connect(h: State<'_, Host>, toolkit: String) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "connectors_connect",
+        json!({"toolkit":toolkit}),
+    )
+    .await
+}
+#[tauri::command]
+async fn connectors_disconnect(h: State<'_, Host>, id: String) -> Result<Value, String> {
+    rpc(h.inner().clone(), "connectors_disconnect", json!({"id":id})).await
+}
+#[tauri::command]
+async fn connectors_cancel_pending(h: State<'_, Host>, id: String) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "connectors_cancel_pending",
+        json!({"id":id}),
+    )
+    .await
+}
+#[tauri::command]
+async fn connectors_refresh(h: State<'_, Host>) -> Result<Value, String> {
+    rpc(h.inner().clone(), "connectors_refresh", json!({})).await
+}
+#[tauri::command]
+async fn connectors_provider(h: State<'_, Host>) -> Result<Value, String> {
+    rpc(h.inner().clone(), "connectors_provider", json!({})).await
+}
+#[tauri::command]
+async fn connectors_set_provider(h: State<'_, Host>, provider: String) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "connectors_set_provider",
+        json!({"provider":provider}),
+    )
+    .await
+}
+// Scout mail pane on a services-connected Gmail account. Core: crates/core/src/scout_mail.rs, scout_mail_host.rs.
+/// Read-only archive search for Scout's "Show archived mail". Core: scout_mail::list_archived.
+#[tauri::command]
+async fn scout_list_archived(h: State<'_, Host>, params: Value) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_list_archived", params).await
+}
+#[tauri::command]
+async fn scout_mail_thread(h: State<'_, Host>, params: Value) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_mail_thread", params).await
+}
+#[tauri::command]
+async fn scout_mail_attachment(h: State<'_, Host>, params: Value) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_mail_attachment", params).await
+}
+#[tauri::command]
+async fn scout_mail_send(h: State<'_, Host>, params: Value) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_mail_send", params).await
+}
+#[tauri::command]
+async fn scout_mail_draft(h: State<'_, Host>, params: Value) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_mail_draft", params).await
+}
+#[tauri::command]
+async fn scout_mail_archive(h: State<'_, Host>, params: Value) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_mail_archive", params).await
+}
+// Scout automation (bucket revisions, issues, proposals, restricted runs). Core: crates/core/src/scout_auto.rs.
+#[tauri::command]
+async fn scout_auto_state(h: State<'_, Host>) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_auto_state", json!({})).await
+}
+#[tauri::command]
+async fn scout_auto_activate(
+    h: State<'_, Host>,
+    bucket_id: String,
+    mode: String,
+    revision: String,
+    account: Option<String>,
+    project: Option<String>,
+) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_auto_activate", json!({"bucket_id":bucket_id,"mode":mode,"revision":revision,"account":account,"project":project})).await
+}
+#[tauri::command]
+async fn scout_auto_pause(
+    h: State<'_, Host>,
+    bucket_id: String,
+    paused: bool,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "scout_auto_pause",
+        json!({"bucket_id":bucket_id,"paused":paused}),
+    )
+    .await
+}
+#[tauri::command]
+async fn scout_auto_proposals(
+    h: State<'_, Host>,
+    state: Option<String>,
+    bucket_id: Option<String>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "scout_auto_proposals",
+        json!({"state":state,"bucket_id":bucket_id}),
+    )
+    .await
+}
+#[tauri::command]
+async fn scout_auto_respond(
+    h: State<'_, Host>,
+    id: String,
+    decision: String,
+    request_id: Option<String>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "scout_auto_respond",
+        json!({"id":id,"decision":decision,"request_id":request_id}),
+    )
+    .await
+}
+#[tauri::command]
+async fn scout_auto_issue_action(
+    h: State<'_, Host>,
+    id: String,
+    action: String,
+    until: Option<Value>,
+    note: Option<String>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "scout_auto_issue_action",
+        json!({"id":id,"action":action,"until":until,"note":note}),
+    )
+    .await
+}
+#[tauri::command]
+async fn scout_auto_run_status(h: State<'_, Host>, proposal_id: String) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "scout_auto_run_status",
+        json!({"proposal_id":proposal_id}),
+    )
+    .await
+}
+#[tauri::command]
+async fn scout_auto_delete_bucket(h: State<'_, Host>, params: Value) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_auto_delete_bucket", params).await
+}
+#[tauri::command]
+async fn scout_auto_run_item(h: State<'_, Host>, params: Value) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_auto_run_item", params).await
+}
+/// Agent-free Scout inflow: incremental Gmail fetch, upsert, deterministic bucket match, proposals.
+/// Returns `{syncedAt, sources:[{sourceId, fetched, newItems, error?}], matched, proposed, executed, needsAgent}`;
+/// a concurrent call fails with `already_running`. Core: crates/core/src/scout_sync.rs.
+#[tauri::command]
+async fn scout_sync_now(h: State<'_, Host>) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_sync_now", json!({})).await
+}
+/// One-time import of the Scout app's data into `scout-v6/`. Core: crates/core/src/scout_import.rs. Desktop only (not exposed to the phone companion).
+#[tauri::command]
+async fn scout_import_status(h: State<'_, Host>) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_import_status", json!({})).await
+}
+#[tauri::command]
+async fn scout_import_run(h: State<'_, Host>) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_import_run", json!({})).await
+}
+/// `{limit?, before?, account?}` -> `{entries: FeedEntry[], nextBefore?}`, newest first; `account` keeps one mail address (filtered before paging). Core: crates/core/src/scout_feed.rs.
+#[tauri::command]
+async fn scout_feed_list(h: State<'_, Host>, params: Value) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_feed_list", params).await
+}
+/// `{}` -> `{records: NotifyRecord[]}`, oldest first, undelivered "Notify me" step records only.
+#[tauri::command]
+async fn scout_notify_pending(h: State<'_, Host>, params: Value) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_notify_pending", params).await
+}
+/// `{ids: string[]}` -> `{acked: number}`; marks the records delivered for good.
+#[tauri::command]
+async fn scout_notify_ack(h: State<'_, Host>, params: Value) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_notify_ack", params).await
+}
+#[tauri::command]
+async fn scout_notes_list(h: State<'_, Host>, params: Value) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_notes_list", params).await
+}
+#[tauri::command]
+async fn scout_notes_get(h: State<'_, Host>, params: Value) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_notes_get", params).await
+}
+#[tauri::command]
+async fn scout_notes_passes(h: State<'_, Host>, params: Value) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_notes_passes", params).await
+}
+#[tauri::command]
+async fn scout_notes_run_pass(h: State<'_, Host>, params: Value) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_notes_run_pass", params).await
+}
+#[tauri::command]
+async fn scout_notes_restore(h: State<'_, Host>, params: Value) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_notes_restore", params).await
+}
+#[tauri::command]
+async fn scout_notes_mark_read(h: State<'_, Host>, params: Value) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_notes_mark_read", params).await
+}
+#[tauri::command]
+async fn scout_notes_set_thread(h: State<'_, Host>, params: Value) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_notes_set_thread", params).await
+}
+#[tauri::command]
+async fn scout_auto_undo(h: State<'_, Host>, proposal_id: String) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "scout_auto_undo",
+        json!({"proposal_id":proposal_id}),
+    )
+    .await
+}
+#[tauri::command]
+async fn scout_auto_run_triage(
+    h: State<'_, Host>,
+    model: Option<String>,
+    project: Option<String>,
+    account: Option<String>,
+    prompt: String,
+    request_id: Option<String>,
+) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_auto_run_triage", json!({"model":model,"project":project,"account":account,"prompt":prompt,"request_id":request_id})).await
+}
+#[tauri::command]
+async fn connectors_apple_mail_accounts(h: State<'_, Host>) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "connectors_apple_mail_accounts",
+        json!({}),
+    )
+    .await
+}
+/// Gmail history signals for Scout's suggestions: `sources` is `[{sourceId, account}]`. Host errors reach the UI unchanged.
+#[tauri::command]
+async fn scout_history_signals(
+    h: State<'_, Host>,
+    sources: Vec<Value>,
+    window_days: Option<i64>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "google_history_signals",
+        json!({"sources": sources, "windowDays": window_days}),
+    )
+    .await
+}
+// Scout data files and bucket-private skills live under `<root>/scout-v6/`; see scout_files.rs and scout_skills.rs.
+#[tauri::command]
+fn scout_inbox_read(h: State<'_, Host>) -> Result<String, String> {
+    crate::scout_files::inbox_read(&h.root).map(|v| v.to_string())
+}
+#[tauri::command]
+fn scout_sources_read(h: State<'_, Host>) -> Result<String, String> {
+    crate::scout_files::sources_read(&h.root).map(|v| v.to_string())
+}
+#[tauri::command]
+fn scout_sources_write(h: State<'_, Host>, content: String) -> Result<String, String> {
+    crate::scout_files::sources_write(&h.root, &content).map(|v| v.to_string())
+}
+#[tauri::command]
+fn scout_file_read(h: State<'_, Host>, name: String) -> Result<String, String> {
+    crate::scout_files::file_read(&h.root, &name).map(|v| v.to_string())
+}
+#[tauri::command]
+fn scout_file_write(h: State<'_, Host>, name: String, content: String) -> Result<String, String> {
+    crate::scout_files::file_write(&h.root, &name, &content).map(|v| v.to_string())
+}
+/// Bucket-private Scout skills (`<root>/scout-v6/scout-skills/<bucketId>/<skill>/`); see scout_skills.rs. `path` is relative to the bucket folder.
+#[tauri::command]
+fn scout_skill_list(h: State<'_, Host>, bucket_id: String, skill: String) -> Result<Value, String> {
+    crate::scout_skills::list(&h.root, &bucket_id, &skill)
+}
+#[tauri::command]
+fn scout_skill_read_text(
+    h: State<'_, Host>,
+    bucket_id: String,
+    path: String,
+) -> Result<String, String> {
+    crate::scout_skills::read_text(&h.root, &bucket_id, &path)
+}
+#[tauri::command]
+fn scout_skill_write_text(
+    h: State<'_, Host>,
+    bucket_id: String,
+    path: String,
+    content: String,
+) -> Result<Value, String> {
+    crate::scout_skills::write_text(&h.root, &bucket_id, &path, &content)
+}
+#[tauri::command]
+fn scout_skill_upload(
+    h: State<'_, Host>,
+    bucket_id: String,
+    path: String,
+    data_base64: Option<String>,
+    source_path: Option<String>,
+) -> Result<Value, String> {
+    crate::scout_skills::upload(
+        &h.root,
+        &bucket_id,
+        &path,
+        data_base64.as_deref(),
+        source_path.as_deref(),
+    )
+}
+#[tauri::command]
+fn scout_skill_replace(
+    h: State<'_, Host>,
+    bucket_id: String,
+    path: String,
+    data_base64: Option<String>,
+    source_path: Option<String>,
+) -> Result<Value, String> {
+    crate::scout_skills::replace(
+        &h.root,
+        &bucket_id,
+        &path,
+        data_base64.as_deref(),
+        source_path.as_deref(),
+    )
+}
+#[tauri::command]
+fn scout_skill_delete(
+    h: State<'_, Host>,
+    bucket_id: String,
+    path: String,
+) -> Result<Value, String> {
+    crate::scout_skills::delete(&h.root, &bucket_id, &path)
+}
+#[tauri::command]
+fn scout_skill_mkdir(h: State<'_, Host>, bucket_id: String, path: String) -> Result<Value, String> {
+    crate::scout_skills::mkdir(&h.root, &bucket_id, &path)
+}
+#[tauri::command]
+fn scout_skill_create_from_shared(
+    h: State<'_, Host>,
+    bucket_id: String,
+    shared_skill_name: String,
+) -> Result<Value, String> {
+    crate::scout_skills::create_from_shared(&h.root, &bucket_id, &shared_skill_name)
+}
+#[tauri::command]
+fn scout_skill_read_bytes(
+    h: State<'_, Host>,
+    bucket_id: String,
+    path: String,
+) -> Result<Value, String> {
+    crate::scout_skills::read_bytes(&h.root, &bucket_id, &path)
+}
+// Apple Mail runs osascript in the host process (macOS attributes the Automation grant per process).
+#[tauri::command]
+async fn apple_mail_status(h: State<'_, Host>) -> Result<Value, String> {
+    rpc(h.inner().clone(), "apple_mail_status", json!({})).await
+}
+#[tauri::command]
+async fn apple_mail_set_enabled(h: State<'_, Host>, enabled: bool) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "apple_mail_set_enabled",
+        json!({"enabled":enabled}),
+    )
+    .await
+}
+#[tauri::command]
+async fn apple_mail_check_access(h: State<'_, Host>) -> Result<Value, String> {
+    rpc(h.inner().clone(), "apple_mail_check_access", json!({})).await
 }
 #[tauri::command]
 async fn stop_all(h: State<'_, Host>) -> Result<Value, String> {
@@ -1046,9 +3102,17 @@ async fn stop_all(h: State<'_, Host>) -> Result<Value, String> {
 }
 #[cfg(target_os = "macos")]
 #[tauri::command]
-pub(crate) async fn voice_connection(h: State<'_, Host>, operation: String, input: Value) -> Result<Value, String> {
-    let root=h.root.clone();
-    tauri::async_runtime::spawn_blocking(move || crate::voice::connections::call(&root,&operation,&input)).await.map_err(|e|e.to_string())?
+pub(crate) async fn voice_connection(
+    h: State<'_, Host>,
+    operation: String,
+    input: Value,
+) -> Result<Value, String> {
+    let root = h.root.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::voice::connections::call(&root, &operation, &input)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 #[cfg(target_os = "macos")]
 #[tauri::command]
@@ -1057,15 +3121,28 @@ pub(crate) async fn voice_status(h: State<'_, Host>) -> Result<crate::voice::Voi
 }
 #[cfg(target_os = "macos")]
 #[tauri::command]
-pub(crate) async fn voice_update_settings(h: State<'_, Host>, settings: crate::voice::settings::SettingsPatch) -> Result<crate::voice::VoiceStatus, String> {
+pub(crate) async fn voice_update_settings(
+    h: State<'_, Host>,
+    settings: crate::voice::settings::SettingsPatch,
+) -> Result<crate::voice::VoiceStatus, String> {
     let root = h.root.clone();
-    tauri::async_runtime::spawn_blocking(move || crate::voice::update_settings(&root, settings))
-        .await
-        .map_err(|e| e.to_string())?
+    let disables_local = settings.local_voice_enabled == Some(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        let r = crate::voice::update_settings(&root, settings);
+        if r.is_ok() && disables_local {
+            crate::voice::local_tts::shutdown_global();
+        }
+        r
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 #[cfg(target_os = "macos")]
 #[tauri::command]
-pub(crate) async fn voice_download_model(h: State<'_, Host>, id: String) -> Result<crate::voice::VoiceStatus, String> {
+pub(crate) async fn voice_download_model(
+    h: State<'_, Host>,
+    id: String,
+) -> Result<crate::voice::VoiceStatus, String> {
     let root = h.root.clone();
     tauri::async_runtime::spawn_blocking(move || crate::voice::download_model(&root, &id))
         .await
@@ -1073,7 +3150,10 @@ pub(crate) async fn voice_download_model(h: State<'_, Host>, id: String) -> Resu
 }
 #[cfg(target_os = "macos")]
 #[tauri::command]
-pub(crate) async fn voice_cancel_download(h: State<'_, Host>, id: String) -> Result<crate::voice::VoiceStatus, String> {
+pub(crate) async fn voice_cancel_download(
+    h: State<'_, Host>,
+    id: String,
+) -> Result<crate::voice::VoiceStatus, String> {
     let root = h.root.clone();
     tauri::async_runtime::spawn_blocking(move || crate::voice::cancel_download(&root, &id))
         .await
@@ -1081,7 +3161,10 @@ pub(crate) async fn voice_cancel_download(h: State<'_, Host>, id: String) -> Res
 }
 #[cfg(target_os = "macos")]
 #[tauri::command]
-pub(crate) async fn voice_delete_model(h: State<'_, Host>, id: String) -> Result<crate::voice::VoiceStatus, String> {
+pub(crate) async fn voice_delete_model(
+    h: State<'_, Host>,
+    id: String,
+) -> Result<crate::voice::VoiceStatus, String> {
     let root = h.root.clone();
     tauri::async_runtime::spawn_blocking(move || crate::voice::delete_model(&root, &id))
         .await
@@ -1097,7 +3180,9 @@ pub(crate) async fn voice_start_recording(h: State<'_, Host>) -> Result<(), Stri
 }
 #[cfg(target_os = "macos")]
 #[tauri::command]
-pub(crate) async fn voice_stop_recording(h: State<'_, Host>) -> Result<crate::voice::Transcript, String> {
+pub(crate) async fn voice_stop_recording(
+    h: State<'_, Host>,
+) -> Result<crate::voice::Transcript, String> {
     let root = h.root.clone();
     tauri::async_runtime::spawn_blocking(move || crate::voice::stop_recording(&root))
         .await
@@ -1126,40 +3211,220 @@ pub(crate) fn voice_emitter(app: &tauri::AppHandle) -> crate::voice::call::Emit 
 }
 #[cfg(target_os = "macos")]
 #[tauri::command]
-pub(crate) async fn voice_call_start(app: tauri::AppHandle, h: State<'_, Host>, silence_ms: Option<u32>, min_speech_ms: Option<u32>) -> Result<(), String> {
+pub(crate) async fn voice_call_start(
+    app: tauri::AppHandle,
+    h: State<'_, Host>,
+    silence_ms: Option<u32>,
+    min_speech_ms: Option<u32>,
+) -> Result<(), String> {
     let (root, emit) = (h.root.clone(), voice_emitter(&app));
-    tauri::async_runtime::spawn_blocking(move || crate::voice::call::start(&root, emit, silence_ms, min_speech_ms))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::voice::call::start(&root, emit, silence_ms, min_speech_ms)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 #[cfg(target_os = "macos")]
 #[tauri::command]
 pub(crate) async fn voice_call_stop() -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(crate::voice::call::stop).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(crate::voice::call::stop)
+        .await
+        .map_err(|e| e.to_string())?
 }
 #[cfg(target_os = "macos")]
 #[tauri::command]
 pub(crate) async fn voice_call_set_listening(listening: bool) -> Result<(), String> {
-    crate::voice::call::set_listening(listening)
+    tauri::async_runtime::spawn_blocking(move || crate::voice::call::set_listening(listening))
+        .await
+        .map_err(|e| e.to_string())?
 }
 #[cfg(target_os = "macos")]
 #[tauri::command]
-pub(crate) async fn voice_speak(app: tauri::AppHandle, text: String, voice: Option<String>, rate: Option<u32>) -> Result<(), String> {
+pub(crate) async fn voice_speak(
+    app: tauri::AppHandle,
+    text: String,
+    voice: Option<String>,
+    rate: Option<u32>,
+) -> Result<(), String> {
     let emit = voice_emitter(&app);
-    tauri::async_runtime::spawn_blocking(move || crate::voice::tts::speak(&emit, &text, voice.as_deref(), rate))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::voice::tts::speak(&emit, &text, voice.as_deref(), rate)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 #[cfg(target_os = "macos")]
 #[tauri::command]
 pub(crate) async fn voice_stop_speaking(app: tauri::AppHandle) -> Result<(), String> {
     let emit = voice_emitter(&app);
-    tauri::async_runtime::spawn_blocking(move || crate::voice::tts::stop(&emit)).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || crate::voice::tts::stop(&emit))
+        .await
+        .map_err(|e| e.to_string())
+}
+#[cfg(target_os = "macos")]
+async fn local_voice_blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())?
+}
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub(crate) async fn voice_local_status(
+    app: tauri::AppHandle,
+    h: State<'_, Host>,
+) -> Result<crate::voice::local_tts::LocalVoiceStatus, String> {
+    let (root, emit) = (h.root.clone(), voice_emitter(&app));
+    local_voice_blocking(move || Ok(crate::voice::local_tts::global(&root, &emit).status())).await
+}
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub(crate) async fn voice_local_set_enabled(
+    app: tauri::AppHandle,
+    h: State<'_, Host>,
+    enabled: bool,
+) -> Result<crate::voice::local_tts::LocalVoiceStatus, String> {
+    let (root, emit) = (h.root.clone(), voice_emitter(&app));
+    local_voice_blocking(move || crate::voice::local_tts::global(&root, &emit).set_enabled(enabled))
+        .await
+}
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub(crate) async fn voice_local_setup(
+    app: tauri::AppHandle,
+    h: State<'_, Host>,
+) -> Result<(), String> {
+    let (root, emit) = (h.root.clone(), voice_emitter(&app));
+    local_voice_blocking(move || crate::voice::local_tts::global(&root, &emit).setup()).await
+}
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub(crate) async fn voice_local_import_voice(
+    app: tauri::AppHandle,
+    h: State<'_, Host>,
+    wav_path: String,
+    transcript: String,
+    name: String,
+    attribution: String,
+) -> Result<crate::voice::local_tts::LocalVoice, String> {
+    let (root, emit) = (h.root.clone(), voice_emitter(&app));
+    local_voice_blocking(move || {
+        crate::voice::local_tts::global(&root, &emit).import_voice(
+            &wav_path,
+            &transcript,
+            &name,
+            &attribution,
+        )
+    })
+    .await
+}
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub(crate) async fn voice_local_select_voice(
+    app: tauri::AppHandle,
+    h: State<'_, Host>,
+    id: String,
+) -> Result<crate::voice::local_tts::LocalVoice, String> {
+    let (root, emit) = (h.root.clone(), voice_emitter(&app));
+    local_voice_blocking(move || crate::voice::local_tts::global(&root, &emit).select_voice(&id))
+        .await
+}
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub(crate) async fn voice_local_warm(
+    app: tauri::AppHandle,
+    h: State<'_, Host>,
+) -> Result<(), String> {
+    let (root, emit) = (h.root.clone(), voice_emitter(&app));
+    local_voice_blocking(move || crate::voice::local_tts::global(&root, &emit).warm()).await
+}
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub(crate) async fn voice_local_speak(
+    app: tauri::AppHandle,
+    h: State<'_, Host>,
+    utterance: String,
+    seq: u32,
+    text: String,
+    join: Option<String>,
+    text_ts: Option<f64>,
+) -> Result<(), String> {
+    let (root, emit) = (h.root.clone(), voice_emitter(&app));
+    local_voice_blocking(move || {
+        crate::voice::local_tts::global(&root, &emit).speak_with(
+            &utterance,
+            seq,
+            &text,
+            join.as_deref(),
+            text_ts,
+        )
+    })
+    .await
+}
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub(crate) async fn voice_local_finish(
+    app: tauri::AppHandle,
+    h: State<'_, Host>,
+    utterance: String,
+) -> Result<(), String> {
+    let (root, emit) = (h.root.clone(), voice_emitter(&app));
+    local_voice_blocking(move || crate::voice::local_tts::global(&root, &emit).finish(&utterance))
+        .await
+}
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub(crate) async fn voice_local_stop(
+    app: tauri::AppHandle,
+    h: State<'_, Host>,
+    utterance: Option<String>,
+) -> Result<(), String> {
+    let (root, emit) = (h.root.clone(), voice_emitter(&app));
+    local_voice_blocking(move || {
+        let voice = crate::voice::local_tts::global(&root, &emit);
+        match utterance {
+            Some(id) => voice.stop_utterance(&id),
+            None => voice.stop(),
+        }
+    })
+    .await
+}
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub(crate) async fn voice_local_release(
+    app: tauri::AppHandle,
+    h: State<'_, Host>,
+) -> Result<(), String> {
+    let (root, emit) = (h.root.clone(), voice_emitter(&app));
+    local_voice_blocking(move || {
+        crate::voice::local_tts::global(&root, &emit).release();
+        Ok(())
+    })
+    .await
+}
+/// Host speech for satellites: `operation` is status|warm|synthesize|release, `input` is `{text?}`. A satellite Mac
+/// forwards this to the host (it is not in `LOCAL_COMMANDS`); on the host it is answered here by the same
+/// headless handler as the `local_speech` companion operation. Errors: `local_voice:<code>: <message>`.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub(crate) async fn voice_local_remote(
+    h: State<'_, Host>,
+    operation: String,
+    input: Value,
+) -> Result<Value, String> {
+    let root = h.root.clone();
+    local_voice_blocking(move || {
+        crate::voice::local_tts::local_speech_remote(&root, &operation, &input)
+    })
+    .await
 }
 #[cfg(target_os = "macos")]
 #[tauri::command]
 pub(crate) async fn voice_list_voices() -> Result<Vec<crate::voice::tts::Voice>, String> {
-    tauri::async_runtime::spawn_blocking(crate::voice::tts::list_voices).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(crate::voice::tts::list_voices)
+        .await
+        .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 pub(crate) fn startup_status() -> bool {
@@ -1167,14 +3432,14 @@ pub(crate) fn startup_status() -> bool {
     return crate::windows_startup::enabled();
     #[cfg(not(windows))]
     {
-    std::env::var_os("HOME")
-        .map(|h| {
-            PathBuf::from(h)
-                .join("Library/LaunchAgents/com.freddai.host.plist")
-                .exists()
-        })
-        .unwrap_or(false)
-}
+        std::env::var_os("HOME")
+            .map(|h| {
+                PathBuf::from(h)
+                    .join("Library/LaunchAgents/com.freddai.host.plist")
+                    .exists()
+            })
+            .unwrap_or(false)
+    }
 }
 #[tauri::command]
 fn set_start_at_login(h: State<Host>, enabled: bool) -> Result<(), String> {
@@ -1185,105 +3450,236 @@ pub(crate) fn configure_start_at_login(h: &Host, enabled: bool) -> Result<(), St
     return crate::windows_startup::configure(&h.binary, &h.root, enabled);
     #[cfg(not(windows))]
     {
-    let home = std::env::var_os("HOME").ok_or("Cannot find home directory")?;
-    let dir = PathBuf::from(home).join("Library/LaunchAgents");
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let file = dir.join("com.freddai.host.plist");
-    if !enabled {
-        if file.exists() {
-            fs::remove_file(file).map_err(|e| e.to_string())?;
+        let home = std::env::var_os("HOME").ok_or("Cannot find home directory")?;
+        let dir = PathBuf::from(home).join("Library/LaunchAgents");
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let file = dir.join("com.freddai.host.plist");
+        if !enabled {
+            if file.exists() {
+                fs::remove_file(file).map_err(|e| e.to_string())?;
+            }
+            return Ok(());
         }
-        return Ok(());
-    }
-async fn connectors_status(h: State<'_, Host>) -> Result<Value, String> {
-    rpc(h.inner().clone(), "connectors_status", json!({})).await
-}
-#[tauri::command]
-async fn connectors_set_credential(h: State<'_, Host>, value: Option<String>) -> Result<Value, String> {
-    rpc(h.inner().clone(), "connectors_set_credential", json!({"value":value})).await
-}
-#[tauri::command]
-async fn connectors_connect(h: State<'_, Host>, toolkit: String) -> Result<Value, String> {
-    rpc(h.inner().clone(), "connectors_connect", json!({"toolkit":toolkit})).await
-}
-#[tauri::command]
-async fn connectors_disconnect(h: State<'_, Host>, id: String) -> Result<Value, String> {
-    rpc(h.inner().clone(), "connectors_disconnect", json!({"id":id})).await
-}
-#[tauri::command]
-async fn connectors_refresh(h: State<'_, Host>) -> Result<Value, String> {
-    rpc(h.inner().clone(), "connectors_refresh", json!({})).await
-}
-#[tauri::command]
-async fn connectors_provider(h: State<'_, Host>) -> Result<Value, String> {
-    rpc(h.inner().clone(), "connectors_provider", json!({})).await
-}
-#[tauri::command]
-async fn connectors_set_provider(h: State<'_, Host>, provider: String) -> Result<Value, String> {
-    rpc(h.inner().clone(), "connectors_set_provider", json!({"provider":provider})).await
-}
-#[tauri::command]
-    fn xml(s: &str) -> String {
-        s.replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
-            .replace('"', "&quot;")
-    }
-    let bin = h.binary.clone();
-    let plist=format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?><!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\"><plist version=\"1.0\"><dict><key>Label</key><string>com.freddai.host</string><key>ProgramArguments</key><array><string>{}</string><string>--host</string><string>{}</string></array><key>RunAtLoad</key><true/><key>ProcessType</key><string>Background</string></dict></plist>",xml(&bin.to_string_lossy()),xml(&h.root.to_string_lossy()));
-    fs::write(file, plist).map_err(|e| e.to_string())
+        fn xml(s: &str) -> String {
+            s.replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+                .replace('"', "&quot;")
+        }
+        let bin = h.binary.clone();
+        let plist=format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?><!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\"><plist version=\"1.0\"><dict><key>Label</key><string>com.freddai.host</string><key>ProgramArguments</key><array><string>{}</string><string>--host</string><string>{}</string></array><key>RunAtLoad</key><true/><key>ProcessType</key><string>Background</string></dict></plist>",xml(&bin.to_string_lossy()),xml(&h.root.to_string_lossy()));
+        fs::write(file, plist).map_err(|e| e.to_string())
     }
 }
 
 #[tauri::command]
-fn platform() -> &'static str { "desktop" }
+fn platform() -> &'static str {
+    "desktop"
+}
 
 #[tauri::command]
-fn companion_devices(h: State<'_,Host>) -> Result<Value,String> {crate::companion_pairing::status(&h.root)}
+fn companion_devices(h: State<'_, Host>) -> Result<Value, String> {
+    crate::companion_pairing::status(&h.root)
+}
 #[tauri::command]
-fn companion_device_action(h: State<'_,Host>, action:String, id:String) -> Result<Value,String> {
+fn companion_device_action(
+    h: State<'_, Host>,
+    action: String,
+    id: String,
+) -> Result<Value, String> {
     #[cfg(target_os = "macos")]
-    if action=="begin" {
+    if action == "begin" {
         crate::companion_pairing::provision(&h.root)?;
-        crate::companion_server::ensure(h.root.clone(),h.binary.clone())?;
+        crate::companion_server::ensure(h.root.clone(), h.binary.clone())?;
     }
-    crate::companion_pairing::control(&h.root,&action,&id)
+    crate::companion_pairing::control(&h.root, &action, &id)
 }
 #[cfg(target_os = "macos")]
 #[tauri::command]
-fn awake_status(h: State<'_,Host>) -> Result<Value,String> {crate::awake::status(&h.root)}
-#[cfg(target_os = "macos")]
-#[tauri::command]
-fn awake_set_settings(h: State<'_,Host>, while_working:bool, while_paired:bool) -> Result<Value,String> {
-    crate::awake::save_settings(&h.root,&crate::awake::AwakeSettings{while_working,while_paired})?;
+fn awake_status(h: State<'_, Host>) -> Result<Value, String> {
     crate::awake::status(&h.root)
 }
-
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn awake_set_settings(
+    h: State<'_, Host>,
+    while_working: bool,
+    while_paired: bool,
+) -> Result<Value, String> {
+    crate::awake::save_settings(
+        &h.root,
+        &crate::awake::AwakeSettings {
+            while_working,
+            while_paired,
+        },
+    )?;
+    crate::awake::status(&h.root)
+}
+#[tauri::command]
+fn notifications_settings(
+    h: State<'_, Host>,
+) -> Result<crate::notifications::NotificationSettings, String> {
+    crate::notifications::load_settings(&h.root)
+}
+#[tauri::command]
+fn notifications_set_settings(
+    h: State<'_, Host>,
+    settings: crate::notifications::NotificationSettings,
+) -> Result<crate::notifications::NotificationSettings, String> {
+    crate::notifications::save_settings(&h.root, &settings)?;
+    Ok(settings)
+}
+/// Push `kind` for `thread_id` to every paired phone with a push registration (docs/companion-push.md).
+/// Async + spawn_blocking: one blocking relay POST per device must not stall the UI thread.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn companion_push_notify(
+    h: State<'_, Host>,
+    kind: String,
+    thread_id: String,
+) -> Result<crate::companion_push::PushReport, String> {
+    let root = h.root.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::companion_push::notify(&root, &kind, &thread_id)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+fn notifications_show_native(
+    app: tauri::AppHandle,
+    title: String,
+    body: String,
+) -> Result<(), String> {
+    use tauri_plugin_notification::NotificationExt;
+    app.notification()
+        .builder()
+        .title(title)
+        .body(body)
+        .show()
+        .map_err(|e| {
+            eprintln!("notifications: cannot show system notification: {e}");
+            e.to_string()
+        })
+}
 
 pub fn run(context: tauri::Context<tauri::Wry>) {
     let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
     #[cfg(target_os = "macos")]
-    let builder = builder.plugin(crate::bug_walk::shortcut_plugin());
+    let builder = builder.plugin(crate::show_and_tell::shortcut_plugin());
     builder
-        .register_uri_scheme_protocol(crate::local_preview::SCHEME, |_, request| crate::local_preview::respond(request.uri().path()))
+        .register_uri_scheme_protocol(crate::local_preview::SCHEME, |_, request| {
+            crate::local_preview::respond(request.uri().path())
+        })
+        .register_uri_scheme_protocol(crate::board_frame::SCHEME, |_, request| {
+            crate::board_frame::protocol(request.method().as_str(), request.uri().path())
+        })
         .plugin(tauri_plugin_dialog::init())
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::DragDrop(drag) = event {
+                log_drag_drop("window", window.label(), drag);
+            }
+            // CloseRequested, not Destroyed: Destroyed also fires for every window on quit and would empty the saved list.
+            if let tauri::WindowEvent::CloseRequested { .. } = event {
+                if window.label().starts_with("thread-") {
+                    if let Some(state) = window
+                        .app_handle()
+                        .try_state::<crate::thread_restore::ThreadWindows>()
+                    {
+                        state.closed(window.label());
+                    }
+                }
+            }
+        })
+        .on_webview_event(|webview, event| {
+            if let tauri::WebviewEvent::DragDrop(drag) = event {
+                log_drag_drop("webview", webview.label(), drag);
+            }
+        })
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
-            let root = app.path().app_data_dir()?;
+            // FREDDAI_ROOT points a second, isolated instance (dev or test) at its own data dir;
+            // the default is the bundle identifier's app data dir. Logged so a misdirected run is visible.
+            let root = match std::env::var_os("FREDDAI_ROOT") {
+                Some(dir) if !dir.is_empty() => {
+                    let dir = PathBuf::from(dir);
+                    eprintln!(
+                        "{}",
+                        json!({"event": "root.override", "root": dir.to_string_lossy()})
+                    );
+                    dir
+                }
+                _ => app.path().app_data_dir()?,
+            };
             fs::create_dir_all(&root)?;
             let binary = host_binary(&root)?;
             #[cfg(target_os = "macos")]
             prune_host_cache(&root);
             let host = Host::new(root, binary);
-            ensure_host(&host).map_err(std::io::Error::other)?;
-            if startup_status() {
-                configure_start_at_login(&host, true).map_err(std::io::Error::other)?;
-            }
+            crate::storage_upgrade::set_app(app.handle().clone());
+            // Run on a worker so a long storage upgrade does not block the event loop (and the window).
+            // Quick starts finish within the grace period and behave exactly as before.
+            let (tx, rx) = std::sync::mpsc::channel();
+            let worker = host.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(ensure_host(&worker));
+            });
+            // Independent of post_start: a failed or delayed start must not leave phones without a supervised server.
             #[cfg(target_os = "macos")]
-            crate::companion_server::ensure(host.root.clone(), host.binary.clone()).map_err(std::io::Error::other)?;
-            let window_config = app.config().app.windows.first().cloned().ok_or_else(|| std::io::Error::other("tauri.conf.json defines no window"))?;
+            crate::companion_server::supervise(host.root.clone(), host.binary.clone(), "gui");
+            let post_start = |host: &Host| -> Result<(), String> {
+                if startup_status() {
+                    configure_start_at_login(host, true)?;
+                }
+                #[cfg(target_os = "macos")]
+                crate::companion_server::ensure(host.root.clone(), host.binary.clone())?;
+                Ok(())
+            };
+            match rx.recv_timeout(Duration::from_secs(2)) {
+                // A storage error is latched and shown in the window with a Try again button; do not abort launch.
+                Ok(Err(e)) if host.start_latch.lock().unwrap().current().is_some() => {
+                    eprintln!(
+                        "{}",
+                        json!({"event": "host_startup.storage_error_shown_in_ui", "error": e})
+                    );
+                }
+                Ok(result) => {
+                    result.map_err(std::io::Error::other)?;
+                    post_start(&host).map_err(std::io::Error::other)?;
+                }
+                Err(_) => {
+                    // Still starting (storage upgrade): open the window now; the UI shows progress and
+                    // its own host calls report any failure through the existing startup error.
+                    let host = host.clone();
+                    std::thread::spawn(move || match rx.recv() {
+                        Ok(Ok(())) => {
+                            if let Err(e) = post_start(&host) {
+                                eprintln!(
+                                    "{}",
+                                    json!({"event": "host_startup.post_start_failed", "error": e})
+                                );
+                            }
+                        }
+                        Ok(Err(e)) => eprintln!(
+                            "{}",
+                            json!({"event": "host_startup.deferred_failed", "error": e})
+                        ),
+                        Err(e) => eprintln!(
+                            "{}",
+                            json!({"event": "host_startup.worker_lost", "error": e.to_string()})
+                        ),
+                    });
+                }
+            }
+            let window_config = app
+                .config()
+                .app
+                .windows
+                .first()
+                .cloned()
+                .ok_or_else(|| std::io::Error::other("tauri.conf.json defines no window"))?;
             let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?;
             #[cfg(target_os = "macos")]
             let builder = builder.with_webview_configuration(crate::writing_tools::configuration());
@@ -1291,40 +3687,68 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             #[cfg(target_os = "macos")]
             crate::writing_tools::install(&window)?;
             crate::window_state::install(window, host.root.clone());
+            app.manage(crate::thread_restore::ThreadWindows::new(host.root.clone()));
+            app.manage(crate::board_restore::BoardWindows::new(host.root.clone()));
             app.manage(host);
-            let scout_path = app.state::<Host>().root.join("scout/state.json");
-            let scout = scout_core::store::ScoutStore::load(scout_path).map_err(|e| e.to_string());
-            if let Err(error) = &scout {
-                eprintln!("{}", serde_json::json!({"event": "scout.load_failed", "error": error}));
-            }
-            app.manage(crate::scout::Scout(std::sync::Mutex::new(scout)));
             app.manage(crate::terminal::Terminals::default());
             #[cfg(target_os = "macos")]
-            crate::bug_walk::init(app.handle(), &app.state::<Host>().root);
+            crate::show_and_tell::init(app.handle(), &app.state::<Host>().root);
+            crate::vault_worker::start(app.handle());
+            crate::host_changes::start(app.handle(), app.state::<Host>().root.clone());
             crate::updater::start(app.handle());
             #[cfg(target_os = "macos")]
             crate::updater::install_menu(app)?;
+            crate::thread_restore::restore_on_launch(app.handle().clone());
+            crate::board_restore::restore_on_launch(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            vscode_available, open_project_vscode, open_app_window, focus_main_window,
-            crate::scout::scout_state, crate::scout::scout_detect_connections, crate::scout::scout_detect_account_connectors, crate::scout::scout_workspace_save, crate::scout::scout_workspace_delete, crate::scout::scout_workspace_reorder, crate::scout::scout_project_save, crate::scout::scout_project_delete, crate::scout::scout_project_move, crate::scout::scout_item_save, crate::scout::scout_item_delete, crate::scout::scout_item_move, crate::scout::scout_rule_save, crate::scout::scout_rule_delete, crate::scout::scout_source_save, crate::scout::scout_source_delete, crate::scout::scout_settings_save, crate::scout::scout_import_freddai, crate::scout::scout_sample_data,
+            storage_upgrade_status,
+            storage_start_failure,
+            retry_host_start,
+            vscode_available,
+            open_project_vscode,
+            open_app_window,
+            focus_main_window,
+            drag_debug_log,
+            voice_log,
+            crate::perf_probe::perf_probe_enabled,
+            crate::perf_probe::perf_probe_log,
+            crate::native_drag::set_drag_regions,
+            crate::deep_link::deep_link_take,
             preview_open,
-            #[cfg(target_os = "macos")] crate::satellite::satellite_onboarding_needed,
-            #[cfg(target_os = "macos")] crate::satellite::satellite_finish_onboarding,
-            #[cfg(target_os = "macos")] crate::satellite::satellite_mode,
-            #[cfg(target_os = "macos")] crate::satellite::satellite_set_mode,
+            project_server_status,
+            project_server_start,
+            project_server_stop,
+            project_servers_status,
+            preview_port_listening,
+            #[cfg(target_os = "macos")]
+            crate::satellite::satellite_onboarding_needed,
+            #[cfg(target_os = "macos")]
+            crate::satellite::satellite_finish_onboarding,
+            #[cfg(target_os = "macos")]
+            crate::satellite::satellite_mode,
+            #[cfg(target_os = "macos")]
+            crate::satellite::satellite_set_mode,
             crate::browser::browser_view,
+            crate::browser::vault_login_window,
             platform,
             open_thread_window,
+            open_board_window,
             companion_devices,
             companion_device_action,
             #[cfg(target_os = "macos")]
             awake_status,
             #[cfg(target_os = "macos")]
             awake_set_settings,
+            notifications_settings,
+            notifications_set_settings,
+            notifications_show_native,
+            #[cfg(target_os = "macos")]
+            companion_push_notify,
             git_history,
             agent_config,
+            skills,
             git_status,
             git_diff_file,
             git_stage,
@@ -1347,14 +3771,17 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             snapshot,
             snapshot_since,
             tool_text,
+            thread_history,
             detect_agents,
             detect_existing_sign_ins,
             connect_existing,
-            save_claude_login,
             add_account,
             remove_account,
             rename_account,
+            recolor_account,
             save_project,
+            set_project_hidden,
+            set_project_pinned,
             import_project,
             import_candidates,
             import_sessions,
@@ -1370,8 +3797,10 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             commander_notes,
             commander_note_read,
             commander_note_write,
+            commander_note_delete,
             commander_proposals,
             commander_proposal_respond,
+            commander_review_action,
             commander_profile,
             commander_settings_get,
             commander_settings_save,
@@ -1379,7 +3808,32 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             commander_revision_restore,
             commander_memory,
             commander_memory_save,
+            manager_ensure,
+            commander_activity,
+            commander_procedures,
+            vault_list,
+            boards_list,
+            boards_get,
+            boards_refresh,
+            boards_action,
+            crate::board_frame::board_frame_put,
+            crate::board_frame::board_frame_drop,
+            crm_list_contacts,
+            crm_get_contact,
+            crm_save_contact,
+            crm_archive_contact,
+            crm_delete_contact,
+            crm_add_activity,
+            crm_update_activity,
+            crm_delete_activity,
+            vault_save,
+            vault_delete,
+            vault_operations,
+            vault_handoffs,
+            vault_handoff_resolve,
+            commander_procedure_save,
             project_objective_set,
+            project_manager_avatar_set,
             commander_settings_set,
             login,
             login_state,
@@ -1390,18 +3844,26 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             consume_reset,
             account_models,
             day_summary,
+            vanity_stats,
             summarize_day,
             launch,
             queue_message,
             list_slash_commands,
             list_project_files,
             steer_message,
+            stop_background_task,
             queue_action,
             stop,
             respond,
+            set_permission_mode,
             stage_attachments,
+            stage_pasted_files,
             preview_attachment,
             generated_file,
+            markdown_file_read,
+            markdown_file_write,
+            crate::media_actions::save_media_to_downloads,
+            crate::media_actions::copy_media_to_clipboard,
             preview_file_url,
             capture_screenshot,
             rename_session,
@@ -1417,12 +3879,82 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             google_connect_start,
             google_connect_status,
             google_accounts,
+            crm_contact_history,
+            crm_gmail_message,
+            gmail_cards_capability,
+            gmail_card_message,
+            gmail_card_draft_get,
+            gmail_card_draft_save,
+            gmail_card_draft_send,
             google_disconnect,
             google_triggers,
             google_trigger_save,
             google_trigger_delete,
+            email_followups_status,
+            connectors_status,
+            connectors_set_credential,
+            connectors_connect,
+            connectors_disconnect,
+            connectors_cancel_pending,
+            connectors_refresh,
+            connectors_provider,
+            connectors_set_provider,
+            scout_list_archived,
+            scout_mail_thread,
+            scout_mail_attachment,
+            scout_mail_send,
+            scout_mail_draft,
+            scout_mail_archive,
+            scout_auto_state,
+            scout_auto_activate,
+            scout_auto_pause,
+            scout_auto_proposals,
+            scout_auto_respond,
+            scout_auto_issue_action,
+            scout_auto_run_status,
+            scout_auto_delete_bucket,
+            scout_auto_run_item,
+            scout_sync_now,
+            scout_feed_list,
+            scout_notify_pending,
+            scout_notify_ack,
+            scout_import_status,
+            scout_import_run,
+            scout_notes_list,
+            scout_notes_get,
+            scout_notes_passes,
+            scout_notes_run_pass,
+            scout_notes_restore,
+            scout_notes_mark_read,
+            scout_notes_set_thread,
+            scout_auto_undo,
+            scout_auto_run_triage,
+            scout_history_signals,
+            scout_inbox_read,
+            scout_sources_read,
+            scout_sources_write,
+            scout_file_read,
+            scout_file_write,
+            scout_skill_list,
+            scout_skill_read_text,
+            scout_skill_write_text,
+            scout_skill_upload,
+            scout_skill_replace,
+            scout_skill_delete,
+            scout_skill_mkdir,
+            scout_skill_create_from_shared,
+            scout_skill_read_bytes,
+            connectors_apple_mail_accounts,
+            apple_mail_status,
+            apple_mail_set_enabled,
+            apple_mail_check_access,
+            openrouter_status,
+            openrouter_set_key,
+            openrouter_check_model,
+            openrouter_decision_models,
             stop_all,
             restart_host_now,
+            restart_resume_done,
             startup_status,
             set_start_at_login,
             crate::updater::updater_state,
@@ -1462,26 +3994,69 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             voice_stop_speaking,
             #[cfg(target_os = "macos")]
             voice_list_voices,
-            #[cfg(target_os = "macos")] crate::bug_walk::bug_walk_start,
-            #[cfg(target_os = "macos")] crate::bug_walk::bug_walk_stop,
-            #[cfg(target_os = "macos")] crate::bug_walk::bug_walk_cancel,
-            #[cfg(target_os = "macos")] crate::bug_walk::bug_walk_send,
-            #[cfg(target_os = "macos")] crate::bug_walk::bug_walk_send_transcript,
-            #[cfg(target_os = "macos")] crate::bug_walk::bug_walk_orphans,
-            #[cfg(target_os = "macos")] crate::bug_walk::bug_walk_settings_get,
-            #[cfg(target_os = "macos")] crate::bug_walk::bug_walk_settings_set
+            #[cfg(target_os = "macos")]
+            voice_local_status,
+            #[cfg(target_os = "macos")]
+            voice_local_set_enabled,
+            #[cfg(target_os = "macos")]
+            voice_local_setup,
+            #[cfg(target_os = "macos")]
+            voice_local_import_voice,
+            #[cfg(target_os = "macos")]
+            voice_local_select_voice,
+            #[cfg(target_os = "macos")]
+            voice_local_warm,
+            #[cfg(target_os = "macos")]
+            voice_local_speak,
+            #[cfg(target_os = "macos")]
+            voice_local_finish,
+            #[cfg(target_os = "macos")]
+            voice_local_stop,
+            #[cfg(target_os = "macos")]
+            voice_local_release,
+            #[cfg(target_os = "macos")]
+            voice_local_remote,
+            #[cfg(target_os = "macos")]
+            crate::show_and_tell::show_and_tell_start,
+            #[cfg(target_os = "macos")]
+            crate::show_and_tell::show_and_tell_stop,
+            #[cfg(target_os = "macos")]
+            crate::show_and_tell::show_and_tell_cancel,
+            #[cfg(target_os = "macos")]
+            crate::show_and_tell::show_and_tell_send,
+            #[cfg(target_os = "macos")]
+            crate::show_and_tell::show_and_tell_send_transcript,
+            #[cfg(target_os = "macos")]
+            crate::show_and_tell::show_and_tell_orphans,
+            #[cfg(target_os = "macos")]
+            crate::show_and_tell::show_and_tell_settings_get,
+            #[cfg(target_os = "macos")]
+            crate::show_and_tell::show_and_tell_settings_set
         ])
         .build(context)
         .expect("error building Freddai")
         .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                crate::deep_link::on_opened(app, urls);
+            }
+            // Windows are destroyed one by one on quit; the saved thread-window list must keep them.
+            if matches!(event, tauri::RunEvent::ExitRequested { .. }) {
+                if let Some(t) = app.try_state::<crate::thread_restore::ThreadWindows>() {
+                    t.begin_exit();
+                }
+            }
             if matches!(event, tauri::RunEvent::Exit) {
-                if let Some(t) = app.try_state::<crate::terminal::Terminals>() { t.close_all(); }
+                if let Some(t) = app.try_state::<crate::terminal::Terminals>() {
+                    t.close_all();
+                }
             }
             #[cfg(target_os = "macos")]
             if matches!(event, tauri::RunEvent::Exit) {
-                // Finalize a running bug walk (stop + SIGTERM, bounded wait) before the process goes away.
-                crate::bug_walk::shutdown(app);
+                // Finalize a running show and tell (stop + SIGTERM, bounded wait) before the process goes away.
+                crate::show_and_tell::shutdown(app);
                 crate::voice::transcribe::unload_all();
+                crate::voice::local_tts::shutdown_global();
             }
             #[cfg(not(target_os = "macos"))]
             let _ = event;
@@ -1507,25 +4082,73 @@ mod host_cache_tests {
     }
 
     #[test]
+    fn storage_error_latch_stops_polls_from_spawning_until_retry_clears_it() {
+        let root = Workspace(
+            std::env::temp_dir().join(format!("freddai-latch-test-{}", std::process::id())),
+        );
+        fs::create_dir_all(&root.0).unwrap();
+        // The binary does not exist: any spawn attempt would fail with a different (spawn) error.
+        let host = Host::new(root.0.clone(), PathBuf::from("/nonexistent/freddai-host"));
+        host.latch_storage_failure(crate::storage_upgrade::StartFailure::from_error(
+            "storage.migration_failed: boom (path=/x)",
+        ));
+        for _ in 0..3 {
+            let e =
+                call_with_recovery(&host, "snapshot_since", json!({"revision":0,"hostId":null}))
+                    .unwrap_err();
+            assert!(
+                e.starts_with(crate::storage_upgrade::PAUSED_MARKER)
+                    && e.contains("storage.migration_failed"),
+                "{e}"
+            );
+        }
+        assert!(
+            !root.0.join("host.lock").exists(),
+            "no start attempt touched the workspace lock"
+        );
+        host.start_latch.lock().unwrap().clear();
+        let e = call_with_recovery(&host, "snapshot_since", json!({"revision":0,"hostId":null}))
+            .unwrap_err();
+        assert!(
+            !e.contains(crate::storage_upgrade::PAUSED_MARKER),
+            "after retry a start is attempted again: {e}"
+        );
+    }
+
+    #[test]
     fn incremental_poll_retries_idle_upgrade_and_preserves_busy_host() {
-        use std::os::unix::net::UnixListener;
         use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::net::UnixListener;
         let root = Workspace(std::env::temp_dir().join(format!(
-            "freddai-stream-upgrade-test-{}", std::process::id()
+            "freddai-stream-upgrade-test-{}",
+            std::process::id()
         )));
         fs::create_dir_all(&root.0).unwrap();
         let listener = UnixListener::bind(root.0.join("host.sock")).unwrap();
         listener.set_nonblocking(true).unwrap();
         let server = std::thread::spawn(move || {
-            for expected in ["snapshot_since", "hello", "upgrade_idle", "snapshot_since", "snapshot_since"] {
+            for expected in [
+                "snapshot_since",
+                "hello",
+                "upgrade_idle",
+                "snapshot_since",
+                "snapshot_since",
+            ] {
                 let deadline = std::time::Instant::now() + Duration::from_secs(2);
                 let (mut stream, _) = loop {
-                    if let Ok(connection) = listener.accept() { break connection; }
-                    assert!(std::time::Instant::now() < deadline, "missing request {expected}");
+                    if let Ok(connection) = listener.accept() {
+                        break connection;
+                    }
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "missing request {expected}"
+                    );
                     std::thread::sleep(Duration::from_millis(10));
                 };
                 stream.set_nonblocking(false).unwrap();
-                stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
                 let mut line = String::new();
                 BufReader::new(&stream).read_line(&mut line).unwrap();
                 let request: Value = serde_json::from_str(&line).unwrap();
@@ -1539,20 +4162,25 @@ mod host_cache_tests {
             }
         });
         let host = Host::new(root.0.clone(), PathBuf::from("new-host"));
-        let error = call_with_recovery(&host, "snapshot_since", json!({"revision":0,"hostId":null})).unwrap_err();
+        let error =
+            call_with_recovery(&host, "snapshot_since", json!({"revision":0,"hostId":null}))
+                .unwrap_err();
         assert!(error.contains("Unknown host command"));
         // Another immediate poll must not repeat the busy-host handshake.
-        assert!(call_with_recovery(&host, "snapshot_since", json!({"revision":0,"hostId":null})).is_err());
+        assert!(
+            call_with_recovery(&host, "snapshot_since", json!({"revision":0,"hostId":null}))
+                .is_err()
+        );
         server.join().unwrap();
     }
 
     #[test]
     fn unsupported_thread_action_preserves_busy_host_and_explains_recovery() {
-        use std::os::unix::net::UnixListener;
         use std::io::{BufRead, BufReader, Write};
-        let root = Workspace(std::env::temp_dir().join(format!(
-            "freddai-action-test-{}", std::process::id()
-        )));
+        use std::os::unix::net::UnixListener;
+        let root = Workspace(
+            std::env::temp_dir().join(format!("freddai-action-test-{}", std::process::id())),
+        );
         fs::create_dir_all(&root.0).unwrap();
         let listener = UnixListener::bind(root.0.join("host.sock")).unwrap();
         let server = std::thread::spawn(move || {
@@ -1570,8 +4198,12 @@ mod host_cache_tests {
                 writeln!(stream, "{reply}").unwrap();
             }
         });
-        let error = call_with_recovery(&Host::new(root.0.clone(), PathBuf::from("new-host")),
-            "thread_action", json!({"session":"fixture", "action":"purge", "project":null})).unwrap_err();
+        let error = call_with_recovery(
+            &Host::new(root.0.clone(), PathBuf::from("new-host")),
+            "thread_action",
+            json!({"session":"fixture", "action":"purge", "project":null}),
+        )
+        .unwrap_err();
         server.join().unwrap();
         assert!(error.contains("Let active work finish"), "{error}");
         assert!(error.contains("quit and reopen Freddai"), "{error}");
@@ -1579,28 +4211,75 @@ mod host_cache_tests {
     }
 
     #[test]
+    fn rpc_dismiss_failure_on_stale_host_explains_instead_of_unknown_action() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::net::UnixListener;
+        let root = Workspace(
+            std::env::temp_dir().join(format!("freddai-dismiss-rpc-test-{}", std::process::id())),
+        );
+        fs::create_dir_all(&root.0).unwrap();
+        let listener = UnixListener::bind(root.0.join("host.sock")).unwrap();
+        let server = std::thread::spawn(move || {
+            for expected in ["thread_action", "hello", "upgrade_idle", "thread_action"] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line).unwrap();
+                let request: Value = serde_json::from_str(&line).unwrap();
+                assert_eq!(request["method"], expected);
+                let reply = match expected {
+                    "hello" => json!({"result":{"version":"2", "build":"old-host"}}),
+                    "upgrade_idle" => json!({"error":"Active work prevents upgrade"}),
+                    _ => json!({"error":"Unknown thread action"}),
+                };
+                writeln!(stream, "{reply}").unwrap();
+            }
+        });
+        let error = host_call_for_rpc(
+            &Host::new(root.0.clone(), PathBuf::from("new-host")),
+            "thread_action",
+            json!({"session":"fixture", "action":"dismiss_failure", "project":null}),
+        )
+        .unwrap_err();
+        server.join().unwrap();
+        assert!(error.contains("quit and reopen Freddai"), "{error}");
+        assert!(!error.contains("Unknown thread action"), "{error}");
+    }
+
+    #[test]
     #[ignore = "requires the installed Developer ID signed macOS app"]
     fn legacy_host_upgrades_to_installed_streaming_host() {
-        use std::os::unix::net::UnixListener;
         use std::io::{BufRead, BufReader, Write};
-        let root = Workspace(std::env::temp_dir().join(format!(
-            "freddai-stream-installed-{}", std::process::id()
-        )));
+        use std::os::unix::net::UnixListener;
+        let root = Workspace(
+            std::env::temp_dir().join(format!("freddai-stream-installed-{}", std::process::id())),
+        );
         fs::create_dir_all(&root.0).unwrap();
         // Large history, no connected accounts, credentials or provider processes.
         let history = "synthetic history ".repeat(20_000);
-        let sessions: Vec<Value> = (0..45).map(|n| json!({
-            "id":format!("fixture-{n}"),"project":"offline","account":"offline",
-            "title":"Fixture","status":"done","updated":1,
-            "messages":[{"id":"m","role":"assistant","text":history}],
-            "pending":null,"error":null
-        })).collect();
-        fs::write(root.0.join("workspace.json"), serde_json::to_vec(&json!({
-            "sessions":sessions,"accounts":[],"projects":[],
-            "preferences":freddai_core::runtime::Database::default().preferences
-        })).unwrap()).unwrap();
-        let binary = cache_host_binary(std::path::Path::new(
-            "/Applications/Freddai.app/Contents/MacOS/freddai-native"), &root.0).unwrap();
+        let sessions: Vec<Value> = (0..45)
+            .map(|n| {
+                json!({
+                    "id":format!("fixture-{n}"),"project":"offline","account":"offline",
+                    "title":"Fixture","status":"done","updated":1,
+                    "messages":[{"id":"m","role":"assistant","text":history}],
+                    "pending":null,"error":null
+                })
+            })
+            .collect();
+        fs::write(
+            root.0.join("workspace.json"),
+            serde_json::to_vec(&json!({
+                "sessions":sessions,"accounts":[],"projects":[],
+                "preferences":freddai_core::runtime::Database::default().preferences
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let binary = cache_host_binary(
+            std::path::Path::new("/Applications/Freddai.app/Contents/MacOS/freddai-native"),
+            &root.0,
+        )
+        .unwrap();
         let listener = UnixListener::bind(root.0.join("host.sock")).unwrap();
         listener.set_nonblocking(true).unwrap();
         let socket_path = root.0.join("host.sock");
@@ -1608,15 +4287,22 @@ mod host_cache_tests {
             for expected in ["snapshot_since", "hello", "upgrade_idle"] {
                 let deadline = std::time::Instant::now() + Duration::from_secs(3);
                 let (mut stream, _) = loop {
-                    if let Ok(connection) = listener.accept() { break connection; }
+                    if let Ok(connection) = listener.accept() {
+                        break connection;
+                    }
                     assert!(std::time::Instant::now() < deadline, "missing {expected}");
                     std::thread::sleep(Duration::from_millis(5));
                 };
                 stream.set_nonblocking(false).unwrap();
-                stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
                 let mut line = String::new();
                 BufReader::new(&stream).read_line(&mut line).unwrap();
-                assert_eq!(serde_json::from_str::<Value>(&line).unwrap()["method"], expected);
+                assert_eq!(
+                    serde_json::from_str::<Value>(&line).unwrap()["method"],
+                    expected
+                );
                 let reply = match expected {
                     "snapshot_since" => json!({"error":"Unknown host command: snapshot_since"}),
                     "hello" => json!({"result":{"version":"2","build":"legacy-fixture"}}),
@@ -1628,7 +4314,8 @@ mod host_cache_tests {
             fs::remove_file(socket_path).unwrap();
         });
         let host = Host::new(root.0.clone(), binary.clone());
-        let first = call_with_recovery(&host, "snapshot_since", json!({"revision":0,"hostId":null}));
+        let first =
+            call_with_recovery(&host, "snapshot_since", json!({"revision":0,"hostId":null}));
         legacy.join().unwrap();
         // Always shut down the isolated host, even when an assertion below fails.
         let verification = (|| {
@@ -1638,9 +4325,13 @@ mod host_cache_tests {
             assert!(first["accounts"].as_array().unwrap().is_empty());
             let full_bytes = serde_json::to_vec(&first).unwrap().len();
             let started = std::time::Instant::now();
-            let same = call_with_recovery(&host, "snapshot_since", json!({
-                "revision":first["revision"],"hostId":first["hostId"]
-            }))?;
+            let same = call_with_recovery(
+                &host,
+                "snapshot_since",
+                json!({
+                    "revision":first["revision"],"hostId":first["hostId"]
+                }),
+            )?;
             let elapsed = started.elapsed();
             let unchanged_bytes = serde_json::to_vec(&same).unwrap().len();
             assert_eq!(same["unchanged"], true);
@@ -1713,13 +4404,6 @@ mod host_cache_tests {
 
 #[cfg(test)]
 mod upgrade_retry_tests {
-            connectors_status,
-            connectors_set_credential,
-            connectors_connect,
-            connectors_disconnect,
-            connectors_refresh,
-            connectors_provider,
-            connectors_set_provider,
     use super::*;
 
     #[test]
@@ -1728,15 +4412,22 @@ mod upgrade_retry_tests {
         base.visible = false;
         base.min_width = Some(640.);
         let id = "thread / ?&=# café";
-        let config = crate::thread_windows::window_config(base, "thread-test".into(), id, "Focused task").unwrap();
+        let config =
+            crate::thread_windows::window_config(base, "thread-test".into(), id, "Focused task")
+                .unwrap();
         assert_eq!(config.label, "thread-test");
         assert_eq!(config.title, "Focused task — Freddai");
         assert!(config.visible);
         assert_eq!(config.min_width, Some(640.));
-        let tauri::WebviewUrl::App(path) = config.url else { panic!("Expected bundled app URL") };
+        let tauri::WebviewUrl::App(path) = config.url else {
+            panic!("Expected bundled app URL")
+        };
         let url = tauri::Url::parse(&format!("http://localhost/{}", path.display())).unwrap();
         assert_eq!(url.path(), "/index.html");
-        assert_eq!(url.query_pairs().collect::<Vec<_>>(), vec![("thread".into(), id.into())]);
+        assert_eq!(
+            url.query_pairs().collect::<Vec<_>>(),
+            vec![("thread".into(), id.into())]
+        );
         assert_eq!(url.fragment(), None);
     }
 
@@ -1760,22 +4451,128 @@ mod upgrade_retry_tests {
     #[cfg(unix)]
     #[test]
     fn forced_restart_on_legacy_host_fails_loudly() {
-        use std::os::unix::net::UnixListener;
         use std::io::{BufRead, BufReader, Write};
-        let root = std::env::temp_dir().join(format!("freddai-force-legacy-{}", std::process::id()));
+        use std::os::unix::net::UnixListener;
+        let root =
+            std::env::temp_dir().join(format!("freddai-force-legacy-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         let listener = UnixListener::bind(root.join("host.sock")).unwrap();
         let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut line = String::new();
-            BufReader::new(&stream).read_line(&mut line).unwrap();
-            assert_eq!(serde_json::from_str::<Value>(&line).unwrap()["method"], "upgrade_force");
-            writeln!(stream, "{}", json!({"error":"Unknown host command: upgrade_force"})).unwrap();
+            // The first call records running threads; the legacy host rejects it too, which is tolerated.
+            for method in ["snapshot_since", "upgrade_force"] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line).unwrap();
+                assert_eq!(
+                    serde_json::from_str::<Value>(&line).unwrap()["method"],
+                    method
+                );
+                writeln!(
+                    stream,
+                    "{}",
+                    json!({"error":format!("Unknown host command: {method}")})
+                )
+                .unwrap();
+            }
         });
-        let error = force_upgrade_host(&Host::new(root.clone(), PathBuf::from("new-host"))).unwrap_err();
+        let error =
+            force_upgrade_host(&Host::new(root.clone(), PathBuf::from("new-host"))).unwrap_err();
         server.join().unwrap();
         let _ = fs::remove_dir_all(&root);
         assert!(error.contains("Quit Freddai"), "{error}");
+    }
+
+    #[test]
+    fn resume_list_is_persisted_merged_and_expires() {
+        let root = std::env::temp_dir().join(format!("freddai-resume-list-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        write_restart_resume(&root, &["a".into(), "b".into()]).unwrap();
+        write_restart_resume(&root, &["b".into(), "c".into()]).unwrap();
+        assert_eq!(read_restart_resume(&root), vec!["a", "b", "c"]);
+        fs::write(
+            root.join(RESTART_RESUME_FILE),
+            json!({"at": 1, "threads": ["old"]}).to_string(),
+        )
+        .unwrap();
+        assert!(read_restart_resume(&root).is_empty());
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(
+            running_session_ids(
+                &json!({"sessions":[{"id":"x","status":"running"},{"id":"y","status":"done"},{"id":"z","status":"waiting"}]})
+            ),
+            vec!["x", "z"]
+        );
+    }
+
+    /// A host that cannot stop in time is terminated (with its CLI child) and the new host is attempted.
+    #[cfg(unix)]
+    #[test]
+    fn force_failure_terminates_old_host_and_its_children() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::net::UnixListener;
+        use std::os::unix::process::CommandExt;
+        let root = std::env::temp_dir().join(format!("freddai-force-kill-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("host.lock"), "").unwrap();
+        // Stand-in host: holds host.lock open and has a child in its own process group.
+        let mut old = Command::new("/bin/sh");
+        old.arg("-c")
+            .arg(
+                "exec 9<host.lock; /bin/sh -c 'exec sleep 60' & echo $! > child.pid; exec sleep 60",
+            )
+            .current_dir(&root);
+        unsafe {
+            old.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
+        }
+        let mut old = old.spawn().unwrap();
+        for _ in 0..50 {
+            if root.join("child.pid").exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        let child: u32 = fs::read_to_string(root.join("child.pid"))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let listener = UnixListener::bind(root.join("host.sock")).unwrap();
+        let server = std::thread::spawn(move || {
+            // First call is the snapshot (no sessions), second is upgrade_force which fails.
+            for reply in [
+                json!({"result":{"sessions":[{"id":"t1","status":"running"}]}}),
+                json!({"error":"Running threads did not stop in time (1: t1); the host was not restarted."}),
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line).unwrap();
+                writeln!(stream, "{reply}").unwrap();
+            }
+        });
+        let error = force_upgrade_host(&Host::new(
+            root.clone(),
+            PathBuf::from("/nonexistent/new-host"),
+        ))
+        .unwrap_err();
+        server.join().unwrap();
+        old.wait().unwrap();
+        assert!(
+            !crate::storage_upgrade::pid_alive(child) || {
+                std::thread::sleep(Duration::from_millis(300));
+                !crate::storage_upgrade::pid_alive(child)
+            },
+            "CLI child survived"
+        );
+        assert_eq!(
+            read_restart_resume(&root),
+            vec!["t1"],
+            "resume list must survive a failed start: {error}"
+        );
+        let _ = fs::remove_dir_all(&root);
     }
 }
 
@@ -1783,17 +4580,63 @@ mod upgrade_retry_tests {
 mod preview_open_tests {
     use super::*;
     use std::time::Duration;
-    fn root() -> std::path::PathBuf { let r = std::env::temp_dir().join(format!("freddai-preview-open-{}", crate::companion_crypto::random())); std::fs::create_dir_all(r.join("companion")).unwrap(); r }
-    fn free_port() -> u16 { std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port() }
-    fn code(e: &str) -> &str { e.split(':').next().unwrap() }
+    fn root() -> std::path::PathBuf {
+        let r = std::env::temp_dir().join(format!(
+            "freddai-preview-open-{}",
+            crate::companion_crypto::random()
+        ));
+        std::fs::create_dir_all(r.join("companion")).unwrap();
+        r
+    }
+    fn free_port() -> u16 {
+        std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port()
+    }
+    fn code(e: &str) -> &str {
+        e.split(':').next().unwrap()
+    }
     #[test]
     fn rejects_bad_urls_and_ports() {
         let r = root();
-        assert_eq!(code(&preview_open_blocking(&r, "http://example.com:3000", false, Duration::ZERO).unwrap_err()), "preview_invalid_url");
-        assert_eq!(code(&preview_open_blocking(&r, "http://localhost:81", false, Duration::ZERO).unwrap_err()), "preview_not_granted");
-        assert_eq!(code(&preview_open_blocking(&r, "http://localhost:49744", false, Duration::ZERO).unwrap_err()), "preview_not_granted");
+        assert_eq!(
+            code(
+                &preview_open_blocking(&r, "http://example.com:3000", false, Duration::ZERO, &[])
+                    .unwrap_err()
+            ),
+            "preview_invalid_url"
+        );
+        assert_eq!(
+            code(
+                &preview_open_blocking(&r, "http://localhost:81", false, Duration::ZERO, &[])
+                    .unwrap_err()
+            ),
+            "preview_not_granted"
+        );
+        assert_eq!(
+            code(
+                &preview_open_blocking(&r, "http://localhost:49744", false, Duration::ZERO, &[])
+                    .unwrap_err()
+            ),
+            "preview_not_granted"
+        );
         let dead = free_port();
-        assert_eq!(code(&preview_open_blocking(&r, &format!("http://localhost:{dead}"), false, Duration::ZERO).unwrap_err()), "preview_port_unreachable", "unshared, nothing listening");
+        assert_eq!(
+            code(
+                &preview_open_blocking(
+                    &r,
+                    &format!("http://localhost:{dead}"),
+                    false,
+                    Duration::ZERO,
+                    &[]
+                )
+                .unwrap_err()
+            ),
+            "preview_port_unreachable",
+            "unshared, nothing listening"
+        );
         let _ = std::fs::remove_dir_all(r);
     }
     #[test]
@@ -1801,8 +4644,21 @@ mod preview_open_tests {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
         let r = root();
-        let v = preview_open_blocking(&r, &format!("http://127.0.0.1:{port}/a?b=1#frag"), false, Duration::ZERO).unwrap();
-        assert_eq!((v["status"].as_str(), v["url"].as_str()), (Some("listening"), Some(format!("http://localhost:{port}/a?b=1").as_str())));
+        let v = preview_open_blocking(
+            &r,
+            &format!("http://127.0.0.1:{port}/a?b=1#frag"),
+            false,
+            Duration::ZERO,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(
+            (v["status"].as_str(), v["url"].as_str()),
+            (
+                Some("listening"),
+                Some(format!("http://localhost:{port}/a?b=1").as_str())
+            )
+        );
         let _ = std::fs::remove_dir_all(r);
     }
     #[test]
@@ -1814,19 +4670,38 @@ mod preview_open_tests {
         freddai_core::preview_grants::record_share(&r, port, Some(&cmd), Some(&r)).unwrap();
         let url = format!("http://localhost:{port}/");
         let mut status = String::new();
-        let confirm = preview_open_blocking(&r, &url, false, Duration::from_secs(1)).unwrap_err();
-        assert_eq!(confirm, format!("preview_server_confirm: {cmd} @ {}", r.display()));
-        assert!(!r.join("companion/preview-servers.json").exists(), "nothing may spawn without start");
+        let confirm =
+            preview_open_blocking(&r, &url, false, Duration::from_secs(1), &[]).unwrap_err();
+        assert_eq!(
+            confirm,
+            format!("preview_server_confirm: {cmd} @ {}", r.display())
+        );
+        assert!(
+            !r.join("companion/preview-servers.json").exists(),
+            "nothing may spawn without start"
+        );
         for _ in 0..20 {
-            match preview_open_blocking(&r, &url, true, Duration::from_secs(1)) {
-                Ok(v) => { status = v["status"].as_str().unwrap().to_owned(); if status == "listening" { break; } }
+            match preview_open_blocking(&r, &url, true, Duration::from_secs(1), &[]) {
+                Ok(v) => {
+                    status = v["status"].as_str().unwrap().to_owned();
+                    if status == "listening" {
+                        break;
+                    }
+                }
                 Err(e) if e.starts_with("preview_server_starting") => {}
                 Err(e) => panic!("{e}"),
             }
         }
-        let registry = std::fs::read_to_string(r.join("companion/preview-servers.json")).unwrap_or_default();
+        let registry =
+            std::fs::read_to_string(r.join("companion/preview-servers.json")).unwrap_or_default();
         let entries: Value = serde_json::from_str(&registry).unwrap_or(Value::Null);
-        for pid in entries.as_array().into_iter().flatten().filter_map(|e| e["pid"].as_u64()).filter(|p| *p > 1) {
+        for pid in entries
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e["pid"].as_u64())
+            .filter(|p| *p > 1)
+        {
             // Not the `kill` binary: procps mis-parses `-<pgid>` and killed the harness's own group on Linux CI.
             #[cfg(unix)]
             unsafe {
@@ -1836,5 +4711,188 @@ mod preview_open_tests {
         }
         let _ = std::fs::remove_dir_all(&r);
         assert_eq!(status, "listening", "registry: {registry}");
+    }
+    #[test]
+    fn project_dev_server_port_is_granted_without_a_share_and_starts() {
+        use freddai_core::{project_server::Entry, runtime::DevServer};
+        let r = root();
+        let port = free_port();
+        let cmd = format!("exec python3 -c 'import socket;s=socket.socket();s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);s.bind((\"127.0.0.1\",{port}));s.listen(8)\nwhile True: c,_=s.accept(); c.close()'");
+        let projects = vec![Entry {
+            id: "p".into(),
+            path: r.to_string_lossy().into_owned(),
+            dev_server: DevServer {
+                command: cmd.clone(),
+                cwd: None,
+                port,
+                path: None,
+            },
+        }];
+        let url = format!("http://localhost:{port}/");
+        assert!(
+            freddai_core::preview_grants::share(&r, port).is_none()
+                && !crate::preview_host::is_granted(port),
+            "no share"
+        );
+        assert_eq!(
+            code(&preview_open_blocking(&r, &url, false, Duration::ZERO, &[]).unwrap_err()),
+            "preview_port_unreachable",
+            "without the project it is not granted"
+        );
+        assert_eq!(
+            preview_open_blocking(&r, &url, false, Duration::ZERO, &projects).unwrap_err(),
+            format!("preview_server_confirm: {cmd} @ {}", r.display())
+        );
+        assert!(
+            !r.join("companion/preview-servers.json").exists(),
+            "nothing may spawn without start"
+        );
+        let mut status = String::new();
+        for _ in 0..20 {
+            match preview_open_blocking(&r, &url, true, Duration::from_secs(1), &projects) {
+                Ok(v) => {
+                    status = v["status"].as_str().unwrap().to_owned();
+                    if status == "listening" {
+                        break;
+                    }
+                }
+                Err(e) if e.starts_with("preview_server_starting") => {}
+                Err(e) => panic!("{e}"),
+            }
+        }
+        let stopped = freddai_core::preview_grants::stop(&r, port);
+        let registry =
+            std::fs::read_to_string(r.join("companion/preview-servers.json")).unwrap_or_default();
+        for pid in serde_json::from_str::<Value>(&registry)
+            .ok()
+            .as_ref()
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e["pid"].as_u64())
+            .filter(|p| *p > 1)
+        {
+            #[cfg(unix)]
+            unsafe {
+                libc::kill(-(pid as libc::pid_t), libc::SIGKILL);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&r);
+        assert_eq!(status, "listening");
+        assert!(stopped.is_ok(), "{stopped:?}");
+    }
+}
+
+#[cfg(test)]
+mod host_lock_tests {
+    use super::*;
+    use fs2::FileExt;
+    fn setup(name: &str) -> (PathBuf, Host) {
+        let root =
+            std::env::temp_dir().join(format!("freddai-host-lock-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let host = Host::new(root.clone(), PathBuf::from("new-host"));
+        (root, host)
+    }
+    fn hold_lock(root: &std::path::Path, hold: Duration) -> std::thread::JoinHandle<()> {
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(root.join("host.lock"))
+            .unwrap();
+        file.lock_exclusive().unwrap();
+        std::thread::spawn(move || {
+            std::thread::sleep(hold);
+            let _ = FileExt::unlock(&file);
+        })
+    }
+    #[test]
+    fn waits_for_workspace_lock_release_before_spawning() {
+        let (root, host) = setup("release");
+        let holder = hold_lock(&root, Duration::from_millis(400));
+        let start = std::time::Instant::now();
+        let result = wait_for_workspace_release(&host, Duration::from_secs(5)).unwrap();
+        let elapsed = start.elapsed();
+        holder.join().unwrap();
+        assert_eq!(result, WorkspaceWait::FreeToSpawn);
+        assert!(
+            elapsed >= Duration::from_millis(300),
+            "returned too early: {elapsed:?}"
+        );
+        assert!(
+            elapsed < Duration::from_secs(3),
+            "returned too late: {elapsed:?}"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+    #[test]
+    fn workspace_lock_wait_fails_loudly_at_deadline() {
+        let (root, host) = setup("deadline");
+        let holder = hold_lock(&root, Duration::from_secs(2));
+        let error = wait_for_workspace_release(&host, Duration::from_millis(300)).unwrap_err();
+        assert!(error.contains("still holds the workspace"), "{error}");
+        holder.join().unwrap();
+        let _ = fs::remove_dir_all(&root);
+    }
+}
+
+/// Logs native drag-and-drop enter/drop/leave (not the noisy "over") to stderr -> native.log.
+fn log_drag_drop(source: &str, label: &str, event: &tauri::DragDropEvent) {
+    let (name, paths, position) = match event {
+        tauri::DragDropEvent::Enter { paths, position } => {
+            ("enter", paths.len(), Some([position.x, position.y]))
+        }
+        tauri::DragDropEvent::Drop { paths, position } => {
+            ("drop", paths.len(), Some([position.x, position.y]))
+        }
+        tauri::DragDropEvent::Leave => ("leave", 0, None),
+        _ => return,
+    };
+    eprintln!(
+        "{}",
+        json!({"event": format!("drag_drop.{source}.{name}"), "label": label, "paths": paths, "position": position})
+    );
+}
+
+#[cfg(test)]
+mod explain_rpc_error_tests {
+    use super::*;
+
+    #[test]
+    fn explain_rpc_error_rewrites_unknown_host_command() {
+        let msg = explain_rpc_error("recolor_account", "Unknown host command: recolor_account");
+        assert!(msg.contains("still running the previous version"), "{msg}");
+        assert!(
+            msg.contains("\"recolor_account\" is not available yet"),
+            "{msg}"
+        );
+        assert!(msg.contains("Restart now"), "{msg}");
+        assert!(
+            msg.ends_with("(host said: Unknown host command: recolor_account)"),
+            "{msg}"
+        );
+    }
+
+    #[test]
+    fn explain_rpc_error_passes_other_errors_through() {
+        assert_eq!(
+            explain_rpc_error("recolor_account", "disk full"),
+            "disk full"
+        );
+    }
+
+    #[test]
+    fn explain_rpc_error_leaves_snapshot_since_alone() {
+        let raw = "Unknown host command: snapshot_since";
+        assert_eq!(explain_rpc_error("snapshot_since", raw), raw);
+    }
+
+    #[test]
+    fn truncate_chars_caps_long_errors() {
+        assert_eq!(truncate_chars(&"é".repeat(250), 200).chars().count(), 201);
+        assert_eq!(truncate_chars("short", 200), "short");
     }
 }

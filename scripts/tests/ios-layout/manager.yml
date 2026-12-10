@@ -1,0 +1,17 @@
+name: ManagerSheetUITests
+options:
+  deploymentTarget:
+    iOS: '16.0'
+targets:
+  ManagerSheetUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/ManagerSheetUITests.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.freddai.manager-ui-tests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGNING_ALLOWED: NO
+    scheme:
+      testTargets: [ManagerSheetUITests]

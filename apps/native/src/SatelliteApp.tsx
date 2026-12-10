@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { Button } from '@freddai/ui/components/button';
 import { Pairing } from '@freddai/app/mobile-pairing';
 import { DesktopApp } from '@freddai/app/desktop';
+import { SatelliteMacSpeechRoot } from '@freddai/app/speech-roots';
 
 /** A satellite Mac shows the normal desktop UI; its commands are answered by the paired host Mac. */
 export function SatelliteApp() {
@@ -15,5 +16,5 @@ export function SatelliteApp() {
     }}>Use this Mac locally instead (restarts app)</Button>
     {error && <p role="alert">{error}</p>}
   </>;
-  return <Pairing deviceKind="Mac" footer={footer}>{() => <DesktopApp />}</Pairing>;
+  return <Pairing deviceKind="Mac" footer={footer}>{() => <SatelliteMacSpeechRoot><DesktopApp /></SatelliteMacSpeechRoot>}</Pairing>;
 }

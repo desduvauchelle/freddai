@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 app='apps/native/computer-use/.build/Freddai Computer.app'
 mkdir -p "$app/Contents/MacOS"
 for arch in arm64 x86_64; do
-  swiftc -O -parse-as-library -target "$arch-apple-macos14.0" apps/native/computer-use/main.swift -o "apps/native/computer-use/.build/computer-$arch"
+  swiftc -O -parse-as-library -target "$arch-apple-macos14.0" apps/native/computer-use/main.swift apps/native/computer-use/Logic.swift -o "apps/native/computer-use/.build/computer-$arch"
 done
 lipo -create apps/native/computer-use/.build/computer-arm64 apps/native/computer-use/.build/computer-x86_64 -output "$app/Contents/MacOS/freddai-computer"
 cat > "$app/Contents/Info.plist" <<'PLIST'

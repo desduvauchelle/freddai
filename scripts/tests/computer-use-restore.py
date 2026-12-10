@@ -21,7 +21,7 @@ try:
  time.sleep(2.1)
  before=state()
  w=next(w for w in call('computer_windows') if w['pid']==fixtures[0].pid)
- o=call('computer_observe',window_id=w['window_id'])
+ o=call('computer_observe',window_id=w['window_id'],interactive_only=False,max_nodes=500)
  button=next(e for e in o['elements'] if e.get('AXTitle')=='Increment')
  o=call('computer_action',observation=o['observation'],action='press',element=button['id'],mode='foreground')
  assert any(e.get('value')=='Count: 1' for e in o['elements']),o
@@ -29,7 +29,7 @@ try:
  assert after['pid']==before['pid'],f'Focus stolen: {before} -> {after}'
  if '--allow-human-motion' not in sys.argv: assert after['mouse']==before['mouse'],f'Pointer moved: {before} -> {after}'
  print('PASS: foreground accessible action changed target, preserved foreground app')
- o=call('computer_observe',window_id=w['window_id'])
+ o=call('computer_observe',window_id=w['window_id'],interactive_only=False,max_nodes=500)
  call('computer_action',observation=o['observation'],action='key',key='tab',mode='foreground')
  print('PASS: foreground keyboard action dispatched with idle witness, including focused editor; original focus restored')
  after=state()

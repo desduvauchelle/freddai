@@ -32,10 +32,18 @@ pub(crate) struct Buffer {
 
 impl Buffer {
     pub(crate) fn new(cap: usize) -> Self {
-        Self { chunks: VecDeque::new(), bytes: 0, next: 0, dropped: false, cap }
+        Self {
+            chunks: VecDeque::new(),
+            bytes: 0,
+            next: 0,
+            dropped: false,
+            cap,
+        }
     }
     pub(crate) fn push(&mut self, data: String) {
-        if data.is_empty() { return; }
+        if data.is_empty() {
+            return;
+        }
         self.bytes += data.len();
         self.chunks.push_back((self.next, data));
         self.next += 1;
@@ -51,7 +59,9 @@ impl Buffer {
     /// dropped since the last poll (reported once).
     pub(crate) fn take(&mut self, after: u64) -> (Vec<(u64, String)>, bool) {
         while self.chunks.front().is_some_and(|(seq, _)| *seq < after) {
-            if let Some((_, old)) = self.chunks.pop_front() { self.bytes -= old.len(); }
+            if let Some((_, old)) = self.chunks.pop_front() {
+                self.bytes -= old.len();
+            }
         }
         let truncated = std::mem::take(&mut self.dropped);
         (self.chunks.iter().cloned().collect(), truncated)
@@ -79,10 +89,13 @@ fn sessions() -> &'static Mutex<HashMap<u32, Session>> {
 }
 
 fn lock<T>(m: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>, String> {
-    m.lock().map_err(|_| "Terminal state is unavailable".to_string())
+    m.lock()
+        .map_err(|_| "Terminal state is unavailable".to_string())
 }
 
-fn not_running(id: u32) -> String { format!("Terminal {id} is not running") }
+fn not_running(id: u32) -> String {
+    format!("Terminal {id} is not running")
+}
 
 fn start_reaper() {
     REAPER.call_once(|| {
@@ -105,14 +118,26 @@ fn start_reaper() {
 
 pub fn open(cwd: &str, cols: u16, rows: u16) -> Result<u32, String> {
     start_reaper();
-    let shared = Arc::new(Mutex::new(Shared { buffer: Buffer::new(MAX_BUFFERED_BYTES), exited: None, last_polled: Instant::now() }));
+    let shared = Arc::new(Mutex::new(Shared {
+        buffer: Buffer::new(MAX_BUFFERED_BYTES),
+        exited: None,
+        last_polled: Instant::now(),
+    }));
     let (data_sink, exit_sink) = (shared.clone(), shared.clone());
     let pty = PtySession::spawn(
         Path::new(cwd),
         cols,
         rows,
-        move |data| { if let Ok(mut s) = data_sink.lock() { s.buffer.push(data); } },
-        move |code| { if let Ok(mut s) = exit_sink.lock() { s.exited = Some(code); } },
+        move |data| {
+            if let Ok(mut s) = data_sink.lock() {
+                s.buffer.push(data);
+            }
+        },
+        move |code| {
+            if let Ok(mut s) = exit_sink.lock() {
+                s.exited = Some(code);
+            }
+        },
     )?;
     let id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
     lock(sessions())?.insert(id, Session { pty, shared });
@@ -121,12 +146,18 @@ pub fn open(cwd: &str, cols: u16, rows: u16) -> Result<u32, String> {
 
 pub fn write(id: u32, data: &str) -> Result<(), String> {
     let mut all = lock(sessions())?;
-    all.get_mut(&id).ok_or_else(|| not_running(id))?.pty.write(data)
+    all.get_mut(&id)
+        .ok_or_else(|| not_running(id))?
+        .pty
+        .write(data)
 }
 
 pub fn resize(id: u32, cols: u16, rows: u16) -> Result<(), String> {
     let all = lock(sessions())?;
-    all.get(&id).ok_or_else(|| not_running(id))?.pty.resize(cols, rows)
+    all.get(&id)
+        .ok_or_else(|| not_running(id))?
+        .pty
+        .resize(cols, rows)
 }
 
 pub fn close(id: u32) -> Result<(), String> {
@@ -146,7 +177,9 @@ pub fn poll(id: u32, after: u64) -> Result<Value, String> {
         let (chunks, truncated) = sh.buffer.take(after);
         (chunks, truncated, sh.buffer.next.max(after), sh.exited)
     };
-    if exited.is_some() { all.remove(&id); }
+    if exited.is_some() {
+        all.remove(&id);
+    }
     Ok(json!({
         "chunks": chunks.iter().map(|(seq, data)| json!({"seq": seq, "data": data})).collect::<Vec<_>>(),
         "next": next,
@@ -163,10 +196,15 @@ mod tests {
     #[test]
     fn buffer_cap_drops_oldest_and_reports_truncation_once() {
         let mut b = Buffer::new(10);
-        for _ in 0..4 { b.push("xxxx".into()); } // 16 bytes > cap 10: oldest two dropped
+        for _ in 0..4 {
+            b.push("xxxx".into());
+        } // 16 bytes > cap 10: oldest two dropped
         let (chunks, truncated) = b.take(0);
         assert!(truncated);
-        assert_eq!(chunks.iter().map(|(s, _)| *s).collect::<Vec<_>>(), vec![2, 3]);
+        assert_eq!(
+            chunks.iter().map(|(s, _)| *s).collect::<Vec<_>>(),
+            vec![2, 3]
+        );
         assert_eq!(b.next, 4);
         let (_, truncated_again) = b.take(0);
         assert!(!truncated_again, "truncation is reported once");
@@ -175,7 +213,9 @@ mod tests {
     #[test]
     fn buffer_take_acknowledges_older_chunks() {
         let mut b = Buffer::new(1024);
-        for s in ["a", "b", "c"] { b.push(s.into()); }
+        for s in ["a", "b", "c"] {
+            b.push(s.into());
+        }
         let (chunks, truncated) = b.take(2);
         assert!(!truncated);
         assert_eq!(chunks, vec![(2, "c".to_string())]);
@@ -204,7 +244,9 @@ mod tests {
         while !out.contains("fred-42") {
             assert!(Instant::now() < deadline, "no output; got {out:?}");
             let v = poll(id, after).unwrap();
-            for c in v["chunks"].as_array().unwrap() { out.push_str(c["data"].as_str().unwrap()); }
+            for c in v["chunks"].as_array().unwrap() {
+                out.push_str(c["data"].as_str().unwrap());
+            }
             after = v["next"].as_u64().unwrap();
             std::thread::sleep(Duration::from_millis(50));
         }

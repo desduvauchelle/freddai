@@ -1,6 +1,6 @@
 {
   "build": {
-    "beforeBuildCommand": "bash ../../scripts/build-computer-use.sh && bash ../../scripts/build-bug-walk.sh && pnpm build"
+    "beforeBuildCommand": "bash ../../scripts/build-computer-use.sh && bash ../../scripts/build-show-and-tell.sh && pnpm build"
   },
   "bundle": {
     "macOS": {
@@ -8,7 +8,8 @@
     },
     "resources": {
       "../computer-use/.build/Freddai Computer.app/": "computer-use/Freddai Computer.app/",
-      "../bug-walk/.build/Freddai Bug Walk.app/": "bug-walk/Freddai Bug Walk.app/"
+      "../show-and-tell/.build/Freddai Show and Tell.app/": "show-and-tell/Freddai Show and Tell.app/",
+      "../voice-tts/": "voice-tts/"
     }
   }
 }

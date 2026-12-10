@@ -40,6 +40,7 @@ pub fn configuration() -> objc2::rc::Retained<objc2_web_kit::WKWebViewConfigurat
 
 /// Private WebKit feature discovery, guarded so unsupported OS versions retain the
 /// public Writing Tools opt-out. No system preferences or other apps are changed.
+#[cfg(target_os = "macos")]
 pub(crate) fn selection_updates_feature(
     preferences: &objc2::runtime::AnyObject,
 ) -> Option<objc2::rc::Retained<objc2::runtime::AnyObject>> {

@@ -4,10 +4,12 @@ import plistlib
 import hashlib
 import json
 import sys
+import runpy
 from pathlib import Path
 
 archive = Path(sys.argv[1])
 app = archive / 'Products/Applications/Freddai.app'
+runpy.run_path(str(Path(__file__).with_name('verify-ios-push.py')))['verify'](app)
 with (app / 'Info.plist').open('rb') as f:
     info = plistlib.load(f)
 if info.get('CFBundleIdentifier') != 'com.freddai.companion':

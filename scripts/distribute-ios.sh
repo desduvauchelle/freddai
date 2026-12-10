@@ -18,6 +18,7 @@ if [ "$action" = archive ]; then
   fi
   destination="$PWD/output/ios-distribution/$number"
   if [ -e "$destination" ]; then echo "Archive output already exists: $destination" >&2; exit 1; fi
+  pnpm --filter @freddai/native tauri ios init --ci --skip-targets-install
   pnpm --filter @freddai/native tauri ios build --ci --archive-only --export-method app-store-connect \
     --config "{\"bundle\":{\"iOS\":{\"bundleVersion\":\"$number\"}}}"
   mkdir -p "$destination"

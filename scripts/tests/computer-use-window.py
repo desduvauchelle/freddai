@@ -14,7 +14,7 @@ def data(r):
 try:
     windows = data(call('computer_windows'))
     w = next(w for w in windows if w['title']=='Freddai Computer Test Fixture')
-    r = call('computer_observe',window_id=w['window_id']); o = data(r)
+    r = call('computer_observe',window_id=w['window_id'],interactive_only=False,max_nodes=500); o = data(r)
     print('Observed fixture:', o['width'], o['height'], 'pixels;',len(o['elements']),'AX elements')
     before = int(next(e['value'].split(': ')[1] for e in o['elements'] if e.get('value','').startswith('Count: ')))
     e = next(e for e in o['elements'] if e.get('AXTitle')=='Increment')
@@ -24,7 +24,7 @@ try:
     stale = call('computer_action',observation=o['observation'],action='press',element=e['id'])
     assert stale.get('isError'), stale
     print('Consumed observation rejected; no duplicate press.')
-    o = data(call('computer_observe',window_id=w['window_id']))
+    o = data(call('computer_observe',window_id=w['window_id'],interactive_only=False,max_nodes=500))
     lock_path = pathlib.Path.home()/'Library/Application Support/com.freddai.desktop/computer-use.lock'
     with lock_path.open('r+') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -34,7 +34,7 @@ try:
     if '--ax-only' in sys.argv:
         print('Pointer and typing checks explicitly skipped; AX and coordination checks passed.')
         sys.exit(0)
-    r = call('computer_observe',window_id=w['window_id']); o = data(r)
+    r = call('computer_observe',window_id=w['window_id'],interactive_only=False,max_nodes=500); o = data(r)
     # Window is 440x240 points + title bar. Input center is x=200, y=190 from window top.
     r = call('computer_action',observation=o['observation'],action='click',x=round(o['width']*200/440),y=round(o['height']*190/268)); o = data(r)
     r = call('computer_action',observation=o['observation'],action='type',text='Freddai test ✓'); after = data(r)

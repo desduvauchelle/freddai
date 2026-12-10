@@ -1,8 +1,8 @@
 use tauri::Manager;
 
+/// Window titles for the apps hosted in this package (none registered right now).
 fn title_for(id: &str) -> Option<&'static str> {
     match id {
-        "scout" => Some("Scout"),
         _ => None,
     }
 }
@@ -47,7 +47,13 @@ fn open_on_main_thread(
     base: tauri::utils::config::WindowConfig,
     id: String,
 ) -> Result<(), String> {
-    let config = window_config(base, &id)?;
+    open_config_on_main_thread(app, window_config(base, &id)?)
+}
+
+pub(crate) fn open_config_on_main_thread(
+    app: tauri::AppHandle,
+    config: tauri::utils::config::WindowConfig,
+) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(&config.label) {
         window.unminimize().map_err(|e| e.to_string())?;
         window.show().map_err(|e| e.to_string())?;
@@ -70,6 +76,9 @@ mod tests {
     #[test]
     fn rejects_unknown_app() {
         let base = tauri::utils::config::WindowConfig::default();
-        assert_eq!(window_config(base, "nope").unwrap_err(), "unknown app: nope");
+        assert_eq!(
+            window_config(base, "nope").unwrap_err(),
+            "unknown app: nope"
+        );
     }
 }

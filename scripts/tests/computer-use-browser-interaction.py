@@ -34,7 +34,7 @@ try:
         time.sleep(.25)
     assert windows, 'Fixture page did not open'
     time.sleep(.5)
-    o = call('computer_observe', window_id=windows[0]['window_id'])
+    o = call('computer_observe',window_id=windows[0]['window_id'],interactive_only=False,max_nodes=500)
     button = next(e for e in o['elements'] if 'Freddai test button' in json.dumps(e) and e.get('AXRole')=='AXButton')
     if '--inspect-only' in sys.argv:
         assert any(e.get('AXRole')=='AXTextField' and 'Freddai test text' in json.dumps(e) for e in o['elements'])
@@ -46,7 +46,7 @@ try:
     if '--expect-edit-unverified' in sys.argv:
         error = call('computer_action', _error=True, observation=o['observation'], action='set_value', element=field['id'], text='Browser edit verified')
         assert 'field value did not match' in error, error
-        o = call('computer_observe', window_id=windows[0]['window_id'])
+        o = call('computer_observe',window_id=windows[0]['window_id'],interactive_only=False,max_nodes=500)
         print('Unsupported background text editing reported explicitly.')
     else:
         o = call('computer_action', observation=o['observation'], action='set_value', element=field['id'], text='Browser edit verified')

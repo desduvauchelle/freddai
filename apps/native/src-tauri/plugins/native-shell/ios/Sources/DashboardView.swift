@@ -1,21 +1,32 @@
 import UIKit
 import AVFoundation
+import os.log
 
 struct DashboardModel: Decodable {
   struct RecentThread: Decodable { let id: String; let title: String; var status: String? = nil; var unread: Bool? = nil }
   struct Project: Decodable {
     let id: String; let name: String; let color: String; let assistant: String
     let activity: String; let model: String; let canStart: Bool
+    var hidden: Bool? = nil
+    var pinned: Bool? = nil
     var recent: [RecentThread]? = nil
+    /// Threads this project's manager has waiting on the owner. Absent from older web bundles: treated as 0.
+    var managerWaiting: Int? = nil
+    /// Boards scoped to this project (card footer). Absent from older web bundles.
+    var boards: [BoardLink]? = nil
   }
-  struct NeedsYouThread: Decodable { let id: String; let title: String; let project: String; var projectName: String? = nil; var status: String? = nil; var unread: Bool? = nil }
+  struct NeedsYouThread: Decodable { let id: String; let title: String; let project: String; var projectName: String? = nil; var projectColor: String? = nil; var status: String? = nil; var unread: Bool? = nil }
   var needsYou: [NeedsYouThread]?
-  struct ProjectGroup: Decodable { let id: String; let name: String?; let projects: [String] }
+  var recentThreads: [NeedsYouThread]?
+  /// `boards` are the workspace's boards (shown under its heading); absent for the Pinned/Other groups and from older web bundles.
+  struct ProjectGroup: Decodable { let id: String; let name: String?; let projects: [String]; var boards: [BoardLink]? = nil }
+  struct Workspace: Decodable { let id: String; let name: String }
+  var workspaces: [Workspace]?
   var projectGroups: [ProjectGroup]?
   struct Summary: Decodable {
     let date: String; let label: String; let text: String; let action: String?; let busy: Bool
   }
-  /// Commander-in-Chief cluster shown above the project cards.
+  /// Master Chief cluster shown above the project cards.
   struct Commander: Decodable {
     let id: String; let name: String
     let needsYou: Int; let running: Int; let doneToday: Int
@@ -32,19 +43,99 @@ struct DashboardModel: Decodable {
     }
   }
   var commander: Commander?
+  struct Stats: Decodable {
+    struct Tile: Decodable { var label: String?; var value: String?; var delta: String?; var trend: String?; var series: [Double]? }
+    struct Grid: Decodable { var title: String?; var total: String?; var weeks: [[Int]]? }
+    struct Hours: Decodable { var title: String?; var total: String?; var values: [Double]?; var peak: Double?; var firstLabel: String?; var lastLabel: String? }
+    struct Extra: Decodable { var label: String?; var value: String? }
+    var comparison: String?
+    var tiles: [Tile]?
+    var grid: Grid?
+    var hours: Hours?
+    var extras: [Extra]?
+    var note: String?
+  }
+  var stats: Stats?
   var model: String?
   var difficulty: String?
   var hasControls: Bool?
+  var showHiddenProjects: Bool?
+  /// Per-device view options owned by the web layer. Absent from older web bundles: treated as 3 / false.
+  struct ViewOptions: Decodable { var threadsPerProject: Int? = nil; var showHidden: Bool? = nil }
+  var viewOptions: ViewOptions?
   var workspaceName: String?
-  private enum CodingKeys: String, CodingKey { case model, difficulty, hasControls, projectGroups, commander, needsYou, summaries, schedules, bugWalk, message, expanded, workspaceHeight, connected, busy, agent, projects; case workspaceName = "workspace" }
+  private enum CodingKeys: String, CodingKey { case workspaces, stats, showHiddenProjects, viewOptions, model, difficulty, hasControls, projectGroups, commander, needsYou, recentThreads, summaries, schedules, scout, boards, boardLinks, globalBoards, boardsError, showAndTell, message, expanded, workspaceHeight, connected, busy, agent, projects; case workspaceName = "workspace" }
+  /// A global board opened from the home screen in a sheet. `updated` is preformatted ("Updated 20 minutes ago"); `status` is ok, refreshing or failed.
+  struct BoardLink: Decodable { let id: String; let title: String; var updated: String? = nil; var status: String? = nil }
+  var boardLinks: [BoardLink]?
+  /// Global boards (same list as `boardLinks`; older web bundles only send `boardLinks`).
+  var globalBoards: [BoardLink]?
+  /// Why the board list could not be loaded; shown as a visible row, never hidden.
+  var boardsError: String?
   var summaries: [Summary]?
   var schedules: Bool?
-  var bugWalk: Bool?
+  var scout: Bool?
+  var boards: Bool?
+  var showAndTell: Bool?
   var message: String?
   var workspaceHeight: Double?
   var expanded: Bool?
   let connected: Bool; let busy: Bool; let agent: String; let projects: [Project]
 }
+/// 7-row contribution grid; `weeks[w][d]` is a level 0-4, -1 = blank (future) cell.
+final class StatsGridView: UIView {
+  private let weeks: [[Int]]
+  init(weeks: [[Int]]) {
+    self.weeks = weeks
+    super.init(frame: .zero)
+    backgroundColor = .clear; contentMode = .redraw
+    heightAnchor.constraint(equalTo: widthAnchor, multiplier: 7.0 / CGFloat(max(weeks.count, 1))).isActive = true
+  }
+  required init?(coder: NSCoder) { fatalError("init(coder:) unsupported") }
+  override func draw(_ rect: CGRect) {
+    guard !weeks.isEmpty else { return }
+    let gap: CGFloat = 2, count = CGFloat(weeks.count)
+    let cell = max(1, min((bounds.width - (count - 1) * gap) / count, (bounds.height - 6 * gap) / 7))
+    let accent = tintColor.resolvedColor(with: traitCollection)
+    let alphas: [CGFloat] = [0, 0.3, 0.5, 0.75, 1]
+    for (w, days) in weeks.enumerated() {
+      for (d, level) in days.prefix(7).enumerated() where level >= 0 {
+        let color = level == 0 ? UIColor.secondarySystemFill.resolvedColor(with: traitCollection) : accent.withAlphaComponent(alphas[min(level, 4)])
+        color.setFill()
+        UIBezierPath(roundedRect: CGRect(x: CGFloat(w) * (cell + gap), y: CGFloat(d) * (cell + gap), width: cell, height: cell), cornerRadius: min(2, cell / 4)).fill()
+      }
+    }
+  }
+}
+
+/// Bottom-aligned bars scaled by `peak`.
+final class StatsBarsView: UIView {
+  private let values: [Double]; private let peak: Double; private let spacing: CGFloat; private let minHeight: CGFloat
+  init(values: [Double], peak: Double, spacing: CGFloat, minHeight: CGFloat) {
+    self.values = values; self.peak = peak > 0 ? peak : 1; self.spacing = spacing; self.minHeight = minHeight
+    super.init(frame: .zero)
+    backgroundColor = .clear; contentMode = .redraw
+  }
+  required init?(coder: NSCoder) { fatalError("init(coder:) unsupported") }
+  override func draw(_ rect: CGRect) {
+    guard !values.isEmpty else { return }
+    let count = CGFloat(values.count)
+    let width = max(1, (bounds.width - (count - 1) * spacing) / count)
+    let accent = tintColor.resolvedColor(with: traitCollection)
+    for (i, value) in values.enumerated() {
+      let height = max(minHeight, CGFloat(min(max(value / peak, 0), 1)) * bounds.height)
+      (value > 0 ? accent : UIColor.secondarySystemFill.resolvedColor(with: traitCollection)).setFill()
+      UIBezierPath(roundedRect: CGRect(x: CGFloat(i) * (width + spacing), y: bounds.height - height, width: width, height: height), cornerRadius: min(1.5, width / 2)).fill()
+    }
+  }
+}
+
+/// A plain tappable control (not a UIButton) that tints its background while pressed. Board rows use it instead of a UIButton.Configuration update handler, which re-creates button subviews during layout-margin propagation.
+final class BoardTapButton: UIControl {
+  var restingColor: UIColor = .clear { didSet { backgroundColor = isHighlighted ? DashboardView.rowHighlight : restingColor } }
+  override var isHighlighted: Bool { didSet { backgroundColor = isHighlighted ? DashboardView.rowHighlight : restingColor } }
+}
+
 struct DashboardActionPayload: Encodable {
   let action: String
   var project: String = ""
@@ -53,6 +144,9 @@ struct DashboardActionPayload: Encodable {
   var path: String? = nil
   /// `true` = transcribe and send as a new task, staying on the dashboard.
   var send: Bool? = nil
+  var workspace: String? = nil
+  /// `set-threads-per-project`: the chosen count (0 to 10).
+  var value: Int? = nil
 }
 
 /// Microphone-anchored recording surface for the dashboard. Mirrors the composer: waveform capsule with
@@ -139,10 +233,17 @@ final class DashboardRecordingBar: UIView {
       if !Motion.reduced { transform = CGAffineTransform(translationX: 0, y: 40) }
       Motion.animate { self.alpha = 1; self.transform = .identity }
     } else {
-      Motion.animate({ self.alpha = 0; self.transform = .identity }, completion: { [weak self] _ in
+      // Exits are faster than enters: 0.16s ease-in.
+      let finish: (Bool) -> Void = { [weak self] _ in
         guard let self = self, !self.presented else { return }
         self.isHidden = true
-      })
+      }
+      if Motion.reduced {
+        Motion.animate({ self.alpha = 0; self.transform = .identity }, completion: finish)
+      } else {
+        UIView.animate(withDuration: 0.16, delay: 0, options: [.curveEaseIn, .allowUserInteraction, .beginFromCurrentState],
+                       animations: { self.alpha = 0; self.transform = .identity }, completion: finish)
+      }
     }
   }
   func tick(elapsed: TimeInterval, level: CGFloat) {
@@ -153,11 +254,43 @@ final class DashboardRecordingBar: UIView {
 }
 
 /// Rounded translucent card with a hairline border; content is pinned to the top by its owner.
-final class DashboardCardView: UIView {
+final class DashboardCardView: UIView, UIContextMenuInteractionDelegate {
+  var workspaceActions: [UIMenuElement] = []
+  var visibilityAction: (() -> Void)?
+  var hiddenProject = false
+  var pinnedProject = false
+  var pinAction: (() -> Void)?
+  /// Buttons whose long-press must never open the card menu (mic, create), and the live recording check.
+  var menuExcludedViews: [UIView] = []
+  /// First item of the long-press menu; nil hides it.
+  var managerAction: (() -> Void)?
+  var isRecordingActive: () -> Bool = { false }
+  static let menuExclusionOutset: CGFloat = 12
+  /// Pure decision: the card menu opens only when no recording is active and the point is outside every excluded frame (grown by the outset).
+  static func menuAllowed(at point: CGPoint, excluded: [CGRect], recording: Bool) -> Bool {
+    if recording { return false }
+    return !excluded.contains { $0.insetBy(dx: -menuExclusionOutset, dy: -menuExclusionOutset).contains(point) }
+  }
+  func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+    guard visibilityAction != nil else { return nil }
+    let frames = menuExcludedViews.filter { $0.window != nil }.map { convert($0.bounds, from: $0) }
+    guard Self.menuAllowed(at: location, excluded: frames, recording: isRecordingActive()) else {
+      NSLog("[dashboard-mic] card menu suppressed at (%.0f,%.0f) recording=%d", location.x, location.y, isRecordingActive() ? 1 : 0)
+      return nil
+    }
+    return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in self?.buildMenu() }
+  }
+  /// The long-press menu: pin, hide, then workspace actions. Internal so layout tests can inspect it.
+  func buildMenu() -> UIMenu {
+    let pin = UIAction(title: pinnedProject ? "Unpin project" : "Pin project", image: UIImage(systemName: pinnedProject ? "pin.slash" : "pin")) { [weak self] _ in self?.pinAction?() }
+    let manager = managerAction.map { open in UIAction(title: "Manager", image: UIImage(systemName: "briefcase")) { _ in open() } }
+    return UIMenu(children: (manager.map { [$0] } ?? []) + [pin, UIAction(title: hiddenProject ? "Unhide project" : "Hide project", image: UIImage(systemName: hiddenProject ? "eye" : "eye.slash")) { [weak self] _ in self?.visibilityAction?() }] + workspaceActions)
+  }
   override init(frame: CGRect) {
     super.init(frame: frame)
     backgroundColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.045) : UIColor(white: 0, alpha: 0.035) }
     layer.cornerRadius = 12; layer.cornerCurve = .continuous
+    addInteraction(UIContextMenuInteraction(delegate: self))
     accessibilityIdentifier = "dashboard-card"
     updateBorder()
   }
@@ -170,16 +303,198 @@ final class DashboardCardView: UIView {
   override func traitCollectionDidChange(_ previous: UITraitCollection?) { super.traitCollectionDidChange(previous); updateBorder() }
 }
 
+/// Floating "N need you" capsule pinned above the bottom safe area; tapping grows it upward, in place, into a scrollable list of waiting threads.
+final class NeedsYouTrayView: UIView {
+  /// Height 44 capsule + 12 gap above the safe area + 12 breathing room, as a constant scroll inset.
+  static let reservedBottomInset: CGFloat = 68
+  private static let capsuleHeight: CGFloat = 44
+  private static let bottomGap: CGFloat = 12
+  var makeRow: ((DashboardModel.NeedsYouThread, @escaping () -> Void) -> UIButton)?
+  var onSelect: ((DashboardModel.NeedsYouThread) -> Void)?
+  var onExpandedChange: ((Bool) -> Void)?
+  private(set) var expanded = false
+  /// Extra distance above the bottom safe area while the full-width recording bar occupies the bottom edge.
+  private(set) var bottomLift: CGFloat = 0
+  func setBottomLift(_ value: CGFloat, animated: Bool) {
+    guard value != bottomLift else { return }
+    bottomLift = value
+    setNeedsLayout()
+    if animated { Motion.animate { self.layoutIfNeeded() } }
+  }
+  private var threads: [DashboardModel.NeedsYouThread] = []
+  private var shown = false
+  private let catcher = UIControl()
+  private let panel = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterial))
+  private let shadow = UIView()
+  private let header = UIControl()
+  private let dot = UIView()
+  private let label = UILabel()
+  private let chevron = UIImageView(image: UIImage(systemName: "chevron.up", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)))
+  private let scroll = UIScrollView()
+  private let list = UIStackView()
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    alpha = 0; isHidden = true
+    catcher.isHidden = true
+    catcher.addTarget(self, action: #selector(toggle), for: .touchUpInside)
+    catcher.accessibilityElementsHidden = true
+    addSubview(catcher)
+    shadow.layer.shadowColor = UIColor.black.cgColor
+    shadow.layer.shadowOpacity = 0.18; shadow.layer.shadowRadius = 12; shadow.layer.shadowOffset = CGSize(width: 0, height: 4)
+    shadow.isUserInteractionEnabled = false
+    addSubview(shadow)
+    panel.clipsToBounds = true
+    addSubview(panel)
+    dot.backgroundColor = .systemOrange; dot.layer.cornerRadius = 4
+    label.font = DashboardView.scaled(15, .semibold, .subheadline); label.textColor = .label
+    label.adjustsFontForContentSizeCategory = true
+    chevron.tintColor = .secondaryLabel; chevron.contentMode = .center
+    for v in [dot, label, chevron] { v.isUserInteractionEnabled = false; header.addSubview(v) }
+    header.accessibilityIdentifier = "dashboard-needs-you-tray"
+    header.accessibilityTraits = .button
+    header.addTarget(self, action: #selector(toggle), for: .touchUpInside)
+    panel.contentView.addSubview(scroll)
+    panel.contentView.addSubview(header)
+    scroll.alwaysBounceVertical = false; scroll.showsVerticalScrollIndicator = true
+    list.axis = .vertical; list.spacing = 0
+    list.accessibilityIdentifier = "dashboard-needs-you"
+    list.translatesAutoresizingMaskIntoConstraints = false
+    scroll.addSubview(list)
+    NSLayoutConstraint.activate([
+      list.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 8),
+      list.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -8),
+      list.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 4),
+      list.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+      list.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -16),
+    ])
+    scroll.alpha = 0
+  }
+  required init?(coder: NSCoder) { fatalError("init(coder:) unsupported") }
+
+  func update(_ new: [DashboardModel.NeedsYouThread]) {
+    let changed = new.map { $0.id + ($0.title) + ($0.projectName ?? "") } != threads.map { $0.id + ($0.title) + ($0.projectName ?? "") }
+    threads = new
+    let count = new.count
+    label.text = count == 1 ? "1 needs you" : "\(count) need you"
+    header.accessibilityLabel = "\(count) need you"
+    header.accessibilityHint = expanded ? "Hides waiting threads" : "Shows waiting threads"
+    if changed {
+      list.arrangedSubviews.forEach { $0.removeFromSuperview() }
+      for thread in new {
+        guard let row = makeRow?(thread, { [weak self] in self?.setExpanded(false); self?.onSelect?(thread) }) else { continue }
+        list.addArrangedSubview(row)
+      }
+    }
+    if count == 0 && expanded { setExpanded(false, animated: false) }
+    setShown(count > 0)
+    setNeedsLayout()
+  }
+
+  private func setShown(_ show: Bool) {
+    guard show != shown else { return }
+    shown = show
+    if show {
+      isHidden = false
+      layoutIfNeeded()
+      alpha = 0; panel.transform = Motion.reduced ? .identity : CGAffineTransform(scaleX: 0.9, y: 0.9)
+      shadow.transform = panel.transform
+      UIView.animate(withDuration: 0.2, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
+        self.alpha = 1; self.panel.transform = .identity; self.shadow.transform = .identity
+      }
+    } else {
+      UIView.animate(withDuration: 0.15, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState], animations: { self.alpha = 0 }) { _ in
+        if !self.shown { self.isHidden = true }
+      }
+    }
+  }
+
+  #if DEBUG
+  func logScroll(_ tag: String) {
+    guard let s = superview as? UIScrollView else { return }
+    DebugLog.shell("needs-you-tray \(tag): offsetY=\(s.contentOffset.y) contentH=\(s.contentSize.height) insetBottom=\(s.contentInset.bottom) scrollEnabled=\(s.isScrollEnabled)")
+  }
+  #endif
+  @objc private func toggle() { setExpanded(!expanded) }
+  func setExpanded(_ value: Bool, animated: Bool = true) {
+    guard value != expanded else { return }
+    #if DEBUG
+    logScroll("before \(value ? "expand" : "collapse")")
+    defer { logScroll("after \(value ? "expand" : "collapse")") }
+    #endif
+    expanded = value
+    catcher.isHidden = !value
+    header.accessibilityHint = value ? "Hides waiting threads" : "Shows waiting threads"
+    onExpandedChange?(value)
+    let changes = {
+      self.chevron.transform = value ? CGAffineTransform(rotationAngle: .pi) : .identity
+      self.scroll.alpha = value ? 1 : 0
+      self.setNeedsLayout(); self.layoutIfNeeded()
+    }
+    if animated { Motion.animate(changes) } else { changes() }
+    UIAccessibility.post(notification: .layoutChanged, argument: nil)
+  }
+
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    guard shown, !isHidden else { return nil }
+    if expanded { return super.hitTest(point, with: event) }
+    return panel.frame.contains(point) ? super.hitTest(point, with: event) : nil
+  }
+  override func accessibilityPerformEscape() -> Bool { guard expanded else { return false }; setExpanded(false); return true }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    catcher.frame = bounds
+    let capsule = Self.capsuleHeight
+    let safeBottom = superview?.safeAreaInsets.bottom ?? safeAreaInsets.bottom
+    let bottom = bounds.height - safeBottom - bottomLift - Self.bottomGap
+    var content = CGSize.zero
+    content.width = ceil(label.sizeThatFits(CGSize(width: 400, height: capsule)).width)
+    let collapsedWidth = 16 + 8 + 8 + content.width + 10 + 14 + 16
+    let width: CGFloat, height: CGFloat
+    if expanded {
+      width = min(420, max(collapsedWidth, bounds.width - 32))
+      let listHeight = list.systemLayoutSizeFitting(CGSize(width: width - 16, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height + 4
+      height = min(capsule + listHeight + 4, max(capsule + 88, bounds.height * 0.5))
+    } else {
+      width = collapsedWidth; height = capsule
+    }
+    let frame = CGRect(x: (bounds.width - width) / 2, y: bottom - height, width: width, height: height)
+    panel.frame = frame
+    panel.layer.cornerRadius = expanded ? 22 : capsule / 2
+    panel.layer.cornerCurve = .continuous
+    shadow.frame = frame
+    shadow.layer.cornerRadius = panel.layer.cornerRadius
+    shadow.layer.shadowPath = UIBezierPath(roundedRect: shadow.bounds, cornerRadius: panel.layer.cornerRadius).cgPath
+    header.frame = CGRect(x: 0, y: height - capsule, width: width, height: capsule)
+    let headerContent = 8 + 8 + content.width + 10 + 14
+    let startX = (width - headerContent) / 2
+    dot.frame = CGRect(x: startX, y: (capsule - 8) / 2, width: 8, height: 8)
+    label.frame = CGRect(x: startX + 16, y: 0, width: content.width, height: capsule)
+    chevron.frame = CGRect(x: startX + 16 + content.width + 10, y: 0, width: 14, height: capsule)
+    scroll.frame = CGRect(x: 0, y: 0, width: width, height: max(0, height - capsule))
+  }
+}
+
 /// One native scroll surface; only the virtual workspace is embedded web content.
 final class DashboardView: UIScrollView {
   var onAction: ((DashboardActionPayload) -> Void)?
   var onError: ((String) -> Void)?
   private let stack = UIStackView()
+  /// Top segmented control ("Master Chief" | "Overview"), pinned under the top chrome. The choice persists across launches.
+  private enum Page: Int { case chief = 0, overview = 1 }
+  private static let pageKey = "dashboard.selectedPage"
+  private var page: Page = Page(rawValue: UserDefaults.standard.object(forKey: DashboardView.pageKey) as? Int ?? Page.overview.rawValue) ?? .overview
+  private let pageBar = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
+  private let pageControl = UISegmentedControl(items: ["Master Chief", "Overview"])
+  private static let pageBarHeight: CGFloat = 52
   let workspace = UIView()
   private var workspaceHeight: NSLayoutConstraint!
   private var openSummaries: Set<String> = []
   private var model: DashboardModel?
   private var renderedColumns = 0
+  /// Ordered project ids of the cards last rendered; the rise-in plays only when this changes.
+  private var renderedCardIds: [String] = []
   private var voiceReady = false
   private let recorder = VoiceRecorder()
   private var active: DashboardModel.Project?
@@ -188,6 +503,8 @@ final class DashboardView: UIScrollView {
   private var generation = 0
   private var awaitingTranscript = false
   private let bar = DashboardRecordingBar()
+  /// Floating "Needs you" capsule/card; overlays the page, never part of the stack, so waiting threads cannot shift the layout.
+  private let tray = NeedsYouTrayView()
   private weak var recordingAnchor: UIView?
   private var recording = false
   private var downAt: TimeInterval = 0
@@ -215,7 +532,38 @@ final class DashboardView: UIScrollView {
       stack.bottomAnchor.constraint(equalTo: contentLayoutGuide.bottomAnchor, constant: -24),
       stack.widthAnchor.constraint(equalTo: frameLayoutGuide.widthAnchor, constant: -40),
     ])
+    // Constant room under the last row for the floating tray (always present, so the layout never changes when the tray appears).
+    contentInset.bottom = NeedsYouTrayView.reservedBottomInset
+    verticalScrollIndicatorInsets.bottom = 0
+    tray.makeRow = { [weak self] thread, onTap in
+      self?.threadRow(thread, identifier: "dashboard-needs-you", defaultStatus: "waiting", forceStatus: true, onTap: onTap) ?? UIButton()
+    }
+    tray.onSelect = { [weak self] thread in
+      self?.onAction?(DashboardActionPayload(action: "thread", project: thread.project, thread: thread.id))
+    }
+    // Not isScrollEnabled: turning it off drops the automatic top inset adjustment and jumps the page (offset -116 -> 0).
+    tray.onExpandedChange = { [weak self] expanded in self?.panGestureRecognizer.isEnabled = !expanded }
+    addSubview(tray)
     addSubview(bar)
+    pageControl.selectedSegmentIndex = page == .chief ? 0 : 1
+    pageControl.accessibilityIdentifier = "dashboard-page-control"
+    pageControl.setTitleTextAttributes([.font: UIFont.preferredFont(forTextStyle: .subheadline)], for: .normal)
+    pageControl.addAction(UIAction { [weak self] _ in
+      guard let self = self, let next = Page(rawValue: self.pageControl.selectedSegmentIndex == 0 ? 0 : 1), next != self.page else { return }
+      self.page = next
+      UserDefaults.standard.set(next.rawValue, forKey: DashboardView.pageKey)
+      self.setContentOffset(CGPoint(x: 0, y: -self.adjustedContentInset.top), animated: false)
+      self.render()
+    }, for: .valueChanged)
+    pageControl.translatesAutoresizingMaskIntoConstraints = false
+    pageBar.contentView.addSubview(pageControl)
+    NSLayoutConstraint.activate([
+      pageControl.leadingAnchor.constraint(equalTo: pageBar.contentView.leadingAnchor, constant: 20),
+      pageControl.trailingAnchor.constraint(equalTo: pageBar.contentView.trailingAnchor, constant: -20),
+      pageControl.bottomAnchor.constraint(equalTo: pageBar.contentView.bottomAnchor, constant: -8),
+      pageControl.heightAnchor.constraint(equalToConstant: 36),
+    ])
+    addSubview(pageBar)
     bar.cancelButton.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
     bar.sendCue.addTarget(self, action: #selector(sendTapped), for: .touchUpInside)
     recorder.onTick = { [weak self] seconds in
@@ -230,7 +578,14 @@ final class DashboardView: UIScrollView {
   }
   @objc private func cancelTapped() { cancelRecording() }
   @objc private func sendTapped() { finish(cancel: false) }
+  /// Coming back from hidden: UIKit skipped layout while hidden (see layoutSubviews), so ask for it again.
+  override var isHidden: Bool { didSet { if oldValue && !isHidden { setNeedsLayout() } } }
   override func layoutSubviews() {
+    // While a sheet (a Board, a thread) is presented the shell hides this view, but UIKit still lays it out from inside the presentation's
+    // alongside animation, which can run nested inside UIKit's own layout-margins walk over this view's subviews (a UIButton's margin update opens a
+    // UIView animation, which fires the sheet's layoutBelowIfNeeded). UIScrollView.layoutSubviews then removes its private `_UITouchPassthroughView`
+    // subviews mid-walk and UIKit raises NSRangeException "index 4 beyond bounds [0 .. 3]" in layout margins. A hidden dashboard needs no layout.
+    guard !isHidden else { return }
     // The web map reports its aspect-correct height, including its controls.
     let workspaceTargetHeight = CGFloat(model?.workspaceHeight ?? 240)
     if workspaceHeight.constant != workspaceTargetHeight { workspaceHeight.constant = workspaceTargetHeight }
@@ -249,6 +604,12 @@ final class DashboardView: UIScrollView {
       let height = height + safeAreaInsets.bottom
       bar.frame = CGRect(x: bounds.minX, y: bounds.maxY - height, width: bounds.width, height: height)
     }
+    tray.frame = bounds
+    // Pinned: follows the visible top edge (below the status bar / nav chrome) while the page scrolls under it.
+    let pageBarTop = bounds.minY + safeAreaInsets.top
+    pageBar.frame = CGRect(x: bounds.minX, y: pageBarTop - 8, width: bounds.width, height: Self.pageBarHeight + 8)
+    bringSubviewToFront(pageBar)
+    bringSubviewToFront(tray)
     bringSubviewToFront(bar)
   }
   override func touchesShouldCancel(in view: UIView) -> Bool {
@@ -267,6 +628,19 @@ final class DashboardView: UIScrollView {
 
   func apply(_ model: DashboardModel) {
     self.model = model
+    var waiting = model.needsYou ?? []
+    #if DEBUG
+    // Simulator screenshots only: `simctl launch ... -needs-you-tray-count N` pads the tray to N fake waiting threads.
+    if let at = ProcessInfo.processInfo.arguments.firstIndex(of: "-needs-you-tray-count"), at + 1 < ProcessInfo.processInfo.arguments.count,
+       let n = Int(ProcessInfo.processInfo.arguments[at + 1]) {
+      waiting = (0..<n).map { i in i < waiting.count ? waiting[i] : DashboardModel.NeedsYouThread(id: "debug-\(i)", title: "Debug waiting thread \(i + 1) with a fairly long title to test truncation", project: "debug", projectName: "Debug project", status: "waiting", unread: false) }
+    }
+    #endif
+    tray.update(waiting)
+    #if DEBUG
+    for delay in [1.0, 3.0, 6.0] { DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [tray] in tray.logScroll("t+\(delay)s") } }
+    if ProcessInfo.processInfo.arguments.contains("-needs-you-tray-expanded") { DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [tray] in tray.logScroll("auto-expand path"); tray.setExpanded(true, animated: false) } }
+    #endif
     setNeedsLayout()
     awaitingTranscript = model.busy
     if !model.connected || (active != nil && !model.projects.contains(where: { $0.id == active?.id && $0.canStart })) { cancelRecording() }
@@ -289,61 +663,283 @@ final class DashboardView: UIScrollView {
     button.addAction(UIAction { _ in action() }, for: .touchUpInside)
     return button
   }
-  /// "Needs you" list under the commander cluster: one tappable row per waiting thread (title, project), opening the thread.
-  private func addNeedsYouSection(_ waiting: [DashboardModel.NeedsYouThread]) {
-    if let last = stack.arrangedSubviews.last { stack.setCustomSpacing(24, after: last) }
-    let label = UILabel()
-    label.attributedText = NSAttributedString(string: "NEEDS YOU · \(waiting.count)", attributes: [.font: Self.scaled(13, .semibold, .footnote), .foregroundColor: UIColor.secondaryLabel, .kern: 0.5])
-    label.accessibilityLabel = "Needs you, \(waiting.count)"; label.accessibilityTraits = .header
-    stack.addArrangedSubview(label); stack.setCustomSpacing(8, after: label)
-    let list = UIStackView(); list.axis = .vertical; list.spacing = 0
-    list.accessibilityIdentifier = "dashboard-needs-you"
-    for thread in waiting {
-      var config = UIButton.Configuration.plain()
-      config.baseForegroundColor = .label
-      let link = UIButton(configuration: config)
-      link.configurationUpdateHandler = { button in
-        var c = button.configuration
-        c?.background.backgroundColor = button.isHighlighted ? DashboardView.rowHighlight : .clear
-        c?.background.cornerRadius = 8
-        button.configuration = c
+  /// A compact board row: icon, title and a status hint (red "Refresh failed" / "Refreshing…" / "Updated ..."). Opens the board through the "board" action (board id in `project`).
+  private func boardRow(_ board: DashboardModel.BoardLink) -> UIView {
+    let row = BoardTapButton()
+    row.restingColor = .secondarySystemGroupedBackground; row.layer.cornerRadius = 10
+    row.addAction(UIAction { [weak self] _ in self?.onAction?(DashboardActionPayload(action: "board", project: board.id)) }, for: .touchUpInside)
+    row.accessibilityIdentifier = "dashboard-board-" + board.id
+    row.isAccessibilityElement = true
+    let icon = UIImageView(image: UIImage(systemName: "doc.richtext")); icon.tintColor = .secondaryLabel; icon.contentMode = .scaleAspectFit
+    icon.setContentHuggingPriority(.required, for: .horizontal); icon.widthAnchor.constraint(equalToConstant: 20).isActive = true
+    let title = UILabel(); title.text = board.title; title.font = Self.scaled(15, .semibold, .subheadline); title.adjustsFontForContentSizeCategory = true
+    title.numberOfLines = 2; title.lineBreakMode = .byTruncatingTail
+    let detail = UILabel(); detail.numberOfLines = 2
+    detail.font = Self.scaled(12, .regular, .caption1); detail.adjustsFontForContentSizeCategory = true; detail.textColor = .secondaryLabel
+    let failed = board.status == "failed", refreshing = board.status == "refreshing"
+    let updated = board.updated ?? ""
+    if failed {
+      let text = NSMutableAttributedString(string: "Refresh failed", attributes: [.foregroundColor: UIColor.systemRed, .font: Self.scaled(12, .semibold, .caption1)])
+      if !updated.isEmpty { text.append(NSAttributedString(string: " · " + updated, attributes: [.foregroundColor: UIColor.secondaryLabel, .font: Self.scaled(12, .regular, .caption1)])) }
+      detail.attributedText = text
+    } else if refreshing {
+      detail.text = "Refreshing…" + (updated.isEmpty ? "" : " · " + updated)
+    } else {
+      detail.text = updated
+    }
+    let text = UIStackView(arrangedSubviews: failed || refreshing || !updated.isEmpty ? [title, detail] : [title]); text.axis = .vertical; text.spacing = 1
+    text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    var parts: [UIView] = [icon, text]
+    if failed {
+      let dot = UIView(); dot.backgroundColor = .systemRed; dot.layer.cornerRadius = 4
+      dot.widthAnchor.constraint(equalToConstant: 8).isActive = true; dot.heightAnchor.constraint(equalToConstant: 8).isActive = true
+      dot.setContentHuggingPriority(.required, for: .horizontal); parts.append(dot)
+    }
+    let content = UIStackView(arrangedSubviews: parts); content.alignment = .center; content.spacing = 10
+    content.isUserInteractionEnabled = false; content.translatesAutoresizingMaskIntoConstraints = false
+    row.addSubview(content)
+    NSLayoutConstraint.activate([
+      content.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 12),
+      content.trailingAnchor.constraint(lessThanOrEqualTo: row.trailingAnchor, constant: -12),
+      content.topAnchor.constraint(equalTo: row.topAnchor, constant: 7),
+      content.bottomAnchor.constraint(equalTo: row.bottomAnchor, constant: -7),
+    ])
+    row.accessibilityLabel = [board.title, failed ? "Refresh failed" : refreshing ? "Refreshing" : "", updated].filter { !$0.isEmpty }.joined(separator: ", ")
+    row.accessibilityTraits = .button
+    row.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+    return row
+  }
+  /// Board rows laid out in the same column grid as the project cards, so a wide iPad does not stretch one row across the screen.
+  private func addBoardRows(_ boards: [DashboardModel.BoardLink]) {
+    var gridRow: UIStackView?
+    // Phones get one full-width row per board so the status hint is not truncated; wide layouts reuse the card columns.
+    let columns = bounds.width >= 620 ? renderedColumns : 1
+    for (index, board) in boards.enumerated() {
+      if index % columns == 0 {
+        let row = UIStackView(); row.axis = .horizontal; row.spacing = 12; row.distribution = .fillEqually; row.alignment = .top
+        stack.addArrangedSubview(row); gridRow = row
+        stack.setCustomSpacing(8, after: row)
       }
-      link.addAction(UIAction { [weak self] _ in
-        self?.onAction?(DashboardActionPayload(action: "thread", project: thread.project, thread: thread.id))
-      }, for: .touchUpInside)
-      link.accessibilityIdentifier = "dashboard-needs-you-" + thread.id
-      link.contentHorizontalAlignment = .leading
-      let indicator = StatusIndicatorView()
-      let spoken = indicator.configure(status: "waiting", unread: thread.unread ?? false)
-      let title = UILabel(); title.text = thread.title
-      title.font = Self.scaled(14, .regular, .subheadline); title.numberOfLines = 1; title.lineBreakMode = .byTruncatingTail
-      let project = UILabel(); project.text = thread.projectName ?? ""
-      project.font = Self.scaled(12, .regular, .caption1); project.textColor = .systemOrange; project.numberOfLines = 1
-      let text = UIStackView(arrangedSubviews: project.text?.isEmpty == false ? [title, project] : [title]); text.axis = .vertical; text.spacing = 1
-      text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-      let content = UIStackView(arrangedSubviews: [text, indicator])
-      content.alignment = .center; content.spacing = 4
+      gridRow?.addArrangedSubview(boardRow(board))
+      if index == boards.count - 1 {
+        for _ in 0..<((columns - boards.count % columns) % columns) { gridRow?.addArrangedSubview(UIView()) }
+      }
+    }
+  }
+  /// Global boards between the virtual office and the project list, an "All boards" entry that replaces the old standalone Boards button, and a visible error row when the list failed to load.
+  private func addBoardsSection(_ model: DashboardModel) {
+    let links = model.globalBoards ?? model.boardLinks ?? []
+    let error = model.boardsError ?? ""
+    // Any board at all (global, workspace or project) means the hub has something to show.
+    let anyBoards = !links.isEmpty || (model.projectGroups ?? []).contains { !($0.boards ?? []).isEmpty } || model.projects.contains { !($0.boards ?? []).isEmpty }
+    let showAll = model.boards == true && anyBoards
+    guard !links.isEmpty || !error.isEmpty || showAll else { return }
+    if !error.isEmpty {
+      let label = UILabel(); label.text = "Could not load boards: " + error; label.numberOfLines = 0
+      label.font = .preferredFont(forTextStyle: .footnote); label.adjustsFontForContentSizeCategory = true; label.textColor = .systemRed
+      label.accessibilityIdentifier = "dashboard-boards-error"
+      stack.addArrangedSubview(label)
+    }
+    addBoardRows(links)
+    if showAll {
+      let all = button("All boards", symbol: "doc.richtext") { [weak self] in self?.onAction?(DashboardActionPayload(action: "boards")) }
+      all.configuration?.baseForegroundColor = .secondaryLabel
+      all.configuration?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = Self.scaled(13, .regular, .footnote); return a }
+      all.constraints.filter { $0.firstAttribute == .height }.forEach { $0.isActive = false }
+      all.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+      all.contentHorizontalAlignment = .leading
+      all.accessibilityIdentifier = "dashboard-boards-all"; all.accessibilityLabel = "All boards"
+      stack.addArrangedSubview(all)
+    }
+  }
+  /// Up to three board links in a project card's footer (icon, title, red dot when the refresh failed), then "+N more".
+  private func projectBoardFooter(_ project: DashboardModel.Project) -> UIView? {
+    let boards = project.boards ?? []
+    guard !boards.isEmpty else { return nil }
+    let footer = UIStackView(); footer.axis = .vertical; footer.spacing = 0
+    for board in boards.prefix(3) {
+      let link = BoardTapButton(); link.layer.cornerRadius = 8; link.isAccessibilityElement = true
+      link.addAction(UIAction { [weak self] _ in self?.onAction?(DashboardActionPayload(action: "board", project: board.id)) }, for: .touchUpInside)
+      link.accessibilityIdentifier = "dashboard-board-" + board.id
+      let failed = board.status == "failed", refreshing = board.status == "refreshing"
+      let icon = UIImageView(image: UIImage(systemName: "doc.richtext")); icon.tintColor = .tertiaryLabel; icon.contentMode = .scaleAspectFit
+      icon.setContentHuggingPriority(.required, for: .horizontal); icon.widthAnchor.constraint(equalToConstant: 14).isActive = true
+      let title = UILabel(); title.text = board.title; title.font = Self.scaled(13, .regular, .footnote); title.textColor = .secondaryLabel
+      title.numberOfLines = 1; title.lineBreakMode = .byTruncatingTail
+      title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+      var parts: [UIView] = [icon, title]
+      if failed {
+        let dot = UIView(); dot.backgroundColor = .systemRed; dot.layer.cornerRadius = 4
+        dot.widthAnchor.constraint(equalToConstant: 8).isActive = true; dot.heightAnchor.constraint(equalToConstant: 8).isActive = true
+        dot.setContentHuggingPriority(.required, for: .horizontal); parts.append(dot)
+      } else if refreshing {
+        let spinner = UIActivityIndicatorView(style: .medium); spinner.transform = CGAffineTransform(scaleX: 0.6, y: 0.6); spinner.startAnimating()
+        spinner.setContentHuggingPriority(.required, for: .horizontal); parts.append(spinner)
+      }
+      let content = UIStackView(arrangedSubviews: parts); content.alignment = .center; content.spacing = 6
       content.isUserInteractionEnabled = false; content.translatesAutoresizingMaskIntoConstraints = false
       link.addSubview(content)
       NSLayoutConstraint.activate([
         content.leadingAnchor.constraint(equalTo: link.leadingAnchor, constant: 8),
-        content.trailingAnchor.constraint(equalTo: link.trailingAnchor),
-        content.topAnchor.constraint(equalTo: link.topAnchor, constant: 4),
-        content.bottomAnchor.constraint(equalTo: link.bottomAnchor, constant: -4),
+        content.trailingAnchor.constraint(lessThanOrEqualTo: link.trailingAnchor, constant: -4),
+        content.topAnchor.constraint(equalTo: link.topAnchor),
+        content.bottomAnchor.constraint(equalTo: link.bottomAnchor),
       ])
-      link.accessibilityLabel = [thread.title, thread.projectName ?? "", spoken].filter { !$0.isEmpty }.joined(separator: ", ")
-      link.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-      list.addArrangedSubview(link)
+      link.accessibilityLabel = [board.title, failed ? "Refresh failed" : refreshing ? "Refreshing" : ""].filter { !$0.isEmpty }.joined(separator: ", ")
+      link.accessibilityTraits = .button
+      link.heightAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true
+      footer.addArrangedSubview(link)
+    }
+    if boards.count > 3 {
+      var config = UIButton.Configuration.plain(); config.baseForegroundColor = .secondaryLabel
+      config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8)
+      config.title = "+\(boards.count - 3) more"
+      config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = Self.scaled(12, .regular, .caption1); return a }
+      let more = UIButton(configuration: config)
+      more.contentHorizontalAlignment = .leading
+      more.accessibilityIdentifier = "dashboard-boards-more-" + project.id
+      more.accessibilityLabel = "Show \(boards.count - 3) more boards in " + project.name
+      more.addAction(UIAction { [weak self] _ in self?.onAction?(DashboardActionPayload(action: "boards", project: project.id)) }, for: .touchUpInside)
+      more.heightAnchor.constraint(greaterThanOrEqualToConstant: 32).isActive = true
+      footer.addArrangedSubview(more)
+    }
+    return footer
+  }
+
+  /// "Recent" list below the project cards (above Stats): same rows as Needs you, showing each thread's own status.
+  private func addRecentSection(_ recent: [DashboardModel.NeedsYouThread]) {
+    addThreadRowsSection(recent, heading: "RECENT", spokenHeading: "Recent", identifier: "dashboard-recent", defaultStatus: "idle", forceStatus: false)
+  }
+  private func addThreadRowsSection(_ waiting: [DashboardModel.NeedsYouThread], heading: String, spokenHeading: String, identifier: String, defaultStatus: String, forceStatus: Bool) {
+    if let last = stack.arrangedSubviews.last { stack.setCustomSpacing(24, after: last) }
+    let label = UILabel()
+    label.attributedText = NSAttributedString(string: heading, attributes: [.font: Self.scaled(13, .semibold, .footnote), .foregroundColor: UIColor.secondaryLabel, .kern: 0.5])
+    label.accessibilityLabel = spokenHeading; label.accessibilityTraits = .header
+    stack.addArrangedSubview(label); stack.setCustomSpacing(8, after: label)
+    let list = UIStackView(); list.axis = .vertical; list.spacing = 0
+    list.accessibilityIdentifier = identifier
+    for thread in waiting {
+      list.addArrangedSubview(threadRow(thread, identifier: identifier, defaultStatus: defaultStatus, forceStatus: forceStatus) { [weak self] in
+        self?.onAction?(DashboardActionPayload(action: "thread", project: thread.project, thread: thread.id))
+      })
     }
     stack.addArrangedSubview(list)
   }
+  /// One tappable thread row (title, orange project name, status indicator); shared by Recent and the floating Needs-you tray.
+  func threadRow(_ thread: DashboardModel.NeedsYouThread, identifier: String, defaultStatus: String, forceStatus: Bool, onTap: @escaping () -> Void) -> UIButton {
+    var config = UIButton.Configuration.plain()
+    config.baseForegroundColor = .label
+    let link = UIButton(configuration: config)
+    link.configurationUpdateHandler = { button in
+      var c = button.configuration
+      c?.background.backgroundColor = button.isHighlighted ? DashboardView.rowHighlight : .clear
+      c?.background.cornerRadius = 8
+      button.configuration = c
+    }
+    link.addAction(UIAction { _ in onTap() }, for: .touchUpInside)
+    link.accessibilityIdentifier = identifier + "-" + thread.id
+    link.contentHorizontalAlignment = .leading
+    let indicator = StatusIndicatorView()
+    let spoken = indicator.configure(status: forceStatus ? defaultStatus : (thread.status ?? defaultStatus), unread: thread.unread ?? false)
+    let title = UILabel(); title.text = thread.title
+    title.font = Self.scaled(14, .regular, .subheadline); title.numberOfLines = 1; title.lineBreakMode = .byTruncatingTail
+    let projectName = thread.projectName ?? ""
+    let text = UIStackView(arrangedSubviews: [title]); text.axis = .vertical; text.spacing = 3; text.alignment = .leading
+    if !projectName.isEmpty {
+      let pill = ProjectPillView()
+      pill.configure(name: projectName, colorHex: thread.projectColor ?? model?.projects.first { $0.id == thread.project }?.color)
+      text.addArrangedSubview(pill)
+    }
+    text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    let content = UIStackView(arrangedSubviews: [text, indicator])
+    content.alignment = .center; content.spacing = 4
+    content.isUserInteractionEnabled = false; content.translatesAutoresizingMaskIntoConstraints = false
+    link.addSubview(content)
+    NSLayoutConstraint.activate([
+      content.leadingAnchor.constraint(equalTo: link.leadingAnchor, constant: 8),
+      content.trailingAnchor.constraint(equalTo: link.trailingAnchor),
+      content.topAnchor.constraint(equalTo: link.topAnchor, constant: 4),
+      content.bottomAnchor.constraint(equalTo: link.bottomAnchor, constant: -4),
+    ])
+    link.accessibilityLabel = [thread.title, thread.projectName ?? "", spoken].filter { !$0.isEmpty }.joined(separator: ", ")
+    link.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+    return link
+  }
+  /// Cards rise 10pt and fade in with a 40ms stagger (spring ~340ms, damping 0.8). Reduce Motion: a plain quick fade.
+  private func riseIn(_ cards: [UIView]) {
+    guard !cards.isEmpty else { return }
+    #if DEBUG
+    DebugLog.shell("dashboard riseIn cards=\(cards.count) reduceMotion=\(Motion.reduced) window=\(window != nil)")
+    #endif
+    cards.forEach { $0.alpha = 0; if !Motion.reduced { $0.transform = CGAffineTransform(translationX: 0, y: 10) } }
+    DispatchQueue.main.async { [weak self] in
+      guard self?.window != nil else {
+        #if DEBUG
+        DebugLog.shell("dashboard riseIn: no window, alpha forced to 1 (animation skipped)")
+        #endif
+        cards.forEach { $0.alpha = 1; $0.transform = .identity }; return
+      }
+      #if DEBUG
+      DebugLog.shell("dashboard riseIn: animate path ran")
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { DebugLog.shell("dashboard riseIn final alphas=\(cards.map { $0.alpha })") }
+      #endif
+      for (index, card) in cards.enumerated() {
+        let changes = { card.alpha = 1; card.transform = .identity }
+        if Motion.reduced {
+          UIView.animate(withDuration: 0.15, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState], animations: changes)
+        } else {
+          UIView.animate(withDuration: 0.34, delay: 0.04 * Double(min(index, 12)), usingSpringWithDamping: 0.8, initialSpringVelocity: 0,
+                         options: [.allowUserInteraction, .beginFromCurrentState], animations: changes)
+        }
+      }
+    }
+  }
+
+  /// Master Chief page: the cluster, a prominent full-width entry that opens the existing Master Chief thread (the conversation itself is web
+  /// content and cannot be embedded in this native scroll view), and the threads waiting on the owner.
+  private func renderChiefPage(_ model: DashboardModel) {
+    guard let commander = model.commander else {
+      let empty = UILabel(); empty.text = "Master Chief is not available yet."; empty.numberOfLines = 0
+      empty.font = .preferredFont(forTextStyle: .body); empty.textColor = .secondaryLabel; empty.adjustsFontForContentSizeCategory = true
+      stack.addArrangedSubview(empty)
+      return
+    }
+    stack.addArrangedSubview(commanderCluster(commander, model: model))
+    var config = UIButton.Configuration.filled()
+    config.title = "Open conversation with \(commander.name)"; config.image = UIImage(systemName: "bubble.left.and.bubble.right.fill"); config.imagePadding = 8
+    config.baseBackgroundColor = .systemBlue; config.baseForegroundColor = .white
+    config.cornerStyle = .large; config.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)
+    config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = UIFont.preferredFont(forTextStyle: .headline); return a }
+    let open = UIButton(configuration: config)
+    open.titleLabel?.adjustsFontForContentSizeCategory = true; open.titleLabel?.numberOfLines = 0
+    open.accessibilityIdentifier = "dashboard-commander-open"
+    open.heightAnchor.constraint(greaterThanOrEqualToConstant: 52).isActive = true
+    open.addAction(UIAction { [weak self] _ in self?.onAction?(DashboardActionPayload(action: "commander", project: commander.id)) }, for: .touchUpInside)
+    stack.addArrangedSubview(open)
+    let waiting = model.needsYou ?? []
+    if !waiting.isEmpty {
+      if let last = stack.arrangedSubviews.last { stack.setCustomSpacing(24, after: last) }
+      let heading = UILabel()
+      heading.attributedText = NSAttributedString(string: "NEEDS YOU", attributes: [.font: Self.scaled(13, .semibold, .footnote), .foregroundColor: UIColor.secondaryLabel, .kern: 0.5])
+      heading.accessibilityLabel = "Needs you"; heading.accessibilityTraits = .header
+      stack.addArrangedSubview(heading); stack.setCustomSpacing(8, after: heading)
+      for thread in waiting {
+        stack.addArrangedSubview(threadRow(thread, identifier: "dashboard-chief-needs-you", defaultStatus: "waiting", forceStatus: true) { [weak self] in
+          self?.onAction?(DashboardActionPayload(action: "thread", project: thread.project, thread: thread.id))
+        })
+      }
+    }
+  }
+
   private func render() {
     renderedColumns = columns
     stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
     guard let model = model else { return }
     let heading = UILabel(); heading.text = "Your projects"; heading.font = .preferredFont(forTextStyle: .title2); heading.adjustsFontForContentSizeCategory = true
-    if let commander = model.commander { stack.addArrangedSubview(commanderCluster(commander, model: model)) }
-    if let waiting = model.needsYou, !waiting.isEmpty { addNeedsYouSection(waiting) }
+    // Room for the pinned page control.
+    let barSpacer = UIView(); barSpacer.heightAnchor.constraint(equalToConstant: Self.pageBarHeight - 8).isActive = true
+    stack.addArrangedSubview(barSpacer)
+    if page == .chief { renderChiefPage(model); return }
     let workspaceRow = UIView()
     workspaceRow.addSubview(workspace)
     workspace.translatesAutoresizingMaskIntoConstraints = false
@@ -359,7 +955,20 @@ final class DashboardView: UIScrollView {
       status.font = .preferredFont(forTextStyle: .subheadline); status.textColor = .systemRed
       stack.addArrangedSubview(status)
     }
+    addBoardsSection(model)
     let header = UIStackView(arrangedSubviews: [heading]); header.alignment = .center; header.spacing = 8
+    let viewOptions = iconButton("slider.horizontal.3")
+    viewOptions.accessibilityLabel = "View options"
+    let currentThreads = model.viewOptions?.threadsPerProject ?? 3
+    let showHidden = model.viewOptions?.showHidden ?? model.showHiddenProjects ?? false
+    let threadChoices = (0...10).map { n in
+      UIAction(title: "\(n)", state: n == currentThreads ? .on : .off) { [weak self] _ in self?.onAction?(DashboardActionPayload(action: "set-threads-per-project", value: n)) }
+    }
+    let threadsMenu = UIMenu(title: "Threads per project", image: UIImage(systemName: "list.bullet"), children: threadChoices)
+    let hiddenToggle = UIAction(title: "Show hidden projects", image: UIImage(systemName: "eye"), state: showHidden ? .on : .off) { [weak self] _ in self?.onAction?(DashboardActionPayload(action: "toggle-hidden")) }
+    viewOptions.menu = UIMenu(children: [threadsMenu, hiddenToggle])
+    viewOptions.showsMenuAsPrimaryAction = true
+    header.addArrangedSubview(viewOptions)
     stack.addArrangedSubview(header)
     heading.setContentHuggingPriority(.defaultLow, for: .horizontal)
     func picker(_ title: String, label: String, id: String, action: String) -> UIButton {
@@ -398,9 +1007,11 @@ final class DashboardView: UIScrollView {
     }
     if !model.connected || model.projects.isEmpty {
       let status = UILabel(); status.numberOfLines = 0; status.font = .preferredFont(forTextStyle: .body)
-      status.text = !model.connected ? "Connect to your Mac to start tasks." : "Your projects will appear here."
+      status.text = !model.connected ? "Queued messages will send when your Mac reconnects." : "Your projects will appear here."
       stack.addArrangedSubview(status)
     }
+    var newCards: [UIView] = []
+    var cardIds: [String] = []
     let groups = model.projectGroups ?? [DashboardModel.ProjectGroup(id: "", name: nil, projects: model.projects.map { $0.id })]
     for group in groups {
       let projects = group.projects.compactMap { id in model.projects.first { $0.id == id } }
@@ -412,6 +1023,11 @@ final class DashboardView: UIScrollView {
         heading.attributedText = NSAttributedString(string: name.uppercased(), attributes: [.font: Self.scaled(13, .semibold, .footnote), .foregroundColor: UIColor.secondaryLabel, .kern: 0.5])
         heading.accessibilityLabel = name; heading.accessibilityTraits = .header
         stack.addArrangedSubview(heading); stack.setCustomSpacing(8, after: heading)
+        // Workspace boards sit directly under the heading, above that workspace's project cards.
+        if group.id != "__pinned__", let boards = group.boards, !boards.isEmpty {
+          addBoardRows(boards)
+          if let last = stack.arrangedSubviews.last { stack.setCustomSpacing(12, after: last) }
+        }
       }
       var gridRow: UIStackView?
       for (index, project) in projects.enumerated() {
@@ -419,12 +1035,25 @@ final class DashboardView: UIScrollView {
           let row = UIStackView(); row.axis = .horizontal; row.spacing = 12; row.distribution = .fillEqually
           stack.addArrangedSubview(row); gridRow = row
         }
-        gridRow?.addArrangedSubview(projectCard(project, model: model))
+        // The synthetic Pinned group is not a workspace: never pass its id on as a workspace source.
+        let isPinnedGroup = group.id == "__pinned__"
+        let card = projectCard(project, model: model, workspace: isPinnedGroup ? "" : group.id, pinnedGroup: isPinnedGroup)
+        newCards.append(card); cardIds.append(group.id + "/" + project.id)
+        gridRow?.addArrangedSubview(card)
         if index == projects.count - 1 {
           for _ in 0..<((renderedColumns - projects.count % renderedColumns) % renderedColumns) { gridRow?.addArrangedSubview(UIView()) }
         }
       }
     }
+    #if DEBUG
+    DebugLog.shell("dashboard content set cards=\(newCards.count) renderedCardIds before=\(renderedCardIds.count) after=\(cardIds.count) changed=\(cardIds != renderedCardIds)")
+    #endif
+    if cardIds != renderedCardIds {
+      renderedCardIds = cardIds
+      riseIn(newCards)
+    }
+    if let recent = model.recentThreads, !recent.isEmpty { addRecentSection(recent) }
+    if let stats = model.stats { addStatsSection(stats) }
     if let summaries = model.summaries, !summaries.isEmpty {
       let title = UILabel(); title.text = "Daily summaries"; title.font = .preferredFont(forTextStyle: .headline)
       stack.addArrangedSubview(title)
@@ -457,7 +1086,8 @@ final class DashboardView: UIScrollView {
         }
         stack.addArrangedSubview(row)
         if expanded {
-          let body = UILabel(); body.numberOfLines = 0; body.text = summary.text
+          let body = UILabel(); body.numberOfLines = 0
+          body.attributedText = markdownAttributedString(summary.text, baseFont: .preferredFont(forTextStyle: .subheadline), color: .secondaryLabel)
           body.font = .preferredFont(forTextStyle: .subheadline); body.adjustsFontForContentSizeCategory = true
           body.textColor = .secondaryLabel; body.accessibilityIdentifier = "dashboard-summary-body"
           stack.addArrangedSubview(body)
@@ -468,31 +1098,114 @@ final class DashboardView: UIScrollView {
     if model.schedules == true {
       stack.addArrangedSubview(button("Schedules", symbol: "calendar") { [weak self] in self?.onAction?(DashboardActionPayload(action: "schedules")) })
     }
-    if model.bugWalk == true {
-      stack.addArrangedSubview(button("Bug walk", symbol: "record.circle") { [weak self] in self?.onAction?(DashboardActionPayload(action: "bugwalk")) })
+    if model.scout == true {
+      stack.addArrangedSubview(button("Scout", symbol: "tray.full") { [weak self] in self?.onAction?(DashboardActionPayload(action: "scout")) })
+    }
+    if model.showAndTell == true {
+      stack.addArrangedSubview(button("Show and tell", symbol: "record.circle") { [weak self] in self?.onAction?(DashboardActionPayload(action: "showandtell")) })
     }
     if !voiceReady {
       let note = UILabel(); note.text = "Enable voice dictation and prepare its model on your Mac to use the microphone."; note.numberOfLines = 0; note.font = .preferredFont(forTextStyle: .caption1); note.textColor = .secondaryLabel
       stack.addArrangedSubview(note)
     }
   }
+  // MARK: Stats
+
+  private func addStatsSection(_ stats: DashboardModel.Stats) {
+    if let last = stack.arrangedSubviews.last { stack.setCustomSpacing(24, after: last) }
+    let heading = UILabel()
+    heading.attributedText = NSAttributedString(string: "STATS", attributes: [.font: Self.scaled(13, .semibold, .footnote), .foregroundColor: UIColor.secondaryLabel, .kern: 0.5])
+    heading.accessibilityLabel = "Stats"; heading.accessibilityTraits = .header
+    let section = UIStackView(arrangedSubviews: [heading]); section.axis = .vertical; section.spacing = 12
+    section.setCustomSpacing(8, after: heading)
+    section.accessibilityIdentifier = "dashboard-stats"
+    func caption(_ text: String, color: UIColor = .secondaryLabel) -> UILabel {
+      let label = UILabel(); label.text = text; label.numberOfLines = 0; label.textColor = color
+      label.font = .preferredFont(forTextStyle: .caption1); label.adjustsFontForContentSizeCategory = true
+      return label
+    }
+    if let comparison = stats.comparison, !comparison.isEmpty { section.addArrangedSubview(caption(comparison)) }
+    let tiles = stats.tiles ?? []
+    var index = 0
+    while index < tiles.count {
+      let row = UIStackView(); row.axis = .horizontal; row.spacing = 12; row.distribution = .fillEqually; row.alignment = .top
+      for tile in tiles[index..<min(index + 2, tiles.count)] { row.addArrangedSubview(statsTile(tile)) }
+      if row.arrangedSubviews.count == 1 { row.addArrangedSubview(UIView()) }
+      section.addArrangedSubview(row); index += 2
+    }
+    if let grid = stats.grid, let weeks = grid.weeks, !weeks.isEmpty {
+      let title = [grid.title, grid.total].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ": ")
+      if !title.isEmpty { section.addArrangedSubview(caption(title)) }
+      let view = StatsGridView(weeks: weeks)
+      view.isAccessibilityElement = true; view.accessibilityLabel = title.isEmpty ? "Activity grid" : title
+      section.addArrangedSubview(view)
+    }
+    if let hours = stats.hours, let values = hours.values, !values.isEmpty {
+      let title = [hours.title, hours.total].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ": ")
+      if !title.isEmpty { section.addArrangedSubview(caption(title)) }
+      let bars = StatsBarsView(values: values, peak: hours.peak ?? values.max() ?? 1, spacing: 2, minHeight: 0)
+      bars.heightAnchor.constraint(equalToConstant: 48).isActive = true
+      bars.isAccessibilityElement = true; bars.accessibilityLabel = title.isEmpty ? "Hours" : title
+      let first = caption(hours.firstLabel ?? ""), last = caption(hours.lastLabel ?? ""); last.textAlignment = .right
+      let labels = UIStackView(arrangedSubviews: [first, last]); labels.distribution = .fillEqually
+      labels.isAccessibilityElement = false
+      section.addArrangedSubview(bars); section.addArrangedSubview(labels); section.setCustomSpacing(2, after: bars)
+    }
+    for extra in stats.extras ?? [] {
+      let label = UILabel(); label.text = extra.label; label.font = .preferredFont(forTextStyle: .subheadline); label.textColor = .secondaryLabel
+      label.numberOfLines = 0; label.adjustsFontForContentSizeCategory = true
+      let value = UILabel(); value.text = extra.value; value.font = .preferredFont(forTextStyle: .subheadline); value.textColor = .label
+      value.textAlignment = .right; value.adjustsFontForContentSizeCategory = true
+      value.setContentHuggingPriority(.required, for: .horizontal); value.setContentCompressionResistancePriority(.required, for: .horizontal)
+      let row = UIStackView(arrangedSubviews: [label, value]); row.spacing = 8
+      row.isAccessibilityElement = true; row.accessibilityLabel = [extra.label, extra.value].compactMap { $0 }.joined(separator: ", ")
+      section.addArrangedSubview(row)
+    }
+    if let note = stats.note, !note.isEmpty {
+      let failed = note.hasPrefix("Stats unavailable") || note.hasPrefix("Stats refresh failed")
+      section.addArrangedSubview(caption(note, color: failed ? .systemRed : .secondaryLabel))
+    }
+    stack.addArrangedSubview(section)
+  }
+
+  private func statsTile(_ tile: DashboardModel.Stats.Tile) -> UIView {
+    let value = UILabel(); value.text = tile.value; value.font = Self.scaled(22, .semibold, .title2); value.textColor = .label
+    value.adjustsFontSizeToFitWidth = true; value.minimumScaleFactor = 0.6
+    let label = UILabel(); label.text = tile.label; label.font = .preferredFont(forTextStyle: .caption1); label.textColor = .secondaryLabel
+    label.adjustsFontForContentSizeCategory = true; label.numberOfLines = 0
+    let delta = UILabel(); delta.text = tile.delta; delta.font = .preferredFont(forTextStyle: .caption1); delta.adjustsFontForContentSizeCategory = true
+    delta.textColor = tile.trend == "up" ? .systemGreen : tile.trend == "down" ? .systemRed : .secondaryLabel
+    var views: [UIView] = [value, label, delta]
+    if let series = tile.series, series.count > 1 {
+      let bars = StatsBarsView(values: series, peak: series.max() ?? 1, spacing: 1, minHeight: 1)
+      bars.heightAnchor.constraint(equalToConstant: 18).isActive = true
+      views.append(bars)
+    }
+    let tileStack = UIStackView(arrangedSubviews: views); tileStack.axis = .vertical; tileStack.spacing = 2
+    tileStack.isLayoutMarginsRelativeArrangement = true
+    tileStack.layoutMargins = UIEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)
+    let card = UIView(); card.backgroundColor = .secondarySystemGroupedBackground; card.layer.cornerRadius = 12
+    card.addSubview(tileStack); tileStack.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      tileStack.topAnchor.constraint(equalTo: card.topAnchor), tileStack.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+      tileStack.leadingAnchor.constraint(equalTo: card.leadingAnchor), tileStack.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+    ])
+    card.isAccessibilityElement = true
+    card.accessibilityLabel = [tile.label, tile.value, tile.delta].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+    return card
+  }
+
   // MARK: Project cards
 
   static func scaled(_ size: CGFloat, _ weight: UIFont.Weight, _ style: UIFont.TextStyle) -> UIFont {
     UIFontMetrics(forTextStyle: style).scaledFont(for: .systemFont(ofSize: size, weight: weight))
   }
-  private static func color(hex raw: String) -> UIColor? {
-    var hex = raw.trimmingCharacters(in: .whitespaces)
-    if hex.hasPrefix("#") { hex.removeFirst() }
-    if hex.count == 3 { hex = hex.map { "\($0)\($0)" }.joined() }
-    guard hex.count == 6, let value = UInt32(hex, radix: 16) else { return nil }
-    return UIColor(red: CGFloat((value >> 16) & 255) / 255, green: CGFloat((value >> 8) & 255) / 255, blue: CGFloat(value & 255) / 255, alpha: 1)
-  }
-  private static let rowHighlight = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.08) : UIColor(white: 0, alpha: 0.06) }
+  private static func color(hex raw: String) -> UIColor? { ProjectPillView.parseHex(raw) }
+  static let rowHighlight = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.08) : UIColor(white: 0, alpha: 0.06) }
 
-  private func iconButton(_ symbol: String) -> UIButton {
+  private func iconButton(_ symbol: String, pointSize: CGFloat = 17) -> UIButton {
     var config = UIButton.Configuration.plain()
-    config.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .regular))
+    config.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: pointSize, weight: .regular))
     config.baseForegroundColor = .secondaryLabel
     config.contentInsets = .zero
     let button = UIButton(configuration: config)
@@ -503,10 +1216,26 @@ final class DashboardView: UIScrollView {
   }
 
   /// Header row (name, + and mic) over a top-aligned list of thread rows. The name takes the project colour.
-  private func projectCard(_ project: DashboardModel.Project, model: DashboardModel) -> UIView {
+  private func projectCard(_ project: DashboardModel.Project, model: DashboardModel, workspace: String, pinnedGroup: Bool = false) -> UIView {
     let card = DashboardCardView()
     let emit: (String) -> Void = { [weak self] action in self?.onAction?(DashboardActionPayload(action: action, project: project.id, assistant: project.assistant)) }
 
+    card.hiddenProject = project.hidden == true
+    card.visibilityAction = model.connected ? { emit(project.hidden == true ? "unhide" : "hide") } : nil
+    card.pinnedProject = project.pinned == true
+    card.pinAction = model.connected ? { emit(project.pinned == true ? "unpin" : "pin") } : nil
+    if model.connected && !pinnedGroup {
+      if !workspace.isEmpty {
+        card.workspaceActions.append(UIAction(title: "Remove from workspace") { [weak self] _ in
+          self?.onAction?(DashboardActionPayload(action: "remove-workspace", project: project.id, workspace: workspace))
+        })
+      }
+      if (model.workspaces ?? []).contains(where: { $0.id != workspace }) {
+        card.workspaceActions.append(UIAction(title: "Move to another workspace…") { [weak self] _ in
+          self?.onAction?(DashboardActionPayload(action: "move-workspace", project: project.id, workspace: workspace))
+        })
+      }
+    }
     let title = button(project.name) { emit("open") }
     title.accessibilityLabel = project.name
     title.constraints.filter { $0.firstAttribute == .height }.forEach { $0.isActive = false }
@@ -515,52 +1244,72 @@ final class DashboardView: UIScrollView {
     title.configuration?.baseForegroundColor = Self.color(hex: project.color) ?? .label
     title.configuration?.background.backgroundColor = .clear
     title.configuration?.titleLineBreakMode = .byTruncatingTail
-    title.configuration?.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 4)
+    title.configuration?.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4)
     title.configuration?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = Self.scaled(15, .semibold, .subheadline); return a }
     title.titleLabel?.numberOfLines = 1
     title.contentHorizontalAlignment = .leading
     title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     title.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
-    let create = iconButton("plus")
+    let manager = iconButton("briefcase", pointSize: 20)
+    manager.addAction(UIAction { _ in emit("manager") }, for: .touchUpInside)
+    manager.accessibilityIdentifier = "dashboard-manager-\(project.id)"
+    manager.accessibilityLabel = "Manager"
+    manager.isEnabled = model.connected
+    let waiting = project.managerWaiting ?? 0
+    if waiting > 0 {
+      // Same attention colour as the "needs you" text and pill: a small dot on the icon's top-right.
+      let dot = UIView(); dot.backgroundColor = .systemOrange; dot.layer.cornerRadius = 4.5
+      dot.isUserInteractionEnabled = false;
+      dot.translatesAutoresizingMaskIntoConstraints = false; manager.addSubview(dot)
+      NSLayoutConstraint.activate([
+        dot.widthAnchor.constraint(equalToConstant: 9), dot.heightAnchor.constraint(equalToConstant: 9),
+        dot.centerXAnchor.constraint(equalTo: manager.centerXAnchor, constant: 11), dot.centerYAnchor.constraint(equalTo: manager.centerYAnchor, constant: -10),
+      ])
+      manager.accessibilityValue = waiting == 1 ? "1 needs you" : "\(waiting) need you"
+    }
+    card.managerAction = model.connected ? { emit("manager") } : nil
+    let create = iconButton("plus", pointSize: 20)
     create.addAction(UIAction { _ in emit("new") }, for: .touchUpInside)
-    create.accessibilityIdentifier = "dashboard-new-\(project.id)"; create.isEnabled = project.canStart && !awaitingTranscript
+    create.accessibilityIdentifier = "dashboard-new-\(project.id)"; create.isEnabled = project.canStart
     create.accessibilityLabel = "New thread in " + project.name
-    let mic = iconButton("mic")
+    let mic = iconButton("mic", pointSize: 20)
     mic.accessibilityLabel = "Dictate task in \(project.name)"
     mic.accessibilityHint = "Hold and release to send. Tap to record until Send or Cancel. Slide left to cancel."
     mic.accessibilityIdentifier = "dashboard-mic-\(project.id)"
-    mic.isEnabled = create.isEnabled && voiceReady
+    mic.isEnabled = create.isEnabled && model.connected && !awaitingTranscript && voiceReady
     let hold = UILongPressGestureRecognizer(target: self, action: #selector(holdMic(_:)))
     hold.minimumPressDuration = 0.08; hold.allowableMovement = .greatestFiniteMagnitude
     mic.addGestureRecognizer(hold)
     mic.addAction(UIAction { [weak self, weak mic] _ in
-      guard UIAccessibility.isVoiceOverRunning, let self = self, let mic = mic else { return }
-      if self.active != nil { self.finish(cancel: false) } else { self.begin(project, mic: mic, pressing: false) }
+      guard let self = self, let mic = mic else { return }
+      self.micTapped(project, mic: mic)
     }, for: .touchUpInside)
+    card.menuExcludedViews = [manager, mic, create]
+    card.isRecordingActive = { [weak self] in self?.active != nil }
     mic.accessibilityCustomActions = voiceActions(project, mic: mic)
     mic.tag = model.projects.firstIndex(where: { $0.id == project.id }) ?? 0
 
-    let header: UIStackView
-    let narrow = !(renderedColumns >= 3 || bounds.width >= 600)
-    if !narrow {
-      header = UIStackView(arrangedSubviews: [title, create, mic])
-      header.axis = .horizontal; header.alignment = .center; header.spacing = 0
-      header.setCustomSpacing(12, after: create)
-    } else {
-      // Narrow two-column cards: the name is centred (the name truncates); + and mic are centred as a pair on the next line.
-      title.constraints.filter { $0.firstAttribute == .height }.forEach { $0.isActive = false }
-      title.heightAnchor.constraint(greaterThanOrEqualToConstant: 32).isActive = true
-      title.setContentHuggingPriority(.required, for: .horizontal)
-      let name = UIStackView(arrangedSubviews: [title]); name.alignment = .center; name.spacing = 8
-      let icons = UIStackView(arrangedSubviews: [create, mic]); icons.alignment = .center; icons.spacing = 12
-      header = UIStackView(arrangedSubviews: [name, icons]); header.axis = .vertical; header.alignment = .center; header.spacing = 0
-      header.layoutMargins = .zero
-      header.setCustomSpacing(8, after: name)
+    title.constraints.filter { $0.firstAttribute == .height }.forEach { $0.isActive = false }
+    title.heightAnchor.constraint(greaterThanOrEqualToConstant: 32).isActive = true
+    title.contentHorizontalAlignment = .center
+    // Three 44pt buttons do not fit a 320pt two-column card (about 122pt of header): let them shrink evenly instead of dropping one.
+    let icons = UIStackView(arrangedSubviews: [manager, create, mic])
+    icons.spacing = 8; icons.distribution = .fillEqually
+    for item in [manager, create, mic] {
+      item.constraints.filter { $0.firstAttribute == .width }.forEach { $0.isActive = false }
+      let preferred = item.widthAnchor.constraint(equalToConstant: 44); preferred.priority = .defaultHigh; preferred.isActive = true
+      item.widthAnchor.constraint(greaterThanOrEqualToConstant: 34).isActive = true
     }
+    let header = UIStackView(arrangedSubviews: [title, icons])
+    header.axis = .vertical
+    header.alignment = .center
+    header.spacing = 8
+    title.widthAnchor.constraint(equalTo: header.widthAnchor).isActive = true
+    icons.widthAnchor.constraint(lessThanOrEqualTo: header.widthAnchor).isActive = true
 
     let threads = UIStackView(); threads.axis = .vertical; threads.spacing = 0
-    let recent = Array((project.recent ?? []).prefix(3))
+    let recent = project.recent ?? []
     for thread in recent {
       var config = UIButton.Configuration.plain()
       config.baseForegroundColor = .label
@@ -622,11 +1371,16 @@ final class DashboardView: UIScrollView {
       threads.addArrangedSubview(holder)
     }
 
+    if project.hidden == true {
+      let unhide = button("Unhide") { emit("unhide") }; unhide.isEnabled = model.connected
+      threads.addArrangedSubview(unhide)
+    }
+    if let footer = projectBoardFooter(project) { threads.addArrangedSubview(footer); threads.setCustomSpacing(4, after: footer) }
     for view in [header, threads] { view.translatesAutoresizingMaskIntoConstraints = false; card.addSubview(view) }
     NSLayoutConstraint.activate([
       header.topAnchor.constraint(equalTo: card.topAnchor, constant: 12),
-      header.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: narrow ? 8 : 14),
-      header.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: narrow ? -8 : -4),
+      header.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 8),
+      header.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -8),
       threads.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 8),
       threads.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 6),
       threads.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -6),
@@ -680,8 +1434,8 @@ final class DashboardView: UIScrollView {
     hold.minimumPressDuration = 0.08; hold.allowableMovement = .greatestFiniteMagnitude
     mic.addGestureRecognizer(hold)
     mic.addAction(UIAction { [weak self, weak mic] _ in
-      guard UIAccessibility.isVoiceOverRunning, let self = self, let mic = mic else { return }
-      if self.active != nil { self.finish(cancel: false) } else { self.begin(self.commanderProject(commander), mic: mic, pressing: false) }
+      guard let self = self, let mic = mic else { return }
+      self.micTapped(self.commanderProject(commander), mic: mic)
     }, for: .touchUpInside)
     mic.accessibilityCustomActions = voiceActions(commanderProject(commander), mic: mic)
     mic.tag = Self.commanderMicTag
@@ -744,6 +1498,23 @@ final class DashboardView: UIScrollView {
     ]
   }
 
+  /// touchUpInside route. The hold recognizer needs 0.08 s, so a quicker tap only ever reaches here: it starts
+  /// a tap-mode recording (ended with the bar's Send/Cancel). A touch the recognizer began never reaches here
+  /// (it cancels touches in view); `active`/`pressing` are checked anyway so one touch cannot start twice.
+  private func micTapped(_ project: DashboardModel.Project, mic: UIButton) {
+    if active != nil {
+      if UIAccessibility.isVoiceOverRunning {
+        NSLog("[dashboard-mic] voiceover tap while recording: send project=%@", project.id)
+        finish(cancel: false)
+      } else {
+        NSLog("[dashboard-mic] tap ignored: recording already active (project=%@ pressing=%d)", project.id, pressing ? 1 : 0)
+      }
+      return
+    }
+    NSLog("[dashboard-mic] touch-up tap start project=%@ voiceover=%d", project.id, UIAccessibility.isVoiceOverRunning ? 1 : 0)
+    begin(project, mic: mic, pressing: false)
+  }
+
   /// Gesture semantics mirror ComposerView.micHold: release after 0.3 s (or sliding up 64 pt) sends,
   /// sliding left 96 pt cancels, and a quick tap keeps recording until Send or Cancel is tapped.
   @objc private func holdMic(_ gesture: UILongPressGestureRecognizer) {
@@ -751,10 +1522,11 @@ final class DashboardView: UIScrollView {
     let point = gesture.location(in: nil)
     switch gesture.state {
     case .began:
-      guard let model = model else { return }
+      guard let model = model else { NSLog("[dashboard-mic] hold began but model is nil"); return }
       micOrigin = point
+      NSLog("[dashboard-mic] hold began tag=%d active=%d", button.tag, active != nil ? 1 : 0)
       if button.tag == Self.commanderMicTag, let commander = model.commander { begin(commanderProject(commander), mic: button, pressing: true); return }
-      guard model.projects.indices.contains(button.tag) else { return }
+      guard model.projects.indices.contains(button.tag) else { NSLog("[dashboard-mic] hold began with bad tag=%d", button.tag); return }
       begin(model.projects[button.tag], mic: button, pressing: true)
     case .changed:
       guard pressing, active != nil else { return }
@@ -768,35 +1540,50 @@ final class DashboardView: UIScrollView {
       fingerInWindow = point
       if recording { presentBar() }
     case .ended:
-      guard pressing, active != nil else { return }
-      if RecordingSwipe.shouldCancel(origin: micOrigin, end: point) { finish(cancel: true); return }
+      guard pressing, active != nil else { NSLog("[dashboard-mic] hold ended without a hold recording (pressing=%d active=%d)", pressing ? 1 : 0, active != nil ? 1 : 0); return }
+      let duration = ProcessInfo.processInfo.systemUptime - downAt
+      if RecordingSwipe.shouldCancel(origin: micOrigin, end: point) { NSLog("[dashboard-mic] release: cancel duration=%.2f", duration); finish(cancel: true); return }
       sendArmed = RecordingSwipe.shouldSend(origin: micOrigin, end: point)
       pressing = false
-      if RecordingSwipe.sendsOnRelease(duration: ProcessInfo.processInfo.systemUptime - downAt, armed: sendArmed) {
+      if RecordingSwipe.sendsOnRelease(duration: duration, armed: sendArmed) {
+        NSLog("[dashboard-mic] release: send duration=%.2f armed=%d", duration, sendArmed ? 1 : 0)
         finish(cancel: false)
       } else if recording {
+        NSLog("[dashboard-mic] release: tap mode duration=%.2f armed=%d", duration, sendArmed ? 1 : 0)
         // Tap mode: keep recording; scrolling is allowed again but other mics stay disabled.
         sendArmed = false; sendProgress = 0; cancelProgress = 0
         panGestureRecognizer.isEnabled = true
         presentBar()
       }
-    case .cancelled, .failed: finish(cancel: true)
+    case .cancelled, .failed:
+      // Only cancel a recording this very hold started; a stray cancel must not kill a tap-mode recording.
+      NSLog("[dashboard-mic] recognizer %@ pressing=%d active=%d", gesture.state == .cancelled ? "cancelled" : "failed", pressing ? 1 : 0, active != nil ? 1 : 0)
+      if pressing { finish(cancel: true) }
     default: break
     }
   }
   private var fingerInWindow: CGPoint?
+  /// The tray floats above the full-width recording bar (the anchored variant floats by the mic and does not cover the tray's edge).
+  private func syncTrayLift(animated: Bool) {
+    tray.setBottomLift(bar.presented && recordingAnchor == nil ? DashboardRecordingBar.contentHeight : 0, animated: animated)
+  }
   private func presentBar() {
     bar.update(active: recording, destination: active?.name ?? "", sendProgress: sendProgress, cancelProgress: cancelProgress, fingerInWindow: pressing ? fingerInWindow : nil)
+    syncTrayLift(animated: true)
   }
   /// Presentation is independent of capture so layout can be verified without a microphone.
   func presentRecordingBar(active: Bool, destination: String, sendProgress: CGFloat = 0, cancelProgress: CGFloat = 0, fingerInWindow: CGPoint? = nil, anchor: UIView? = nil) {
     recordingAnchor = anchor
     setNeedsLayout()
     bar.update(active: active, destination: destination, sendProgress: sendProgress, cancelProgress: cancelProgress, fingerInWindow: fingerInWindow)
+    syncTrayLift(animated: false)
     layoutIfNeeded()
   }
   private func begin(_ project: DashboardModel.Project, mic: UIButton, pressing touching: Bool) {
-    guard active == nil, voiceReady, project.canStart, !awaitingTranscript else { return }
+    guard active == nil, voiceReady, project.canStart, !awaitingTranscript else {
+      NSLog("[dashboard-mic] begin rejected project=%@ active=%d voiceReady=%d canStart=%d awaitingTranscript=%d", project.id, active != nil ? 1 : 0, voiceReady ? 1 : 0, project.canStart ? 1 : 0, awaitingTranscript ? 1 : 0)
+      return
+    }
     active = project; self.mic = mic; recordingAnchor = mic; setNeedsLayout(); layoutIfNeeded(); pressing = touching; generation += 1
     downAt = ProcessInfo.processInfo.systemUptime
     sendArmed = false; cancelArmed = false; sendProgress = 0; cancelProgress = 0
@@ -808,7 +1595,7 @@ final class DashboardView: UIScrollView {
     disableOthers(stack)
     VoiceRecorder.requestPermission { [weak self] allowed in
       guard let self = self, self.active != nil, self.generation == token else { return }
-      guard allowed else { self.finish(cancel: true); self.onError?(VoiceRecorder.deniedMessage); return }
+      guard allowed else { NSLog("[dashboard-mic] microphone permission denied"); self.finish(cancel: true); self.onError?(VoiceRecorder.deniedMessage); return }
       do {
         try self.recorder.start(); self.feedback.impactOccurred()
         self.recording = true
@@ -819,17 +1606,22 @@ final class DashboardView: UIScrollView {
         self.presentBar()
         if self.pressing { self.panGestureRecognizer.isEnabled = false }
         UIAccessibility.post(notification: .announcement, argument: "Recording to \(project.name).")
-      } catch { self.finish(cancel: true); self.onError?(error.localizedDescription) }
+      } catch { NSLog("[dashboard-mic] recorder start failed: %@", error.localizedDescription); self.finish(cancel: true); self.onError?(error.localizedDescription) }
     }
   }
   private func finish(cancel: Bool) {
     guard let project = active else { return }
+    let releasePoint = pressing ? fingerInWindow : nil
     generation += 1; pressing = false; active = nil; recording = false; panGestureRecognizer.isEnabled = true
     sendArmed = false; cancelArmed = false; sendProgress = 0; cancelProgress = 0
     bar.update(active: false, destination: project.name)
+    syncTrayLift(animated: true)
     if cancel { recorder.cancel() } else if let result = recorder.stop() {
       // No native lockout after a send: the next mic is usable immediately.
       UIImpactFeedbackGenerator(style: .light).impactOccurred()
+      // Same confetti burst as the composer, from where the finger released (or the mic when tap-to-send).
+      let origin = releasePoint.map { convert($0, from: nil) } ?? mic.map { convert($0.center, from: $0.superview) }
+      if let origin = origin { Effects.confetti(in: self, from: origin) }
       onAction?(DashboardActionPayload(action: "voice", project: project.id, assistant: project.assistant, path: result.url.path, send: true))
     }
     render()

@@ -2,10 +2,7 @@
 //! to the `git` / `gh` CLIs with explicit argument vectors (no shell), in the project directory, and
 //! returns the CLI's stderr verbatim on failure. There is no force-push path.
 use serde::Serialize;
-use std::{
-    path::Path,
-    process::Stdio,
-};
+use std::{path::Path, process::Stdio};
 
 /// Maximum diff bytes returned to the viewer / sent for message generation.
 const DIFF_CAP: usize = 400_000;
@@ -107,13 +104,23 @@ pub fn parse_status_v2(raw: &str) -> Result<GitStatusSummary, String> {
     for line in raw.lines() {
         if let Some(h) = line.strip_prefix("# ") {
             if let Some(b) = h.strip_prefix("branch.head ") {
-                s.branch = if b == "(detached)" { "detached HEAD".into() } else { b.into() };
+                s.branch = if b == "(detached)" {
+                    "detached HEAD".into()
+                } else {
+                    b.into()
+                };
             } else if let Some(u) = h.strip_prefix("branch.upstream ") {
                 s.upstream = Some(u.into());
             } else if let Some(ab) = h.strip_prefix("branch.ab ") {
                 let mut p = ab.split_whitespace();
-                let (a, b) = (p.next().and_then(|v| v.strip_prefix('+')), p.next().and_then(|v| v.strip_prefix('-')));
-                match (a.and_then(|v| v.parse().ok()), b.and_then(|v| v.parse().ok())) {
+                let (a, b) = (
+                    p.next().and_then(|v| v.strip_prefix('+')),
+                    p.next().and_then(|v| v.strip_prefix('-')),
+                );
+                match (
+                    a.and_then(|v| v.parse().ok()),
+                    b.and_then(|v| v.parse().ok()),
+                ) {
                     (Some(a), Some(b)) => (s.ahead, s.behind) = (a, b),
                     _ => return Err(format!("Unrecognized branch.ab line: {line:?}")),
                 }
@@ -149,7 +156,10 @@ pub fn parse_status_v2(raw: &str) -> Result<GitStatusSummary, String> {
 }
 
 pub fn status(path: &str) -> Result<GitStatusSummary, String> {
-    parse_status_v2(&git(Path::new(path), &["--no-optional-locks", "status", "--porcelain=v2", "-b"])?)
+    parse_status_v2(&git(
+        Path::new(path),
+        &["--no-optional-locks", "status", "--porcelain=v2", "-b"],
+    )?)
 }
 
 fn cap(mut s: String) -> String {
@@ -170,9 +180,27 @@ pub fn diff_file(path: &str, file: &str, group: &str) -> Result<String, String> 
     let file = [file.to_string()];
     safe_files(&file)?;
     let out = match group {
-        "staged" if has_head(dir) => git(dir, &with_files(vec!["diff", "--cached", "--no-color"], &file))?,
-        "staged" => git(dir, &with_files(vec!["diff", "--cached", "--no-color"], &file))?,
-        "untracked" => run("git", dir, &["diff", "--no-index", "--no-color", "--", "/dev/null", &file[0]], &[1])?,
+        "staged" if has_head(dir) => git(
+            dir,
+            &with_files(vec!["diff", "--cached", "--no-color"], &file),
+        )?,
+        "staged" => git(
+            dir,
+            &with_files(vec!["diff", "--cached", "--no-color"], &file),
+        )?,
+        "untracked" => run(
+            "git",
+            dir,
+            &[
+                "diff",
+                "--no-index",
+                "--no-color",
+                "--",
+                "/dev/null",
+                &file[0],
+            ],
+            &[1],
+        )?,
         _ => git(dir, &with_files(vec!["diff", "--no-color"], &file))?,
     };
     Ok(cap(out))
@@ -210,7 +238,13 @@ pub fn discard(path: &str, file: &str, group: &str, code: &str) -> Result<(), St
     match (group, code) {
         ("untracked", _) => git(dir, &with_files(vec!["clean", "-f", "-d"], &f)),
         ("staged", "A") => git(dir, &with_files(vec!["rm", "-f", "-q"], &f)),
-        ("staged", _) => git(dir, &with_files(vec!["restore", "--source=HEAD", "--staged", "--worktree"], &f)),
+        ("staged", _) => git(
+            dir,
+            &with_files(
+                vec!["restore", "--source=HEAD", "--staged", "--worktree"],
+                &f,
+            ),
+        ),
         _ => git(dir, &with_files(vec!["restore"], &f)),
     }
     .map(|_| ())
@@ -225,7 +259,9 @@ pub fn commit(path: &str, message: &str, all: bool) -> Result<String, String> {
         git(dir, &["add", "-A"])?;
     }
     git(dir, &["commit", "-q", "-m", message])?;
-    Ok(git(dir, &["rev-parse", "--short", "HEAD"])?.trim().to_string())
+    Ok(git(dir, &["rev-parse", "--short", "HEAD"])?
+        .trim()
+        .to_string())
 }
 
 /// Pushes the current branch, setting its upstream first if missing. Never forces.
@@ -235,14 +271,25 @@ pub fn push(path: &str) -> Result<String, String> {
     if branch.is_empty() {
         return Err("Cannot push a detached HEAD. Switch to a branch first.".into());
     }
-    let has_upstream = git(dir, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]).is_ok();
+    let has_upstream = git(
+        dir,
+        &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
+    )
+    .is_ok();
     if has_upstream {
         return git(dir, &["push"]).map(|_| format!("Pushed {branch}"));
     }
     let remotes = git(dir, &["remote"])?;
     let mut names = remotes.lines().map(str::trim).filter(|l| !l.is_empty());
-    let remote = if names.clone().any(|n| n == "origin") { "origin" } else { names.next().ok_or("No git remote is configured. Add one (git remote add origin <url>) before pushing.")? };
-    git(dir, &["push", "--set-upstream", remote, &branch]).map(|_| format!("Pushed {branch} and set upstream {remote}/{branch}"))
+    let remote = if names.clone().any(|n| n == "origin") {
+        "origin"
+    } else {
+        names.next().ok_or(
+            "No git remote is configured. Add one (git remote add origin <url>) before pushing.",
+        )?
+    };
+    git(dir, &["push", "--set-upstream", remote, &branch])
+        .map(|_| format!("Pushed {branch} and set upstream {remote}/{branch}"))
 }
 
 pub fn pull(path: &str) -> Result<String, String> {
@@ -257,12 +304,23 @@ pub struct BranchList {
 pub fn branches(path: &str) -> Result<BranchList, String> {
     let dir = Path::new(path);
     let current = git(dir, &["branch", "--show-current"])?.trim().to_string();
-    let branches = git(dir, &["for-each-ref", "--format=%(refname:short)", "refs/heads"])?.lines().map(str::to_string).filter(|l| !l.is_empty()).collect();
+    let branches = git(
+        dir,
+        &["for-each-ref", "--format=%(refname:short)", "refs/heads"],
+    )?
+    .lines()
+    .map(str::to_string)
+    .filter(|l| !l.is_empty())
+    .collect();
     Ok(BranchList { current, branches })
 }
 pub fn switch_branch(path: &str, name: &str, create: bool) -> Result<(), String> {
     let name = safe_ref(name)?;
-    let args: Vec<&str> = if create { vec!["switch", "-c", name] } else { vec!["switch", name] };
+    let args: Vec<&str> = if create {
+        vec!["switch", "-c", name]
+    } else {
+        vec!["switch", name]
+    };
     git(Path::new(path), &args).map(|_| ())
 }
 
@@ -270,29 +328,59 @@ pub fn switch_branch(path: &str, name: &str, create: bool) -> Result<(), String>
 pub fn pr_status(path: &str) -> PrStatus {
     let dir = Path::new(path);
     if let Err(e) = run("gh", dir, &["--version"], &[]) {
-        return PrStatus { available: false, reason: format!("GitHub CLI (gh) is not installed or not runnable: {e}") };
+        return PrStatus {
+            available: false,
+            reason: format!("GitHub CLI (gh) is not installed or not runnable: {e}"),
+        };
     }
     match run("gh", dir, &["auth", "status"], &[]) {
-        Ok(_) => PrStatus { available: true, reason: String::new() },
-        Err(e) => PrStatus { available: false, reason: format!("GitHub CLI is not signed in: {e}") },
+        Ok(_) => PrStatus {
+            available: true,
+            reason: String::new(),
+        },
+        Err(e) => PrStatus {
+            available: false,
+            reason: format!("GitHub CLI is not signed in: {e}"),
+        },
     }
 }
 pub fn create_pr(path: &str, title: &str, body: &str) -> Result<String, String> {
     if title.trim().is_empty() {
         return Err("Pull request title is empty.".into());
     }
-    run("gh", Path::new(path), &["pr", "create", "--title", title, "--body", body], &[]).map(|o| o.trim().to_string())
+    run(
+        "gh",
+        Path::new(path),
+        &["pr", "create", "--title", title, "--body", body],
+        &[],
+    )
+    .map(|o| o.trim().to_string())
 }
 
 /// Everything the commit-message generator needs, without staging anything.
 pub fn ship_preview(path: &str) -> Result<ShipPreview, String> {
     let dir = Path::new(path);
     let (stat, mut diff) = if has_head(dir) {
-        (git(dir, &["diff", "HEAD", "--stat"])?, git(dir, &["diff", "HEAD", "--no-color"])?)
+        (
+            git(dir, &["diff", "HEAD", "--stat"])?,
+            git(dir, &["diff", "HEAD", "--no-color"])?,
+        )
     } else {
-        (git(dir, &["diff", "--cached", "--stat"])?, git(dir, &["diff", "--cached", "--no-color"])?)
+        (
+            git(dir, &["diff", "--cached", "--stat"])?,
+            git(dir, &["diff", "--cached", "--no-color"])?,
+        )
     };
-    let raw = git(dir, &["--no-optional-locks", "status", "--porcelain=v1", "-z", "-uall"])?;
+    let raw = git(
+        dir,
+        &[
+            "--no-optional-locks",
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "-uall",
+        ],
+    )?;
     let mut files = Vec::new();
     let mut parts = raw.split('\0');
     while let Some(e) = parts.next() {
@@ -308,7 +396,11 @@ pub fn ship_preview(path: &str) -> Result<ShipPreview, String> {
             diff.push_str(&format!("\n# new untracked file: {name}\n"));
         }
     }
-    Ok(ShipPreview { stat, diff: cap(diff), files })
+    Ok(ShipPreview {
+        stat,
+        diff: cap(diff),
+        files,
+    })
 }
 
 #[cfg(test)]
@@ -317,7 +409,11 @@ mod tests {
     use std::{fs, path::PathBuf};
 
     fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("freddai-gitact-{name}-{}-{:?}", std::process::id(), std::time::Instant::now()));
+        let d = std::env::temp_dir().join(format!(
+            "freddai-gitact-{name}-{}-{:?}",
+            std::process::id(),
+            std::time::Instant::now()
+        ));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
@@ -344,8 +440,14 @@ mod tests {
     fn status_v2_parses_branch_and_counts() {
         let raw = "# branch.oid abc\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +2 -1\n1 M. N... 100644 100644 100644 a b a.rs\n1 .M N... 100644 100644 100644 a b b.rs\n1 MM N... 100644 100644 100644 a b c.rs\n2 R. N... 100644 100644 100644 a b R100 new.rs\told.rs\nu UU N... 1 2 3 4 a b g.rs\n? f.txt\n! ign\n";
         let s = parse_status_v2(raw).unwrap();
-        assert_eq!((s.branch.as_str(), s.upstream.as_deref(), s.ahead, s.behind), ("main", Some("origin/main"), 2, 1));
-        assert_eq!((s.staged, s.unstaged, s.untracked, s.conflicted, s.files), (3, 2, 1, 1, 6));
+        assert_eq!(
+            (s.branch.as_str(), s.upstream.as_deref(), s.ahead, s.behind),
+            ("main", Some("origin/main"), 2, 1)
+        );
+        assert_eq!(
+            (s.staged, s.unstaged, s.untracked, s.conflicted, s.files),
+            (3, 2, 1, 1, 6)
+        );
         assert!(parse_status_v2("garbage line\n").is_err());
     }
 
@@ -354,11 +456,15 @@ mod tests {
         let (w, bare) = repo("flow");
         fs::write(w.join("a.txt"), "one\n").unwrap();
         assert_eq!(status(p(&w)).unwrap().untracked, 1);
-        assert!(diff_file(p(&w), "a.txt", "untracked").unwrap().contains("+one"));
+        assert!(diff_file(p(&w), "a.txt", "untracked")
+            .unwrap()
+            .contains("+one"));
         stage(p(&w), &["a.txt".into()]).unwrap();
         let s = status(p(&w)).unwrap();
         assert_eq!((s.staged, s.untracked), (1, 0));
-        assert!(diff_file(p(&w), "a.txt", "staged").unwrap().contains("+one"));
+        assert!(diff_file(p(&w), "a.txt", "staged")
+            .unwrap()
+            .contains("+one"));
         unstage(p(&w), &["a.txt".into()]).unwrap();
         assert_eq!(status(p(&w)).unwrap().untracked, 1);
         assert!(commit(p(&w), "  ", true).unwrap_err().contains("empty"));
@@ -371,7 +477,9 @@ mod tests {
         assert!(sh(&bare, &["log", "--format=%s", "main"]).contains("first"));
         // second change pushes without re-setting upstream
         fs::write(w.join("a.txt"), "two\n").unwrap();
-        assert!(diff_file(p(&w), "a.txt", "unstaged").unwrap().contains("+two"));
+        assert!(diff_file(p(&w), "a.txt", "unstaged")
+            .unwrap()
+            .contains("+two"));
         commit(p(&w), "second", true).unwrap();
         assert_eq!(status(p(&w)).unwrap().ahead, 1);
         assert_eq!(push(p(&w)).unwrap(), "Pushed main");
@@ -394,7 +502,12 @@ mod tests {
         fs::write(w.join("c.txt"), "y\n").unwrap();
         commit(p(&w), "local work", true).unwrap();
         let err = push(p(&w)).unwrap_err();
-        assert!(err.contains("rejected") || err.contains("fetch first") || err.contains("non-fast-forward"), "{err}");
+        assert!(
+            err.contains("rejected")
+                || err.contains("fetch first")
+                || err.contains("non-fast-forward"),
+            "{err}"
+        );
         // diverged: ff-only pull must fail loudly, never merge
         let err = pull(p(&w)).unwrap_err();
         assert!(!err.is_empty());
@@ -470,8 +583,13 @@ mod tests {
         let err = stage(p(&w), &["missing.txt".into()]).unwrap_err();
         assert!(err.contains("did not match any files"), "{err}");
         let nongit = tmp("nongit");
-        assert!(status(p(&nongit)).unwrap_err().to_lowercase().contains("not a git repository"));
-        assert!(status("/nonexistent/freddai").unwrap_err().contains("not found"));
+        assert!(status(p(&nongit))
+            .unwrap_err()
+            .to_lowercase()
+            .contains("not a git repository"));
+        assert!(status("/nonexistent/freddai")
+            .unwrap_err()
+            .contains("not found"));
     }
 
     #[test]

@@ -12,7 +12,8 @@
     "iOS": {
       "developmentTeam": "BSH2UEDLU5",
       "minimumSystemVersion": "16.0",
-      "infoPlist": "Info.ios.plist"
+      "infoPlist": "Info.ios.plist",
+      "template": "src-tauri/ios-template/project.yml"
     }
   },
   "build": {

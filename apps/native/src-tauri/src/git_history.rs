@@ -155,7 +155,11 @@ pub fn parse_log(raw: &str) -> Result<Vec<GitCommit>, String> {
             Ok(GitCommit {
                 hash: f[0].into(),
                 parents: f[4].split_whitespace().map(str::to_string).collect(),
-                refs: f[5].split(", ").filter(|s| !s.is_empty()).map(str::to_string).collect(),
+                refs: f[5]
+                    .split(", ")
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .collect(),
                 subject: f[1].into(),
                 author: f[2].into(),
                 date: f[3].into(),
@@ -182,10 +186,13 @@ pub fn read(path: &str) -> Result<GitHistory, String> {
         branch
     };
     // No upstream is normal; it is reported as None rather than an error.
-    let upstream = git(dir, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"])
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
+    let upstream = git(
+        dir,
+        &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
+    )
+    .ok()
+    .map(|s| s.trim().to_string())
+    .filter(|s| !s.is_empty());
     let (mut ahead, mut behind) = (0, 0);
     if upstream.is_some() {
         let counts = git(dir, &["rev-list", "--left-right", "--count", "@{u}...HEAD"])?;
@@ -195,16 +202,38 @@ pub fn read(path: &str) -> Result<GitHistory, String> {
             _ => return Err(format!("Unrecognized rev-list output: {counts:?}")),
         }
     }
-    let head = if git(dir, &["rev-parse", "--verify", "HEAD"]).is_ok() { "HEAD" } else { "--all" };
+    let head = if git(dir, &["rev-parse", "--verify", "HEAD"]).is_ok() {
+        "HEAD"
+    } else {
+        "--all"
+    };
     let commits = match git(
         dir,
-        &["log", "--all", head, "--topo-order", "-n", "300", "--decorate=short", "--format=%H%x1f%s%x1f%an%x1f%aI%x1f%P%x1f%D%x1e"],
+        &[
+            "log",
+            "--all",
+            head,
+            "--topo-order",
+            "-n",
+            "300",
+            "--decorate=short",
+            "--format=%H%x1f%s%x1f%an%x1f%aI%x1f%P%x1f%D%x1e",
+        ],
     ) {
         Ok(raw) => parse_log(&raw)?,
         Err(e) if e.contains("does not have any commits yet") => Vec::new(),
         Err(e) => return Err(e),
     };
-    Ok(GitHistory { branch, detached, upstream, ahead, behind, changes, counts, commits })
+    Ok(GitHistory {
+        branch,
+        detached,
+        upstream,
+        ahead,
+        behind,
+        changes,
+        counts,
+        commits,
+    })
 }
 
 #[cfg(test)]
@@ -215,14 +244,32 @@ mod tests {
     fn status_groups_staged_unstaged_untracked_and_renames() {
         let raw = "M  a.rs\0 M b.rs\0MM c.rs\0A  d.rs\0 D e.rs\0R  new.rs\0old.rs\0?? f.txt\0UU g.rs\0!! ignored\0";
         let (c, n) = parse_status(raw).unwrap();
-        assert_eq!(n, GitCounts { staged: 4, unstaged: 3, untracked: 1, conflicted: 1, files: 8 });
-        assert!(c.iter().any(|x| x.path == "a.rs" && x.group == "staged" && x.code == "M"));
+        assert_eq!(
+            n,
+            GitCounts {
+                staged: 4,
+                unstaged: 3,
+                untracked: 1,
+                conflicted: 1,
+                files: 8
+            }
+        );
+        assert!(c
+            .iter()
+            .any(|x| x.path == "a.rs" && x.group == "staged" && x.code == "M"));
         assert!(c.iter().any(|x| x.path == "c.rs" && x.group == "unstaged"));
         assert!(c.iter().any(|x| x.path == "c.rs" && x.group == "staged"));
         let r = c.iter().find(|x| x.code == "R").unwrap();
-        assert_eq!((r.path.as_str(), r.orig_path.as_deref()), ("new.rs", Some("old.rs")));
-        assert!(c.iter().any(|x| x.path == "f.txt" && x.code == "??" && x.group == "untracked"));
-        assert!(c.iter().any(|x| x.path == "g.rs" && x.group == "conflicted"));
+        assert_eq!(
+            (r.path.as_str(), r.orig_path.as_deref()),
+            ("new.rs", Some("old.rs"))
+        );
+        assert!(c
+            .iter()
+            .any(|x| x.path == "f.txt" && x.code == "??" && x.group == "untracked"));
+        assert!(c
+            .iter()
+            .any(|x| x.path == "g.rs" && x.group == "conflicted"));
         assert!(!c.iter().any(|x| x.path == "ignored"));
     }
 
@@ -251,6 +298,8 @@ mod tests {
         let err = read(dir.to_str().unwrap()).unwrap_err();
         let _ = std::fs::remove_dir_all(&dir);
         assert!(err.to_lowercase().contains("not a git repository"), "{err}");
-        assert!(read("/nonexistent/freddai-path").unwrap_err().contains("not found"));
+        assert!(read("/nonexistent/freddai-path")
+            .unwrap_err()
+            .contains("not found"));
     }
 }

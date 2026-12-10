@@ -2,9 +2,13 @@
 //! every call because the GUI and companion-server processes share the file.
 
 use serde::{Deserialize, Serialize};
-use std::{fs, path::{Path, PathBuf}, sync::Mutex};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
 
-pub const SHORTCUTS: &[&str] = &["AltRight", "MetaRight", "ControlRight", "AltLeft"];
+pub const SHORTCUTS: &[&str] = &["AltRight", "MetaRight", "ControlRight", "AltLeft", "None"];
 static WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -15,11 +19,22 @@ pub struct VoiceSettings {
     pub shortcut: String,
     pub language: String,
     pub remove_filler_words: bool,
+    /// Opt-in local text-to-speech (MLX helper). Strictly off until the user enables it.
+    pub local_voice_enabled: bool,
+    pub local_voice_id: Option<String>,
 }
 
 impl Default for VoiceSettings {
     fn default() -> Self {
-        Self { enabled: false, active_model: None, shortcut: "AltRight".into(), language: "auto".into(), remove_filler_words: true }
+        Self {
+            enabled: false,
+            active_model: None,
+            shortcut: "AltRight".into(),
+            language: "auto".into(),
+            remove_filler_words: true,
+            local_voice_enabled: false,
+            local_voice_id: None,
+        }
     }
 }
 
@@ -31,6 +46,8 @@ pub struct SettingsPatch {
     pub shortcut: Option<String>,
     pub language: Option<String>,
     pub remove_filler_words: Option<bool>,
+    pub local_voice_enabled: Option<bool>,
+    pub local_voice_id: Option<String>,
 }
 
 pub fn voice_dir(root: &Path) -> PathBuf {
@@ -44,19 +61,30 @@ pub fn validate_shortcut(s: &str) -> Result<(), String> {
     if SHORTCUTS.contains(&s) {
         Ok(())
     } else {
-        Err(format!("Unsupported shortcut \"{s}\" — choose one of {}", SHORTCUTS.join(", ")))
+        Err(format!(
+            "Unsupported shortcut \"{s}\" — choose one of {}",
+            SHORTCUTS.join(", ")
+        ))
     }
 }
 
 pub fn validate_language(l: &str) -> Result<(), String> {
-    let ok = l == "auto" || ((2..=3).contains(&l.len()) && l.chars().all(|c| c.is_ascii_lowercase()));
-    if ok { Ok(()) } else { Err(format!("Invalid language \"{l}\" — use \"auto\" or an ISO code like \"en\"")) }
+    let ok =
+        l == "auto" || ((2..=3).contains(&l.len()) && l.chars().all(|c| c.is_ascii_lowercase()));
+    if ok {
+        Ok(())
+    } else {
+        Err(format!(
+            "Invalid language \"{l}\" — use \"auto\" or an ISO code like \"en\""
+        ))
+    }
 }
 
 /// Missing file -> defaults. A corrupt file is an error, not silently reset.
 pub fn load(root: &Path) -> Result<VoiceSettings, String> {
     match fs::read(path(root)) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("Voice settings file is corrupt: {e}")),
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map_err(|e| format!("Voice settings file is corrupt: {e}")),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(VoiceSettings::default()),
         Err(e) => Err(format!("Could not read voice settings: {e}")),
     }
@@ -78,7 +106,10 @@ fn save_locked(root: &Path, s: &VoiceSettings) -> Result<(), String> {
 }
 
 /// Read-modify-write under the in-process lock.
-pub fn modify(root: &Path, f: impl FnOnce(&mut VoiceSettings) -> Result<(), String>) -> Result<VoiceSettings, String> {
+pub fn modify(
+    root: &Path,
+    f: impl FnOnce(&mut VoiceSettings) -> Result<(), String>,
+) -> Result<VoiceSettings, String> {
     let _g = WRITE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let mut s = load(root)?;
     f(&mut s)?;
@@ -102,7 +133,14 @@ mod tests {
     fn defaults_roundtrip_and_camel_case() {
         let root = test_root("settings");
         assert_eq!(load(&root).unwrap(), VoiceSettings::default());
-        let s = VoiceSettings { enabled: true, active_model: Some("whisper-base".into()), shortcut: "MetaRight".into(), language: "fr".into(), remove_filler_words: false };
+        let s = VoiceSettings {
+            enabled: true,
+            active_model: Some("whisper-base".into()),
+            shortcut: "MetaRight".into(),
+            language: "fr".into(),
+            remove_filler_words: false,
+            ..Default::default()
+        };
         save(&root, &s).unwrap();
         assert_eq!(load(&root).unwrap(), s);
         let raw = fs::read_to_string(path(&root)).unwrap();
@@ -116,7 +154,11 @@ mod tests {
 
     #[test]
     fn validation() {
-        assert!(validate_shortcut("AltRight").is_ok() && validate_shortcut("F5").is_err());
+        assert!(
+            validate_shortcut("AltRight").is_ok()
+                && validate_shortcut("None").is_ok()
+                && validate_shortcut("F5").is_err()
+        );
         assert!(validate_language("auto").is_ok() && validate_language("en").is_ok());
         assert!(validate_language("English").is_err() && validate_language("").is_err());
     }

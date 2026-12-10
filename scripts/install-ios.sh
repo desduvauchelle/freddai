@@ -7,9 +7,13 @@ export PATH="$HOME/.cargo/bin:$PATH"
 python3 scripts/provision-iphone.py >/dev/null
 pnpm native:install
 python3 scripts/start-companion.py
+# Regenerate from the tracked template; simulator/no-sign builds can leave the
+# generated Xcode project with signing disabled or stale entitlements.
+pnpm --filter @freddai/native tauri ios init --ci --skip-targets-install
 pnpm --filter @freddai/native tauri ios build --debug --ci --export-method debugging --archive-only
 bundle="apps/native/src-tauri/gen/apple/build/freddai-native_iOS.xcarchive/Products/Applications/Freddai.app"
 codesign --verify --deep --strict "$bundle"
+python3 scripts/verify-ios-push.py "$bundle"
 device="${FREDDAI_IOS_DEVICE:-}"
 if [ -z "$device" ]; then
   device="$(python3 - <<'PY'
@@ -22,4 +26,4 @@ PY
 )"
 fi
 xcrun devicectl --timeout 180 device install app --device "$device" "$bundle"
-xcrun devicectl --timeout 30 device process launch --device "$device" com.freddai.companion
+xcrun devicectl --timeout 30 device process launch --terminate-existing --device "$device" com.freddai.companion

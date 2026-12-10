@@ -3,18 +3,36 @@ options:
   deploymentTarget:
     iOS: '16.0'
 targets:
+  PasteHost:
+    type: application
+    platform: iOS
+    sources:
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/PasteHostApp.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.freddai.layout-tests.host
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        CODE_SIGNING_ALLOWED: NO
   CompanionLayoutTests:
     type: bundle.unit-test
     platform: iOS
+    dependencies:
+      - target: PasteHost
     sources:
       - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/CompanionLayoutTests.swift
       - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/DashboardView.swift
       - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/ComposerView.swift
+      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/CompanionEffects.swift
+      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/MarkdownText.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/DebugLogShim.swift
       - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/VoiceRecorder.swift
       - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/ComposerAttachments.swift
       - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/CompanionLayout.swift
       - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/CallIndicatorView.swift
       - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/MascotImage.swift
+      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/ProjectPillView.swift
+      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/TopPresenter.swift
       - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/ThreadDrawerViewController.swift
       - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/DrawerContainerViewController.swift
       - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/PreviewViewController.swift
@@ -30,6 +48,12 @@ targets:
     platform: iOS
     sources:
       - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/CompanionLayoutUITests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/IPadScreenTourUITests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/ThreadSheetExpandUITests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/ScreenshotUpright.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/CommanderSheetUITests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/ShowAndTellUITests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/CallInPlaceUITests.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.freddai.layout-ui-tests
