@@ -9,7 +9,7 @@ import { Code2, Terminal, RefreshCw, Settings2 } from "lucide-react";
 import { canReconnect } from "./reconnect";
 import { ReconnectButton } from "./ReconnectButton";
 import { needsReconnect, reportUsageResult, useAccountAuthStore } from "./accountAuth";
-import { resolveAccount, type Database } from "./types";
+import type { Database } from "./types";
 
 type Usage = {
   windows: UsageWindow[];
@@ -63,6 +63,7 @@ export function AccountOverview({ db, native, onManage }: {
     setLoading(true);
 
     void Promise.all(db.accounts.map(async account => {
+      if (account.provider === "ollama" || account.provider === "openrouter") return;
       let result: Result;
       if (!native) result = { error: "Open the desktop app to retrieve account usage." };
       else {
@@ -99,9 +100,8 @@ export function AccountOverview({ db, native, onManage }: {
           <div className="account-usage-heading">
             <span className="account-provider-icon" style={{ color: account.color }}><ProviderIcon size={18}/></span>
             <div><strong>{agentDisplayName(account)}</strong><span>{usage?.plan || "Usage"}</span></div>
-            {resolveAccount(db) === account.id && <span className="account-default">Default</span>}
           </div>
-          {usage ? <>
+          {account.provider === "ollama" || account.provider === "openrouter" ? <div className="account-usage-window"><UsageRing remaining={100} color={account.color} size={46}/><strong>{account.provider === "openrouter" ? "Pay per use" : "Unlimited"}</strong></div> : usage ? <>
             {result?.error && <p role="status">Last known reading · {result.error}</p>}
             {usageSummary(usage.windows, now).lines.map((line, index) => {
               const remaining = line.remaining;

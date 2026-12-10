@@ -8,3 +8,30 @@
 .model-configuration input, .model-configuration select { width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--background); color: var(--foreground); }
 .model-configuration > button { justify-self: start; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; }
 @media(max-width:600px) { .model-configuration th,.model-configuration td { padding: 8px; } .model-configuration-scroll { overscroll-behavior-x: contain; } }
+.model-configuration .task-preferences { display: grid; gap: 12px; }
+.task-preferences-help { display: block; font-weight: 400; font-size: 12px; opacity: .7; }
+.task-preferences-muted { opacity: .6; }
+.task-preferences-warning { color: var(--destructive, #b45309); font-size: 12px; }
+.model-configuration .task-preferences select[aria-invalid] { border-color: var(--destructive, #b45309); }
+.model-configuration .task-preferences > button { justify-self: start; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; }
+.task-preferences-auto { display: grid; gap: 4px; font-size: 13px; }
+.task-preferences-auto ul { margin: 0; padding-left: 18px; list-style: disc; }
+.task-agents { display: grid; gap: 6px; min-width: 0; }
+.task-agents-label { font-size: 12px; opacity: .7; }
+.task-agents-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.task-agents-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.task-agents-pos { flex: none; width: 18px; text-align: center; font-size: 12px; opacity: .6; }
+.task-agents-name { flex: 1 1 80px; min-width: 0; overflow-wrap: anywhere; }
+.task-agents-actions { display: flex; gap: 4px; flex: none; }
+.task-agents-actions button { padding: 2px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; }
+.task-agents-actions button:disabled { opacity: .4; }
+.task-agents-missing .task-agents-name { opacity: .7; font-style: italic; }
+.task-preferences-heading { margin: 0; font-size: 14px; font-weight: 600; }
+@media(max-width:600px) {
+  .model-configuration .task-preferences table, .model-configuration .task-preferences tbody, .model-configuration .task-preferences tr, .model-configuration .task-preferences th, .model-configuration .task-preferences td { display: block; width: 100%; box-sizing: border-box; min-width: 0; }
+  .model-configuration .task-preferences thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .model-configuration .task-preferences tr { border: 1px solid var(--border); border-radius: 8px; margin-bottom: 10px; overflow: hidden; }
+  .model-configuration .task-preferences th, .model-configuration .task-preferences td { border: 0; }
+  .model-configuration .task-preferences td { padding-top: 0; }
+  .model-configuration .task-preferences label { margin-bottom: 0; }
+}

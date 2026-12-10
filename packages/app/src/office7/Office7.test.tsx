@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Project, Session } from "../desktop/types";
 import { Office7 } from "./index";
-import { campusLayout, chooseLayout, fitView, gridFor, pickOrientation, projectedBounds, PLATE_TOP_PX } from "./layout";
+import { campusLayout, chooseLayout, fitScale, fitView, gridFor, pickOrientation, projectedBounds, PLATE_TOP_PX } from "./layout";
 import { CampusSim } from "./sim";
 import { drawScene, nextDueSchedule, wrapName, type SceneProject } from "./draw";
 import type { OfficeAgent, OfficeSchedule } from "../office/officeModel";
@@ -27,8 +27,23 @@ afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); sizes 
 it("renders and exposes every project name", () => {
   render(<Office7 variant="mini" sessions={sessions} projects={projects} now={NOW} onOpenThread={vi.fn()} />);
   expect(screen.queryByRole("list", { name: "Projects" })).toBeNull();
-  expect(document.querySelectorAll("select.office-version-picker")).toHaveLength(1);
+  expect(document.querySelector(".office7-stage > .office-bar")).toBeNull();
+  expect(document.querySelectorAll("select.office-version-picker")).toHaveLength(0);
   expect(screen.getByLabelText(/Campus with 2 projects/)).toBeTruthy();
+});
+
+it("the options menu lists hidden toggle, sound, view and fullscreen, and Fullscreen closes it", () => {
+  const onExpand = vi.fn();
+  render(<Office7 variant="mini" sessions={sessions} projects={projects} now={NOW} onOpenThread={vi.fn()} onExpand={onExpand} />);
+  fireEvent.click(screen.getByRole("button", { name: "Workspace options" }));
+  const menu = screen.getByRole("menu");
+  expect(menu.querySelector("select.office-version-picker")).toBeTruthy();
+  expect(screen.getByRole("menuitem", { name: /Show hidden|Hide idle/ })).toBeTruthy();
+  expect(screen.getByRole("menuitem", { name: /Sound (on|off)/ })).toBeTruthy();
+  expect(screen.queryByRole("menuitem", { name: /Zoom in|Fit all/ })).toBeNull();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Fullscreen" }));
+  expect(onExpand).toHaveBeenCalled();
+  expect(screen.queryByRole("menu")).toBeNull();
 });
 
 it("opens the thread from the agent list", () => {
@@ -75,6 +90,29 @@ it("the whole campus fits the container for 3, 12 and 25 projects, landscape and
     expect(b.y0 * v.S + v.oy - PLATE_TOP_PX).toBeGreaterThanOrEqual(-0.5);
     expect(b.y1 * v.S + v.oy).toBeLessThanOrEqual(h + 0.5);
     expect(layout.cells).toHaveLength(n);
+  }
+});
+
+it("wide box picks more columns than rows; phone portrait stays at two columns or fewer", () => {
+  const wide = chooseLayout(8, "landscape", 1600, 700).layout;
+  expect(wide.cols).toBeGreaterThan(wide.rows);
+  const phone = chooseLayout(8, "portrait", 390, 800).layout;
+  expect(phone.orientation).toBe("portrait");
+  expect(phone.cols).toBeLessThanOrEqual(2);
+  expect(pickOrientation(390, 800)).toBe("portrait");
+});
+
+it("the whole campus (grid + HQ + lower zone) fits at every sample size and count, nothing clipped", () => {
+  for (const [w, h] of [[1400, 700], [1100, 620], [900, 560], [1600, 700], [390, 760], [390, 800]] as const) for (const n of [1, 3, 6, 9, 14, 25]) {
+    const o = pickOrientation(w, h), { layout, S } = chooseLayout(n, o, w, h);
+    const v = fitView(layout, w, h), b = projectedBounds(layout), tag = `${w}x${h} n=${n}`;
+    expect(v.S, tag).toBeCloseTo(S, 6);
+    expect(b.x0 * v.S + v.ox, tag).toBeGreaterThanOrEqual(-0.5);
+    expect(b.x1 * v.S + v.ox, tag).toBeLessThanOrEqual(w + 0.5);
+    expect(b.y0 * v.S + v.oy - PLATE_TOP_PX, tag).toBeGreaterThanOrEqual(-0.5);
+    expect(b.y1 * v.S + v.oy, tag).toBeLessThanOrEqual(h + 0.5);
+    // no other column count renders meaningfully larger (within the 3% tie band)
+    for (let c = 1; c <= Math.min(n, 12); c++) expect(S, `${tag} cols=${c}`).toBeGreaterThanOrEqual(fitScale(campusLayout(n, o, c), w, h) * 0.97 - 1e-9);
   }
 });
 
@@ -179,7 +217,7 @@ const sceneFor = (names: string[], schedules: OfficeSchedule[] = []) => {
 };
 
 it("draws each project name on its back wall and keeps a clickable sign rect per project; no floating HQ plate", () => {
-  const names = ["LiveCase", "Freddai desktop companion", "Scout"];
+  const names = ["LiveCase", "Freddai desktop companion", "Relay"];
   const { out, texts } = sceneFor(names);
   expect(out.signs.map(s => s.id)).toEqual(["p0", "p1", "p2"]);
   for (const sg of out.signs) { expect(sg.w).toBeGreaterThan(0); expect(sg.h).toBeGreaterThan(0); expect(sg.fontPx).toBeGreaterThanOrEqual(6); }
@@ -204,8 +242,8 @@ it("shrine geometry does not depend on schedules", () => {
   expect(a.schedules).toBe(0); expect(b.schedules).toBe(6);
 });
 
-it("canvas shrine label: '6 scheduled · +2 more' for six, nothing for disabled-only", () => {
-  expect(sceneFor(["A"], Array.from({ length: 6 }, (_, i) => sched(`s${i}`, NOW + i))).texts).toContain("6 scheduled · +2 more");
+it("canvas draws no scheduled-count pill at the shrine (the count lives in the screen-reader summary only)", () => {
+  expect(sceneFor(["A"], Array.from({ length: 6 }, (_, i) => sched(`s${i}`, NOW + i))).texts.some(t => /scheduled/.test(t))).toBe(false);
   expect(sceneFor(["A"], [sched("x", NOW, false)]).texts.some(t => /scheduled/.test(t))).toBe(false);
 });
 

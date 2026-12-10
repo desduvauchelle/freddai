@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Switch } from "@freddai/ui/components/switch";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@freddai/ui/components/select";
 import { agentDisplayName } from "./types";
+import { supportsFullAccess } from "./PermissionSelect";
 import type { Schedule, Session } from "./types";
 
 /** Where and how an automated run is delivered. Identical on Schedules and Google triggers. */
@@ -17,24 +18,29 @@ type Props<T extends DeliveryFields> = {
   onThreadChosen?: (id: string) => void;
   /** Shown directly under the Full access switch while it is on. Unset on schedules. */
   fullAccessWarning?: ReactNode;
+  /** Hides the standalone account picker because another control owns the account (schedule model sequence). Also stops choosing a thread from overwriting it. */
+  hideAccount?: boolean;
+  /** Rendered directly after the account picker (or in its place when `hideAccount`). */
+  afterAccount?: ReactNode;
 };
-const fullAccessProvider = (db: DeliveryData, account: string) => ["codex", "claude"].includes(db.accounts.find(a => a.id === account)?.provider || "");
+export const fullAccessProvider = (db: DeliveryData, account: string) => supportsFullAccess(db.accounts.find(a => a.id === account)?.provider);
 
 /** Project, agent account, new chat vs existing thread, full access, notifications. */
-export function DeliveryRouting<T extends DeliveryFields>({ form, update, db, subject = "Schedule", onThreadChosen, fullAccessWarning }: Props<T>) {
+export function DeliveryRouting<T extends DeliveryFields>({ form, update, db, subject = "Schedule", onThreadChosen, fullAccessWarning, hideAccount = false, afterAccount }: Props<T>) {
   const id = subject.toLowerCase();
   const reusableThreads = (db.sessions || []).filter(t => t.project === form.project && !t.archived && !t.deleted_at && t.status !== "archived" && !!t.provider_id);
   const set = (patch: Partial<DeliveryFields>) => update(patch as Partial<T>);
   return <>
     <label>Project<Select value={form.project} onValueChange={v => set({ project: v, ...(form.new_chat === false ? { thread: null } : {}) })}><SelectTrigger aria-label={`${subject} project`}><SelectValue /></SelectTrigger><SelectContent className="dev-popup">{db.projects.map(p => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}</SelectContent></Select></label>
-    <label>Agent / account<Select disabled={form.new_chat === false} value={form.account || undefined} onValueChange={v => set({ account: v, routing: "fixed", ...(!fullAccessProvider(db, v) ? { options: { ...form.options, permission_mode: "ask" } } : {}) })}><SelectTrigger aria-label={`${subject} account`}><SelectValue placeholder="Choose an account" /></SelectTrigger><SelectContent className="dev-popup">{db.accounts.map(a => <SelectItem key={a.id} value={a.id}>{agentDisplayName(a)}</SelectItem>)}</SelectContent></Select></label>
+    {!hideAccount && <label>Agent / account<Select disabled={form.new_chat === false} value={form.account || undefined} onValueChange={v => set({ account: v, routing: "fixed", ...(!fullAccessProvider(db, v) ? { options: { ...form.options, permission_mode: "ask" } } : {}) })}><SelectTrigger aria-label={`${subject} account`}><SelectValue placeholder="Choose an account" /></SelectTrigger><SelectContent className="dev-popup">{db.accounts.map(a => <SelectItem key={a.id} value={a.id}>{agentDisplayName(a)}</SelectItem>)}</SelectContent></Select></label>}
+    {afterAccount}
     <div className="schedule-switch-row"><label htmlFor={`${id}-new-chat`}>Start each run in a new chat</label><Switch id={`${id}-new-chat`} checked={form.new_chat !== false} onCheckedChange={checked => set({ new_chat: checked, thread: null, ...(!checked ? { routing: "fixed" } : {}) })} /></div>
     {form.new_chat === false && <>
-      <label>Runs in<Select value={form.thread || undefined} onValueChange={tid => { const thread = reusableThreads.find(t => t.id === tid); if (thread) { set({ thread: tid, account: thread.account, routing: "fixed" }); onThreadChosen?.(tid); } }}><SelectTrigger aria-label="Runs in"><SelectValue placeholder="Choose a thread" /></SelectTrigger><SelectContent className="dev-popup">
+      <label>Runs in<Select value={form.thread || undefined} onValueChange={tid => { const thread = reusableThreads.find(t => t.id === tid); if (thread) { set({ thread: tid, routing: "fixed", ...(hideAccount ? {} : { account: thread.account }) }); onThreadChosen?.(tid); } }}><SelectTrigger aria-label="Runs in"><SelectValue placeholder="Choose a thread" /></SelectTrigger><SelectContent className="dev-popup">
         {form.thread && !reusableThreads.some(t => t.id === form.thread) && <SelectItem value={form.thread} disabled>Thread unavailable</SelectItem>}
         {reusableThreads.map(t => <SelectItem key={t.id} value={t.id}>{t.title}{["starting", "running", "waiting"].includes(t.status) ? " (busy)" : ""}</SelectItem>)}
       </SelectContent></Select></label>
-      <p className="capture-help">Uses this thread’s agent and working folder. Busy threads skip that occurrence.</p>
+      <p className="capture-help">{hideAccount ? "Uses this thread’s working folder. The agent comes from the Model section. Busy threads skip that occurrence." : "Uses this thread’s agent and working folder. Busy threads skip that occurrence."}</p>
     </>}
     <div className="schedule-switch-row"><label htmlFor={`${id}-full-access`}>Full access</label><Switch id={`${id}-full-access`} checked={form.options.permission_mode === "bypass"} disabled={!fullAccessProvider(db, form.account) && form.options.permission_mode !== "bypass"} onCheckedChange={checked => set({ options: { ...form.options, permission_mode: checked ? "bypass" : "ask" } })} /></div>
     {fullAccessWarning && form.options.permission_mode === "bypass" && fullAccessWarning}

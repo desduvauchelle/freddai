@@ -1,14 +1,22 @@
-/** Typed client for the Commander-in-Chief Tauri commands (contract: snake_case JSON). All calls go through here so tests mock one module. */
+/** Typed client for the Master Chief Tauri commands (contract: snake_case JSON). All calls go through here so tests mock one module. */
+import type { ActOnReview, ProactiveReview } from "../../conversation/ProactiveReviewCards";
 import { invoke } from "@tauri-apps/api/core";
+import type { ManagerAvatarChoice } from "@freddai/shared/agent/types";
 
 export type CommanderStatus = { needs_you: number; running: number; done_today: number };
 export type CommanderState = {
   project: { id: string; name: string; path: string; objective: string | null; account: string | null; model: string | null };
   thread_id: string | null;
+  proactive_review?: ProactiveReview | null;
   status: CommanderStatus;
+  /** For a project manager: the id of the managed project. Absent/null for the global Master Chief. */
+  manages?: string | null;
   /** Set when "latest" model resolution fell back to the provider default; must be shown to the user. */
   model_notice?: string | null;
 };
+/** One line of the manager's log (`commander_activity`), newest first. */
+export type ActivityDecision = "executed" | "held" | "denied" | "auto_allowed" | (string & {});
+export type ActivityEntry = { at: string; tool: string; args_summary: string; decision: ActivityDecision; ok: boolean; error?: string | null };
 export type TodoStatus = "open" | "in_progress" | "needs_review" | "done" | "dropped";
 export type TodoOwner = "me" | "commander" | "thread";
 export type Verification = { requirement: string; status: "met" | "missing" | "unclear"; evidence: string | null };
@@ -17,6 +25,13 @@ export type Todo = {
   status: TodoStatus; due: string | null; check_back_at: string | null; verification: Verification[];
   completion_basis: "verified" | "user_confirmed" | null; completion_note: string | null;
   created_at: string; updated_at: string; history: { at: string; event: string; detail: string | null }[];
+  /** Set while Master Chief owes the review of a finished delegation (absent otherwise). */
+  review_requested_at?: string | null;
+  /** Master Chief accepted this result itself after verifying it. */
+  auto_accepted?: boolean;
+  review_retries?: number;
+  /** The one short question for the user when Master Chief chose needs_user. */
+  user_question?: string | null;
 };
 export type NoteSummary = { name: string; title: string; updated_at: string; preview: string };
 export type Proposal = {
@@ -24,37 +39,72 @@ export type Proposal = {
   status: "pending" | "approved" | "declined" | "failed"; result: string | null; error: string | null;
   thread: string | null; created_at: string; decided_at: string | null;
   caller_thread?: string | null; caller_project?: string | null; todo_id?: string | null;
+  /** Where the suggestion came from. Every string is untrusted mail content: render as plain text only. */
+  source?: ProposalSource | null;
 };
+export type ProposalSource = { kind: "email"; account: string; from: string; subject: string; date: string; message_id: string; thread_id: string; reason: string };
 export type Memory = {
   id: string; kind: "preference" | "fact" | "person" | "project"; text: string; confidence: number; pinned: boolean;
   status: "active" | "stale" | "forgotten"; project: string | null; source_thread: string | null; superseded_by?: string | null; created_at: string; updated_at: string;
+  source?: MemorySource | null; valid_from?: number | null; valid_until?: number | null; supersedes?: string | null; confirmed_by_owner?: boolean;
 };
+export type MemorySourceKind = "owner_message" | "external" | "assistant_inference" | "execution_evidence" | "legacy_unverified";
+export type MemorySource = { kind: MemorySourceKind; thread?: string; message_id?: string; quote?: string; claim_id?: string; verified_at?: number; note?: string };
+
+export type ProcedureStatus = "candidate" | "tested" | "active" | "disabled" | "invalidated";
+export type ProcedureStep = { order: number; action: string; detail?: string | null; expect?: string | null };
+/** A learned procedure: knowledge only, never permission. */
+export type Procedure = {
+  id: string; name: string; domain: string; version: number; supersedes?: string | null; status: ProcedureStatus;
+  preconditions: string[]; steps: ProcedureStep[]; expected_evidence: string[]; failed_approaches: string[]; invalidation: string[];
+  source_thread: string | null; project: string | null; source_summary: string; owner_edited: boolean;
+  use_count: number; success_count: number; failure_count: number;
+  last_used_at: string | null; last_verified_at: string | null; invalidated_at: string | null; invalidated_reason: string | null;
+  redaction_notes: string[]; created_at: string; updated_at: string;
+};
+/** Owner edits; any content field marks the procedure owner-edited and bumps its version. */
+export type ProcedurePatch = { id: string; expected_version?: number; name?: string; steps?: { action: string; detail?: string | null; expect?: string | null }[];
+  preconditions?: string[]; expected_evidence?: string[]; failed_approaches?: string[]; invalidation?: string[]; status?: ProcedureStatus };
 
 export type ProfileFile = "soul" | "user";
 export type ProfileRevision = { file: ProfileFile; at: string; by: "user" | "commander"; reason: string | null };
 export type CommanderProfileData = { name: string; soul: string; user: string; prompt_preview: string; revisions: ProfileRevision[] };
 
-export type CommanderAutonomy = { mode: "propose" | "budgeted"; maxConcurrent: number; dailyStartCap: number; allowedProjectIds: string[] };
+export type CommanderReviewPolicy = "auto" | "manual";
+export type CommanderAutonomy = { mode: "propose" | "budgeted"; maxConcurrent: number; dailyStartCap: number; allowedProjectIds: string[]; /** Always sent by the host; a missing value saves as "auto". */ reviewPolicy?: CommanderReviewPolicy };
 export type CommanderHeartbeat = { enabled: boolean; intervalMinutes: number; activeStart: string; activeEnd: string };
 export type CommanderSettings = { autonomy: CommanderAutonomy; heartbeat: CommanderHeartbeat };
 export const DEFAULT_COMMANDER_SETTINGS: CommanderSettings = {
-  autonomy: { mode: "propose", maxConcurrent: 2, dailyStartCap: 5, allowedProjectIds: [] },
+  autonomy: { mode: "propose", maxConcurrent: 2, dailyStartCap: 5, allowedProjectIds: [], reviewPolicy: "auto" },
   heartbeat: { enabled: false, intervalMinutes: 60, activeStart: "08:00", activeEnd: "20:00" },
 };
 
+/** Calls a commander command; `project` (the MANAGED project's id) is sent only when set, so the global Master Chief calls are unchanged. */
+const call = <T>(command: string, args: Record<string, unknown> = {}, project?: string | null) =>
+  invoke<T>(command, project ? { ...args, project } : args);
+
 export const commanderApi = {
-  state: () => invoke<CommanderState>("commander_state"),
-  todos: () => invoke<Todo[]>("commander_todos"),
-  todoSave: (todo: Partial<Todo> & { id?: string }) => invoke<Todo>("commander_todo_save", { todo }),
-  notes: () => invoke<NoteSummary[]>("commander_notes"),
-  noteRead: (name: string) => invoke<{ name: string; body: string }>("commander_note_read", { name }),
-  noteWrite: (name: string, body: string) => invoke<NoteSummary>("commander_note_write", { name, body }),
-  proposals: () => invoke<Proposal[]>("commander_proposals"),
-  proposalRespond: (id: string, approve: boolean, prompt?: string) =>
-    invoke<Proposal>("commander_proposal_respond", prompt === undefined ? { id, approve } : { id, approve, prompt }),
+  /** No argument: the Master Chief (always exists). With a project id: that project's manager, or null when none has been created yet. */
+  state: ((project?: string | null) => call<CommanderState | null>("commander_state", {}, project)) as { (): Promise<CommanderState>; (project?: string | null): Promise<CommanderState | null> },
+  /** Creates the project's manager if needed (idempotent). */
+  managerEnsure: (project: string) => invoke<CommanderState>("manager_ensure", { project }),
+  activity: (opts: { project?: string | null; limit?: number } = {}) => call<ActivityEntry[]>("commander_activity", opts.limit === undefined ? {} : { limit: opts.limit }, opts.project),
+  todos: (project?: string | null) => call<Todo[]>("commander_todos", {}, project),
+  todoSave: (todo: Partial<Todo> & { id?: string }, project?: string | null) => call<Todo>("commander_todo_save", { todo }, project),
+  notes: (project?: string | null) => call<NoteSummary[]>("commander_notes", {}, project),
+  noteRead: (name: string, project?: string | null) => call<{ name: string; body: string }>("commander_note_read", { name }, project),
+  noteWrite: (name: string, body: string, project?: string | null) => call<NoteSummary>("commander_note_write", { name, body }, project),
+  noteDelete: (name: string, project?: string | null) => call<{ name: string; deleted: boolean }>("commander_note_delete", { name }, project),
+  proposals: (project?: string | null) => call<Proposal[]>("commander_proposals", {}, project),
+  proposalRespond: (id: string, approve: boolean, prompt?: string, project?: string | null) =>
+    call<Proposal>("commander_proposal_respond", prompt === undefined ? { id, approve } : { id, approve, prompt }, project),
+  reviewAction: ((id, action) => invoke("commander_review_action", { id, action })) as ActOnReview,
   memory: () => invoke<Memory[]>("commander_memory"),
   memorySave: (memory: Partial<Memory> & { id?: string }) => invoke<Memory>("commander_memory_save", { memory }),
+  procedures: (includeInactive = true) => invoke<Procedure[]>("commander_procedures", { includeInactive }),
+  procedureSave: (procedure: ProcedurePatch) => invoke<Procedure>("commander_procedure_save", { procedure }),
   objectiveSet: (project: string, objective: string | null) => invoke<void>("project_objective_set", { project, objective }),
+  managerAvatarSet: (project: string, avatar: ManagerAvatarChoice | null) => invoke<void>("project_manager_avatar_set", { project, avatar }),
   profile: () => invoke<CommanderProfileData>("commander_profile"),
   profileSave: (patch: { name?: string; soul?: string; user?: string; reason?: string }) => invoke<CommanderProfileData>("commander_profile_save", patch),
   revisionRestore: (file: ProfileFile, at: string) => invoke<CommanderProfileData>("commander_revision_restore", { file, at }),

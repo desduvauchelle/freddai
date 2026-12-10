@@ -28,16 +28,19 @@ export const LOBBY_MAX = 6;
 export const TRAY_MAX = 8;
 export const TRAY_COLS = 4;
 
-export type PlanProject = { id: string; name: string; color: string; kind?: "commander" | null };
+export type PlanProject = { id: string; name: string; color: string; kind?: "commander" | "manager" | null };
 export type Spot = Point & { node: string };
 export type DeskSpot = { slot: number; x: number; y: number; seat: Spot; stand: Spot };
 export type PlacedRoom = { project: PlanProject; index: number; x: number; y: number; w: number; h: number; floorY: number; doorX: number; desks: DeskSpot[] };
 export type Rect = { x: number; y: number; w: number; h: number };
+export type LoungeSpot = Spot & { pose: "cup" | "sit"; room: "coffee" | "library" };
+/** Library furniture, placed on the rug row; a sofa has two seats, an armchair one, a side table carries the lamp. */
+export type LibraryPiece = { kind: "sofa" | "chair" | "table"; x: number; y: number; w: number };
 export type Layout = {
   width: number; height: number; innerW: number; cols: number; rows: number; spineX: number;
   rooms: PlacedRoom[]; corridors: (Rect & { line: number })[];
-  band: Rect; lobby: Rect; lounge: Rect; shrine: Rect; you: Rect;
-  door: Rect; reception: Rect; benches: Spot[]; projectWaiting: (Spot & { project: PlanProject })[]; coffee: Rect; tables: Point[]; loungeSpots: Spot[];
+  band: Rect; lobby: Rect; lounge: Rect; library: Rect; shrine: Rect; you: Rect;
+  door: Rect; reception: Rect; benches: Spot[]; projectWaiting: (Spot & { project: PlanProject })[]; coffee: Rect; tables: Point[]; loungeSpots: LoungeSpot[]; coffeeSpots: LoungeSpot[]; libSpots: LoungeSpot[]; libPieces: LibraryPiece[];
   deskUser: Rect; tray: Rect & { stand: Spot; cells: Point[] };
   nav: Nav;
 };
@@ -45,7 +48,7 @@ export type Layout = {
 const lobbyWidth = (count: number) => Math.max(160, 96 + Math.ceil(count / 3) * 24);
 
 const sizeFor = (count: number, cols: number) => {
-  const rows = Math.ceil(count / cols), innerW = Math.max(MIN_INNER_W, lobbyWidth(count) + 156 + 224 + 144, SPINE + cols * ROOM_W);
+  const rows = Math.ceil(count / cols), innerW = Math.max(MIN_INNER_W, lobbyWidth(count) + 156 + 330 + 144, SPINE + cols * ROOM_W);
   return { rows, innerW, width: innerW + 2 * WALL, height: 2 * WALL + Math.max(rows, 1) * CORRIDOR_H + rows * ROOM_H + BAND_H };
 };
 
@@ -59,9 +62,14 @@ export function planCols(count: number, w: number, h: number): number {
   return best;
 }
 
-export function floorPlan(projects: readonly PlanProject[], cols: number): Layout {
+/**
+ * `minWidth` (optional) widens the whole plan beyond its natural width so it can fill a box wider than the natural aspect ratio.
+ * The extra width goes to the rooms (each row re-divides evenly) and to the bottom band's lounge and "you" sections; height is unchanged.
+ */
+export function floorPlan(projects: readonly PlanProject[], cols: number, minWidth = 0): Layout {
   const count = projects.length, c = Math.max(1, Math.min(cols, Math.max(count, 1)));
-  const { rows, innerW, width, height } = sizeFor(count, c);
+  const size = sizeFor(count, c), { rows, height } = size;
+  const innerW = Math.max(size.innerW, Math.floor(minWidth) - 2 * WALL), width = innerW + 2 * WALL;
   const rr = Math.max(rows, 1), spineX = WALL + SPINE / 2;
   const x0 = WALL + SPINE;
   // Balance row populations first, then give their unused width back to rooms.
@@ -108,10 +116,12 @@ export function floorPlan(projects: readonly PlanProject[], cols: number): Layou
     return { project, index, x, y, w, h: ROOM_H, floorY, doorX, desks };
   });
 
-  // Band along the bottom: lobby | coffee lounge | clock shrine | "you" desk. The lobby column is the spine itself, so the front door sits under it.
+  // Band along the bottom: lobby | coffee nook | library lounge | clock shrine | "you" desk. The lobby column is the spine itself, so the front door sits under it.
+  // The coffee nook and the library share the old lounge width (40% / 60%) and are split by a wall with a doorway on the walking lane.
   const shrineW = 156, sharedW = innerW - shrineW;
-  const lobbyW = lobbyWidth(count), loungeW = Math.round((sharedW - lobbyW) * 0.65);
-  const lobby: Rect = { x: WALL, y: by, w: lobbyW, h: BAND_H }, lounge: Rect = { x: WALL + lobbyW, y: by, w: loungeW, h: BAND_H }, shrine: Rect = { x: WALL + lobbyW + loungeW, y: by, w: shrineW, h: BAND_H }, you: Rect = { x: shrine.x + shrine.w, y: by, w: sharedW - lobbyW - loungeW, h: BAND_H };
+  const lobbyW = lobbyWidth(count), loungeTotal = Math.min(600, Math.round((sharedW - lobbyW) * 0.65)), loungeW = Math.max(120, Math.round(loungeTotal * 0.4)), libW = loungeTotal - loungeW;
+  const lobby: Rect = { x: WALL, y: by, w: lobbyW, h: BAND_H }, lounge: Rect = { x: WALL + lobbyW, y: by, w: loungeW, h: BAND_H }, library: Rect = { x: lounge.x + loungeW, y: by, w: libW, h: BAND_H };
+  const shrine: Rect = { x: library.x + libW, y: by, w: shrineW, h: BAND_H }, you: Rect = { x: shrine.x + shrine.w, y: by, w: sharedW - lobbyW - loungeTotal, h: BAND_H };
   const last = rr - 1, laneY = by + BAND_H - 12;
   node("door", spineX, height + 26);
   node("entry", spineX, by + BAND_H - 14);
@@ -130,7 +140,7 @@ export function floorPlan(projects: readonly PlanProject[], cols: number): Layou
   }
   chain(bn);
   // Three compact rows of project-colored reserves, connected to the corridor above.
-  const projectWaiting = projects.filter(project => project.kind !== "commander").map((project, i) => {
+  const projectWaiting = projects.filter(project => project.kind !== "commander" && project.kind !== "manager").map((project, i) => {
     const x = lobby.x + 96 + Math.floor(i / 3) * 24;
     const y = by + 40 + (i % 3) * 27;
     const hub = node(`ready:hub:${i}`, x, corridors[last].line);
@@ -142,17 +152,51 @@ export function floorPlan(projects: readonly PlanProject[], cols: number): Layou
 
   const hubLounge = node("hub:lounge", lounge.x + 14, corridors[last].line), laneLounge = node("lane:lounge", lounge.x + 14, laneY);
   edges.push([hubLounge.node, laneLounge.node]);
-  const nSpot = Math.max(2, Math.min(LOUNGE_MAX, Math.floor((loungeW - 52) / 24) + 1));
-  const loungeSpots: Spot[] = [], lane: string[] = [laneLounge.node];
-  for (let i = 0; i < nSpot; i++) {
-    const sx = lounge.x + 44 + i * 24;
+  const lane: string[] = [laneLounge.node];
+
+  // Coffee nook: up to four cup spots spread across the nook, one or two tables.
+  const nCoffee = Math.max(2, Math.min(4, Math.floor((loungeW - 40) / 24) + 1)), pitch = Math.min(34, Math.floor((loungeW - 52) / Math.max(1, nCoffee - 1)));
+  const coffeeSpots: LoungeSpot[] = [];
+  for (let i = 0; i < nCoffee; i++) {
+    const sx = lounge.x + 30 + i * pitch;
     lane.push(node(`lounge:lane:${i}`, sx, laneY).node);
-    loungeSpots.push(node(`lounge:${i}`, sx, by + 86));
+    coffeeSpots.push({ ...node(`lounge:${i}`, sx, by + 86), pose: "cup", room: "coffee" });
     edges.push([`lounge:lane:${i}`, `lounge:${i}`]);
   }
-  chain(lane);
-  const coffee: Rect = { x: lounge.x + 34, y: by + 8, w: 78, h: 22 };
-  const tables: Point[] = [{ x: lounge.x + 62, y: by + 52 }, { x: lounge.x + 62 + Math.min(80, loungeW - 120), y: by + 52 }];
+  const coffee: Rect = { x: lounge.x + 10, y: by + 26, w: 78, h: 22 };
+  const tables: Point[] = loungeW >= 170 ? [{ x: lounge.x + 100, y: by + 58 }, { x: lounge.x + 100 + Math.min(70, loungeW - 140), y: by + 58 }] : [{ x: lounge.x + Math.min(100, loungeW - 24), y: by + 58 }];
+
+  // Library: pieces left to right on the rug row (sofa, side table, armchair, ...). Seats sit on the cushions and join the shared lane.
+  const libPieces: LibraryPiece[] = [], pieceW = { sofa: 46, table: 14, chair: 26 } as const, seatRow = by + 80;
+  const seats: { x: number }[] = [];
+  const MAX_PIECES = 6;
+  const order: ("sofa" | "table" | "chair")[] = ["sofa", "table", "chair"];
+  let px = library.x + 12;
+  for (let i = 0; ; i++) {
+    const kind = order[i % 3], pw = pieceW[kind];
+    if (px + pw > library.x + libW - 26 || i >= MAX_PIECES) break;
+    libPieces.push({ kind, x: px, y: kind === "table" ? by + 66 : by + 56, w: pw });
+    if (kind === "sofa") seats.push({ x: px + 14 }, { x: px + 32 });
+    if (kind === "chair") seats.push({ x: px + 13 });
+    px += pw + 6;
+  }
+  while (libPieces.length && libPieces[libPieces.length - 1].kind === "table") libPieces.pop();
+  // Centre the furniture cluster on the rug when the library is wider than the cluster needs.
+  const end = libPieces.length ? libPieces[libPieces.length - 1].x + libPieces[libPieces.length - 1].w : library.x + 12, shift = Math.max(0, Math.floor((library.x + libW - 12 - end) / 2) - 6);
+  for (const piece of libPieces) piece.x += shift;
+  for (const seat of seats) seat.x += shift;
+  const nLib = Math.min(seats.length, Math.max(0, LOUNGE_MAX - nCoffee));
+  const pick = nLib >= seats.length ? seats : Array.from({ length: nLib }, (_, i) => seats[nLib === 1 ? 0 : Math.round(i * (seats.length - 1) / (nLib - 1))]);
+  const libSpots: LoungeSpot[] = [];
+  pick.forEach((seat, i) => {
+    lane.push(node(`lib:lane:${i}`, seat.x, laneY).node);
+    libSpots.push({ ...node(`lib:${i}`, seat.x, seatRow), pose: "sit", room: "library" });
+    edges.push([`lib:lane:${i}`, `lib:${i}`]);
+  });
+  chain(sorted(lane));
+  // Idle agents spread over both rooms: coffee and library seats alternate, coffee first.
+  const loungeSpots: LoungeSpot[] = [];
+  for (let i = 0; i < Math.max(coffeeSpots.length, libSpots.length); i++) { if (coffeeSpots[i]) loungeSpots.push(coffeeSpots[i]); if (libSpots[i]) loungeSpots.push(libSpots[i]); }
 
   const trayW = 104, trayX = you.x + Math.round((you.w - trayW) / 2) + 6;
   const hubYou = node("hub:you", you.x + 10, corridors[last].line), laneYou = node("lane:you", you.x + 10, laneY);
@@ -163,7 +207,7 @@ export function floorPlan(projects: readonly PlanProject[], cols: number): Layou
 
   onLine[last].push(hubLounge.node, hubYou.node);
   onLine.forEach(names => chain(sorted(names)));
-  return { width, height, innerW, cols: c, rows, spineX, rooms, corridors, band: { x: WALL, y: by, w: innerW, h: BAND_H }, lobby, lounge, shrine, you, door: { x: spineX - 14, y: height - WALL, w: 28, h: WALL }, reception, benches, projectWaiting, coffee, tables, loungeSpots, deskUser, tray, nav: makeNav(nodes, edges) };
+  return { width, height, innerW, cols: c, rows, spineX, rooms, corridors, band: { x: WALL, y: by, w: innerW, h: BAND_H }, lobby, lounge, library, shrine, you, door: { x: spineX - 14, y: height - WALL, w: 28, h: WALL }, reception, benches, projectWaiting, coffee, tables, loungeSpots, coffeeSpots, libSpots, libPieces, deskUser, tray, nav: makeNav(nodes, edges) };
 }
 
 /**

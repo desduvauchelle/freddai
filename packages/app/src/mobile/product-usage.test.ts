@@ -18,10 +18,13 @@ it('splits Claude usage into labelled session and weekly rows', () => {
     {label:'Session',window:'session',used_percent:39,resets_at:sec(3 * 3600000)},
     {label:'All models',window:'weekly',used_percent:12,resets_at:sec(2 * 86400000)},
     {label:'Fable only',window:'weekly',used_percent:11,resets_at:sec(2 * 86400000)}]}}], now);
-  expect(card.session).toMatch(/^61% left · resets \d{2}:\d{2}$/);
-  expect(card.weekly).toMatch(/^88% left · resets \w{3} \d{2}:\d{2}$/);
+  expect(card.session).toBe('61% left · 3 hours');
+  expect(card.weekly).toBe('88% left · 2 days');
   expect(card.sessionRemaining).toBe(61);
   expect(card.weeklyRemaining).toBe(88);
+  expect(card.remaining).toBe(88);
+  expect(card.reset).toBe("2 days");
+  expect(card.summary).toBe('88% left · 2 days');
   expect(card.status).toBeNull();
   expect(card.stale).toBe(false);
   expect(card.details.split('\n')).toContainEqual(expect.stringMatching(/^Session · 61% left · resets/));
@@ -32,4 +35,18 @@ it('shows a short reason when Codex sign-in expired', () => {
   expect(card.capacity).toBe('Sign-in expired · reconnect');
   expect(card.session).toBeNull();
   expect(card.weekly).toBeNull();
+});
+it('uses desktop countdown text and distinguishes loading from unavailable usage', () => {
+  for (const [duration, expected] of [[2 * 86400000, '2 days'], [3 * 3600000, '3 hours'], [45 * 60000, '45 min']] as const) {
+    const [card] = productUsageCards([{ id: 'a', name: 'Work', provider: 'codex', color: 'blue', usage: { checked_at: now, windows: [{ label: 'Week', used_percent: 41, resets_at: sec(duration) }] } }], now);
+    expect(card.summary).toBe(`59% left · ${expected}`);
+    expect(card.summary).not.toMatch(/resets (Mon|Tue|Wed|Thu|Fri|Sat|Sun)/);
+  }
+  expect(productUsageCards([{ id: 'a', name: 'Work', provider: 'claude', color: 'blue' }], now)[0].summary).toBe('Retrieving usage');
+});
+it('keeps Ollama unlimited before and after an unsupported usage response', () => {
+  for (const error of [undefined, 'Usage is not supported']) {
+    const [card] = productUsageCards([{ id: 'local', name: 'Local', provider: 'ollama', color: 'blue', error }]);
+    expect(card).toMatchObject({ summary: 'Unlimited', remaining: 100, details: 'Unlimited', stale: false, exhausted: false });
+  }
 });

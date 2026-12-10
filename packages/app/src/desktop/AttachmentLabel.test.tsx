@@ -28,3 +28,10 @@ it("keeps other files as labels", () => {
   expect(screen.queryByRole("button")).toBeNull();
   expect(invoke).not.toHaveBeenCalled();
 });
+it("loads an inline image eagerly from the matching attachment id", async () => {
+  vi.mocked(invoke).mockResolvedValue("data:image/png;base64,abc");
+  render(<AttachmentLabel file={file} inline={{ alt: "item 4" }}/>);
+  const img = await screen.findByAltText("item 4");
+  expect(img.getAttribute("src")).toBe("data:image/png;base64,abc");
+  expect(invoke).toHaveBeenCalledWith("preview_attachment", { id: "image-id" });
+});

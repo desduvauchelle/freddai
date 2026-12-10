@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Mic } from 'lucide-react';
 import { MessageMarkdown } from './MessageMarkdown';
 import { stripVoiceCall } from './voiceCallMarkup';
+import { renderWithAttachments } from './messageAttachments';
 
 /** Compact plain-text preview; expanding restores the complete formatted message. */
 export function UserMessage({ text: raw }: { text: string }) {
@@ -22,7 +23,7 @@ export function UserMessage({ text: raw }: { text: string }) {
   }, [text]);
   return <div className="user-message-text">
     {voice && <span className="user-message-voice" role="img" aria-label="Sent by voice" title="Sent by voice"><Mic size={11} aria-hidden="true" /></span>}
-    <div ref={preview} className="user-message-preview" aria-hidden={expanded || undefined} hidden={expanded}>{text}</div>
+    <div ref={preview} className="user-message-preview" aria-hidden={expanded || undefined} hidden={expanded}>{renderWithAttachments(text)}</div>
     <div id={id}>{expanded && <MessageMarkdown text={text} />}</div>
     {(overflow || expanded) && <button type="button" className="user-message-toggle" aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(value => !value)}>{expanded ? 'Show less' : 'Show more'}</button>}
   </div>;

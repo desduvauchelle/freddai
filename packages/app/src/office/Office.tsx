@@ -2,19 +2,23 @@ import { formatProjectName } from "../projectName";
 import { createPortal } from "react-dom";
 import { OfficeVersionPicker } from "../officeShared/OfficeVersionPicker";
 import { Eye, EyeOff, Maximize2, X } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import type { Project, Session } from "../desktop/types";
-import { officeModel, STATE_CUE, STATE_LABEL, type OfficeAgent, type OfficeAgentState, type OfficeCard, type OfficeModel, type OfficeProposal, type OfficeSchedule } from "./officeModel";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
+import type { Project, Session, Workspace } from "../desktop/types";
+import { officeModel, STATE_CUE, type OfficeAgent, type OfficeAgentState, type OfficeCard, type OfficeModel, type OfficeProposal, type OfficeSchedule } from "./officeModel";
 import { BAND_H, CELL_H, FACE, SIDE, SOUTH, TRAY_COLS, TRAY_MAX, WALL, bestFullLayout, floorPlan, miniCols, type Layout, type PlacedRoom, type PlanProject } from "./officeLayout";
-import { readRecentOnly, recentProjects, writeRecentOnly } from "./officeFilter";
-import { useOfficeStage, type Char, type Stage } from "./officeStage";
-import { Bench, Bubble, Character, ClockAdmirer, CoffeeMachine, DeskFurniture, Folder, Plant, STATE_COLOR, Table, UserAvatar, WallClock, FUR } from "./sprites";
+import { useOfficeStage, type Char, type CharStore, type Destinations } from "./officeStage";
+import { Bench, Bubble, Character, ClockAdmirer, CoffeeMachine, DeskFurniture, Folder, Plant, Sofa, Armchair, SideTable, Fireplace, Shelf, STATE_COLOR, Table, UserAvatar, WallClock, FUR } from "./sprites";
+import { stableViewportHeight } from "../officeShared/viewport";
 import "./office.css";
+import "../officeShared/officeShared.css";
+import { OfficeMenu } from "../officeShared/OfficeMenu";
 
 export type OfficeProps = {
   projectNameUppercase?: boolean;
   sessions: readonly Session[];
   projects: readonly Project[];
+  /** Optional workspaces so creative office views can group projects by workspace. */
+  workspaces?: readonly Workspace[];
   /** Commander proposals; pending `freddai_start_task` holds appear as sticky notes on empty desks. */
   proposals?: readonly OfficeProposal[];
   /** Approve (true) or dismiss (false) a held proposal. Omit for view-only cards. Must reject on failure; the office shows the error. */
@@ -39,8 +43,7 @@ export type OfficeProps = {
 };
 
 const MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
-const MINI_PAD = 16;
-const STATES: OfficeAgentState[] = ["working", "needs-you", "failed", "starting", "done"];
+const MINI_PAD = 0;
 
 const timeLabel = (due: number, now: number) => {
   const d = new Date(due), t = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -80,10 +83,10 @@ function usePrefersReducedMotion() {
 
 function FloorDefs({ id, rooms }: { id: string; rooms: PlacedRoom[] }) {
   return <defs>
-    <clipPath id="office-scr"><rect x={12} y={28} width={32} height={14} /></clipPath>
     <pattern id={`${id}-hall`} width={32} height={32} patternUnits="userSpaceOnUse"><rect width={32} height={32} fill="#3a3e50" /><rect width={16} height={16} fill="#434858" /><rect x={16} y={16} width={16} height={16} fill="#434858" /></pattern>
     <pattern id={`${id}-lobby`} width={32} height={8} patternUnits="userSpaceOnUse"><rect width={32} height={8} fill="#6a4a38" /><rect width={32} height={1} fill="#5a3e2e" /><rect x={14} width={1} height={8} fill="#5a3e2e" /></pattern>
-    <pattern id={`${id}-lounge`} width={16} height={16} patternUnits="userSpaceOnUse"><rect width={16} height={16} fill="#d7c8ad" /><rect width={8} height={8} fill="#c8b794" /><rect x={8} y={8} width={8} height={8} fill="#c8b794" /></pattern>
+    <pattern id={`${id}-lounge`} width={16} height={16} patternUnits="userSpaceOnUse"><rect width={16} height={16} fill="#c98f62" /><rect width={8} height={8} fill="#be8457" /><rect x={8} y={8} width={8} height={8} fill="#be8457" /><rect width={16} height={1} fill="#a56d46" /><rect width={1} height={16} fill="#a56d46" /><rect x={8} width={1} height={16} fill="#b27a50" /><rect y={8} width={16} height={1} fill="#b27a50" /></pattern>
+    <pattern id={`${id}-wood`} width={48} height={16} patternUnits="userSpaceOnUse"><rect width={48} height={16} fill="#7b4c32" /><rect y={8} width={48} height={8} fill="#86563a" /><rect width={48} height={1} fill="#5c3722" /><rect y={8} width={48} height={1} fill="#5c3722" /><rect x={20} width={1} height={8} fill="#5c3722" /><rect x={38} y={8} width={1} height={8} fill="#5c3722" /><rect x={6} y={4} width={9} height={1} fill="#8f5e40" /><rect x={26} y={12} width={10} height={1} fill="#93613f" /></pattern>
     <pattern id={`${id}-you`} width={8} height={8} patternUnits="userSpaceOnUse"><rect width={8} height={8} fill="#3c4a72" /><rect width={4} height={4} fill="#43527c" /><rect x={4} y={4} width={4} height={4} fill="#43527c" /></pattern>
     {rooms.map(r => {
       const a = mix(r.project.color, "#2e2a3a", 0.34), b = mix(r.project.color, "#2e2a3a", 0.44), k = r.index % 4;
@@ -103,7 +106,6 @@ function BossRoom({ r, commander }: { r: PlacedRoom; commander: OfficeModel["com
   const { x, y, w, h, floorY, project } = r, cx = x + Math.round(w / 2);
   const working = commander?.state === "working";
   return <g className="office-boss-suite" data-state={commander?.state ?? "idle"}>
-    <rect className="office-floor" x={x} y={floorY} width={w} height={h - FACE} fill="#343043" />
     <rect x={x + SIDE + 8} y={floorY + 12} width={w - 2 * SIDE - 16} height={h - FACE - 26} fill="#504060" />
     <rect x={x + SIDE + 11} y={floorY + 15} width={w - 2 * SIDE - 22} height={h - FACE - 32} fill="none" stroke="#c7a966" strokeWidth={2} />
     <rect x={x} y={y} width={w} height={FACE} fill="#302938" />
@@ -147,7 +149,7 @@ function StickyCard({ x, y, card, actions }: { x: number; y: number; card: Offic
   </g>;
 }
 
-function RoomShell({ r, id, stage, extra, commander, cards, actions }: { r: PlacedRoom; id: string; stage: Stage; extra: { overflow: number }; commander: OfficeModel["commander"]; cards: OfficeCard[]; actions: CardActions }) {
+function RoomShell({ r, id, owners, seated, extra, commander, cards, actions }: { r: PlacedRoom; id: string; owners: Map<number, OfficeAgent> | undefined; seated: ReadonlySet<string>; extra: { overflow: number }; commander: OfficeModel["commander"]; cards: OfficeCard[]; actions: CardActions }) {
   if (r.project.kind === "commander") return <BossRoom r={r} commander={commander} />;
   const { x, y, w, h, project } = r, color = project.color;
   const door = 34, dx = Math.round(r.doorX - door / 2), floorY = r.floorY;
@@ -156,11 +158,8 @@ function RoomShell({ r, id, stage, extra, commander, cards, actions }: { r: Plac
   const split = name.length > chars ? Math.max(name.lastIndexOf(" ", chars), 0) || chars : name.length;
   const nameLines = [name.slice(0, split), name.slice(split).trim()].filter(Boolean);
   const rugW = w - 2 * SIDE - 20, rugH = 2 * CELL_H - 26;
-  const owners = stage.destinations.owners.get(r.index);
-  const charById = new Map(stage.chars.map(c => [c.agent.id, c] as const));
   return <g>
     {/* floor, rug */}
-    <rect className="office-floor" x={x} y={floorY} width={w} height={h - FACE} fill={`url(#${id}-f${r.index})`} />
     <rect x={x + SIDE + 10} y={floorY + 18} width={rugW} height={rugH} fill={mix(color, "#241f2e", 0.3)} opacity={0.75} /><rect x={x + SIDE + 12} y={floorY + 20} width={rugW - 4} height={rugH - 4} fill="none" stroke={mix(color, "#ffffff", 0.55)} strokeWidth={1} opacity={0.5} />
     {/* north wall */}
     <rect x={x} y={y} width={w} height={4} fill="#2a2536" /><rect x={x} y={y + 4} width={w} height={FACE - 4} fill="#e0d7c6" /><rect x={x} y={y + FACE - 4} width={w} height={4} fill="#b9ae9a" /><rect x={x} y={y + FACE - 1} width={w} height={1} fill="#6b6275" />
@@ -177,10 +176,9 @@ function RoomShell({ r, id, stage, extra, commander, cards, actions }: { r: Plac
     {extra.overflow > 0 && <g aria-label={`${extra.overflow} more agents`}><rect x={x + w - 30} y={y + 36} width={22} height={13} fill="#1b1a24" /><rect x={x + w - 29} y={y + 37} width={20} height={11} fill="#f2c14e" /><text x={x + w - 19} y={y + 45.6} textAnchor="middle" fontSize={8} fontWeight={800} fill="#1b1a24" fontFamily={MONO}>+{extra.overflow}</text></g>}
     {/* desks: chair, monitor, desk (agents are drawn separately) */}
     {r.desks.map(d => {
-      const owner = owners?.get(d.slot), ch = owner ? charById.get(owner.id) : undefined;
-      const seated = !!ch && !ch.moving && ch.pose === "seated";
-      const screen: OfficeAgentState = !owner ? "idle" : owner.state === "working" ? (seated ? "working" : "idle") : owner.state === "failed" || owner.state === "needs-you" ? owner.state : "idle";
-      return <DeskFurniture key={d.slot} x={d.x} y={d.y} state={screen} typing={seated && owner?.state === "working"} fur={FUR[(owner?.variant ?? 0) % 4]} />;
+      const owner = owners?.get(d.slot), sat = !!owner && seated.has(owner.id);
+      const screen: OfficeAgentState = !owner ? "idle" : owner.state === "working" ? (sat ? "working" : "idle") : owner.state === "failed" || owner.state === "needs-you" ? owner.state : "idle";
+      return <DeskFurniture key={d.slot} x={d.x} y={d.y} state={screen} typing={sat && owner?.state === "working"} fur={FUR[(owner?.variant ?? 0) % 4]} />;
     })}
     {(() => { const free = r.desks.filter(d => !owners?.has(d.slot)).reverse(); return cards.slice(0, free.length).map((c, i) => <StickyCard key={c.id} x={free[i].x + 5} y={free[i].y + 10} card={c} actions={actions} />); })()}
     <Plant x={x + SIDE + 2} y={y + h - SOUTH - 14} /><Plant x={x + w - SIDE - 14} y={y + h - SOUTH - 14} />
@@ -189,7 +187,7 @@ function RoomShell({ r, id, stage, extra, commander, cards, actions }: { r: Plac
 
 /** Interactive wrapper shared by characters and tray folders: button semantics, keyboard open, tooltip. */
 function Hot({ agent, label, onOpen, show, hide, children, rect }: { agent: OfficeAgent; label: string; onOpen: (id: string) => void; show: (a: OfficeAgent, el: Element) => void; hide: () => void; children: ReactNode; rect: { x: number; y: number; w: number; h: number } }) {
-  return <g className="office-agent" data-state={agent.state} role="button" tabIndex={0} aria-label={label} style={{ cursor: "pointer" }}
+  return <g className="office-agent" data-state={agent.state} role="button" tabIndex={0} aria-label={label} style={{ cursor: "pointer", pointerEvents: "visiblePainted" }}
     onClick={e => { e.stopPropagation(); onOpen(agent.threadId); }}
     onKeyDown={(e: KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); onOpen(agent.threadId); } }}
     onPointerEnter={e => show(agent, e.currentTarget)} onPointerLeave={hide} onFocus={e => show(agent, e.currentTarget)} onBlur={hide}>
@@ -212,20 +210,42 @@ function CharacterView({ c, onOpen, show, hide }: { c: Char; onOpen: (id: string
   </Hot>;
 }
 
-function Band({ layout, id, model, stage, now, show, hide, onOpen, actions }: { actions: CardActions; layout: Layout; id: string; model: OfficeModel; stage: Stage; now: number; show: (a: OfficeAgent, el: Element) => void; hide: () => void; onOpen: (id: string) => void }) {
-  const { lobby, lounge, shrine, you, reception: rc, coffee, tray, deskUser, band } = layout;
+/** Cozy reading lounge: back wall of bookshelves around a fireplace, rug, sofas, armchairs, lamp and plants. */
+function Library({ layout, plate }: { layout: Layout; plate: (x: number, y: number, w: number, text: string, size?: number) => ReactNode }) {
+  const { library: lib, libPieces } = layout, by = layout.band.y;
+  const slots = Math.max(3, Math.floor((lib.w - 16) / 58) | 1), slotW = (lib.w - 16) / slots, mid = Math.floor(slots / 2);
+  const rugX = lib.x + 8, rugW = lib.w - 16;
+  return <g role="group" aria-label="Library">
+    <rect x={lib.x} y={by + 2} width={lib.w} height={42} fill="#4a3328" /><rect x={lib.x} y={by + 2} width={lib.w} height={2} fill="#33231c" />
+    <rect x={lib.x} y={by + 44} width={lib.w} height={3} fill="#2f201a" /><rect x={lib.x} y={by + 44} width={lib.w} height={1} fill="#8a5f36" />
+    {Array.from({ length: slots }, (_, i) => {
+      const sx = Math.round(lib.x + 8 + i * slotW);
+      return i === mid ? <Fireplace key={i} x={Math.round(sx + slotW / 2 - 22)} y={by + 15} /> : <Shelf key={i} x={sx + 2} y={by + 16} w={Math.round(slotW) - 4} h={28} />;
+    })}
+    {plate(lib.x + Math.round((lib.w - 54) / 2), by + 4, 54, "LIBRARY", 7)}
+    {/* rug */}
+    <rect x={rugX} y={by + 50} width={rugW} height={44} fill="#1f3f47" /><rect x={rugX} y={by + 50} width={rugW} height={44} fill="none" stroke="#d9b27c" strokeWidth={2} />
+    <rect x={rugX + 5} y={by + 55} width={rugW - 10} height={34} fill="none" stroke="#c4553f" strokeWidth={1} />
+    {Array.from({ length: Math.floor((rugW - 16) / 12) }, (_, i) => <rect key={i} x={rugX + 8 + i * 12} y={by + 50 + 20 + (i % 2 ? 2 : -2)} width={4} height={4} fill="#2f5c63" />)}
+    {libPieces.map((p, i) => p.kind === "sofa" ? <Sofa key={i} x={p.x} y={p.y} /> : p.kind === "chair" ? <Armchair key={i} x={p.x} y={p.y} /> : <SideTable key={i} x={p.x} y={p.y} />)}
+    <Plant x={lib.x + 8} y={by + 86} />
+    <Plant x={lib.x + lib.w - 20} y={by + 60} big />
+  </g>;
+}
+
+function Band({ layout, id, model, destinations, carrying, departing, now, show, hide, onOpen, actions }: { actions: CardActions; layout: Layout; id: string; model: OfficeModel; destinations: Destinations; carrying: ReadonlySet<string>; departing: ReadonlySet<string>; now: number; show: (a: OfficeAgent, el: Element) => void; hide: () => void; onOpen: (id: string) => void }) {
+  const { lobby, lounge, library, shrine, you, reception: rc, coffee, tray, deskUser, band } = layout;
   const by = band.y, doorX = layout.door.x;
-  const { lobbyExtra, loungeExtra } = stage.destinations;
-  const folders = model.tray.filter(a => !stage.carrying.has(a.id));
+  const { lobbyExtra, loungeExtra } = destinations;
+  const folders = model.tray.filter(a => !carrying.has(a.id));
   const shown = folders.slice(0, TRAY_MAX), more = folders.length - shown.length;
   const plate = (x: number, y: number, w: number, text: string, size = 7) => <g><rect x={x - 1} y={y - 1} width={w + 2} height={11} fill="#1b1a24" /><rect x={x} y={y} width={w} height={9} fill="#2c2638" /><text x={x + w / 2} y={y + 7.2} textAnchor="middle" fontSize={size} fontWeight={800} fill="#f4f1fa" fontFamily={MONO} letterSpacing={0.4}>{text}</text></g>;
   const waiting = model.agents.filter(a => a.place === "lounge").length;
   return <g>
-    {/* floors */}
-    <rect className="office-floor" x={lobby.x} y={by} width={lobby.w} height={BAND_H} fill={`url(#${id}-lobby)`} />
-    <rect className="office-floor" x={lounge.x} y={by} width={lounge.w} height={BAND_H} fill={`url(#${id}-lounge)`} />
-    <rect className="office-floor" x={you.x} y={by} width={you.w} height={BAND_H} fill={`url(#${id}-you)`} />
-    <rect x={lounge.x - 1} y={by + 6} width={3} height={BAND_H - 6} fill="#2a2536" /><rect x={you.x - 1} y={by + 6} width={3} height={BAND_H - 6} fill="#2a2536" />
+    <rect x={lounge.x - 1} y={by + 6} width={3} height={BAND_H - 6} fill="#2a2536" />
+    {/* wall between the coffee nook and the library, open at the walking lane */}
+    <rect x={library.x - 1} y={by + 6} width={3} height={64} fill="#2a2536" /><rect x={library.x - 3} y={by + 68} width={7} height={3} fill="#8a5f36" /><rect x={library.x - 3} y={by + 68} width={7} height={1} fill="#c79a62" />
+    <rect x={you.x - 1} y={by + 6} width={3} height={BAND_H - 6} fill="#2a2536" />
     <rect x={WALL} y={by} width={band.w} height={2} fill="#2a2536" opacity={0.5} />
 
     {/* lobby: reception desk with the receptionist, waiting benches, front door */}
@@ -240,8 +260,7 @@ function Band({ layout, id, model, stage, now, show, hide, onOpen, actions }: { 
       <text x={lobby.x + 34} y={by + 94} fontSize={6.4} fontWeight={700} fill="#e8d9c8" fontFamily={MONO}>{lobbyExtra > 0 ? `WAITING +${lobbyExtra}` : "WAITING"}</text>
       {layout.projectWaiting.map((spot, i) => {
         // The reserve becomes the departing task; replenish once it clears the waiting spot.
-        const departing = stage.chars.some(c => c.agent.projectId === spot.project.id && c.moving && Math.hypot(c.x - spot.x, c.y - spot.y) < 24);
-        return departing ? null : <g key={spot.project.id} role="img" aria-label={`${spot.project.name} · Ready for a task`}>
+        return departing.has(spot.project.id) ? null : <g key={spot.project.id} role="img" aria-label={`${spot.project.name} · Ready for a task`}>
           <title>{spot.project.name} · Ready for a task</title>
           <rect x={spot.x - 10} y={spot.y - 2} width={20} height={5} fill={spot.project.color} opacity={0.4} />
           <Character x={spot.x} y={spot.y} variant={i % 4} shirtColor={spot.project.color} pose="stand" />
@@ -249,19 +268,24 @@ function Band({ layout, id, model, stage, now, show, hide, onOpen, actions }: { 
       })}
     </g>
 
-    {/* coffee lounge */}
+    {/* coffee nook */}
     <g role="group" aria-label="Coffee lounge">
+      <rect x={lounge.x} y={by + 2} width={lounge.w} height={40} fill="#5a4034" /><rect x={lounge.x} y={by + 32} width={lounge.w} height={10} fill="#46302a" /><rect x={lounge.x} y={by + 32} width={lounge.w} height={1} fill="#7a5a48" /><rect x={lounge.x} y={by + 42} width={lounge.w} height={2} fill="#2f201c" />
       <rect x={coffee.x} y={coffee.y + 10} width={coffee.w} height={12} fill="#8a5f36" /><rect x={coffee.x} y={coffee.y + 10} width={coffee.w} height={3} fill="#c79a62" />
       <CoffeeMachine x={coffee.x + 6} y={coffee.y - 8} />
       {[0, 1, 2, 3].map(i => <g key={i}><rect x={coffee.x + 32 + i * 9} y={coffee.y + 6} width={5} height={5} fill="#f4f1e8" /><rect x={coffee.x + 32 + i * 9} y={coffee.y + 6} width={5} height={1} fill="#7a4a2a" /></g>)}
-      {plate(coffee.x + coffee.w + 8, by + 6, 74, "COFFEE LOUNGE", 6.6)}
+      {plate(lounge.x + Math.round((lounge.w - 74) / 2), by + 4, 74, "COFFEE LOUNGE", 6.6)}
+      <g><rect x={lounge.x + lounge.w - 28} y={by + 17} width={16} height={12} fill="#1b1a24" /><rect x={lounge.x + lounge.w - 27} y={by + 18} width={14} height={10} fill="#d9b27c" /><rect x={lounge.x + lounge.w - 25} y={by + 20} width={10} height={6} fill="#6f9fb8" /><rect x={lounge.x + lounge.w - 25} y={by + 24} width={10} height={2} fill="#4e7d57" /></g>
       {layout.tables.map((t, i) => <Table key={i} x={t.x} y={t.y} />)}
-      <text x={lounge.x + 44} y={by + 107} fontSize={6.4} fontWeight={700} fill="#4a3a2a" fontFamily={MONO}>{waiting ? `WAITING FOR YOU · ${waiting}${loungeExtra > 0 ? ` (+${loungeExtra} more)` : ""}` : "NOBODY IS WAITING FOR YOU"}</text>
+      <Plant x={lounge.x + lounge.w - 16} y={by + 52} big />
+      <text x={lounge.x + 6} y={by + 108} fontSize={6.4} fontWeight={700} fill="#3a2a1c" fontFamily={MONO}>{waiting ? `WAITING FOR YOU · ${waiting}${loungeExtra > 0 ? ` (+${loungeExtra} more)` : ""}` : "NOBODY IS WAITING FOR YOU"}</text>
     </g>
+
+    {/* library lounge: shelves and a fireplace on the back wall, a rug with sofas, armchairs and a lamp */}
+    <Library layout={layout} plate={plate} />
 
     {/* Scheduled tasks admire the clock; they are schedules, not runnable thread buttons. */}
     <g role="group" aria-label="Clock shrine">
-      <rect className="office-floor" x={shrine.x} y={by} width={shrine.w} height={BAND_H} fill="#37304b" />
       <rect x={shrine.x} y={by + 6} width={3} height={BAND_H - 6} fill="#211c30" />
       <rect x={shrine.x + 12} y={by + 58} width={shrine.w - 24} height={34} fill="#514064" />
       <rect x={shrine.x + 15} y={by + 60} width={shrine.w - 30} height={30} fill="none" stroke="#b49a65" />
@@ -319,6 +343,83 @@ function Corridors({ layout }: { layout: Layout }) {
   </g>;
 }
 
+/** Test hook: how many times the static scene committed. It must not grow on walker ticks. */
+export const officeRenderStats = { staticScene: 0 };
+
+/** A callback with a permanent identity that always calls the latest closure, so memoized children never re-render for it. */
+function useStable<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
+  const ref = useRef(fn);
+  useEffect(() => { ref.current = fn; });
+  return useCallback((...args: A) => ref.current(...args), []);
+}
+
+/** The bottom layer: backdrop, hall and every pattern-filled floor. It holds NO animated element, so WebKit never re-rasterizes the patterns. */
+const FloorsLayer = memo(function FloorsLayer({ id, layout, selectedProject }: { id: string; layout: Layout; selectedProject: string }) {
+  const { width, height: h, lobby, lounge, library, you, shrine, band } = layout, by = band.y;
+  const band4: [typeof lobby, string][] = [[lobby, "lobby"], [lounge, "lounge"], [library, "wood"], [you, "you"]];
+  return <svg className="office-svg office-floors" viewBox={`0 0 ${width} ${h}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true" shapeRendering="crispEdges">
+    <FloorDefs id={id} rooms={layout.rooms} />
+    <rect width={width} height={h} fill="#221e2c" />
+    <rect x={WALL} y={WALL} width={layout.innerW} height={h - 2 * WALL} fill={`url(#${id}-hall)`} />
+    {layout.rooms.map(r => <rect key={r.index} className="office-floor" data-selected={selectedProject === r.project.id || undefined} x={r.x} y={r.floorY} width={r.w} height={r.h - FACE} fill={r.project.kind === "commander" ? "#343043" : `url(#${id}-f${r.index})`} />)}
+    {band4.map(([b, name]) => <rect key={name} className="office-floor" x={b.x} y={by} width={b.w} height={BAND_H} fill={`url(#${id}-${name})`} />)}
+    <rect className="office-floor" x={shrine.x} y={by} width={shrine.w} height={BAND_H} fill="#37304b" />
+  </svg>;
+});
+
+type StaticSceneProps = {
+  id: string; model: OfficeModel; layout: Layout; now: number; actions: CardActions;
+  destinations: Destinations; seated: ReadonlySet<string>; carrying: ReadonlySet<string>; departing: ReadonlySet<string>;
+  selectedProject: string; listening: boolean; canOrder: boolean; canCommand: boolean;
+  onSelect: (project: PlacedRoom["project"]) => void; onOpen: (id: string) => void; show: (a: OfficeAgent, el: Element) => void; hide: () => void;
+};
+
+/** Everything that never moves: rooms, walls, furniture (no pattern fills; those live in FloorsLayer). Memoized on stable props, so walker frames never re-render (or re-rasterize) it. */
+const StaticScene = memo(function StaticScene({ id, model, layout, now, actions, destinations, seated, carrying, departing, selectedProject, listening, canOrder, canCommand, onSelect, onOpen, show, hide }: StaticSceneProps) {
+  useEffect(() => { officeRenderStats.staticScene++; });
+  const { width, height: h } = layout;
+  const selectedRoom = layout.rooms.find(r => r.project.id === selectedProject);
+  return <svg className="office-svg office-static" viewBox={`0 0 ${width} ${h}`} preserveAspectRatio="xMidYMid meet" role="group" aria-label="Office floor plan" shapeRendering="crispEdges">
+    <defs><clipPath id="office-scr"><rect x={12} y={28} width={32} height={14} /></clipPath></defs>
+    <Corridors layout={layout} />
+    {layout.rooms.map(r => {
+      const boss = r.project.kind === "commander", interactive = boss ? canCommand : canOrder;
+      const select = () => onSelect(r.project);
+      return <g key={r.index} role={interactive ? "button" : "group"} tabIndex={interactive ? 0 : undefined}
+        className="office-room" data-kind={boss ? "boss" : "project"} data-selected={selectedProject === r.project.id || undefined}
+        aria-label={boss ? `Boss's office · ${r.project.name}` : canOrder ? `Give an order to ${r.project.name}` : `${r.project.name} room`}
+        aria-pressed={!boss && canOrder ? selectedProject === r.project.id : undefined}
+        onClick={interactive ? e => { e.stopPropagation(); select(); } : undefined}
+        onKeyDown={interactive ? e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); select(); } } : undefined}>
+        <rect x={r.x} y={r.y} width={r.w} height={r.h} fill="transparent" />
+        <RoomShell r={r} id={id} owners={destinations.owners.get(r.index)} seated={seated} extra={{ overflow: destinations.overflow.get(r.index) ?? 0 }} commander={model.commander} cards={model.cards.filter(c => c.projectId === r.project.id)} actions={actions} />
+      </g>;
+    })}
+    {listening && selectedRoom && <g className="office-listening" aria-hidden="true">
+      <rect x={selectedRoom.x + 3} y={selectedRoom.y + 3} width={selectedRoom.w - 6} height={selectedRoom.h - 6} fill="none" stroke="#7bd88f" strokeWidth={3} />
+      {[0, 1, 2].map(i => <g key={i} className="office-listener" style={{ animationDelay: `${i * -0.18}s` }}>
+        <Character x={selectedRoom.x + 35 + i * 34} y={selectedRoom.y + selectedRoom.h - 24} variant={i} shirtColor={selectedRoom.project.color} pose="stand" moving frame={i % 2 === 0 ? 0 : 1} />
+      </g>)}
+    </g>}
+    <Band layout={layout} id={id} model={model} destinations={destinations} carrying={carrying} departing={departing} now={now} show={show} hide={hide} onOpen={onOpen} actions={actions} />
+  </svg>;
+});
+
+/** The moving layer: a transparent svg stacked over the static one, so only these few sprites repaint per frame. */
+function WalkersLayer({ id, layout, store, onOpen, show, hide }: { id: string; layout: Layout; store: CharStore; onOpen: (id: string) => void; show: (a: OfficeAgent, el: Element) => void; hide: () => void }) {
+  const chars = useSyncExternalStore(store.subscribe, store.getChars);
+  const { width, height: h } = layout;
+  return <svg className="office-svg office-walkers" viewBox={`0 0 ${width} ${h}`} preserveAspectRatio="xMidYMid meet" role="group" aria-label="Office agents" shapeRendering="crispEdges">
+    <clipPath id={`${id}-clip`}><rect width={width} height={h} /></clipPath>
+    <g clipPath={`url(#${id}-clip)`}>
+      {chars.map(c => <CharacterView key={c.id} c={c} onOpen={onOpen} show={show} hide={hide} />)}
+    </g>
+    <rect x={0} y={0} width={width} height={WALL} fill="#2a2536" />
+    <rect x={0} y={0} width={WALL} height={h} fill="#2a2536" /><rect x={width - WALL} y={0} width={WALL} height={h} fill="#2a2536" />
+    <rect x={0} y={h - WALL} width={layout.door.x - 4} height={WALL} fill="#2a2536" /><rect x={layout.door.x + 32} y={h - WALL} width={width - layout.door.x - 32} height={WALL} fill="#2a2536" />
+  </svg>;
+}
+
 function Scene({ overview, model, layout, variant, now, height, onOpen, onBackground, renderTaskControls, initialProject = "", onSelectRoom, onOpenCommander, onProposalRespond }: { overview: boolean; onProposalRespond?: OfficeProps["onProposalRespond"]; onOpenCommander?: () => void; initialProject?: string; onSelectRoom?: (project: string) => void; renderTaskControls?: OfficeProps["renderTaskControls"]; model: OfficeModel; layout: Layout; variant: "mini" | "full"; now: number; height?: number; onOpen: (id: string) => void; onBackground?: () => void }) {
   const rawId = useId(), id = `o${rawId.replace(/[^a-zA-Z0-9]/g, "")}`;
   const reduced = usePrefersReducedMotion();
@@ -328,14 +429,14 @@ function Scene({ overview, model, layout, variant, now, height, onOpen, onBackgr
   const [selectedProject, setSelectedProject] = useState(initialProject);
   const [listening, setListening] = useState(false);
   const [busyCards, setBusyCards] = useState<ReadonlySet<string>>(new Set()), [cardError, setCardError] = useState("");
-  const actions: CardActions = {
+  const actions = useMemo<CardActions>(() => ({
     busy: busyCards,
     respond: onProposalRespond ? (card, approve) => {
       setCardError(""); setBusyCards(s => new Set(s).add(card.proposalId));
       onProposalRespond(card.proposalId, approve).catch(e => setCardError(`Couldn't ${approve ? "approve" : "dismiss"} "${card.title}": ${e instanceof Error ? e.message : String(e)}`))
         .finally(() => setBusyCards(s => { const n = new Set(s); n.delete(card.proposalId); return n; }));
     } : undefined,
-  };
+  }), [busyCards, onProposalRespond]);
   const selectedRoom = layout.rooms.find(r => r.project.id === selectedProject);
   const show = useCallback((agent: OfficeAgent, el: Element) => {
     const s = stageEl.current?.getBoundingClientRect(), r = el.getBoundingClientRect();
@@ -344,42 +445,20 @@ function Scene({ overview, model, layout, variant, now, height, onOpen, onBackgr
     setTip({ agent, x: Math.min(Math.max(r.left - s.left + r.width / 2, 90), Math.max(90, s.width - 90)), y: below ? r.bottom - s.top + 6 : r.top - s.top - 6, below });
   }, []);
   const hide = useCallback(() => setTip(null), []);
+  const onSelect = useStable((project: PlacedRoom["project"]) => {
+    if (listening) return;
+    if (project.kind === "commander") onOpenCommander?.(); else if (onSelectRoom) onSelectRoom(project.id); else setSelectedProject(project.id);
+  });
+  const openStable = useStable(onOpen);
   const { width, height: h } = layout;
   return <div ref={stageEl} className="office-stage" data-variant={variant} style={height ? { height: height + (selectedRoom && renderTaskControls ? 140 : 0) } : undefined} onClick={e => { if (onBackground && !(e.target as Element).closest("[role='button']")) onBackground(); }}>
     <div className="office-map" onScroll={hide}>
-    <svg className="office-svg" style={overview ? undefined : { width: `max(100%, ${width * 1.65}px)`, height: `max(100%, ${h * 1.65}px)` }} viewBox={`0 0 ${width} ${h}`} preserveAspectRatio="xMidYMid meet" role="group" aria-label="Office floor plan" shapeRendering="crispEdges">
-      <FloorDefs id={id} rooms={layout.rooms} />
-      <clipPath id={`${id}-clip`}><rect width={width} height={h} /></clipPath>
-      <rect width={width} height={h} fill="#221e2c" />
-      <rect x={WALL} y={WALL} width={layout.innerW} height={h - 2 * WALL} fill={`url(#${id}-hall)`} />
-      <Corridors layout={layout} />
-      {layout.rooms.map(r => {
-        const boss = r.project.kind === "commander", interactive = boss ? !!onOpenCommander : !!renderTaskControls;
-        const select = () => { if (listening) return; if (boss) onOpenCommander?.(); else if (onSelectRoom) onSelectRoom(r.project.id); else setSelectedProject(r.project.id); };
-        return <g key={r.index} role={interactive ? "button" : "group"} tabIndex={interactive ? 0 : undefined}
-          className="office-room" data-kind={boss ? "boss" : "project"} data-selected={selectedProject === r.project.id || undefined}
-          aria-label={boss ? `Boss's office · ${r.project.name}` : renderTaskControls ? `Give an order to ${r.project.name}` : `${r.project.name} room`}
-          aria-pressed={!boss && renderTaskControls ? selectedProject === r.project.id : undefined}
-          onClick={interactive ? e => { e.stopPropagation(); select(); } : undefined}
-          onKeyDown={interactive ? e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); select(); } } : undefined}>
-          <rect x={r.x} y={r.y} width={r.w} height={r.h} fill="transparent" />
-          <RoomShell r={r} id={id} stage={stage} extra={{ overflow: stage.destinations.overflow.get(r.index) ?? 0 }} commander={model.commander} cards={model.cards.filter(c => c.projectId === r.project.id)} actions={actions} />
-        </g>;
-      })}
-      {listening && selectedRoom && <g className="office-listening" aria-hidden="true">
-        <rect x={selectedRoom.x + 3} y={selectedRoom.y + 3} width={selectedRoom.w - 6} height={selectedRoom.h - 6} fill="none" stroke="#7bd88f" strokeWidth={3} />
-        {[0, 1, 2].map(i => <g key={i} className="office-listener" style={{ animationDelay: `${i * -0.18}s` }}>
-          <Character x={selectedRoom.x + 35 + i * 34} y={selectedRoom.y + selectedRoom.h - 24} variant={i} shirtColor={selectedRoom.project.color} pose="stand" moving frame={i % 2 === 0 ? 0 : 1} />
-        </g>)}
-      </g>}
-      <Band layout={layout} id={id} model={model} stage={stage} now={now} show={show} hide={hide} onOpen={onOpen} actions={actions} />
-      <g clipPath={`url(#${id}-clip)`}>
-        {stage.chars.map(c => <CharacterView key={c.id} c={c} onOpen={onOpen} show={show} hide={hide} />)}
-      </g>
-      <rect x={0} y={0} width={width} height={WALL} fill="#2a2536" />
-      <rect x={0} y={0} width={WALL} height={h} fill="#2a2536" /><rect x={width - WALL} y={0} width={WALL} height={h} fill="#2a2536" />
-      <rect x={0} y={h - WALL} width={layout.door.x - 4} height={WALL} fill="#2a2536" /><rect x={layout.door.x + 32} y={h - WALL} width={width - layout.door.x - 32} height={WALL} fill="#2a2536" />
-    </svg>
+      <div className="office-layers" style={overview ? undefined : { width: `max(100%, ${width * 1.65}px)`, height: `max(100%, ${h * 1.65}px)` }}>
+        <FloorsLayer id={id} layout={layout} selectedProject={selectedProject} />
+        <StaticScene id={id} model={model} layout={layout} now={now} actions={actions} destinations={stage.destinations} seated={stage.seated} carrying={stage.carrying} departing={stage.departing}
+          selectedProject={selectedProject} listening={listening} canOrder={!!renderTaskControls} canCommand={!!onOpenCommander} onSelect={onSelect} onOpen={openStable} show={show} hide={hide} />
+        <WalkersLayer id={id} layout={layout} store={stage.store} onOpen={openStable} show={show} hide={hide} />
+      </div>
     </div>
     {cardError && <p className="office-card-error" role="alert">{cardError}</p>}
     {selectedRoom && renderTaskControls && <div className="office-order" onClick={e => e.stopPropagation()}><strong>{selectedRoom.project.name}</strong>{renderTaskControls(selectedProject, setListening)}</div>}
@@ -397,22 +476,15 @@ function ZoomControl({ overview, onToggle }: { overview: boolean; onToggle: () =
 
 function RecentToggle({ recentOnly, hidden, onToggle }: { recentOnly: boolean; hidden: number; onToggle: () => void }) {
   const label = recentOnly
-    ? `Showing recent projects only${hidden ? ` (${hidden} hidden)` : ""} — show all`
-    : "Showing all projects — show recent only";
+    ? `Showing visible projects${hidden ? ` (${hidden} hidden)` : ""} — show all`
+    : "Hide hidden projects";
   const Icon = recentOnly ? EyeOff : Eye;
   return <button type="button" className="office-btn" aria-label={label} title={label} aria-pressed={!recentOnly} data-hidden-count={hidden} onClick={onToggle}><Icon size={13} aria-hidden="true" />{recentOnly && hidden > 0 && <span className="office-btn-count">{hidden}</span>}</button>;
 }
 
-function Legend({ model, showStates = true, children }: { model: OfficeModel; showStates?: boolean; children?: ReactNode }) {
-  const counts = new Map<OfficeAgentState, number>();
-  for (const a of model.agents) if (a.place !== "tray") counts.set(a.state, (counts.get(a.state) ?? 0) + 1);
-  counts.set("done", model.tray.length);
-  return <footer className="office-bar" data-no-legend={showStates ? undefined : ""}>
-    <strong>Office</strong><span className="office-summary" role="status">{model.summary}</span>
-    {showStates && <ul className="office-legend" aria-label="Agent states">
-      {STATES.map(s => <li key={s} data-state={s} data-zero={!counts.get(s) || undefined}><i aria-hidden="true" style={{ background: STATE_COLOR[s] }}>{STATE_CUE[s]}</i><span>{s === "done" ? "Finished" : STATE_LABEL[s]}</span><b>{counts.get(s) ?? 0}</b></li>)}
-      {model.shrine && <li data-state="scheduled"><i aria-hidden="true" className="office-chip-clock">◷</i><span>Scheduled</span><b>{model.shrine.entries.length}</b></li>}
-    </ul>}
+function Legend({ model, children }: { model: OfficeModel; children?: ReactNode }) {
+  return <footer className="office-bar" data-no-legend="">
+    <strong>Office</strong><span className="office-status-sr" role="status">{model.summary}</span>
     {children}
   </footer>;
 }
@@ -458,9 +530,9 @@ function Overlay({ recent, model, plan, now, onOpen, onClose, renderTaskControls
 }
 
 function useViewportHeight(): number {
-  const [h, setH] = useState(() => (typeof window === "undefined" ? 900 : window.innerHeight));
+  const [h, setH] = useState(stableViewportHeight);
   useEffect(() => {
-    const on = () => setH(window.innerHeight);
+    const on = () => setH(stableViewportHeight());
     window.addEventListener("resize", on);
     return () => window.removeEventListener("resize", on);
   }, []);
@@ -471,11 +543,11 @@ export function Office({ sessions, projects: sourceProjects, projectNameUppercas
   // Presentation copies only: ids, stored names and task routing remain unchanged.
   const allProjects = useMemo(() => sourceProjects.map(p => ({ ...p, name: formatProjectName(p.name, projectNameUppercase) })), [sourceProjects, projectNameUppercase]);
   const clock = now ?? Date.now();
-  const [recentOnly, setRecentOnly] = useState(readRecentOnly);
-  const toggleRecent = useCallback(() => setRecentOnly(v => { writeRecentOnly(!v); return !v; }), []);
+  const [recentOnly, setRecentOnly] = useState(true);
+  const toggleRecent = useCallback(() => setRecentOnly(v => !v), []);
   // Commander already has a dedicated dashboard section outside the workplace.
-  const workplaceProjects = useMemo(() => allProjects.filter(p => p.kind !== "commander"), [allProjects]);
-  const projects = useMemo(() => (recentOnly ? recentProjects(workplaceProjects, sessions, schedules, clock, queuedThreadIds) : workplaceProjects), [recentOnly, workplaceProjects, sessions, schedules, clock, queuedThreadIds]);
+  const workplaceProjects = useMemo(() => allProjects.filter(p => p.kind !== "commander" && p.kind !== "manager"), [allProjects]);
+  const projects = useMemo(() => (recentOnly ? workplaceProjects.filter(p => !p.dashboard_hidden) : workplaceProjects), [recentOnly, workplaceProjects, sessions, schedules, clock, queuedThreadIds]);
   const hiddenCount = workplaceProjects.length - projects.length;
   const recent: RecentProps = { recentOnly, hidden: hiddenCount, onToggleRecent: toggleRecent };
   const model = useMemo(() => officeModel(sessions, projects, clock, schedules, queuedThreadIds, proposals), [sessions, projects, clock, schedules, queuedThreadIds, proposals]);
@@ -498,19 +570,19 @@ export function Office({ sessions, projects: sourceProjects, projectNameUppercas
   // The same fixed map, scaled to the card width; only the card width and the project list can change its shape.
   const avail = width - MINI_PAD;
   const vh = useViewportHeight();
-  const miniLayout = useMemo(() => floorPlan(plan, miniCols(plan.length, avail, 0.45 * vh)), [plan, avail, vh]);
+  // When even the widest column choice is taller than the stage cap, widen the plan itself (not letterbox it) so it spans the full card width.
+  const miniLayout = useMemo(() => {
+    const cols = miniCols(plan.length, avail, 0.45 * vh), natural = floorPlan(plan, cols);
+    return avail > 0 && vh > 0 && (natural.height * avail) / natural.width > 0.45 * vh ? floorPlan(plan, cols, Math.ceil((natural.height * avail) / (0.45 * vh))) : natural;
+  }, [plan, avail, vh]);
   // Stage height follows the map's aspect ratio at full card width; CSS max-height (45vh) is only a safety net.
-  const stageH = width > 0 ? Math.ceil((miniLayout.height * avail) / miniLayout.width) + 8 : 240;
+  const stageH = width > 0 ? Math.ceil((miniLayout.height * avail) / miniLayout.width) : 240;
 
   if (variant === "full") return <Overlay recent={recent} onProposalRespond={onProposalRespond} onOpenCommander={onOpenCommander} initialProject={selectedProject} renderTaskControls={renderTaskControls} model={model} plan={plan} now={clock} onOpen={openFromFull} onClose={closeFull} />;
   return <section ref={card} className="office-mini" aria-label="Office" data-narrow={width > 0 && width < 560 ? "2" : width > 0 && width < 860 ? "1" : undefined}>
     <Scene overview={overview} onProposalRespond={onProposalRespond} onOpenCommander={onOpenCommander} onSelectRoom={project => { setSelectedProject(project); expand(); }} renderTaskControls={renderTaskControls} model={model} layout={miniLayout} variant="mini" now={clock} height={stageH} onOpen={onOpenThread} onBackground={expand} />
-    <Legend model={model} showStates={false}>
-      <RecentToggle recentOnly={recentOnly} hidden={hiddenCount} onToggle={toggleRecent} />
-      <ZoomControl overview={overview} onToggle={() => setOverview(v => !v)} />
-      <OfficeVersionPicker />
-      <button type="button" className="office-btn" aria-label="Expand office" title="Expand office" onClick={expand}><Maximize2 size={13} aria-hidden="true" /></button>
-    </Legend>
+    <span className="office-status-sr" role="status">{model.summary}</span>
+    <OfficeMenu recentOnly={recentOnly} hidden={hiddenCount} onToggleRecent={toggleRecent} zoom={{ overview, onToggle: () => setOverview(v => !v) }} onFullscreen={expand} />
     {expanded && <Overlay recent={recent} onProposalRespond={onProposalRespond} onOpenCommander={onOpenCommander} initialProject={selectedProject} renderTaskControls={renderTaskControls} model={model} plan={plan} now={clock} onOpen={openFromFull} onClose={closeFull} />}
   </section>;
 }

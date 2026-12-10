@@ -1,0 +1,37 @@
+.markdown-panel{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--background,#18191c);color:var(--foreground,#dedee3)}
+.markdown-toolbar strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+.markdown-toggle{display:inline-flex;border:1px solid var(--border,#393a42);border-radius:5px;overflow:hidden}
+.markdown-toolbar .markdown-toggle button{border:0;border-radius:0;background:transparent}
+.markdown-toolbar .markdown-toggle button[aria-pressed="true"]{background:var(--secondary,#292a30);font-weight:600}
+.markdown-status{font-size:11px;color:var(--muted-foreground,#aaa7b4);min-width:90px;text-align:right}
+.markdown-banner{display:flex;align-items:center;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--border,#393a42);background:var(--secondary,#292a30)}
+.markdown-banner span{flex:1;min-width:160px;word-break:break-word}
+.markdown-banner button{font:inherit;color:var(--foreground,#dedee3);background:var(--background,#18191c);border:1px solid var(--border,#393a42);border-radius:5px;padding:4px 8px;cursor:pointer}
+.markdown-banner :focus-visible,.markdown-editor:focus-visible{outline:2px solid #a99bea;outline-offset:1px}
+.markdown-scroll{flex:1;min-height:0;min-width:0;overflow-y:auto;overflow-x:auto}
+/* Root cause of the whole-document horizontal scroll: nothing in the prose could wrap a long unbroken URL/path, so it widened the scroller. Prose now breaks anywhere; tables and code scroll inside their own streamdown wrappers. */
+.markdown-column{min-width:0;max-width:760px;margin:0 auto;padding:32px 40px 64px;font-size:.97rem;line-height:1.65}
+.markdown-column :where(p,li,h1,h2,h3,h4,h5,h6,blockquote,a,td,th,summary,dt,dd){overflow-wrap:anywhere}
+.markdown-column [data-streamdown="table-cell"],.markdown-column [data-streamdown="table-header-cell"]{min-width:10ch;white-space:normal;vertical-align:top}
+.markdown-column [data-streamdown="table-wrapper"],.markdown-column [data-streamdown="code-block"]{max-width:100%;min-width:0}
+.markdown-column .message-markdown>:where(h1,h2,h3,h4,h5,h6){line-height:1.25;letter-spacing:-.01em}
+.markdown-column .message-markdown>h1{font-size:1.75rem;font-weight:700;line-height:1.2;margin:0 0 .6em;padding-bottom:.3em;border-bottom:1px solid var(--border,#393a42)}
+.markdown-column .message-markdown>h2{font-size:1.35rem;font-weight:650;margin:1.6em 0 .5em}
+.markdown-column .message-markdown>h3{font-size:1.12rem;font-weight:600;margin:1.3em 0 .4em}
+.markdown-column .message-markdown>:where(h4,h5,h6){font-size:1rem;font-weight:600;margin:1.2em 0 .4em}
+.markdown-column .message-markdown>:where(h1,h2,h3,h4,h5,h6):first-child{margin-top:0}
+.markdown-column .message-markdown>:where(p,ul,ol){font-size:.97rem;line-height:1.65}
+.markdown-column .message-markdown>p{margin-block:.9em}
+.markdown-column .message-markdown>:where(ul,ol){margin-block:.9em}
+.markdown-column .message-markdown li{margin:.3em 0;line-height:1.65}
+.markdown-column .message-markdown>blockquote{margin-block:1.1em;padding:.1em 0 .1em 1em;border-left:3px solid var(--border,#393a42);color:var(--muted-foreground,#aaa7b4)}
+.markdown-column .message-markdown>hr{margin-block:1.8em;border:0;border-top:1px solid var(--border,#393a42)}
+.markdown-editor{flex:1;min-height:0;width:100%;resize:none;border:0;padding:16px 20px;box-sizing:border-box;font:12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;color:inherit;background:var(--background,#18191c);tab-size:2}
+.markdown-loading{padding:24px;color:var(--muted-foreground,#aaa7b4)}
+.markdown-path{flex-shrink:0;height:32px;box-sizing:border-box;border-top:1px solid var(--border,#393a42);padding:0 8px;font-size:11px;color:var(--muted-foreground,#aaa7b4);display:flex;align-items:center;min-width:0}
+.markdown-path .generated-file-actions{flex:1;min-width:0;flex-wrap:nowrap;gap:4px}
+.markdown-path .generated-file-actions code{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal;font:11px ui-monospace,SFMono-Regular,Menlo,monospace}
+.markdown-path .generated-file-actions small{flex:0 1 auto;min-width:0;max-width:40%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.markdown-path .generated-file-actions button{flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;color:inherit;background:transparent;border:1px solid transparent;border-radius:5px;cursor:pointer}
+.markdown-path .generated-file-actions button:hover{background:var(--secondary,#292a30);color:var(--foreground,#dedee3)}
+.markdown-path .generated-file-actions button:focus-visible{outline:2px solid #a99bea;outline-offset:1px}

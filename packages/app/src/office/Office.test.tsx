@@ -9,6 +9,11 @@ const thread = (id: string, over: Partial<Session> = {}): Session => ({ id, titl
 const pending = { id: 1 } as never;
 const projects = [project("alpha", "Alpha"), project("beta", "Beta")];
 const sessions = [thread("1"), thread("2", { project: "beta", status: "waiting" })];
+/** Opens the "Workspace options" menu and returns the named menu item. */
+const menuItem = (name: string | RegExp) => {
+  if (!screen.queryByRole("menu")) fireEvent.click(screen.getByRole("button", { name: "Workspace options" }));
+  return screen.getByRole("menuitem", { name });
+};
 afterEach(() => { localStorage.removeItem("freddai.office.recent-only.v1"); cleanup(); vi.useRealTimers(); });
 
 const mini = (over = {}) => {
@@ -35,9 +40,10 @@ it("clicking a character opens its thread", () => {
 it("expand opens the full overlay, Escape closes it and restores focus", () => {
   const onExpand = vi.fn(), onClose = vi.fn();
   mini({ onExpand, onClose });
-  const expand = screen.getByRole("button", { name: "Expand office" });
+  const expand = screen.getByRole("button", { name: "Workspace options" });
   expand.focus();
-  fireEvent.click(expand);
+  fireEvent.click(menuItem("Fullscreen"));
+  expect(screen.queryByRole("menu")).toBeNull();
   const dialog = screen.getByRole("dialog", { name: "Office" });
   expect(onExpand).toHaveBeenCalled();
   expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Close office" }));
@@ -45,6 +51,19 @@ it("expand opens the full overlay, Escape closes it and restores focus", () => {
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(onClose).toHaveBeenCalled();
   expect(document.activeElement).toBe(expand);
+});
+
+it("opens a labelled options menu with every control and closes on Escape, restoring focus", () => {
+  mini();
+  expect(document.querySelector(".office-mini > .office-bar")).toBeNull();
+  const button = screen.getByRole("button", { name: "Workspace options" });
+  fireEvent.click(button);
+  const menu = screen.getByRole("menu");
+  for (const name of [/Show hidden|Hide idle/, "Zoom in", "Fullscreen"]) expect(within(menu).getByRole("menuitem", { name })).toBeTruthy();
+  expect(within(menu).getByLabelText("Office style")).toBeTruthy();
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(document.activeElement).toBe(button);
 });
 
 it("clicking the mini background expands; opening a character from full closes the overlay and opens the thread", () => {
@@ -85,10 +104,10 @@ it("draws one scaling SVG with a title sign without counters per project plus lo
   expect(screen.getByLabelText("Alpha room")).toBeTruthy();
   expect(document.querySelector(".office-project-scoreboard")).toBeNull();
   expect(document.querySelector(".office-project-plate")?.getAttribute("height")).toBe("28");
-  fireEvent.click(screen.getByRole("button", { name: "Expand office" }));
+  fireEvent.click(menuItem("Fullscreen"));
   expect(document.querySelector(".office-project-scoreboard")).toBeNull();
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close office" }));
-  for (const name of ["Lobby", "Coffee lounge", "Your desk"]) expect(screen.getByLabelText(name)).toBeTruthy();
+  for (const name of ["Lobby", "Coffee lounge", "Library", "Your desk"]) expect(screen.getByLabelText(name)).toBeTruthy();
   expect(screen.getByLabelText("Coffee lounge").textContent).toContain("WAITING FOR YOU · 1");
   expect(screen.getByLabelText("Lobby").textContent).toContain("RECEPTION");
 });
@@ -219,7 +238,7 @@ it('excludes Commander from the mini and expanded workplace', () => {
   expect(document.querySelector('.office-boss-suite')).toBeNull();
   expect(screen.queryByRole('button', { name: /Ada · Title boss/ })).toBeNull();
   expect(screen.getByRole('group', { name: 'Alpha room' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Expand office' }));
+  fireEvent.click(menuItem("Fullscreen"));
   expect(document.querySelector('.office-boss-suite')).toBeNull();
   expect(within(screen.getByRole('dialog')).getByRole('group', { name: 'Alpha room' })).toBeTruthy();
 });
@@ -256,12 +275,12 @@ it('renders cards view-only without a respond handler and omits the Commander de
 
 it("keeps zoom controls in the footer and out of the floor plan in both views", () => {
   mini();
-  const zoom = screen.getByRole("button", { name: "Zoom in" });
-  expect(zoom.closest(".office-bar")).toBeTruthy();
+  const zoom = menuItem("Zoom in");
+  expect(zoom.closest(".office-bar")).toBeNull();
   fireEvent.click(zoom);
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(screen.getByRole("button", { name: "Fit all" }).getAttribute("aria-pressed")).toBe("true");
-  fireEvent.click(screen.getByRole("button", { name: "Expand office" }));
+  expect(screen.getByRole("menuitem", { name: "Fit all" }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(menuItem("Fullscreen"));
   const dialog = screen.getByRole("dialog");
   const fullZoom = within(dialog).getByRole("button", { name: "Zoom in" });
   expect(fullZoom.closest(".office-bar")).toBeTruthy();
@@ -269,19 +288,19 @@ it("keeps zoom controls in the footer and out of the floor plan in both views", 
   expect(within(dialog).getByRole("button", { name: "Fit all" }).getAttribute("aria-pressed")).toBe("true");
 });
 
-it("hides inactive project rooms by default, toggles to show all, and persists the choice", () => {
+it("hides manually hidden rooms by default and resets temporary reveal on remount", () => {
   localStorage.removeItem("freddai.office.recent-only.v1");
   const old = thread("9", { project: "gamma", status: "done", updated: NOW - 30 * 86400000 });
-  const all = [...projects, project("gamma", "Gamma")];
+  const all = [...projects, { ...project("gamma", "Gamma"), dashboard_hidden: true }];
   const { unmount } = render(<Office variant="mini" sessions={[...sessions, old]} projects={all} schedules={[]} now={NOW} onOpenThread={vi.fn()} />);
   const base = document.querySelectorAll(".office-floor").length;
-  fireEvent.click(screen.getByRole("button", { name: "Showing recent projects only (1 hidden) — show all" }));
+  fireEvent.click(menuItem("Show hidden (1)"));
   expect(document.querySelectorAll(".office-floor").length).toBe(base + 1);
-  expect(localStorage.getItem("freddai.office.recent-only.v1")).toBe("false");
+  expect(localStorage.getItem("freddai.office.recent-only.v1")).toBeNull();
   unmount();
   render(<Office variant="mini" sessions={[...sessions, old]} projects={all} schedules={[]} now={NOW} onOpenThread={vi.fn()} />);
-  expect(document.querySelectorAll(".office-floor").length).toBe(base + 1);
-  expect(screen.getByRole("button", { name: "Showing all projects — show recent only" })).toBeTruthy();
+  expect(document.querySelectorAll(".office-floor").length).toBe(base);
+  expect(menuItem("Show hidden (1)")).toBeTruthy();
 });
 
 
@@ -297,7 +316,7 @@ it("uses two title lines in the reclaimed sign space in mini and expanded rooms"
   };
   expect(document.querySelector(".office-project-name")?.querySelectorAll("tspan")).toHaveLength(2);
   check();
-  fireEvent.click(screen.getByRole("button", { name: "Expand office" }));
+  fireEvent.click(menuItem("Fullscreen"));
   check();
 });
 

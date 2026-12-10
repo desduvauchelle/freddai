@@ -37,7 +37,9 @@ export function placeBackgroundTasks(items: readonly TranscriptItem[], tasks: re
   for (const task of tasks) {
     const anchor = task.tool_use_id ? launches.get(task.tool_use_id) : undefined;
     if (anchor) placed.set(anchor, [...(placed.get(anchor) ?? []), task]);
-    else unplaced.push(task);
+    // A launch missing from the loaded transcript (e.g. outside the mobile 60-message page window) is not "unplaced":
+    // finished tasks are dropped and reappear under their turn once older history loads; running ones stay visible.
+    else if (!task.tool_use_id || task.status === "running") unplaced.push(task);
   }
   return { placed, unplaced };
 }

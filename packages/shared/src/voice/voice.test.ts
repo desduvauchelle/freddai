@@ -20,6 +20,12 @@ describe("holdKeyAction", () => {
     expect(holdKeyAction(ev("keydown", "KeyA"), "AltRight", true)).toBe("cancel");
     expect(holdKeyAction(ev("keydown", "KeyA"), "AltRight", false)).toBe("ignore");
   });
+  it("ignores every key when the shortcut is None", () => {
+    expect(holdKeyAction(ev("keydown", "AltRight"), "None", false)).toBe("ignore");
+    expect(holdKeyAction(ev("keydown", "KeyA"), "None", true)).toBe("ignore");
+    expect(holdKeyAction(ev("keyup", "AltRight"), "None", true)).toBe("ignore");
+    expect(holdKeyAction(ev("keyup", "None"), "None", true)).toBe("ignore");
+  });
   it("stops on keyup of the shortcut only while held", () => {
     expect(holdKeyAction(ev("keyup", "AltRight"), "AltRight", true)).toBe("stop");
     expect(holdKeyAction(ev("keyup", "AltRight"), "AltRight", false)).toBe("ignore");

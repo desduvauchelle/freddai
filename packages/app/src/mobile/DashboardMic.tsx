@@ -81,7 +81,7 @@ export function DashboardMic({ client, disabled, project, onText, onListening }:
       if (alive.current && generation.current === token) { pending.current = false; setError(String(e)); setState('idle'); }
     }
   }
-  return <div style={{ position: 'relative', display: 'inline-flex' }}><Button variant="default" className="dashboard-mic" style={{ touchAction: 'none', userSelect: 'none' }}
+  return <div style={{ position: 'relative', display: 'inline-flex' }}><Button variant="default" className="dashboard-mic" data-state={state} style={{ touchAction: 'none', userSelect: 'none' }}
     disabled={disabled || state === 'transcribing' || !client.transcribeAudio}
     aria-label={`${state === 'recording' ? 'Stop recording' : 'Dictate task'} in ${project}`}
     title="Tap to record · Hold to talk · Slide left to cancel · Slide up to send"
@@ -101,7 +101,7 @@ export function DashboardMic({ client, disabled, project, onText, onListening }:
       const action = recordingGesture(origin.current, { x: event.clientX, y: event.clientY });
       pointer.current = null; setGesture({ send: 0, cancel: 0 }); setFinger(null);
       if (action.shouldCancel) finish(true);
-      else if (state === 'starting' || Date.now() - downAt.current >= 300 || action.shouldSend) finish();
+      else if (Date.now() - downAt.current >= 300 || action.shouldSend) finish();
     }}
     onPointerCancel={() => finish(true)} onLostPointerCapture={() => { if (pointer.current !== null) finish(true); }}
     onKeyDown={event => { if ([' ', 'Enter'].includes(event.key)) { event.preventDefault(); if (!event.repeat) void record(); } if (event.key === 'Escape') finish(true); }}

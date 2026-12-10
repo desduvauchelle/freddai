@@ -1,0 +1,17 @@
+.handoff-card { display: grid; gap: 8px; min-width: 0; margin: 12px 0; padding: 14px; border: 1px solid var(--border, #484853); border-left: 3px solid var(--primary, #b59ae9); border-radius: 14px; background: var(--card, #24252c); color: var(--foreground, #dedbe8); }
+.handoff-card header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.handoff-card header strong { font-size: 14px; overflow-wrap: anywhere; }
+.handoff-age { color: var(--muted-foreground, #aaa7b4); font-size: 12px; white-space: nowrap; }
+.handoff-card p { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.handoff-url { color: var(--muted-foreground, #aaa7b4); font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.handoff-note-field { display: grid; gap: 4px; font-size: 12px; color: var(--muted-foreground, #aaa7b4); }
+.handoff-note-field input { font: inherit; font-size: 13px; min-height: 40px; padding: 6px 10px; border: 1px solid var(--border, #484853); border-radius: 10px; background: transparent; color: var(--foreground, #dedbe8); }
+.handoff-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.handoff-card button { font: inherit; font-size: 13px; cursor: pointer; min-height: 40px; padding: 6px 14px; border: 1px solid var(--border, #484853); border-radius: 10px; background: var(--secondary, #30313a); color: inherit; }
+.handoff-card button.handoff-primary { background: var(--primary, #b59ae9); color: var(--primary-foreground, #1d1a24); border-color: transparent; font-weight: 600; }
+.handoff-card button:disabled { opacity: .45; cursor: default; }
+.handoff-card button:focus-visible { outline: 2px solid var(--ring, #b59ae9); outline-offset: 2px; }
+.handoff-status { color: var(--muted-foreground, #aaa7b4); }
+.handoff-error { color: var(--destructive, #e5484d); }
+@media (max-width: 480px) { .handoff-card button { min-height: 44px; flex: 1 1 auto; } }
+.handoff-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--primary, #b59ae9) 22%, transparent); color: var(--foreground, #dedbe8); white-space: nowrap; }

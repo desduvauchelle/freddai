@@ -1,0 +1,80 @@
+.scout-app { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; overflow: hidden;
+  background: var(--adaptive-background, var(--background)); color: var(--foreground); font-size: 12px; }
+.scout-app *, .scout-app *::before, .scout-app *::after { box-sizing: border-box; }
+:where(.scout-app) button { cursor: pointer; }
+.scout-app button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.scout-nav { display: flex; align-items: center; gap: 4px; padding: 8px 14px; border-bottom: 1px solid var(--border); flex-wrap: wrap; flex-shrink: 0; }
+.scout-nav-tab { border: 0; background: transparent; height: 28px; padding: 0 10px; border-radius: 7px; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 500; color: var(--muted-foreground); }
+.scout-nav-tab:hover { color: var(--foreground); background: var(--accent); }
+.scout-nav-tab[aria-current="page"] { color: var(--foreground); background: var(--muted); box-shadow: 0 0 0 1px var(--border); }
+.scout-nav-badge { min-width: 16px; height: 16px; padding: 0 5px; border-radius: 8px; background: var(--primary); color: var(--primary-foreground); font-size: 10px; display: inline-flex; align-items: center; justify-content: center; }
+.scout-nav-live { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; color: var(--muted-foreground); white-space: nowrap; }
+.scout-live-dot { width: 7px; height: 7px; border-radius: 50%; background: #22a06b; display: inline-block; }
+.scout-strip { padding: 6px 14px; font-size: 11.5px; flex-shrink: 0; }
+.scout-strip-sample { background: color-mix(in srgb, #f59e0b 16%, transparent); color: var(--foreground); border-bottom: 1px solid color-mix(in srgb, #f59e0b 40%, transparent); }
+.scout-strip-error { background: color-mix(in srgb, #e5484d 16%, transparent); color: var(--foreground); border-bottom: 1px solid color-mix(in srgb, #e5484d 45%, transparent); font-weight: 500; }
+.scout-body { flex: 1; min-height: 0; overflow: auto; }
+.scout-placeholder { padding: 28px 24px; color: var(--muted-foreground); }
+.scout-placeholder h2 { margin: 0 0 6px; font-size: 16px; color: var(--foreground); }
+.scout-panel-slot { position: absolute; inset: 0; z-index: 30; display: flex; }
+.scout-panel-slot-backdrop { position: absolute; inset: 0; background: rgb(0 0 0 / .25); border: 0; padding: 0; }
+.scout-panel-slot-body { position: relative; width: 80%; min-width: 0; height: 100%; background: var(--background); border-right: 1px solid var(--border); box-shadow: 4px 0 24px rgb(0 0 0 / .2); overflow: auto; }
+.scout-sources-host[hidden] { display: none; }
+.scout-sources-host { height: 100%; }
+[data-freddai-appearance="dark"] .scout-app .bg-primary.text-primary-foreground { color: #17171c; }
+
+.scout-content { position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; container-type: inline-size; }
+.scout-content > .scout-body { min-width: 0; }
+.scout-overview-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
+.scout-overview-actions button { min-height: 34px; }
+.scout-settings-chat { position: relative; width: min(var(--scout-chat-w, 360px), 60vw); display: flex; flex-direction: column; flex: none; gap: 8px; min-height: 0; background: var(--background); border-inline-start: 1px solid var(--border); padding: 12px; }
+.scout-chat-resizer { position: absolute; inset-block: 0; inset-inline-start: -4px; width: 8px; cursor: col-resize; z-index: 2; touch-action: none; }
+.scout-chat-resizer::after { content: ""; position: absolute; inset-block: 0; inset-inline-start: 3px; width: 2px; background: transparent; transition: background 120ms; }
+.scout-chat-resizer:hover::after, .scout-chat-resizer:focus-visible::after, .scout-chat-resizer[data-active]::after { background: var(--ring, var(--primary)); }
+.scout-chat-resizer:focus-visible { outline: none; }
+.scout-settings-chat[hidden] { display: none; }
+.scout-settings-chat > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.scout-settings-chat > header h2 { font-weight: 600; }
+.scout-settings-chat > aside { flex: 1; }
+.sov-bucket-name { padding: 6px 8px 2px; font-weight: 600; color: var(--muted-foreground); }
+.scout-settings-section { height: min(72dvh, 850px); min-height: 420px; }
+/* Sources is a normal settings page: it grows with its content and the settings page scrolls, not an inner box. */
+.scout-settings-flow { height: auto; min-height: 0; }
+.scout-settings-flow .scout-app { height: auto; overflow: visible; background: transparent; }
+.scout-settings-flow .scout-content { flex: none; }
+.scout-settings-flow .scout-body { overflow: visible; }
+/* The model sections line up with the page heading instead of sitting inset by their own padding. */
+.scout-settings-flow .scout-body section[aria-labelledby^="scout-"] { padding-inline: 0; }
+@container (max-width: 700px) {
+  .scout-settings-chat { position: absolute; inset: 0 0 0 auto; width: min(100%, var(--scout-chat-w, 390px)); z-index: 15; box-shadow: -6px 0 22px rgb(0 0 0 / .22); }
+}
+.companion-scout-inbox .scout-app { flex: 1; }
+.companion-scout-inbox .scout-overview-actions button { min-height: 42px; }
+.ifc-waiting-list button { display: block; text-align: start; }
+/* Inflow check view: replaces the Overview, back with "← Overview". */
+.scout-inflow-view { display: flex; flex-direction: column; min-width: 0; }
+.scout-inflow-nav { display: flex; align-items: center; gap: 10px; padding: 14px 18px 0; }
+.scout-inflow-nav h2 { margin: 0; font-size: 15px; font-weight: 650; }
+.scout-inflow-back { height: 30px; padding: 0 12px; border: 1px solid var(--border); border-radius: 15px; background: transparent; font: inherit; font-size: 12.5px; cursor: pointer; color: inherit; }
+.scout-inflow-back:hover { background: var(--accent); }
+.scout-inflow-chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; font-size: 11.5px; color: var(--muted-foreground); }
+.scout-inflow-chip-error { color: var(--destructive, #c0392b); }
+.scout-inflow-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scout-inflow-chip-link { flex-shrink: 0; background: none; border: 0; padding: 0; font: inherit; text-decoration: underline; cursor: pointer; color: inherit; }
+@media (max-width: 680px) {
+  .scout-inflow-nav { gap: 8px; padding: 10px 16px 6px; min-width: 0; flex-wrap: wrap; }
+  .scout-inflow-nav h2 { font-size: 14px; flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The sync chip gets its own line so a long message ("Sync failed: Command scout_sync_now not found ...") is fully readable. */
+  .scout-inflow-chip { order: 3; flex: 1 1 100%; max-width: 100%; align-items: flex-start; font-size: 12px; line-height: 1.4; }
+  .scout-inflow-chip-text { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
+  .scout-inflow-back { flex-shrink: 0; height: 32px; padding: 0 10px; font-size: 12px; }
+}
+/* Touch: 44px tap targets for the controls that are 26-34px on desktop. */
+@media (hover: none) and (max-width: 900px) {
+  .scout-inflow-back { height: 44px; padding: 0 14px; }
+  .scout-inflow-chip-link { min-height: 44px; padding: 0 8px; display: inline-flex; align-items: center; }
+  .scout-nav-tab { height: 44px; }
+  .scout-overview-actions button { min-height: 44px; }
+}
+/* Buckets / Sources: the "Open Scout workspace" action sits in the content area, under the persistent top bar. */
+.scout-view-toolbar { display: flex; justify-content: flex-end; padding: 6px 14px 0; flex-shrink: 0; }

@@ -16,7 +16,7 @@ export function useThreadHistory(thread: CompanionThread | undefined, client: Co
   const request = useRef(0), busy = useRef(false);
   const anchor = useRef<{ height: number; top: number } | null>(null);
   useLayoutEffect(() => {
-    request.current++; busy.current = false; setLoading(false); setError(''); anchor.current = null;
+    request.current++; busy.current = false; inflight.current = null; setLoading(false); setError(''); anchor.current = null;
     setWindow(undefined);
   }, [thread?.id]);
   useLayoutEffect(() => {
@@ -37,21 +37,33 @@ export function useThreadHistory(thread: CompanionThread | undefined, client: Co
     }
   }, [window, viewport]);
   const shown = window?.id === thread?.id ? window : undefined;
-  async function loadOlder() {
-    if (!thread || !shown?.before || !client.history || busy.current) return;
+  const latest = useRef({ thread, shown, client }); latest.current = { thread, shown, client };
+  const inflight = useRef<Promise<boolean> | null>(null);
+  /** Loads one older page. Resolves true when messages were added; a call during a load joins it. Reads the latest state, so repeated calls page back one page at a time. */
+  function loadOlder(): Promise<boolean> {
+    if (inflight.current) return inflight.current;
+    const { thread, shown, client } = latest.current;
+    if (!thread || !shown?.before || !client.history) return Promise.resolve(false);
     const id = thread.id, before = shown.before, token = ++request.current;
     busy.current = true; setLoading(true); setError('');
-    try {
-      const page = await client.history(id, before);
-      if (current.current !== id || token !== request.current) return;
-      const el = viewport.current;
-      if (el) anchor.current = { height: el.scrollHeight, top: el.scrollTop };
-      setWindow(previous => previous?.id === id && previous.before === before ? { ...previous, messages: mergeHistory(page.messages, previous.messages), before: page.before } : previous);
-    } catch (reason) {
-      if (current.current === id && token === request.current) setError(String(reason));
-    } finally {
-      if (token === request.current) { busy.current = false; setLoading(false); }
-    }
+    const run = (async () => {
+      try {
+        const page = await client.history!(id, before);
+        if (current.current !== id || token !== request.current) return false;
+        const el = viewport.current;
+        if (el) anchor.current = { height: el.scrollHeight, top: el.scrollTop };
+        setWindow(previous => previous?.id === id && previous.before === before ? { ...previous, messages: mergeHistory(page.messages, previous.messages), before: page.before } : previous);
+        return true;
+      } catch (reason) {
+        if (current.current === id && token === request.current) setError(reason instanceof Error ? reason.message : String(reason));
+        return false;
+      } finally {
+        if (token === request.current) { busy.current = false; setLoading(false); }
+        inflight.current = null;
+      }
+    })();
+    inflight.current = run;
+    return run;
   }
   return { messages: shown?.messages ?? thread?.messages ?? [], hasOlder: !!shown?.before && !!client.history, loading, error, loadOlder };
 }

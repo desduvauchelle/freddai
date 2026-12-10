@@ -1,0 +1,93 @@
+/* Studio home: a split dashboard (Master Chief left, activity right). Uses the app theme variables only. */
+.studio-home { padding: 0; gap: 0; overflow: hidden; }
+.studio-split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(240px, 32%) minmax(0, 1fr); }
+.studio-left { overflow: hidden; padding: 12px 12px 0; border-right: 1px solid var(--border); background: color-mix(in srgb, var(--muted) 35%, var(--background)); display: flex; flex-direction: column; align-items: center; justify-content: flex-start; min-height: 0; }
+.studio-left .commander-cluster { --cmd-size: 72px; gap: 4px; width: 100%; padding: 0; flex: none; }
+.studio-left .commander-cluster[data-compact] .commander-circle, .studio-left .commander-cluster[data-compact] button.commander-circle-button, .studio-left .commander-cluster[data-compact] .commander-circle .commander-circle-button { width: 30px; height: 30px; min-width: 30px; min-height: 30px; }
+.studio-left .commander-cluster[data-compact] .commander-circles { width: calc(var(--cmd-size) + 76px); height: calc(var(--cmd-size) + 4px); }
+.studio-left .commander-cluster[data-compact] .commander-circle[data-pos="top-left"] { left: 8px; }
+.studio-left .commander-cluster[data-compact] .commander-note { display: none; }
+.studio-chief-thread { flex: 1; min-height: 0; width: calc(100% + 24px); margin: 6px -12px 0; border-top: 1px solid var(--border); background: var(--background); display: flex; flex-direction: column; overflow: hidden; }
+.studio-chief-thread > * { flex: 1; min-height: 0; }
+/* The compact Master Chief cluster above labels this pane; the thread's auto-generated title would read as a different chat. */
+.studio-chief-thread .pane-title-thread { display: none; }
+.studio-chief-loading { margin: 12px 0 0; font-size: 12px; color: var(--muted-foreground); }
+.studio-right { overflow: auto; padding: 12px 14px 20px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+@media (max-width: 760px) { .studio-split { grid-template-columns: 1fr; overflow: auto; } .studio-left { border-right: 0; border-bottom: 1px solid var(--border); } }
+.studio-groups, .studio-overview { display: flex; flex-direction: column; gap: 16px; }
+.studio-heading { margin: 0 0 6px; padding-bottom: 4px; border-bottom: 1px solid var(--border); font: 600 10px/1 ui-monospace, SFMono-Regular, monospace; letter-spacing: .6px; text-transform: uppercase; color: var(--muted-foreground); }
+.studio-feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.studio-row { display: flex; align-items: center; gap: 4px; }
+.studio-row-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 5px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--foreground); font-size: 12px; text-align: left; cursor: pointer; }
+.studio-row-open:hover { background: var(--muted); }
+.studio-row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Right pane, top to bottom: office + pinned/running radar, view bar + filters, projects, stats. */
+.studio-top { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(240px, 1fr); gap: 12px; height: var(--studio-office-h, 420px); flex: none; }
+/* The office is bare (no card chrome); only the radar keeps a card. */
+.studio-office { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding-bottom: 8px; }
+/* margin-bottom matches .studio-office padding-bottom (the resize handle strip) so both cards end on the same line. */
+.studio-radar { margin-bottom: 8px; display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--card, var(--background)); overflow: hidden; }
+.studio-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--border); background: transparent; color: var(--foreground); font-size: 12px; font-weight: 600; text-align: left; }
+.studio-panel-head > span:first-child { display: inline-flex; align-items: center; gap: 4px; }
+.studio-panel-note { font-size: 11px; font-weight: 400; color: var(--muted-foreground); }
+.studio-office-body { flex: 1; min-height: 0; overflow: hidden; display: flex; }
+.studio-office .office-mini { border: 0; border-radius: 8px; height: 100%; }
+.studio-office .office-mini > .office-stage { flex: 1 1 0; height: auto; max-height: none; min-height: 0; }
+/* Campus: the stage fills the office region too (its inline height follows the map), so the control bar anchors to the region bottom instead of a taller, clipped stage. */
+.studio-office .office7-mini { height: 100%; }
+.studio-office .office7-mini > .office7-stage { flex: 1 1 0; height: auto !important; min-height: 0; }
+.studio-office .office-creative-mini { height: 100%; border: 0; border-radius: 10px; }
+.studio-office .office-creative-mini > .office-creative-stage { flex: 1 1 0; height: auto !important; min-height: 0; }
+/* Control bar (both versions): always-visible overlay pinned bottom-right of the office region; the shared hover-only fade stays for the mobile/other embeds. */
+.studio-office :is(.office-mini, .office7-stage) > .office-bar { left: auto; right: 10px; bottom: 10px; opacity: 1; pointer-events: auto; transition: none; background: color-mix(in srgb, var(--o-bg) 80%, transparent); }
+.studio-office-resize { position: absolute; left: 0; right: 0; bottom: 0; height: 8px; cursor: ns-resize; touch-action: none; display: grid; place-items: center; }
+.studio-office-resize::after { content: ""; width: 40px; height: 3px; border-radius: 2px; background: var(--border); }
+.studio-office-resize:hover::after, .studio-office-resize:focus-visible::after { background: var(--muted-foreground); }
+.studio-office-resize:focus-visible { outline: none; }
+.studio-office-body > * { flex: 1; min-width: 0; min-height: 0; width: 100%; }
+.studio-radar .studio-feed { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; }
+.studio-radar-empty { margin: 0; padding: 12px; font-size: 12px; color: var(--muted-foreground); }
+.studio-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.studio-switcher { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--muted); }
+.studio-switcher button { border: 0; background: transparent; color: var(--muted-foreground); font-size: 12px; padding: 4px 12px; border-radius: 6px; cursor: pointer; }
+.studio-switcher button[data-active] { background: var(--background); color: var(--foreground); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+.studio-filters { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.studio-pill { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--card, var(--background)); color: var(--muted-foreground); font-size: 11px; font-weight: 500; cursor: pointer; }
+.studio-pill[data-active] { color: var(--foreground); border-color: var(--foreground); }
+.studio-pill-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted-foreground); }
+.studio-pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+/* Workspace filter, project filter and model picker share one look: 30px bordered pill, 12px text, card background, same chevron. */
+.studio-select, .studio-project-filter { appearance: none; -webkit-appearance: none; box-sizing: border-box; height: 30px; max-width: 180px; padding: 0 28px 0 10px; border: 1px solid var(--adaptive-border, var(--border)); border-radius: var(--agent-pill-radius, 6px); background: var(--card, var(--background)) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 9px center; color: var(--foreground); font: 400 12px/1.2 -apple-system, BlinkMacSystemFont, sans-serif; cursor: pointer; }
+.studio-filters > .studio-model-picker { margin-left: 0; flex-shrink: 0; font: 400 12px/1.2 -apple-system, BlinkMacSystemFont, sans-serif; }
+.studio-filters .composer-agent-trigger { box-sizing: border-box; height: 30px; padding: 0 10px; border: 1px solid var(--adaptive-border, var(--border)); border-radius: var(--agent-pill-radius, 6px); background: var(--card, var(--background)); font-size: 12px; }
+.studio-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; /* gap must match HOME_GRID_GAP for the columns setting */ align-items: stretch; }
+.studio-card { min-width: 0; display: flex; }
+.studio-card > .home-tile, .studio-card > [data-slot] { flex: 1; min-width: 0; }
+/* Name centred on the card with the menu on the right edge, like the Classic dashboard (equal side tracks). */
+.studio-card .home-tile > header { display: grid; grid-template-columns: minmax(28px, 1fr) minmax(0, auto) minmax(28px, 1fr); }
+.studio-card .home-tile > header .home-tile-open { grid-column: 2; text-align: center; }
+.studio-card .home-tile > header .home-tile-end { grid-column: 3; display: flex; align-items: center; justify-content: flex-end; gap: 7px; min-width: 0; }
+.studio-group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; border-bottom: 1px solid var(--border); }
+.studio-group-head .studio-heading { border: 0; margin: 0; }
+.studio-strip { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+@media (max-width: 1100px) { .studio-top { grid-template-columns: 1fr; height: auto; } .studio-office, .studio-radar { height: var(--studio-office-h, 420px); } }
+
+/* Global board chips sit under the office / overview row, above the view tabs. Empty (no boards, no hub link) renders nothing. */
+.studio-boards:empty { display: none; }
+.studio-group > .board-chips { margin: -2px 0 8px; }
+
+/* Overview: one bordered card per section in the same grid as By project (columns setting applies). */
+.studio-overview { align-items: start; }
+.studio-ov-card { display: flex; flex-direction: column; gap: 6px; }
+.studio-card .studio-ov-card > header { display: flex; justify-content: center; text-align: center; }
+.studio-card .studio-ov-card > header strong { flex: 0 1 auto; overflow: visible; text-overflow: clip; white-space: normal; }
+.studio-ov-empty { margin: 0; padding: 6px; font-size: 12px; color: var(--muted-foreground); text-align: center; }
+.studio-sched { align-items: flex-start; }
+.studio-sched-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.studio-sched-meta, .studio-sched-last { font-size: 11px; color: var(--muted-foreground); }
+.studio-sched-dot { flex: none; width: 7px; height: 7px; margin-top: 5px; border-radius: 50%; background: var(--muted-foreground); }
+.studio-sched-dot[data-failed], .studio-sched-last[data-failed] { color: var(--destructive, #dc2626); }
+.studio-sched-dot[data-failed] { background: var(--destructive, #dc2626); }
+.studio-sched-last[data-failed] { font-weight: 600; }
+.studio-row[data-dimmed] .studio-row-open { opacity: .5; }

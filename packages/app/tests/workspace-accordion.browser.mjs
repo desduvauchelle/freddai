@@ -1,0 +1,17 @@
+import { fileURLToPath } from 'node:url';
+import { mkdirSync } from 'node:fs';
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const out = '/tmp/projects-accordion'; mkdirSync(out, { recursive: true });
+const fixture = fileURLToPath(new URL('./fixtures/workspace-accordion.html', import.meta.url));
+const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+page.on('pageerror', e => console.log('pageerror', e));
+await page.goto(`http://127.0.0.1:1420/@fs${fixture}`);
+await page.getByRole('button', { name: 'New workspace', exact: true }).waitFor();
+await page.waitForTimeout(500);
+await page.screenshot({ path: `${out}/collapsed.png` });
+await page.getByRole('button', { name: /^Freddai/ }).click();
+await page.getByRole('button', { name: /^No workspace/ }).click();
+await page.waitForTimeout(300);
+await page.screenshot({ path: `${out}/expanded.png` });
+await browser.close();

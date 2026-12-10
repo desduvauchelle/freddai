@@ -15,6 +15,8 @@ describe("interrupted threads", () => {
     const list = interruptedThreads([
       { id: "a", status: "interrupted" }, { id: "b", status: "interrupted", archived: true },
       { id: "c", status: "interrupted", deleted_at: 5 }, { id: "d", status: "done" },
+      // A carried-over request needs its answer; "Resume all" must not send a blind continue past it.
+      { id: "e", status: "interrupted", pending: { freddai: { carried_over: { at: 1 } } } },
     ] as any);
     expect(list.map(t => (t as any).id)).toEqual(["a"]);
     expect(interruptedBannerText(1)).toBe("1 thread was interrupted.");
@@ -36,8 +38,8 @@ describe("host update banner text", () => {
   it("states the interruption count when threads run", () => {
     const db = (n: number) => ({ host_update_pending: true, sessions: Array.from({ length: n }, () => ({ status: "running" })).concat([{ status: "done" }]) });
     expect(runningThreadCount(db(2))).toBe(2);
-    expect(hostUpdateNotice(db(1))).toBe("Update ready. Restart now to apply — interrupts 1 running thread.");
-    expect(hostUpdateNotice(db(2))).toBe("Update ready. Restart now to apply — interrupts 2 running threads.");
+    expect(hostUpdateNotice(db(1))).toBe("New Freddai build installed. It switches over automatically when the running thread finishes.");
+    expect(hostUpdateNotice(db(2))).toBe("New Freddai build installed. It switches over automatically when the 2 running threads finish.");
     expect(hostUpdateNotice(db(0))).toBe(HOST_UPDATE_NOTICE);
     expect(hostUpdateNotice({ host_update_pending: false })).toBeNull();
   });

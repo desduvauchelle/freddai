@@ -39,13 +39,10 @@ test("Control equivalent is supported", () =>
     commandFor(event("n", { metaKey: false, ctrlKey: true })),
     "new",
   ));
-test("project defaults and remembered routes agree with host precedence", () => {
+test("project settings and remembered routes agree with host precedence", () => {
   const db = {
-    preferences: {
-      prefer_last: true,
-      last: "global-last",
-      fallback: "fallback",
-    },
+    accounts: [{ id: "first" }, { id: "global-last" }, { id: "pinned" }, { id: "project-last" }],
+    preferences: { last: "global-last", new_thread_policy: "project" },
   };
   assert.equal(
     resolveAccount(db, { policy: "fixed", account: "pinned" }),
@@ -57,8 +54,8 @@ test("project defaults and remembered routes agree with host precedence", () => 
   );
   assert.equal(resolveAccount(db, { policy: "inherit" }), "global-last");
   assert.equal(resolveAccount(db, { policy: "fixed", account: null }), "");
-  db.preferences.prefer_last = false;
-  assert.equal(resolveAccount(db, { policy: "inherit" }), "fallback");
+  db.preferences.last = null;
+  assert.equal(resolveAccount(db, { policy: "inherit" }), "first");
 });
 
 test("default labels identify provider and named account or give an actionable empty state", async () => {
@@ -212,22 +209,25 @@ test("threadIsLive status rule: running, pending, queued, unread, unviewed faile
 
 
 test("new-thread selection modes override projects only when requested", () => {
-  const db = { preferences: { prefer_last: true, last: "old", fallback: "default", last_selected: "chosen", new_thread_policy: "last_selected" } };
+  const db = { accounts: [{ id: "old" }, { id: "chosen" }, { id: "project" }, { id: "project-last" }], preferences: { last: "old", last_selected: "chosen", new_thread_policy: "last_selected" } };
   const project = { policy: "fixed", account: "project" };
   assert.equal(resolveAccount(db, project), "chosen");
   db.preferences.last_selected = null;
   assert.equal(resolveAccount(db, project), "project");
   assert.equal(resolveAccount(db, { policy: "last", last: "project-last" }), "project-last");
-  assert.equal(resolveAccount(db, { policy: "last", last: null }), "default");
+  assert.equal(resolveAccount(db, { policy: "last", last: null }), "old");
   db.preferences.last_selected = "chosen";
   db.preferences.new_thread_policy = "project";
   assert.equal(resolveAccount(db, project), "project");
-  assert.equal(resolveAccount(db, { policy: "inherit" }), "default");
+  assert.equal(resolveAccount(db, { policy: "inherit" }), "chosen");
   assert.equal(resolveAccount(db, { policy: "fixed", account: "removed" }), "removed");
-  db.preferences.new_thread_policy = "default";
-  assert.equal(resolveAccount(db, project), "default");
-  db.preferences.fallback = null;
-  assert.equal(resolveAccount(db, project), "");
+  db.preferences.new_thread_policy = null;
+  assert.equal(resolveAccount(db, project), "chosen");
+  db.preferences.last_selected = "removed";
+  assert.equal(resolveAccount(db, project), "project");
+  assert.equal(resolveAccount(db, { policy: "inherit" }), "old");
+  db.accounts = [];
+  assert.equal(resolveAccount(db), "");
 });
 
 test("thread ordering follows user sends, independent of output and status updates", () => {

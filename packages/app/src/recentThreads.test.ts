@@ -48,14 +48,24 @@ it('defaults unknown stored views to projects', () => {
   expect(asThreadNavView('x')).toBe('projects'); expect(asThreadNavView(null)).toBe('projects');
 });
 
-it('takes page sizes per caller: companion section 5/+10, desktop 20/+20, companion Recent view 25/+25', () => {
+it('takes page sizes per caller: companion section 5/+10, desktop 50/+20, companion Recent view 50/+25', () => {
   const all = Array.from({ length: 80 }, (_, i) => t(`t${i}`, i));
   expect(RECENT_PAGING).toEqual({ initial: 5, step: 10 });
   expect(selectRecentThreads(all).threads).toHaveLength(5);
   expect(selectRecentThreads(all, 1, RECENT_PAGING).threads).toHaveLength(15);
-  expect([0, 1, 2, 3].map(p => selectRecentThreads(all, p, COMPANION_RECENT_PAGING).threads.length)).toEqual([25, 50, 75, 80]);
-  expect(DESKTOP_RECENT_PAGING).toEqual({ initial: 20, step: 20 });
-  expect([0, 1, 2, 3, 4].map(p => selectRecentThreads(all, p, DESKTOP_RECENT_PAGING).threads.length)).toEqual([20, 40, 60, 80, 80]);
-  expect(selectRecentThreads(all, 0, COMPANION_RECENT_PAGING)).toMatchObject({ remaining: 55, expanded: false });
+  expect([0, 1, 2, 3].map(p => selectRecentThreads(all, p, COMPANION_RECENT_PAGING).threads.length)).toEqual([50, 75, 80, 80]);
+  expect(DESKTOP_RECENT_PAGING).toEqual({ initial: 50, step: 20 });
+  expect([0, 1, 2, 3, 4].map(p => selectRecentThreads(all, p, DESKTOP_RECENT_PAGING).threads.length)).toEqual([50, 70, 80, 80, 80]);
+  expect(selectRecentThreads(all, 0, COMPANION_RECENT_PAGING)).toMatchObject({ remaining: 30, expanded: false });
   expect(recentLimit(2, { initial: 3, step: 4 })).toBe(11);
+});
+
+it('orders pins first across projects before applying the page limit', () => {
+  const rows = [
+    t('new', 100), t('old-pin', 1, { pinned: true, project: 'a' }),
+    t('older', 80), t('recent-pin', 0, { pinned: true, project: 'b', last_user_message_at: 2 }),
+  ];
+  const result = selectRecentThreads(rows, 0, { initial: 3, step: 1 });
+  expect(result.threads.map(row => row.id)).toEqual(['recent-pin', 'old-pin', 'new']);
+  expect(result.remaining).toBe(1);
 });

@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ShipButton, SHIP_PROMPT } from "./ShipButton";
+import { ShipButton, SHIP_PROMPT, shipPromptFor } from "./ShipButton";
 import { diffLineKind, shipTooltip, shipVisible, type GitStatusSummary } from "./git-actions";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -75,4 +75,12 @@ it("a failed launch is shown loudly and logged", async () => {
 it("a git status failure is shown", async () => {
   render(<ShipButton projectId="p" projectName="Proj" path="/p" client={{ status: vi.fn(async () => { throw new Error("fatal: dubious ownership"); }) }} onShip={vi.fn()} />);
   expect((await screen.findByRole("alert", {}, { timeout: 4000 })).textContent).toContain("dubious ownership");
+});
+
+it("shipPromptFor: default unless the project has a non-blank custom prompt", () => {
+  expect(shipPromptFor(undefined)).toBe(SHIP_PROMPT);
+  expect(shipPromptFor({})).toBe(SHIP_PROMPT);
+  expect(shipPromptFor({ ship_prompt: null })).toBe(SHIP_PROMPT);
+  expect(shipPromptFor({ ship_prompt: " \n " })).toBe(SHIP_PROMPT);
+  expect(shipPromptFor({ ship_prompt: "  Ship it\n\nDo X \n" })).toBe("Ship it\n\nDo X");
 });

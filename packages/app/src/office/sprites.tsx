@@ -228,3 +228,49 @@ export function ClockAdmirer({ x, y, variant }: { x: number; y: number; variant:
     <path d="M 0 -33 v 6 M -3 -30 h 6" stroke="#ffe49a" strokeWidth={2} />
   </g>;
 }
+
+/** Two-seat sofa seen from the front (x,y = top-left, 46 x 29). Sitters' feet land at y + 24. */
+export function Sofa({ x, y }: { x: number; y: number }) {
+  return <g transform={`translate(${x} ${y})`}>
+    <rect x={2} y={0} width={42} height={17} fill="#a8522f" /><rect x={2} y={0} width={42} height={2} fill="#cf7a50" /><rect x={2} y={15} width={42} height={2} fill="#8c4529" />
+    <rect x={0} y={9} width={7} height={19} fill="#8c4529" /><rect x={0} y={9} width={7} height={3} fill="#b5603c" /><rect x={39} y={9} width={7} height={19} fill="#8c4529" /><rect x={39} y={9} width={7} height={3} fill="#b5603c" />
+    <rect x={7} y={16} width={32} height={11} fill="#c4693f" /><rect x={7} y={16} width={32} height={2} fill="#dd8a5c" /><rect x={22} y={16} width={2} height={11} fill="#8c4529" />
+    <rect x={0} y={27} width={46} height={2} fill="#5e2f1b" /><rect x={2} y={29} width={3} height={2} fill="#3b1f12" /><rect x={41} y={29} width={3} height={2} fill="#3b1f12" />
+    <rect x={9} y={3} width={8} height={7} fill="#e2b34a" /><rect x={9} y={3} width={8} height={1} fill="#f2cf74" />
+  </g>;
+}
+
+/** One-seat armchair (x,y = top-left, 26 x 29). The sitter's feet land at y + 24, x + 13. */
+export function Armchair({ x, y }: { x: number; y: number }) {
+  return <g transform={`translate(${x} ${y})`}>
+    <rect x={2} y={0} width={22} height={17} fill="#3f7a58" /><rect x={2} y={0} width={22} height={2} fill="#62a47c" /><rect x={2} y={15} width={22} height={2} fill="#2e5c42" />
+    <rect x={0} y={9} width={7} height={19} fill="#2e5c42" /><rect x={0} y={9} width={7} height={3} fill="#4a8c68" /><rect x={19} y={9} width={7} height={19} fill="#2e5c42" /><rect x={19} y={9} width={7} height={3} fill="#4a8c68" />
+    <rect x={7} y={16} width={12} height={11} fill="#4a8c68" /><rect x={7} y={16} width={12} height={2} fill="#6cb088" />
+    <rect x={0} y={27} width={26} height={2} fill="#1f3f2d" /><rect x={2} y={29} width={3} height={2} fill="#14281d" /><rect x={21} y={29} width={3} height={2} fill="#14281d" />
+  </g>;
+}
+
+/** Small side table with a glowing lamp (x,y = top-left of the table top, 14 wide). */
+export function SideTable({ x, y }: { x: number; y: number }) {
+  return <g transform={`translate(${x} ${y})`}>
+    <rect x={-5} y={-20} width={24} height={20} fill="#ffe49a" opacity={0.14} /><rect x={-2} y={-16} width={18} height={14} fill="#ffe49a" opacity={0.16} />
+    <rect x={6} y={-6} width={2} height={5} fill="#6a4527" /><rect x={4} y={-2} width={6} height={2} fill="#6a4527" />
+    <rect x={3} y={-13} width={8} height={7} fill="#f2d28a" /><rect x={4} y={-12} width={6} height={5} fill="#ffe9b0" /><rect x={3} y={-13} width={8} height={1} fill="#d9b25a" />
+    <rect x={0} y={0} width={14} height={3} fill="#c79a62" /><rect x={0} y={0} width={14} height={1} fill="#e0b97e" /><rect x={1} y={3} width={12} height={2} fill="#8a5f36" />
+    <rect x={2} y={5} width={2} height={14} fill="#6a4527" /><rect x={10} y={5} width={2} height={14} fill="#6a4527" />
+  </g>;
+}
+
+/** Wall fireplace with a flickering fire (x,y = top-left, 44 x 29). */
+export function Fireplace({ x, y }: { x: number; y: number }) {
+  return <g transform={`translate(${x} ${y})`}>
+    <rect x={-2} y={0} width={48} height={4} fill="#8a5f36" /><rect x={-2} y={0} width={48} height={1} fill="#c79a62" />
+    <rect x={2} y={4} width={40} height={25} fill="#6f6878" />
+    {[8, 14, 20, 26].map(r => <rect key={r} x={2} y={4 + r} width={40} height={1} fill="#57505f" />)}{[10, 22, 34].map(c => <rect key={c} x={c} y={4} width={1} height={25} fill="#57505f" />)}
+    <rect x={9} y={10} width={26} height={19} fill="#1b1218" /><rect x={9} y={10} width={26} height={2} fill="#0e0a0f" />
+    <rect x={11} y={25} width={22} height={4} fill="#5a3a22" /><rect x={11} y={25} width={22} height={1} fill="#7a5233" />
+    <rect className="office-flame" x={14} y={17} width={16} height={9} fill="#ef6a2e" /><rect className="office-flame office-flame-b" x={17} y={13} width={10} height={13} fill="#f5973a" /><rect className="office-flame" x={19} y={19} width={6} height={7} fill="#ffd36a" />
+    <rect x={9} y={10} width={26} height={19} fill="#ff9a3c" opacity={0.12} />
+    <rect x={6} y={-6} width={4} height={6} fill="#f4f1e8" /><rect x={7} y={-8} width={2} height={2} fill="#ffd36a" /><rect x={34} y={-5} width={5} height={5} fill="#52b862" /><rect x={33} y={-3} width={7} height={3} fill="#b0603a" />
+  </g>;
+}

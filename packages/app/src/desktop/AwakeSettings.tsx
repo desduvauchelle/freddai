@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useVisiblePoll } from "../hooks/use-visible-poll";
 import { invoke } from "@tauri-apps/api/core";
 import { Field, FieldContent, FieldLabel, FieldDescription } from "@freddai/ui/components/field";
 import { Switch } from "@freddai/ui/components/switch";
@@ -11,13 +12,15 @@ type AwakeStatus = {
 };
 export function AwakeSettings({ native }: { native: boolean }) {
   const [status, setStatus] = useState<AwakeStatus>(), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const refreshStatus = useRef<() => void>(() => {});
   useEffect(() => {
     if (!native) return;
     let active = true;
-    const refresh = () => { void invoke<AwakeStatus>("awake_status").then(v => { if (active) setStatus(v); }).catch(e => { if (active) setError(String(e)); }); };
-    refresh(); const timer = setInterval(refresh, 5000);
-    return () => { active = false; clearInterval(timer); };
+    refreshStatus.current = () => { void invoke<AwakeStatus>("awake_status").then(v => { if (active) setStatus(v); }).catch(e => { if (active) setError(String(e)); }); };
+    refreshStatus.current();
+    return () => { active = false; refreshStatus.current = () => {}; };
   }, [native]);
+  useVisiblePoll(() => refreshStatus.current(), 5000, { enabled: native });
   async function update(patch: Partial<AwakeStatus["settings"]>) {
     if (!status) return;
     const next = { ...status.settings, ...patch };

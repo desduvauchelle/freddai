@@ -1,6 +1,14 @@
-/* Office: self-contained palette so the module works anywhere (including inside the fixed overlay). The scene is one SVG that scales to its box. */
+/* Shared chrome for the Classic and Campus office views. */
+.office-mini, .office-overlay, .office7-mini, .office7-overlay {
+  --o-bg: var(--background, #1b1a24);
+  --o-panel: var(--secondary, #26232f);
+  --o-ink: var(--foreground, #ece8f4);
+  --o-muted: var(--muted-foreground, #a39db3);
+  --o-line: var(--border, #4a4560);
+  --o-focus: var(--ring, #9ab6ff);
+  --o-hover: var(--accent, #33303f);
+}
 .office-mini, .office-overlay {
-  --o-bg: #1b1a24; --o-panel: #26232f; --o-ink: #ece8f4; --o-muted: #a39db3; --o-line: #4a4560; --o-focus: #9ab6ff;
   color: var(--o-ink); font: 11px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 .office-mini { position: relative; flex-shrink: 0; display: flex; flex-direction: column; width: 100%; border: 1px solid var(--border, #303137); border-radius: 6px; background: var(--o-bg); overflow: hidden; }
@@ -8,10 +16,16 @@
 
 .office-stage { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 /* The full overlay renders inside the mini card's DOM, so the mini rules are scoped to the card's own children (child combinator) or they leak into the overlay. */
-.office-mini > .office-stage { flex: none; height: 240px; max-height: 45vh; cursor: pointer; padding: 6px 8px 2px; box-sizing: border-box; }
+/* Edge to edge: no gutters; any aspect mismatch shows the scene's own backdrop colour (#221e2c, the SVG's base rect) instead of the card background. */
+.office-mini > .office-stage { flex: none; height: 240px; max-height: 45vh; cursor: pointer; padding: 0; box-sizing: border-box; background: #221e2c; }
 .office-overlay > .office-stage { flex: 1 1 0; height: auto; padding: 60px 18px 8px; box-sizing: border-box; }
 .office-svg { display: block; width: 100%; height: 100%; shape-rendering: crispEdges; image-rendering: pixelated; }
 .office-svg text { shape-rendering: auto; user-select: none; }
+/* Three stacked svgs: pattern floors (never animated, own layer), the static scene (steam/flame/cursor animations), and the walkers. */
+.office-layers { position: relative; }
+.office-floors { position: absolute; inset: 0; pointer-events: none; contain: paint; transform: translateZ(0); }
+.office-static { position: relative; contain: paint; transform: translateZ(0); }
+.office-walkers { position: absolute; inset: 0; pointer-events: none; }
 
 .office-agent { outline: none; }
 .office-agent .office-hit { cursor: pointer; }
@@ -32,16 +46,22 @@
 .office-legend .office-chip-clock { background: #cfc8e0; }
 .office-btn { min-width: 24px; min-height: 24px; margin-left: 4px; display: inline-flex; flex-direction: row; align-items: center; justify-content: center; gap: 4px; flex: none; white-space: nowrap; width: auto; height: 24px; padding: 0 4px; font-size: 12px; line-height: 1; border: 2px solid var(--o-line); background: var(--o-bg); color: var(--o-ink); border-radius: 0; cursor: pointer; }
 .office-btn > svg { flex: none; }
+/* One control style for every bottom-bar control (icon buttons, zoom toggle, style select): same 32px height, border, radius, background and font. */
+.office-bar :is(.office-btn, .office-view-toggle, .office-version-picker) { box-sizing: border-box; height: 32px; min-height: 32px; min-width: 32px; margin-left: 0; padding: 0 10px; border: 1px solid var(--o-line); border-radius: 6px; background: var(--o-bg); color: var(--o-ink); font: 500 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.office-bar :is(.office-btn, .office-view-toggle, .office-version-picker):hover { background-color: var(--o-hover); }
+.office-bar .office-version-picker { max-width: 9em; padding: 0 24px 0 10px; -webkit-appearance: none; appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6' fill='none' stroke='%23888' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 8px center; }
+.office-bar :is(.office-btn, .office-view-toggle, .office-version-picker):focus-visible { outline: 2px solid var(--o-focus); outline-offset: 1px; }
+@media (pointer: coarse) { .office-bar :is(.office-btn, .office-view-toggle, .office-version-picker) { height: 44px; min-height: 44px; min-width: 44px; } }
 .office-btn-count { font: 700 11px/1 ui-monospace, SFMono-Regular, monospace; font-variant-numeric: tabular-nums; }
 @media (pointer: coarse) { .office-btn { min-width: 44px; min-height: 44px; } }
 .office-bar[data-no-legend] > button:first-of-type { margin-left: auto; }
-.office-btn:hover { background: #33303f; }
+.office-btn:hover { background: var(--o-hover); }
 .office-btn:focus-visible { outline: 2px solid var(--o-focus); outline-offset: 1px; }
 .office-overlay .office-bar { min-height: 36px; padding: 0 12px 0 16px; }
 .office-overlay > .office-btn { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 8px); right: calc(env(safe-area-inset-right, 0px) + 8px); margin: 0; width: 44px; height: 44px; min-height: 44px; z-index: 6; touch-action: manipulation; }
 @media (max-width: 600px) { .office-overlay .office-summary, .office-overlay .office-legend li span { display: none; } .office-overlay .office-legend { gap: 8px; } }
 
-.office-tip { position: absolute; z-index: 5; transform: translate(-50%, -100%); display: flex; align-items: center; gap: 7px; width: max-content; max-width: min(360px, 90%); padding: 5px 9px 5px 5px; background: #0f0e14; color: var(--o-ink); border: 2px solid var(--o-line); font-size: 12px; pointer-events: none; }
+.office-tip { position: absolute; z-index: 5; transform: translate(-50%, -100%); display: flex; align-items: center; gap: 7px; width: max-content; max-width: min(360px, 90%); padding: 5px 9px 5px 5px; background: var(--o-panel); color: var(--o-ink); border: 2px solid var(--o-line); font-size: 12px; pointer-events: none; }
 .office-tip[data-below] { transform: translate(-50%, 0); }
 .office-tip i { display: grid; place-items: center; flex-shrink: 0; width: 18px; height: 18px; font: 800 12px/1 ui-monospace, monospace; font-style: normal; color: #1b1a24; }
 .office-tip b { font-weight: 650; }
@@ -52,6 +72,7 @@
 @keyframes office-type-l { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(1px); } }
 @keyframes office-type-r { 0%, 100% { transform: translateY(1px); } 50% { transform: translateY(0); } }
 @keyframes office-blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+@keyframes office-flicker { 0%, 100% { opacity: 1; } 40% { opacity: .65; } 70% { opacity: .85; } }
 @keyframes office-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }
 @keyframes office-rise { 0% { transform: translateY(0); opacity: .9; } 100% { transform: translateY(-12px); opacity: 0; } }
 @keyframes office-zz { 0%, 100% { transform: translateY(0); opacity: 1; } 50% { transform: translateY(-2px); opacity: .55; } }
@@ -65,6 +86,7 @@
   .office-steam-b { animation-delay: .8s; }
   .office-puff { animation: office-rise 1.6s steps(6) infinite; }
   .office-puff-1 { animation-delay: .5s; } .office-puff-2 { animation-delay: 1s; }
+  .office-flame { animation: office-flicker 1.2s steps(1) infinite; } .office-flame-b { animation-duration: 0.9s; animation-delay: .3s; }
   .office-z { animation: office-zz 1.6s steps(2) infinite; }
 }
 
@@ -81,8 +103,8 @@
 /* Office orders remain touch-sized at either map zoom level. */
 .office-room[role="button"] { cursor: pointer; }
 .office-room[role="button"]:focus-visible { outline: 3px solid #7bd88f; }
-.office-room[data-selected] .office-floor { stroke: #7bd88f; stroke-width: 3px; }
-.office-order { position: relative; padding: 10px 14px; background: #24202e; color: #f4f1fa; border-top: 1px solid #51475e; }
+.office-floors .office-floor[data-selected] { stroke: #7bd88f; stroke-width: 3px; }
+.office-order { position: relative; padding: 10px 14px; background: var(--o-panel); color: var(--o-ink); border-top: 1px solid var(--o-line); }
 .office-order-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; }
 .office-order-controls button { min-width: 44px; min-height: 44px; touch-action: none; }
 .office-listening { pointer-events: none; }
@@ -98,3 +120,6 @@
 .office-card-btn:focus-visible rect { stroke: #fff; stroke-width: 1.5; }
 .office-card-btn[aria-disabled="true"] { cursor: progress; }
 .office-card-error { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; margin: 0; padding: 6px 12px; font-size: 12px; background: #3a1d22; color: #ffb4b4; border-top: 1px solid #7a3b44; }
+
+/* Keep activity announcements available without reserving footer space. */
+.office-status-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

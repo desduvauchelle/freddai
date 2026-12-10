@@ -2,7 +2,7 @@ import type { Attachment } from '../desktop/types';
 import type { ComposerOptions } from './companion';
 import type { NativeFile } from './native-shell';
 export const OUTBOX_KEY = 'freddai.companion.outbox.v1';
-export type Outgoing = { id: string; thread: string; replyTo?: string; project: string; prompt: string; ordinal: number; startsTurn: boolean; acknowledged: boolean; uploadStatus?: string; attachments: Attachment[]; nativeFiles?: NativeFile[]; assistant?: string; options?: ComposerOptions; deliveryError?: string; blocked?: boolean; attempts?: number; retryAt?: number };
+export type Outgoing = { id: string; thread: string; replyTo?: string; project: string; prompt: string; ordinal: number; startsTurn: boolean; acknowledged: boolean; uploadStatus?: string; attachments: Attachment[]; nativeFiles?: NativeFile[]; assistant?: string; manager?: boolean; options?: ComposerOptions; deliveryError?: string; blocked?: boolean; attempts?: number; retryAt?: number };
 export function readOutbox(): Outgoing[] {
   try {
     const items: Outgoing[] = JSON.parse(localStorage.getItem(outboxKey()) || '[]');
@@ -17,7 +17,9 @@ export function readOutbox(): Outgoing[] {
 }
 export function saveOutbox(items: Outgoing[]) { localStorage.setItem(outboxKey(), JSON.stringify(items.filter(item => !item.acknowledged))); }
 /** Pairing changes get a new namespace; the old queue stays stored without sending to a different Mac. */
-function outboxKey() { const scope = localStorage.getItem('freddai.companion.outboxScope'); return scope ? `${OUTBOX_KEY}.${scope}` : OUTBOX_KEY; }
+function outboxKey() { return scopedKey(OUTBOX_KEY); }
+/** Any per-Mac queue (outbox, pending show and tells) uses the same pairing scope. */
+export function scopedKey(base: string) { const scope = localStorage.getItem('freddai.companion.outboxScope'); return scope ? `${base}.${scope}` : base; }
 /** Retry only recognized transport/interruption failures; validation errors return to the composer. */
 export function retryableDelivery(error: string) {
   if (/revoked|pair.*again|pairing|unauthori[sz]ed|forbidden|certificate/i.test(error)) return false;

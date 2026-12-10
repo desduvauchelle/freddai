@@ -15,3 +15,15 @@ it("makes completed replies done and recent without changing real read history",
   expect(statusReadCursors(threads, actual, false)).toBe(actual);
   expect(threadListStatus(threads[0]!, actual)).toBe("unread");
 });
+
+it("keeps the real read cursor for pinned threads only when the pinned exception is on", () => {
+  const threads = [{ id: "pin", status: "done", updated: 10, pinned: true }, { id: "plain", status: "done", updated: 10 }, { id: "pinFailed", status: "failed", updated: 10, pinned: true }];
+  const actual = { pinFailed: 10 };
+  const display = statusReadCursors(threads, actual, true, true);
+  expect(threadListStatus(threads[0]!, display)).toBe("unread");
+  expect(threadListStatus(threads[1]!, display)).toBe("done");
+  expect(display.pinFailed).toBe(10);
+  expect(statusReadCursors(threads, { pin: 10 }, true, true).pin).toBe(10);
+  expect(threadListStatus(threads[0]!, statusReadCursors(threads, actual, true, false))).toBe("done");
+  expect(statusReadCursors(threads, actual, false, true)).toBe(actual);
+});

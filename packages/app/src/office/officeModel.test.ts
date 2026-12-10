@@ -63,6 +63,11 @@ it("a starting thread sits at a desk, not in the lobby", () => {
   expect(m.agents[0]).toMatchObject({ state: "starting", place: "desk", stateLabel: "Starting" });
 });
 
+it("uses the host summary for the user-message count when messages are not loaded", () => {
+  const summary = { message_count: 9, user_message_count: 4, first_user_text: null, last_assistant_text: null, last_message_at: null };
+  expect(projectTotals([thread("1", { messages: [], summary }), thread("2", { messages: msgs(2), summary })], projects).get("alpha")?.msgs).toBe(6);
+});
+
 it("counts scoreboard totals over every live thread of the project, not just the lingering ones", () => {
   const old = NOW - 10 * OFFICE_LINGER_MS;
   const totals = projectTotals([

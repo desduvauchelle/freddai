@@ -4,6 +4,7 @@ import { hostUpdateNotice, shouldSurfacePollError, HOST_UPDATE_NOTICE } from '..
 
 test('notice only while the host update is pending', () => {
   assert.equal(hostUpdateNotice({ host_update_pending: true }), HOST_UPDATE_NOTICE);
+  assert.equal(HOST_UPDATE_NOTICE, 'New Freddai build installed. Switching over now.');
   assert.equal(hostUpdateNotice({ host_update_pending: false }), null);
   assert.equal(hostUpdateNotice({}), null);
   assert.equal(hostUpdateNotice(null), null);

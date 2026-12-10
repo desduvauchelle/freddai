@@ -1,6 +1,6 @@
 import type { Message } from '../desktop/types';
 
-export type StartedTask = { key: string; threadId?: string; error?: string; held?: boolean; title?: string };
+export type StartedTask = { key: string; threadId?: string; projectId?: string; error?: string; held?: boolean; title?: string };
 
 const TOOL = /(^|__)freddai_start_task$/;
 const record = (v: unknown): Record<string, unknown> | undefined => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : undefined;
@@ -14,9 +14,10 @@ function payloadOf(value: unknown, depth = 0): Record<string, unknown> | undefin
     for (const item of value) { const found = payloadOf(item, depth + 1); if (found) return found; }
     return undefined;
   }
-  const obj = record(value)!;
+  const obj = record(value);
+  if (!obj) return undefined;
   if (record(obj.structuredContent)) return record(obj.structuredContent);
-  if ('thread' in obj || 'ok' in obj || 'held' in obj || 'error' in obj) return obj;
+  if ('thread' in obj || 'thread_id' in obj || 'ok' in obj || 'held' in obj || 'error' in obj) return obj;
   for (const key of ['content', 'text', 'rawOutput', 'result', 'output']) { const found = payloadOf(obj[key], depth + 1); if (found) return found; }
   return undefined;
 }
@@ -26,7 +27,8 @@ function outcome(key: string, raw: unknown, isError: boolean): StartedTask | und
   if (p) {
     const thread = typeof p.thread === 'string' ? p.thread : typeof p.thread_id === 'string' ? p.thread_id : undefined;
     const title = typeof p.title === 'string' ? p.title : undefined;
-    if (thread && p.ok !== false) return { key, threadId: thread, title };
+    const projectId = typeof p.project === 'string' ? p.project : undefined;
+    if (thread && p.ok !== false) return { key, threadId: thread, title, ...(projectId ? { projectId } : {}) };
     if (p.held === true) return { key, held: true };
     if (p.ok === false || p.error) return { key, error: typeof p.error === 'string' ? p.error : 'Task failed to start' };
   }

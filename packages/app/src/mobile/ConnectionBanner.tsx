@@ -19,10 +19,12 @@ type Props = {
   onDismiss: () => void;
   onAwake?: () => void;
   now?: () => number;
+  /** True while the banner is fading out after being dismissed or recovered. */
+  leaving?: boolean;
 };
 
 /** Explains why the Mac is unreachable and what to do; shared by every companion layout (phone styles first). */
-export function ConnectionBanner({ status, client, onTryAgain, onPairAgain, onDismiss, onAwake, now = Date.now }: Props) {
+export function ConnectionBanner({ status, client, onTryAgain, onPairAgain, onDismiss, onAwake, now = Date.now, leaving }: Props) {
   const [, tick] = useState(0), [holding, setHolding] = useState(false), [detailsOpen, setDetailsOpen] = useState(false), [confirming, setConfirming] = useState(false), [copied, setCopied] = useState('');
   const hold = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => { const t = setInterval(() => tick(v => v + 1), 15_000); return () => { clearInterval(t); clearTimeout(hold.current); }; }, []);
@@ -38,18 +40,18 @@ export function ConnectionBanner({ status, client, onTryAgain, onPairAgain, onDi
     void Promise.resolve(navigator.clipboard?.writeText(text)).then(() => setCopied('Copied'), () => setCopied('Copy failed'));
   };
 
-  if (status.state === 'ok') return <div className="companion-banner" data-state="ok" role="status">
+  if (status.state === 'ok') return <div className="companion-banner" data-leaving={leaving || undefined} data-state="ok" role="status">
     <div className="companion-banner-body"><strong><Check size={16} aria-hidden /> Connected to your Mac</strong></div>
     <Button variant="ghost" size="icon" className="companion-banner-x" aria-label="Dismiss connection alert" onClick={onDismiss}><X size={18} /></Button>
   </div>;
-  if (status.state === 'connecting') return <div className="companion-banner" data-state="connecting" role="status">
+  if (status.state === 'connecting') return <div className="companion-banner" data-leaving={leaving || undefined} data-state="connecting" role="status">
     <div className="companion-banner-body"><strong><Loader2 size={16} className="companion-spin" aria-hidden /> Connecting to your Mac…</strong></div>
     <Button variant="ghost" size="icon" className="companion-banner-x" aria-label="Dismiss connection alert" onClick={onDismiss}><X size={18} /></Button>
   </div>;
 
   const stillDown = status.manualResult === 'failed' && !busy;
   const pairPrimary = info.pair && !!onPairAgain;
-  return <div className="companion-banner" data-state="down" data-kind={status.kind ?? 'network'} role="alert">
+  return <div className="companion-banner" data-leaving={leaving || undefined} data-state="down" data-kind={status.kind ?? 'network'} role="alert">
     <div className="companion-banner-head">
       <div className="companion-banner-body">
         <strong>{info.title}</strong>

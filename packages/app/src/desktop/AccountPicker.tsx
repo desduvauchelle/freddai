@@ -22,7 +22,7 @@ export function AccountPicker({ accounts, value, onChange, disabled = false, lab
       {placeholderOption && <SelectItem value={placeholderOption.value}>{placeholderOption.label}</SelectItem>}
       {accounts.map(a => {
         const v = viewOf(a);
-        return <SelectItem key={a.id} value={a.id} className="account-picker-item" style={{ "--account-color": a.color } as CSSProperties}>
+        return <SelectItem key={a.id} value={a.id} className="account-picker-item" data-exhausted={v.exhausted || undefined} title={v.exhausted ? "Usage limit reached" : undefined} aria-label={v.exhausted ? `${agentDisplayName(a)}, usage limit reached` : undefined} style={{ "--account-color": a.color, ...(v.exhausted ? { opacity: 0.45 } : {}) } as CSSProperties}>
           <span className="account-picker-row">
             <UsageRing remaining={v.remaining} color={a.color} stale={v.stale} size={18}>{a.provider === "codex" ? <Code2 size={10}/> : <Terminal size={10}/>}</UsageRing>
             <span className="account-picker-copy">

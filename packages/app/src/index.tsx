@@ -10,6 +10,7 @@ import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@freddai/u
 import { Code2, Terminal, Layers, LayoutList, Columns3, Box, Search, Plus, FolderGit2, ArrowUp, Paperclip, Mic, X, Circle, CircleDot, Clock3, Settings2 } from 'lucide-react';
 import { initialThreads, initialProjectColors, projects, stages, moveThread, recentThreads, inferProject, type Thread, type Stage } from './model';
 import { Office } from './Office';
+import { ProjectPill } from './ProjectPill';
 import { ThreadConversation } from './ThreadConversation';
 import { ProviderSessions } from './ProviderSessions';
 import './office.css';
@@ -33,7 +34,7 @@ export function App() {
  const projectOrder=[...new Set(recentThreads(matched).map(t=>t.project))];
  const collapsedVisible=ordered;
  const visible=recentThreads(matched).filter(t=>expanded.includes(t.project)||collapsedVisible.includes(t));
- function row(t:Thread){return <button className={`task-row compact-session ${selected===t.id?'task-selected':''}`} key={t.id} onClick={()=>openTask(t.id)}><StateIcon status={t.status}/><strong className="session-title" title={t.title}>{t.title}</strong>{!grouped&&project==='All projects'&&<span className="session-project" style={{color:projectColors[t.project]}}>{t.project}</span>}<span className="session-cli" role="img" aria-label={t.cli} title={t.cli}>{t.cli==='Codex'?<Code2 size={13}/>:<Terminal size={13}/>}</span>{t.schedule&&<span className="session-schedule" role="img" aria-label={`Scheduled: ${t.schedule}`} title={t.schedule}><Clock3 size={12}/></span>}<time className="task-time" dateTime={new Date(t.updatedAt).toISOString()}>{updatedLabel(t.updatedAt)}</time></button>}
+ function row(t:Thread){return <button className={`task-row compact-session ${selected===t.id?'task-selected':''}`} key={t.id} onClick={()=>openTask(t.id)}><StateIcon status={t.status}/><strong className="session-title" title={t.title}>{t.title}</strong>{!grouped&&project==='All projects'&&<ProjectPill name={t.project} color={projectColors[t.project]} />}<span className="session-cli" role="img" aria-label={t.cli} title={t.cli}>{t.cli==='Codex'?<Code2 size={13}/>:<Terminal size={13}/>}</span>{t.schedule&&<span className="session-schedule" role="img" aria-label={`Scheduled: ${t.schedule}`} title={t.schedule}><Clock3 size={12}/></span>}<time className="task-time" dateTime={new Date(t.updatedAt).toISOString()}>{updatedLabel(t.updatedAt)}</time></button>}
  function showMore(p:string){const count=matched.filter(t=>t.project===p&&!collapsedVisible.includes(t)).length;if(!count)return null;const open=expanded.includes(p);return <div key={p} className="project-history"><Button variant="ghost" size="sm" className="older-threads" aria-expanded={open} onClick={()=>setExpanded(xs=>open?xs.filter(id=>id!==p):[...xs,p])}>{open?'Hide older threads':'Show older threads'} ({count}){!grouped&&` · ${p}`}</Button></div>}
 
 

@@ -1,0 +1,35 @@
+/* Hover row (mouse) and long-press sheet (touch) for Quote / Copy on a chat message. */
+article[data-message-actions] { position: relative; }
+.message-actions {
+  position: absolute; top: -14px; right: 8px; z-index: 2; display: inline-flex; gap: 2px; padding: 2px;
+  border: 1px solid var(--adaptive-border, var(--border)); border-radius: 8px;
+  background: var(--adaptive-background, var(--background)); color: var(--adaptive-text, var(--foreground));
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--adaptive-text, #000) 18%, transparent);
+  opacity: 0; pointer-events: none; transition: opacity .12s ease-out;
+}
+article[data-message-actions]:hover > .message-actions,
+article[data-message-actions]:focus-within > .message-actions { opacity: 1; pointer-events: auto; }
+.message-actions button {
+  display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px;
+  border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer;
+}
+.message-actions button:hover { background: var(--adaptive-surface, var(--muted)); }
+.message-actions button:focus-visible { outline: 2px solid var(--ring, currentColor); outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) { .message-actions { transition: none; } }
+
+.message-copy-note { display: block; margin-top: 4px; color: var(--adaptive-muted, inherit); font-size: 11.5px; }
+.message-copy-note[role="alert"] { color: var(--destructive, inherit); }
+
+/* Touch: the long-press owns the gesture, so the iOS callout and the selection loupe stay out of the way. Links, code and images keep theirs. */
+article[data-touch-actions] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+article[data-touch-actions] :is(a, pre, code, input, textarea) { -webkit-touch-callout: default; -webkit-user-select: text; user-select: text; }
+.message-sheet { padding: 8px 12px calc(12px + env(safe-area-inset-bottom)); border-radius: 16px 16px 0 0; gap: 0; }
+.message-sheet-actions { display: flex; flex-direction: column; gap: 2px; }
+.message-sheet-actions button {
+  display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 14px; border: 0; border-radius: 10px;
+  background: transparent; color: inherit; font: inherit; font-size: 16px; text-align: left; cursor: pointer;
+}
+.message-sheet-actions button:active { background: var(--muted); }
+@media (min-width: 600px) {
+  .message-sheet { left: 0; right: 0; width: 100%; max-width: 420px; margin-inline: auto; }
+}

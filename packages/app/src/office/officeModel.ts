@@ -75,7 +75,7 @@ export function projectTotals(sessions: readonly Session[], projects: readonly P
     const totals = out.get(t.project);
     if (!totals || !live(t)) continue;
     totals.threads++;
-    totals.msgs += t.messages.reduce((n, m) => n + (m.role === "user" ? 1 : 0), 0);
+    totals.msgs += !t.messages.length && t.summary ? t.summary.user_message_count : t.messages.reduce((n, m) => n + (m.role === "user" ? 1 : 0), 0);
     if (homeRunState(t) === "running") totals.working++;
   }
   return out;
@@ -104,7 +104,7 @@ export function officeModel(sessions: readonly Session[], projects: readonly Pro
   });
   for (const t of sessions) {
     const project = byId.get(t.project);
-    if (!project || project.kind === "commander" || !live(t)) continue;
+    if (!project || project.kind === "commander" || (project.kind as string | null | undefined) === "manager" || !live(t)) continue;
     let state = agentState(t), label = STATE_LABEL[state] as string, place = PLACE[state];
     if ((state === "review" || state === "done" || state === "idle") && queued.has(t.id)) { state = "starting"; label = "Queued"; place = "lobby"; }
     if (!place) continue;

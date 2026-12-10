@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConnectedAccountsSettings } from './ConnectedAccountsSettings';
+import { createFakeAppleMailApi } from '../apple-mail-client';
 import { createMockGoogleHost, mockAccounts, mockDeliveryDb, mockTriggers } from './google-mocks';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
@@ -16,7 +17,7 @@ const saved = { clientId: 'client.apps.googleusercontent.com', hasClientSecret: 
 function setup(options: Parameters<typeof createMockGoogleHost>[0] = {}, extra: { openExternal?: (url: string) => Promise<void> } = {}) {
   const host = createMockGoogleHost(options);
   const openExternal = extra.openExternal ?? vi.fn(async () => {});
-  render(<ConnectedAccountsSettings db={mockDeliveryDb} native command={host.command} openExternal={openExternal} pollMs={10} />);
+  render(<ConnectedAccountsSettings db={mockDeliveryDb} native command={host.command} openExternal={openExternal} pollMs={10} appleMailApi={createFakeAppleMailApi()} />);
   return { ...host, openExternal };
 }
 
@@ -106,7 +107,7 @@ it('renders ok, needs_reauth and error accounts and flags services that were not
 it('asks before disconnecting and shows a revoke error verbatim', async () => {
   const host = createMockGoogleHost({ config: saved, accounts: [mockAccounts[0]] });
   const command = vi.fn(async (op: Parameters<typeof host.command>[0], input: Record<string, unknown>) => op === 'google_disconnect' ? { ok: true, revokeError: 'Google revoke returned HTTP 400' } : host.command(op, input));
-  render(<ConnectedAccountsSettings db={mockDeliveryDb} native command={command} />);
+  render(<ConnectedAccountsSettings db={mockDeliveryDb} native command={command} appleMailApi={createFakeAppleMailApi()} />);
   await userEvent.click(await screen.findByRole('button', { name: /Disconnect\s*alex@example.com/ }));
   expect(command).not.toHaveBeenCalledWith('google_disconnect', expect.anything());
   await userEvent.click(screen.getByRole('button', { name: 'Disconnect account' }));

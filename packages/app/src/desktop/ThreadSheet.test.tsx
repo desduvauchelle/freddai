@@ -1,0 +1,43 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent } from '@freddai/ui/components/dropdown-menu';
+import { ThreadSheet } from './ThreadSheet';
+import { BrowserWorkspace, BrowserToggle } from './BrowserWorkspace';
+vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => false }));
+beforeEach(() => { localStorage.clear(); Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1600 }); });
+afterEach(cleanup);
+const mount = () => render(<ThreadSheet threadId="width-test" onClose={vi.fn()}>{() => <BrowserWorkspace threadId="width-test"><DropdownMenu><DropdownMenuTrigger>Thread actions</DropdownMenuTrigger><DropdownMenuContent><BrowserToggle /></DropdownMenuContent></DropdownMenu></BrowserWorkspace>}</ThreadSheet>);
+it('remembers width and temporarily expands for a preview without replacing that preference', async () => {
+  mount();
+  const sheet = screen.getByRole('dialog');
+  const edge = screen.getByRole('separator', { name: 'Resize conversation' });
+  expect(sheet.style.width).toBe('760px');
+  fireEvent.keyDown(edge, { key: 'ArrowLeft' });
+  expect(sheet.style.width).toBe('784px');
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Thread actions' }), { key: 'ArrowDown' });
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Show browser' }));
+  await waitFor(() => expect(sheet.style.width).toBe('1264px'));
+  fireEvent.click(screen.getByRole('button', { name: 'Close browser' }));
+  await waitFor(() => expect(sheet.style.width).toBe('784px'));
+  cleanup(); mount();
+  expect(screen.getByRole('dialog').style.width).toBe('784px');
+});
+it('constrains the sheet on small windows and restores its preferred width when space returns', () => {
+  mount();
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+  fireEvent(window, new Event('resize'));
+  expect(screen.getByRole('dialog').style.width).toBe('374px');
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1600 });
+  fireEvent(window, new Event('resize'));
+  expect(screen.getByRole('dialog').style.width).toBe('760px');
+});
+it('drags the left edge and resets the preferred width on double click', () => {
+  mount();
+  const edge = screen.getByRole('separator', { name: 'Resize conversation' });
+  edge.setPointerCapture = vi.fn(); edge.releasePointerCapture = vi.fn();
+  const pointer = (type: string, x: number) => { const event = new Event(type, { bubbles: true }); Object.assign(event, { button: 0, pointerId: 1, clientX: x }); fireEvent(edge, event); };
+  pointer('pointerdown', 840); pointer('pointermove', 640); pointer('pointerup', 640);
+  expect(screen.getByRole('dialog').style.width).toBe('960px');
+  fireEvent.doubleClick(edge);
+  expect(screen.getByRole('dialog').style.width).toBe('760px');
+});

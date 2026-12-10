@@ -1,4 +1,3 @@
-import { VOICE_CALL_SUFFIX } from "../conversation/voiceCallMarkup";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { empty, type Database } from './types';
@@ -22,7 +21,7 @@ const snapshot: Database = {
 };
 let acknowledge: (id: string) => void;
 beforeEach(() => {
-  localStorage.clear(); resetDrafts();
+  localStorage.clear(); localStorage.setItem('freddai.home.layout', 'classic'); resetDrafts();
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   bridge.invoke.mockReset().mockImplementation(async (command: string) => {
@@ -36,6 +35,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 async function startPending() {
   render(<DesktopApp />);
   await screen.findAllByText('Unit project');
+  // The sidebar project plus opens the composer in a modal sheet, which hides the page behind it from the accessibility tree.
   fireEvent.click(screen.getByRole('button', { name: 'New task in Unit project' }));
   const prompt = await screen.findByRole('textbox', { name: 'Task prompt' });
   fireEvent.change(prompt, { target: { value: 'Delayed new conversation' } });
@@ -45,8 +45,8 @@ async function startPending() {
 
 it.each(['thread', 'home', 'settings'])('keeps newer %s navigation after a delayed launch', async destination => {
   await startPending();
-  if (destination === 'thread') fireEvent.click(screen.getByText('Existing conversation'));
-  if (destination === 'home') fireEvent.click(screen.getByRole('button', { name: 'Dashboard' }));
+  if (destination === 'thread') fireEvent.click(within(screen.getByLabelText('Thread list')).getByText('Existing conversation'));
+  if (destination === 'home') fireEvent.click(screen.getAllByRole('button', { name: 'Dashboard', hidden: true })[0]);
   if (destination === 'settings') fireEvent.keyDown(window, { key: ',', ctrlKey: true });
   await act(async () => acknowledge('created'));
   if (destination === 'thread') expect(screen.getByText('Original conversation message')).toBeTruthy();
@@ -55,9 +55,10 @@ it.each(['thread', 'home', 'settings'])('keeps newer %s navigation after a delay
     expect(screen.getByRole('navigation', { name: 'Settings sections' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Workspaces' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Projects' }));
-    expect(screen.getByRole('heading', { name: 'Workspaces' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Create workspace' })).toBeTruthy();
-    expect(screen.getByLabelText('New workspace name')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'New workspace' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'No workspace' })).toBeTruthy();
+    expect(screen.queryByLabelText('New workspace name')).toBeNull();
+    expect(screen.queryByText('Your projects')).toBeNull();
   }
 });
 
@@ -75,13 +76,17 @@ it('focuses the composer when an existing thread is clicked', async () => {
   const stats = screen.getByRole('group', { name: 'Thread statistics' });
   expect(stats.textContent).toBe('0 today1 lifetime');
   expect(stats.children).toHaveLength(2);
-  const call = screen.getByRole('button', { name: 'Call Commander' });
-  expect(stats.nextElementSibling).toBe(call);
+  const call = screen.getByRole('button', { name: 'Call Master Chief' });
+  const cluster = call.closest('.titlebar-cluster');
+  const header = stats.closest('header')!;
+  expect(stats.nextElementSibling).toBe(within(header).getByRole('button', { name: 'Global search' }));
+  expect(cluster?.previousElementSibling).toBe(stats.nextElementSibling);
   expect(call.closest('header')).toBe(stats.closest('header'));
-  expect(call.nextElementSibling?.getAttribute('aria-label')).toBe('New thread');
+  expect(call.textContent).toBe('');
+  expect(cluster?.lastElementChild?.getAttribute('aria-label')).toBe('New thread');
   fireEvent.click(row);
   await screen.findByText('Original conversation message');
-  await waitFor(() => expect(document.activeElement).toBe(document.querySelector('.chat-composer textarea')));
+  await waitFor(() => expect(document.activeElement).toBe(document.querySelector('[role="dialog"] .chat-composer textarea')));
 });
 
 
@@ -110,11 +115,9 @@ it.each([true, false])('scopes grouped=%s sidebar threads and empty projects to 
   expect(screen.getByRole('combobox', { name: 'Workspace filter' }).textContent).toContain('Selected workspace');
   HTMLElement.prototype.hasPointerCapture = () => false;
   HTMLElement.prototype.scrollIntoView = () => {};
-  fireEvent.change(screen.getByLabelText('Search threads'), { target: { value: 'no match' } });
   fireEvent.keyDown(screen.getByRole('combobox', { name: 'Workspace filter' }), { key: 'ArrowDown' });
   fireEvent.click(await screen.findByRole('option', { name: 'All workspaces' }));
   await within(screen.getByLabelText('Thread list')).findByText('Outside conversation');
-  expect((screen.getByLabelText('Search threads') as HTMLInputElement).value).toBe('');
   expect(screen.getByRole('combobox', { name: 'Project filter' }).textContent).toContain('All projects');
   expect(screen.getByRole('combobox', { name: 'Status filter' }).textContent).toContain('All threads');
 });
@@ -138,16 +141,18 @@ it('All workspaces shows assigned and unassigned projects, including projects wi
 it.each(['projects', 'recent'])('keeps Commander beside Dashboard in %s view with a workspace and search filter', async navView => {
   localStorage.setItem('freddai.workspace', JSON.stringify('w'));
   localStorage.setItem('freddai.threadNavView', JSON.stringify(navView));
-  const commander = { ...snapshot.projects[0], id: 'chief', name: 'Commander-in-Chief', kind: 'commander' };
+  const commander = { ...snapshot.projects[0], id: 'chief', name: 'Master Chief', kind: 'commander' };
   const scoped = { ...snapshot, projects: [...snapshot.projects, commander],
     preferences: { ...snapshot.preferences, workspaces: [{ id: 'w', name: 'Work', color: '#112233', projects: ['p'] }] } };
   bridge.invoke.mockImplementation(async (command: string) => command === 'snapshot_since' ? { ...scoped, revision: 1, hostId: 'unit-host', full: true } : null);
   render(<DesktopApp />);
-  const link = await screen.findByRole('button', { name: 'Open Commander-in-Chief' });
-  expect(screen.getByRole('button', { name: 'Dashboard' }).nextElementSibling).toBe(link);
-  expect(screen.queryByRole('region', { name: 'Commander-in-Chief threads' })).toBeNull();
-  fireEvent.change(screen.getByLabelText('Search threads'), { target: { value: 'no match' } });
-  expect(screen.getByRole('button', { name: 'Open Commander-in-Chief' })).toBe(link);
+  await screen.findAllByRole('button', { name: 'Open Master Chief' });
+  // The Dashboard also shows its own Master Chief avatar; the nav link is the one in the sidebar navigation.
+  const link = within(document.querySelector('.dashboard-navigation') as HTMLElement).getByRole('button', { name: 'Open Master Chief' });
+  // Tab order: Dashboard, Commander.
+  expect(screen.getAllByRole('button', { name: 'Dashboard' }).at(-1)!.nextElementSibling).toBe(link);
+  expect(screen.queryByRole('region', { name: 'Master Chief threads' })).toBeNull();
+  expect(within(document.querySelector('.dashboard-navigation') as HTMLElement).getByRole('button', { name: 'Open Master Chief' })).toBe(link);
 });
 
 
@@ -161,17 +166,18 @@ it('starts a call from the empty composer and keeps the draft when speech create
   await waitFor(() => expect(bridge.invoke).toHaveBeenCalledWith('voice_call_start', {}));
   expect(bridge.invoke.mock.calls.some(([name]) => name === 'launch')).toBe(false);
   await act(async () => { bridge.events['voice-call://segment']({ payload: { text: 'Spoken new task' } }); });
-  await waitFor(() => expect(bridge.invoke).toHaveBeenCalledWith('launch', expect.objectContaining({ prompt: 'Spoken new task' + VOICE_CALL_SUFFIX, project: 'p' })), { timeout: 2500 });
+  await waitFor(() => expect(bridge.invoke).toHaveBeenCalledWith('launch', expect.objectContaining({ prompt: 'Spoken new task', project: 'p' })), { timeout: 2500 });
   await act(async () => acknowledge('created-call'));
-  expect(screen.getByRole('button', { name: 'End call' })).toBeTruthy();
+  // The created thread opens in a modal sheet, which hides the page behind it from the accessibility tree.
+  expect(screen.getByRole('button', { name: 'End call', hidden: true })).toBeTruthy();
   expect(bridge.invoke.mock.calls.some(([name]) => name === 'voice_call_stop')).toBe(false);
   expect(getDraft('new-thread:p')).toBe('Keep this draft');
-  fireEvent.click(screen.getByRole('button', { name: 'End call' }));
+  fireEvent.click(screen.getByRole('button', { name: 'End call', hidden: true }));
 });
 
  it('opens the project composer panel from the dashboard plus without leaving the dashboard or launching a thread', async () => {
   render(<DesktopApp />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Dashboard' }));
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Dashboard' }))[0]);
   fireEvent.click(await screen.findByRole('button', { name: 'New thread in Unit project' }));
   expect(await screen.findByRole('textbox', { name: 'Task prompt' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Attach files' })).toBeTruthy();
@@ -195,7 +201,8 @@ it('a new thread starts with the provider, model and effort of the last sent mes
   fireEvent.click(screen.getByRole('button', { name: 'Start thread' }));
   await waitFor(() => expect(bridge.invoke).toHaveBeenCalledWith('launch', expect.objectContaining({ options: expect.objectContaining({ model: 'fable', effort: 'medium' }) })));
   await act(async () => acknowledge('created'));
-  fireEvent.click(screen.getByText('Existing conversation'));
+  fireEvent.keyDown(await screen.findByRole('dialog', { name: 'Conversation' }), { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Conversation' })).toBeNull());
   fireEvent.click(await screen.findByRole('button', { name: 'New task in Unit project' }));
   await screen.findByRole('textbox', { name: 'Task prompt' });
   const chip = screen.getByRole('button', { name: 'Assistant and difficulty' });

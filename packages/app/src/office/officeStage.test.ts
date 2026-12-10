@@ -53,5 +53,6 @@ it("counts lounge agents beyond the cup spots as extra", () => {
   const many = Array.from({ length: LOUNGE_MAX + 3 }, (_, i) => thread(`n${i}`, { pending, project: i % 2 ? "beta" : "alpha" }));
   const d = resolve(many);
   expect(d.loungeExtra).toBeGreaterThanOrEqual(3 - 0);
-  expect([...d.dest.values()].filter(x => x.pose === "cup").length).toBe(layout.loungeSpots.length);
+  expect([...d.dest.values()].filter(x => x.pose === "cup" || x.pose === "sit").length).toBe(layout.loungeSpots.length);
+  expect(new Set([...d.dest.values()].map(x => x.node)).size).toBe(layout.loungeSpots.length);
 });

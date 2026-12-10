@@ -94,15 +94,14 @@ it("approval Yes calls respond, No declines, edited prompt is sent, errors rende
 it("to-dos are grouped by project with names", async () => {
   const todos = [todo("1", { project: "beta" }), todo("2", { project: "alpha" }), todo("3", { project: "alpha", owner: "commander" }), todo("4", { project: null })];
   expect(groupTodos(todos, projects).map(g => [g.name, g.todos.length])).toEqual([["Alpha", 2], ["Beta", 1], ["No project", 1]]);
-  const data = { state: state(), proposals: [], todos, error: "", loaded: true, refresh: vi.fn(async () => {}) };
-  render(<CommanderTools data={data} projects={projects} commanderId="cmd" initialTab="todos" onOpenThread={vi.fn()} onClose={vi.fn()} />);
-  const alpha = screen.getByRole("region", { name: "To-dos for Alpha" });
-  expect(within(alpha).getAllByRole("listitem").filter(li => li.classList.contains("commander-todo"))).toHaveLength(2);
-  expect(screen.getByRole("region", { name: "To-dos for Beta" })).toBeTruthy();
-  expect(within(alpha).getByText("Commander")).toBeTruthy();
+  const data = { state: state(), proposals: [], todos, activity: [], activityError: "", exists: true, error: "", loaded: true, refresh: vi.fn(async () => {}), ensure: vi.fn(async () => null) };
+  render(<CommanderTools data={data} projects={projects} commanderId="cmd" initialTab="board" onOpenThread={vi.fn()} onClose={vi.fn()} />);
+  expect(screen.queryByRole("tab", { name: "To-dos" })).toBeNull();
+  const next = screen.getByRole("region", { name: "Next" });
   api.todoSave.mockResolvedValue(todo("2", { status: "done" }));
-  fireEvent.click(within(alpha).getByRole("button", { name: 'Mark "Todo 2" done' }));
+  fireEvent.click(within(within(next).getByText("Todo 2").closest("li")!).getByRole("button", { name: "Mark done" }));
   await waitFor(() => expect(api.todoSave).toHaveBeenCalledWith({ id: "2", status: "done", completion_basis: "user_confirmed" }));
+  await waitFor(() => expect(data.refresh).toHaveBeenCalled());
 });
 
 it("away block shows at most 3 cards and only after a >10 minute gap", async () => {
@@ -161,9 +160,32 @@ it("approved JSON results read as a human line, never raw JSON", async () => {
 });
 
 it("view hands proposal cards to the conversation to render inline after the messages", async () => {
+  localStorage.setItem("freddai.commander.tools", JSON.stringify({ open: false, tab: "waiting" }));
   api.state.mockResolvedValue({ ...state(), thread_id: "t1" });
   api.proposals.mockResolvedValue([proposal()]);
   render(<CommanderView projects={projects} renderConversation={() => <div data-testid="conv"><CommanderTrailingContext.Consumer>{t => t}</CommanderTrailingContext.Consumer></div>} onSelectThread={vi.fn()} onOpenThread={vi.fn()} onNewThread={vi.fn(async () => {})} />);
   const card = await screen.findByRole("article", { name: "Proposal: Start the pricing page" });
   expect(within(screen.getByTestId("conv")).getByRole("article", { name: "Proposal: Start the pricing page" })).toBe(card);
+});
+
+it("tools panel stays closed (with a waiting badge) while it would overlay the chat; opens on Needs you, remembers the last tab and closed state", async () => {
+  api.proposals.mockResolvedValue([proposal()]);
+  const view = () => render(<CommanderView projects={projects} renderConversation={() => null} onSelectThread={vi.fn()} onOpenThread={vi.fn()} onNewThread={vi.fn(async () => {})} />);
+  const first = view();
+  await screen.findAllByText("Commander");
+  expect(screen.queryByRole("dialog", { name: "Commander tools" })).toBeNull();
+  expect((await screen.findByTitle("1 waiting on you")).textContent).toBe("1");
+  expect(localStorage.getItem("freddai.commander.tools") ?? "").not.toContain("open"); // the default is not stored as a choice
+  fireEvent.click(screen.getByRole("button", { name: "Tools" }));
+  expect(await screen.findByRole("dialog", { name: "Commander tools" })).toBeTruthy();
+  expect(screen.getByRole("tab", { name: /Needs you/ }).getAttribute("aria-selected")).toBe("true");
+  fireEvent.click(screen.getByRole("tab", { name: "Notes" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close tools" }));
+  expect(JSON.parse(localStorage.getItem("freddai.commander.tools")!)).toEqual({ open: false, tab: "notes" });
+  first.unmount();
+  view();
+  await screen.findAllByText("Commander");
+  expect(screen.queryByRole("dialog", { name: "Commander tools" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Tools" }));
+  expect(screen.getByRole("tab", { name: "Notes" }).getAttribute("aria-selected")).toBe("true");
 });

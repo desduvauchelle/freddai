@@ -24,3 +24,23 @@ it('blocks repeat actions while pending and hides actions for unsupported or com
   view.rerender(<ActivityControls active={false} interrupted={false} onResume={onResume} />);
   expect(screen.queryByRole('button')).toBeNull();
 });
+it('shows a busy disabled Stopping button while stop is pending, even when not active', () => {
+  render(<ActivityControls active={false} interrupted onStop={vi.fn()} onResume={vi.fn()} pending="stop" />);
+  const b = screen.getByRole('button', { name: 'Stopping…' }) as HTMLButtonElement;
+  expect(b.disabled).toBe(true);
+  expect(b.getAttribute('aria-busy')).toBe('true');
+  expect(b.getAttribute('title')).toBe('Stopping…');
+  expect(screen.getAllByRole('button')).toHaveLength(1);
+  expect(screen.queryByText('Resume')).toBeNull();
+});
+it('shows a busy disabled Resuming button while resume is pending, even when not interrupted', () => {
+  const onStop = vi.fn();
+  render(<ActivityControls active interrupted={false} onStop={onStop} onResume={vi.fn()} pending="resume" />);
+  const b = screen.getByRole('button', { name: 'Resuming…' }) as HTMLButtonElement;
+  expect(b.disabled).toBe(true);
+  expect(b.getAttribute('aria-busy')).toBe('true');
+  expect(screen.getAllByRole('button')).toHaveLength(1);
+  expect(screen.queryByRole('button', { name: /Stop/ })).toBeNull();
+  fireEvent.click(b);
+  expect(onStop).not.toHaveBeenCalled();
+});

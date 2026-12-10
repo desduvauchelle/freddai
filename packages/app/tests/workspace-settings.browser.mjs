@@ -15,7 +15,7 @@ try {
         await import(stylesheet);
         document.querySelector('main').classList.remove('companion-workspaces');
       }, `/@fs${fileURLToPath(new URL('../src/desktop/desktop.css', import.meta.url))}`);
-      const label = personal.getByRole('button', { name: 'Move Alpha from Personal', exact: true }).locator('span');
+      const label = personal.locator('[data-project-row]').filter({ hasText: 'Alpha' }).locator('.workspace-project-name');
       const size = await label.boundingBox();
       assert.ok(size.width > 25 && size.height < 30, 'desktop project name stays readable');
     }
@@ -29,7 +29,7 @@ try {
     await page.getByRole('button', { name: 'Apply color' }).click();
     assert.equal(await personal.evaluate(el => el.style.borderLeftColor), 'rgb(171, 205, 239)');
     await personal.getByRole('button', { name: 'Delete workspace Personal' }).click();
-    await personal.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     if (width >= 820) {
       const bounds = await personal.locator('.workspace-header').evaluate(el => Array.from(el.children).map(child => child.getBoundingClientRect().y));
       assert.ok(Math.max(...bounds) - Math.min(...bounds) < 15, 'workspace controls share one row');

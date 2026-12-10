@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowUp, X } from 'lucide-react';
 import { recordingCueOffset } from './recording-gesture';
@@ -20,8 +20,10 @@ function Cue({ axis, progress, finger, onClick }: { axis: 'horizontal' | 'vertic
 }
 
 /** Shared dashboard/composer feedback for desktop and browser companions. Native shells mirror these rails. */
-export function RecordingFeedback({ elapsed, levels = [], send, cancel, finger, onCancel, onSend }: {
+export function RecordingFeedback({ elapsed, levels = [], send, cancel, finger, onCancel, onSend, leaving = false }: {
   elapsed: number; levels?: number[]; send: number; cancel: number; finger: { x: number; y: number } | null; onCancel: () => void; onSend: () => void;
+  /** Recording just ended: bars collapse into a centre dot, then the capsule fades (the mic button shows the spinner). */
+  leaving?: boolean;
 }) {
   const anchor = useRef<HTMLSpanElement>(null);
   const [position, setPosition] = useState({ left: 8, top: 8 });
@@ -49,8 +51,8 @@ export function RecordingFeedback({ elapsed, levels = [], send, cancel, finger, 
     };
   }, []);
   return <><span ref={anchor} aria-hidden="true" />{createPortal(<span style={position} className="recording-feedback" role="group" aria-label="Voice recording">
-    <span className="recording-capsule"><span role="timer">{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</span>
-      <span className="recording-wave" aria-hidden="true">{Array.from({ length: 16 }, (_, i) => <i key={i} style={{ height: 3 + 23 * Math.min(1, (levels[i] ?? 0) * 4) }} />)}</span></span>
+    <span className="recording-capsule" data-leaving={leaving || undefined}><span role="timer">{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</span>
+      <span className="recording-wave" aria-hidden="true">{Array.from({ length: 16 }, (_, i) => <i key={i} style={{ height: 3 + 23 * Math.min(1, (levels[i] ?? 0) * 4), '--d': `${Math.round(Math.abs(i - 7.5) * 15)}ms`, '--dx': `${(7.5 - i) * 4.5}px` } as CSSProperties} />)}</span></span>
     <Cue axis="horizontal" progress={cancel} finger={finger} onClick={onCancel} />
     <Cue axis="vertical" progress={send} finger={finger} onClick={onSend} />
   </span>, document.body)}</>;

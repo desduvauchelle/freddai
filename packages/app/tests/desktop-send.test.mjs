@@ -7,16 +7,18 @@ import ts from 'typescript';
 const source = readFileSync(new URL('../src/desktop/DesktopApp.tsx', import.meta.url), 'utf8');
 const body = source.slice(source.indexOf('  async function send('), source.indexOf('  async function queueActionFor('));
 const js = ts.transpileModule(body, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-function harness(active = false) {
+function harness(active = false, quote = undefined) {
   let finish, fail;
-  const state = { replies: { t: 'Submitted' }, attachments: { t: [{ id: 'attachment' }] }, outgoing: [], calls: [] };
+  const state = { replies: { t: 'Submitted' }, attachments: { t: [{ id: 'attachment' }] }, outgoing: [], calls: [], quotes: quote ? { t: quote } : {} };
   const apply = key => value => { state[key] = typeof value === 'function' ? value(state[key]) : value; };
   const context = {
-    db: { accounts: [{ id: 'synthetic-adapter', provider: 'codex' }], queues: [] },
+    db: { accounts: [{ id: 'synthetic-adapter', provider: 'codex' }], projects: [], queues: [] },
     native: true, working: false, staging: 0, replyAttachments: state.attachments,
     // Draft text lives in the external store (drafts.ts); model it with the same get/set/update contract.
     getDraft: id => state.replies[id] ?? '', setThreadDraft: (id, value) => { state.replies[id] = value; }, updateDraft: (id, update) => { state.replies[id] = update(state.replies[id] ?? ''); },
     action: async fn => fn(), replyRequest: () => 'request-1', replyRequests: { current: { t: 'request-1' } },
+    quoteDrafts: { get quotes() { return state.quotes; }, clear: id => { delete state.quotes[id]; }, restore: (id, q) => { state.quotes[id] ??= q; } },
+    snapshot: { sessions: [], queues: [] }, outgoing: [], queuedCountFor: () => 0, classifyDesktopSend: () => active ? 'queue' : 'launch', launchErrorMessage: error => new Error(error), runInTerminal: () => {},
     setOutgoing: apply('outgoing'), setReplyAttachments: apply('attachments'),
     busy: () => active, effectivePermissionMode: () => 'ask', replyPermissions: {}, savedPermissionMode: () => 'ask',
     replySelectionFor: () => ({ model: '', effort: 'default' }), refresh: async () => {},
@@ -65,5 +67,29 @@ test('Command-Enter steers an active turn while Enter queues it', async () => {
 test('Command-Enter sends normally when idle', async () => {
   const h = harness(); const pending = h.run(true);
   assert.equal(h.state.calls[0].command, 'launch');
+  h.finish(); await pending;
+});
+
+const quote = { id: 'm9', author: 'assistant', excerpt: 'Earlier answer' };
+test('a pending quote rides in options, shows on the optimistic message, and clears on send', async () => {
+  const h = harness(true, quote);
+  const pending = h.run(false);
+  assert.deepEqual(h.state.calls[0].input.options.quote, quote);
+  assert.deepEqual(h.state.outgoing[0].message.quotes, [quote]);
+  assert.deepEqual(h.state.outgoing[0].options.quote, quote);
+  assert.equal(h.state.quotes.t, undefined);
+  h.finish(); await pending;
+});
+test('a rejected send puts the quote back', async () => {
+  const h = harness(true, quote);
+  const pending = h.run(false);
+  h.fail(); await assert.rejects(pending, /Synthetic send failure/);
+  assert.deepEqual(h.state.quotes.t, quote);
+});
+test('a send without a quote has no quote option', async () => {
+  const h = harness(true);
+  const pending = h.run(false);
+  assert.equal('quote' in h.state.calls[0].input.options, false);
+  assert.equal('quotes' in h.state.outgoing[0].message, false);
   h.finish(); await pending;
 });

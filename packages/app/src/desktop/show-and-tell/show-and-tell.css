@@ -1,0 +1,75 @@
+/* Show and tell: recording pill (own window), send sheet, progress dock. Uses the adaptive tokens from desktop.css so themes and light/dark follow. */
+.show-and-tell-pill {
+  box-sizing: border-box; width: 100vw; height: 100vh; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 12px;
+  background: #1b1c20; color: #ecebf2; border: 1px solid #ffffff1f; border-radius: 12px; font: 500 12px/1 system-ui, sans-serif;
+  -webkit-user-select: none; user-select: none; overflow: hidden;
+}
+html:has(.show-and-tell-pill), body:has(.show-and-tell-pill) { background: transparent; margin: 0; overflow: hidden; }
+.show-and-tell-dot { width: 9px; height: 9px; border-radius: 50%; background: #ff453a; flex-shrink: 0; animation: show-and-tell-pulse 1.2s ease-in-out infinite; }
+.show-and-tell-clock { font-variant-numeric: tabular-nums; min-width: 38px; }
+.show-and-tell-meter { flex: 1; height: 5px; border-radius: 3px; background: #ffffff1f; overflow: hidden; }
+.show-and-tell-meter > span { display: block; height: 100%; background: #4cd964; transform-origin: left; transition: transform 80ms linear; }
+.show-and-tell-stop { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 6px; border: 0; background: #ff453a; color: #fff; font: inherit; cursor: pointer; }
+.show-and-tell-stop:hover { background: #ff6258; }
+.show-and-tell-stop:disabled { opacity: 0.7; cursor: progress; }
+.show-and-tell-stop:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+html[data-freddai-appearance="light"] .show-and-tell-pill { background: #f6f6f8; color: #1c1c1f; border-color: #0000001f; }
+html[data-freddai-appearance="light"] .show-and-tell-meter { background: #0000001a; }
+@keyframes show-and-tell-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .show-and-tell-dot { animation: none; } .show-and-tell-meter > span { transition: none; } .show-and-tell-spin { animation: none !important; } }
+
+.show-and-tell-sheet { max-width: 440px; }
+.show-and-tell-fields { display: flex; flex-direction: column; gap: 10px; }
+.show-and-tell-fields label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--adaptive-muted, #92939f); }
+.show-and-tell-fields select { height: 34px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border, #ffffff24); background: transparent; color: var(--adaptive-text, inherit); font-size: 13px; }
+.show-and-tell-fields select:disabled { opacity: 0.55; }
+.show-and-tell-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.show-and-tell-hint { margin: 0; font-size: 11px; color: var(--adaptive-muted, #92939f); }
+.show-and-tell-error { margin: 0; font-size: 12px; color: #ef6868; overflow-wrap: anywhere; white-space: pre-wrap; }
+html[data-freddai-appearance="light"] .show-and-tell-error { color: #c12b36; }
+.show-and-tell-link { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }
+.show-and-tell-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.show-and-tell-shortcut { display: flex; gap: 8px; align-items: center; }
+.show-and-tell-shortcut input { min-width: 240px; }
+
+/* Chrome matches the shadcn sonner toast (popover tokens, --width); sonner owns position, stacking and animation. */
+.show-and-tell-card, .show-and-tell-banner { box-sizing: border-box; width: var(--width, 356px); max-width: calc(100vw - 32px); }
+.show-and-tell-card {
+  display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border-radius: var(--radius, 8px); font-size: 13px;
+  background: var(--popover); color: var(--popover-foreground); border: 1px solid var(--border); box-shadow: 0 4px 12px #0000001a;
+}
+.show-and-tell-card[data-state="error"] { border-color: #ef686866; }
+.show-and-tell-card > header { display: flex; align-items: center; gap: 8px; }
+.show-and-tell-card > header .show-and-tell-close { margin-left: auto; }
+.show-and-tell-card .thread-card { margin: 0; max-width: none; }
+.show-and-tell-card .thread-card-text strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+.show-and-tell-close { background: none; border: 0; color: var(--adaptive-muted, #92939f); cursor: pointer; padding: 2px; border-radius: 4px; }
+.show-and-tell-close:hover { color: var(--adaptive-text, #d6d3df); }
+.show-and-tell-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.show-and-tell-steps li { display: flex; align-items: center; gap: 7px; color: var(--adaptive-muted, #92939f); }
+.show-and-tell-steps li[data-step="active"] { color: var(--adaptive-text, #d6d3df); font-weight: 600; }
+.show-and-tell-steps li[data-step="done"] svg { color: #4cd964; }
+.show-and-tell-spin { animation: show-and-tell-rotate 1s linear infinite; }
+@keyframes show-and-tell-rotate { to { transform: rotate(360deg); } }
+.show-and-tell-transcript summary { cursor: pointer; color: var(--adaptive-muted, #92939f); }
+.show-and-tell-transcript pre { margin: 6px 0 0; max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; }
+
+.show-and-tell-split { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--adaptive-muted, #92939f); }
+.show-and-tell-split-label { margin-right: 4px; }
+.show-and-tell-split button { height: 28px; padding: 0 9px; border-radius: 6px; border: 1px solid var(--border, #ffffff24); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.show-and-tell-split button[data-active="true"] { background: var(--adaptive-card, #1d1e22); color: var(--adaptive-text, #d6d3df); border-color: var(--adaptive-text, #d6d3df); }
+.show-and-tell-count { margin-right: auto; align-self: center; color: var(--adaptive-muted, #92939f); }
+
+.show-and-tell-banner { padding: 12px 16px; border-radius: var(--radius, 8px); font-size: 13px; background: var(--popover); color: #ef6868; border: 1px solid #ef686866; box-shadow: 0 4px 12px #0000001a; overflow-wrap: anywhere; }
+.show-and-tell-card[data-state="recording"] { border-color: #ff453a88; }
+.show-and-tell-rec-row { display: flex; align-items: center; gap: 10px; }
+.show-and-tell-rec-row .show-and-tell-clock { font-size: 15px; font-weight: 600; }
+.show-and-tell-stop-lg { height: 34px; padding: 0 16px; font-size: 13px; font-weight: 600; margin-left: auto; }
+.show-and-tell-confirm { display: flex; align-items: center; gap: 8px; }
+.show-and-tell-confirm span { margin-right: auto; }
+
+/* Zone / App choice under the Show and tell button. */
+.show-and-tell-mode-text { display: flex; flex-direction: column; gap: 1px; }
+.show-and-tell-mode-text > strong { font-weight: 500; }
+.show-and-tell-mode-text > span { font-size: 11px; color: var(--adaptive-muted, #92939f); }
+.show-and-tell-target { margin: 0; font-size: 12px; color: var(--adaptive-muted, #92939f); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

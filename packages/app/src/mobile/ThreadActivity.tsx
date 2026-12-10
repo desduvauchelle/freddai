@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+import { PinControl } from "../conversation/PinControl";
 import { ActivityControls } from '../conversation/ActivityControls';
 import { Dormouse } from '../desktop/Dormouse';
 import type { CompanionThread } from './companion';
@@ -17,14 +19,16 @@ export function companionActivity(thread: Pick<CompanionThread, 'status' | 'pend
   return { mood: 0, label: 'Ready', state: 'idle' };
 }
 
-/** Final transcript item; scrolls with messages in native and web companions. */
-export function ThreadActivity({ thread, connection, onStop, onResume, disabled }: { thread: CompanionThread | undefined; connection: ConnectionState; onStop?: () => void; onResume?: () => void; disabled?: boolean }) {
+/** Run status and controls, with an optional delegation disclosure in the Commander footer. */
+export function ThreadActivity({ thread, connection, onStop, onResume, onTogglePin, disabled, pending, compact = false, avatar, children }: { thread: CompanionThread | undefined; connection: ConnectionState; onStop?: () => void; onResume?: () => void; onTogglePin?: (pinned: boolean) => void; disabled?: boolean; pending?: 'stop' | 'resume' | null; compact?: boolean; /** Replaces the default Dormouse (a manager chat shows its chosen avatar). */ avatar?: ReactNode; children?: ReactNode }) {
   const activity = companionActivity(thread, connection);
-  const controls = <ActivityControls active={['starting', 'running', 'waiting'].includes(activity.state)} interrupted={activity.state === 'interrupted'} onStop={onStop} onResume={onResume} disabled={disabled} />;
+  const controls = <ActivityControls active={['starting', 'running', 'waiting'].includes(activity.state)} interrupted={activity.state === 'interrupted'} onStop={onStop} onResume={onResume} disabled={disabled} pending={pending} />;
   return <div className="companion-activity" data-state={activity.state}>
-    <Dormouse size={44} priority={4} mood={activity.mood} label={activity.label} />
+    {!compact && (avatar ?? <Dormouse size={44} priority={4} mood={activity.mood} label={activity.label} />)}
     {activity.state === 'interrupted' && controls}
     <span role="status" aria-live="polite" aria-atomic="true">{activity.label}</span>
+    {children}
+    {onTogglePin && <PinControl pinned={!!thread?.pinned} onToggle={onTogglePin} disabled={connection !== 'ok' || !thread} />}
     {activity.state !== 'interrupted' && controls}
   </div>;
 }

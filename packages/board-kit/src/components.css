@@ -1,0 +1,68 @@
+/* Board components: @apply mirrors of the shadcn (new-york) class strings in
+   packages/ui/src/components. Token colors come from the generated tokens block. */
+@layer base {
+  * { @apply border-border; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    @apply bg-background text-foreground antialiased;
+    margin: 0;
+    font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+}
+
+@layer components {
+  /* Card (shadcn card: rounded-xl border bg-card py-6 shadow-sm) */
+  .card { @apply flex flex-col gap-6 rounded-xl border bg-card py-6 text-card-foreground shadow-sm; }
+  .card-header { @apply grid auto-rows-min items-start gap-2 px-6; }
+  .card-title { @apply leading-none font-semibold; }
+  .card-description { @apply text-sm text-muted-foreground; }
+  .card-content { @apply px-6; }
+
+  /* Button (shadcn button default size + variants) */
+  .btn {
+    @apply inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium whitespace-nowrap transition-all outline-none cursor-pointer
+      focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50
+      disabled:pointer-events-none disabled:opacity-50;
+  }
+  .btn-primary { @apply bg-primary text-primary-foreground hover:bg-primary/90; }
+  .btn-secondary { @apply bg-secondary text-secondary-foreground hover:bg-secondary/80; }
+  .btn-outline { @apply border bg-background shadow-xs hover:bg-accent hover:text-accent-foreground; }
+  .btn-ghost { @apply hover:bg-accent hover:text-accent-foreground; }
+  .btn-destructive { @apply bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/20; }
+  .btn-sm { @apply h-8 gap-1.5 rounded-md px-3; }
+
+  /* Badge (shadcn badge) */
+  .badge {
+    @apply inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-full border border-transparent bg-primary px-2 py-0.5 text-xs font-medium whitespace-nowrap text-primary-foreground;
+  }
+  .badge-secondary { @apply bg-secondary text-secondary-foreground; }
+  .badge-outline { @apply border-border bg-transparent text-foreground; }
+  .badge-destructive { @apply bg-destructive text-white; }
+
+  /* Input (shadcn input) */
+  .input {
+    @apply h-9 w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-xs transition-[color,box-shadow] outline-none
+      selection:bg-primary selection:text-primary-foreground placeholder:text-muted-foreground
+      focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50
+      disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 md:text-sm;
+  }
+
+  /* Table (shadcn table pattern) */
+  .table { @apply w-full caption-bottom border-collapse text-sm; }
+  .table th { @apply h-10 border-b px-2 text-left align-middle font-medium whitespace-nowrap text-foreground; }
+  .table td { @apply border-b p-2 align-middle; }
+  .table tbody tr { @apply transition-colors hover:bg-muted/50; }
+  .table tbody tr:last-child td { @apply border-b-0; }
+
+  /* Tabs (shadcn tabs default variant; active = aria-selected or data-state) */
+  .tabs-list { @apply inline-flex h-9 w-fit items-center justify-center rounded-lg bg-muted p-[3px] text-muted-foreground; }
+  .tab {
+    @apply inline-flex h-[calc(100%-1px)] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-transparent bg-transparent px-2 py-1 text-sm font-medium whitespace-nowrap text-foreground/60 transition-all
+      hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none
+      disabled:pointer-events-none disabled:opacity-50;
+  }
+  .tab[aria-selected="true"], .tab[data-state="active"] { @apply bg-background text-foreground shadow-sm; }
+
+  .muted { @apply text-sm text-muted-foreground; }
+  .separator { @apply h-px w-full shrink-0 bg-border; }
+}

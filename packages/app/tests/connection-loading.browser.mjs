@@ -16,6 +16,12 @@ try {
   for (const width of [320, 390, 768]) {
     await page.setViewportSize({ width, height: 844 });
     const box = await page.locator('.companion-connecting').boundingBox();
+    const mouse = await page.locator('.companion-connecting-mouse').evaluate(el => {
+      const scene = el.parentElement.getBoundingClientRect();
+      return scene.left + el.offsetLeft + el.offsetWidth / 2;
+    });
+    assert.ok(Math.abs(mouse - width / 2) <= 1, 'avatar is centered');
+    assert.ok(Math.abs(box.x + box.width / 2 - width / 2) <= 1, 'status is centered');
     assert.ok(box.x >= 0 && box.x + box.width <= width, 'scene fits viewport');
   }
   await page.setViewportSize({ width: 390, height: 844 });

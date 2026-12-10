@@ -1,5 +1,5 @@
 import { productUsageCards, type ProductUsageCard } from "./product-usage";
-import { threadListStatus } from '../desktop/types';
+import { isCarriedOver, threadListStatus } from '../desktop/types';
 import type { CompanionSnapshot, CompanionThread, ThreadFilter } from './companion';
 import { COMPANION_RECENT_PAGING, asThreadNavView, selectRecentThreads, type ThreadNavView } from '../recentThreads';
 import type { Outgoing } from './outbox';
@@ -51,7 +51,8 @@ export function nativeThread(thread: CompanionThread, read: Record<string, numbe
     scheduled: thread.scheduled === true,
     title: thread.title,
     // A pending approval/input request needs the user even when the run reports another status.
-    status: thread.pending && !['failed', 'interrupted'].includes(thread.status) ? 'waiting' : thread.status,
+    // A request carried over a host restart keeps the thread waiting on the user although its turn was interrupted.
+    status: thread.pending && (isCarriedOver(thread.pending) || !['failed', 'interrupted'].includes(thread.status)) ? 'waiting' : thread.status,
     unread: listStatus === 'unread',
     faded: companionThreadFaded(thread, read),
     updatedAt: thread.last_user_message_at ?? thread.updated,

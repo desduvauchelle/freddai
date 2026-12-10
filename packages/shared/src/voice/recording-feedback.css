@@ -10,3 +10,13 @@
 .recording-rail-horizontal button:not([data-progress="0"]) { color: #d3414c; background: var(--background); }
 .recording-rail-vertical button { background: var(--primary); color: var(--primary-foreground); }
 @media (prefers-reduced-motion: reduce) { .recording-rail button { transform: none !important; } }
+
+/* Waveform: bars grow from the centre outward; on release they collapse into a centre dot, then the capsule fades. */
+.recording-wave i { transform-origin: center; animation: wave-grow 240ms var(--ease-out-expo, cubic-bezier(.16, 1, .3, 1)) var(--d, 0ms) both; transition: height 100ms linear; }
+@keyframes wave-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+.recording-capsule[data-leaving] { animation: capsule-leave 160ms var(--ease-in, cubic-bezier(.4, 0, 1, 1)) 200ms forwards; }
+.recording-capsule[data-leaving] .recording-wave { overflow: visible; }
+.recording-capsule[data-leaving] .recording-wave i { animation: wave-collapse 200ms var(--ease-in, cubic-bezier(.4, 0, 1, 1)) both; }
+@keyframes wave-collapse { to { height: 5px; width: 5px; border-radius: 50%; transform: translateX(var(--dx, 0px)); } }
+@keyframes capsule-leave { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .recording-wave i, .recording-capsule[data-leaving], .recording-capsule[data-leaving] .recording-wave i { animation: none; transition: none; } }

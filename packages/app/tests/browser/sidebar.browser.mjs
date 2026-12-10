@@ -11,7 +11,7 @@ try {
  const errors=[]; page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(({grouped,historyOnly}) => {
    const sessions=Array.from({length:8},(_,i)=>({id:`t${i}`,project:'p',account:'',title:`Thread ${i}`,status:i<6 && !historyOnly?'running':'done',updated:100-i,read_at:100-i,provider_id:null,messages:[],pending:null,error:null}));
-   const db={accounts:[],projects:[{id:'p',name:'Project',path:'/offline',color:'#aaa',policy:'inherit',account:null,last:null}],sessions,preferences:{prefer_last:false,fallback:null,last:null}};
+   const db={accounts:[],projects:[{id:'p',name:'Project',path:'/offline',color:'#aaa',policy:'inherit',account:null,last:null}],sessions,preferences:{last:null}};
    localStorage.setItem('freddai.grouped', JSON.stringify(grouped));
    localStorage.setItem('freddai.read',JSON.stringify(Object.fromEntries(sessions.filter(t=>t.status==='done').map(t=>[t.id,t.updated]))));
    window.isTauri=true;

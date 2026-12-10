@@ -5,7 +5,7 @@ import { localDateKey } from '../../src/desktop/DaySummaries';
 import '@freddai/ui/styles.css';
 // Offline display data only. No pairing, account setup, or provider requests.
 const projects = ['Project One', 'Project Two', 'Project Three', 'A project with a longer name'].map((name, i) => ({
-  id: `p${i}`, name, color: '#7c6cf0', canStart: true, defaultAssistant: 'first',
+  id: `p${i}`, name, color: '#7c6cf0', canStart: true, resolvedAssistant: 'first',
   assistants: [{ id: 'first', name: 'First', provider: 'claude' }, { id: 'second', name: 'Second', provider: 'codex' }],
 }));
 const snapshot: CompanionSnapshot = { projects, threads: [] };

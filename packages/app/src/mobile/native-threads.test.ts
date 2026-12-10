@@ -171,6 +171,18 @@ it('follows the Mac unread experiment in filters, grouping and native unread fla
   expect(read).toEqual({ failed: 30 });
 });
 
+it('keeps pinned finished threads unread only when the pinned exception is on', () => {
+  const data = snapshot([{ ...thread('pin', 'a', 'done', 40), pinned: true }, thread('plain', 'a', 'done', 30)]);
+  const unreadOf = (model: ReturnType<typeof buildThreadsModel>, id: string) => model.groups[0].threads.find(t => t.id === id)?.unread;
+  data.threadList = { ignoreUnread: true, unreadForPinned: true, recentFinished: 5 };
+  let model = buildThreadsModel({ ...base, data, read: {} });
+  expect(unreadOf(model, 'pin')).toBe(true);
+  expect(unreadOf(model, 'plain')).toBe(false);
+  data.threadList = { ignoreUnread: true, unreadForPinned: false, recentFinished: 5 };
+  model = buildThreadsModel({ ...base, data, read: {} });
+  expect(unreadOf(model, 'pin')).toBe(false);
+});
+
 it('scopes native navigation to workspace membership and retains projects without visible history', () => {
   const data = { ...snapshot([thread('a1', 'a', 'running', 3), thread('b1', 'b', 'done', 2)]),
     projects: [...snapshot([]).projects, { id: 'empty', name: 'Empty', color: '#fff', canStart: false }],
@@ -206,17 +218,17 @@ it('routes workspace changes separately so stale native project/status values ca
   expect(actions.setWorkspace).toHaveBeenCalledWith('__manage_workspaces');
 });
 
-it('sends the Recent view payload: mode, 25/+25 cross-project rows with project tag; section pages 5/+10 separately', () => {
+it('sends the Recent view payload: mode, 50/+25 cross-project rows with project tag; section pages 5/+10 separately', () => {
   const many = Array.from({ length: 70 }, (_, i) => thread(`t${i}`, i % 2 ? 'a' : 'b', i === 3 ? 'archived' : 'done', 100 + i));
   const read = Object.fromEntries(many.map(t => [t.id, t.updated]));
   const first = buildThreadsModel({ ...base, data: snapshot(many), read, view: 'recent' });
   expect(first.view).toBe('recent');
-  expect(first.recent.threads).toHaveLength(25);
+  expect(first.recent.threads).toHaveLength(50);
   expect(first.recent.threads.slice(0, 3).map(t => t.id)).toEqual(['t69', 't68', 't67']);
   expect(first.recent.threads[0]).toMatchObject({ projectLabel: 'Alpha', projectColor: '#fff', status: 'done', updatedAt: 169 });
-  expect(first.recent).toMatchObject({ remaining: 44, expanded: false });
+  expect(first.recent).toMatchObject({ remaining: 19, expanded: false });
   const more = buildThreadsModel({ ...base, data: snapshot(many), read, view: 'recent', recentPages: 1 });
-  expect(more.recent.threads).toHaveLength(50);
+  expect(more.recent.threads).toHaveLength(69);
   expect(more.recent.threads.map(t => t.id)).not.toContain('t3');
   expect(more.recent.expanded).toBe(true);
   // Bottom section of the Projects view: 5 first, +10, independent of the Recent view paging.
@@ -227,7 +239,7 @@ it('sends the Recent view payload: mode, 25/+25 cross-project rows with project 
   const sectionMore = buildThreadsModel({ ...base, data: snapshot(many), read, sectionPages: 1 });
   expect(sectionMore.recentSection.threads).toHaveLength(15);
   expect(sectionMore.recentSection.expanded).toBe(true);
-  expect(sectionMore.recent.threads).toHaveLength(25);
+  expect(sectionMore.recent.threads).toHaveLength(50);
   expect(buildThreadsModel({ ...base, data: snapshot([]), read: {} }).recentSection.threads).toEqual([]);
   expect(buildThreadsModel({ ...base, data: snapshot(many), read }).view).toBe('projects');
 });
@@ -241,15 +253,15 @@ it('maps native setView / recentPage events (view or bottom section) and ignores
   expect(actions.recentPage.mock.calls).toEqual([['more', false], ['less', true]]);
 });
 
-it('keeps Commander and its delegated work out of grouped, recent and flat navigation even when selected', () => {
+it('keeps Commander own threads out of grouped, recent and flat navigation but shows work it delegated into a project', () => {
   const data = snapshot([thread('ordinary', 'a', 'running', 1), thread('main', 'cmd', 'done', 2), thread('internal', 'cmd', 'running', 3), thread('delegated', 'a', 'running', 4, { origin: { kind: 'commander' } })]);
-  data.projects.unshift({ id: 'cmd', name: 'Commander', color: '#fff', canStart: true, kind: 'commander' });
+  data.projects.unshift({ id: 'cmd', name: 'Master Chief', color: '#fff', canStart: true, kind: 'commander' });
   for (const grouped of [true, false]) {
     data.threadList = { grouped };
     const model = buildThreadsModel({ ...base, data, selected: 'delegated' });
-    expect(model.groups.flatMap(g => g.threads.map(t => t.id))).toEqual(['ordinary']);
-    expect(model.recent.threads.map(t => t.id)).toEqual(['ordinary']);
-    expect(model.recentSection.threads.map(t => t.id)).toEqual(['ordinary']);
+    expect(model.groups.flatMap(g => g.threads.map(t => t.id)).sort()).toEqual(['delegated', 'ordinary']);
+    expect(model.recent.threads.map(t => t.id).sort()).toEqual(['delegated', 'ordinary']);
+    expect(model.recentSection.threads.map(t => t.id).sort()).toEqual(['delegated', 'ordinary']);
     if (grouped) expect(model.groups.find(g => g.kind === 'commander')?.threads).toEqual([]);
   }
 });
@@ -268,10 +280,10 @@ it('preserves scheduled markers in project and recent navigation without marking
 it('exposes the commander tile target regardless of workspace, project, status or search filters', () => {
   const data = snapshot([thread('t', 'a', 'running', 1)]);
   expect(buildThreadsModel({ ...base, data }).commander).toBeUndefined();
-  data.projects.unshift({ id: 'cmd', name: 'Commander', color: '#fff', canStart: true, kind: 'commander' });
+  data.projects.unshift({ id: 'cmd', name: 'Master Chief', color: '#fff', canStart: true, kind: 'commander' });
   data.workspaces = [{ id: 'w', name: 'Work', color: '#fff', projects: ['a'] }];
   const model = buildThreadsModel({ ...base, data, workspace: 'w', project: 'a', filter: 'done', query: 'zzz-no-match' });
-  expect(model.commander).toEqual({ id: 'cmd', name: 'Commander' });
+  expect(model.commander).toEqual({ id: 'cmd', name: 'Master Chief' });
 });
 
 it('uppercases project names only when the Mac setting is on', () => {

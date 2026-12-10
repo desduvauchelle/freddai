@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { dashboardProjectGroups } from './dashboard-projects';
+import { dashboardProjectGroups, PINNED_GROUP_ID } from './dashboard-projects';
 import { buildDashboardModel } from './native-dashboard';
 import type { CompanionSnapshot } from './companion';
 
@@ -36,4 +36,33 @@ it('links only the three most recent live threads using desktop user-message rec
   }));
   const model = buildDashboardModel({ ...snapshot, threads }, false, '', {}, false);
   expect(model.projects[0]!.recent.map(t => t.id)).toEqual(['first', 'third', 'second']);
+});
+
+const withPins = (pinned: string[], extra: Partial<CompanionSnapshot> = {}) => ({ ...snapshot, ...extra, projects: snapshot.projects.map(p => ({ ...p, dashboard_pinned: pinned.includes(p.id) })) });
+const ids = (data: ReturnType<typeof withPins>) => dashboardProjectGroups(data).map(g => ({ id: g.id, name: g.name, projects: g.projects.map(p => p.id) }));
+it('puts pinned projects first, once, and keeps their workspace membership out of the lower groups', () => {
+  expect(ids(withPins(['b', 'a']))).toEqual([
+    { id: PINNED_GROUP_ID, name: 'Pinned', projects: ['a', 'b'] },
+    { id: '', name: 'Other projects', projects: ['c'] },
+  ]);
+  // a multi-workspace project appears only in Pinned; unpinned neighbours keep their groups
+  expect(ids(withPins(['a']))).toEqual([
+    { id: PINNED_GROUP_ID, name: 'Pinned', projects: ['a'] },
+    { id: 'work', name: 'Work', projects: ['b'] },
+    { id: '', name: 'Other projects', projects: ['c'] },
+  ]);
+});
+it('keeps the single unnamed group without pins and names the remainder when pinned without workspaces', () => {
+  const plain = { ...withPins([]), workspaces: undefined };
+  expect(ids(plain)).toEqual([{ id: '', name: null, projects: ['a', 'b', 'c'] }]);
+  expect(ids({ ...withPins(['b']), workspaces: undefined })).toEqual([{ id: PINNED_GROUP_ID, name: 'Pinned', projects: ['b'] }, { id: '', name: 'Other projects', projects: ['a', 'c'] }]);
+  expect(ids({ ...withPins(['a', 'b', 'c']), workspaces: undefined })).toEqual([{ id: PINNED_GROUP_ID, name: 'Pinned', projects: ['a', 'b', 'c'] }]);
+  expect(ids(withPins(['a', 'b', 'c'])).map(g => g.id)).toEqual([PINNED_GROUP_ID]);
+});
+it('never pins Commander and exposes pinned in the native model', () => {
+  const data = withPins(['a']); data.projects.push({ id: 'chief', name: 'Chief', kind: 'commander' as const, color: '#777', canStart: true, dashboard_pinned: true } as never);
+  expect(ids(data)[0]).toEqual({ id: PINNED_GROUP_ID, name: 'Pinned', projects: ['a'] });
+  const model = buildDashboardModel(data, true, '', {}, false);
+  expect(model.projectGroups[0]).toEqual({ id: PINNED_GROUP_ID, name: 'Pinned', projects: ['a'] });
+  expect(model.projects.map(p => [p.id, p.pinned])).toEqual([['a', true], ['b', false], ['c', false]]);
 });

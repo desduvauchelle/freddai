@@ -4,7 +4,7 @@ import { empty, type Database } from '../../src/desktop/types';
 import '@freddai/ui/styles.css';
 const db: Database = { ...empty, accounts: [{ id: 'fixture-agent', name: 'Offline fixture', provider: 'claude', color: '#777' }],
   projects: [{ id: 'fixture-project', name: 'Offline project', path: '/offline-fixture', color: '#567', policy: 'fixed', account: 'fixture-agent', last: null }],
-  sessions: [], preferences: { ...empty.preferences, fallback: 'fixture-agent' } };
+  sessions: [], preferences: { ...empty.preferences, last_selected: 'fixture-agent' } };
 let callback = 0;
 const calls: string[] = [];
 Object.assign(window, { isTauri: true, __fixtureCalls: calls, __TAURI_INTERNALS__: {

@@ -2,21 +2,25 @@ import { useState } from 'react';
 import { ArrowLeft, Plus } from 'lucide-react';
 import { Button } from '@freddai/ui/components/button';
 import { ScheduleForm } from '../desktop/ScheduleForm';
-import type { ScheduleCommand } from '../desktop/ScheduleManager';
-import { cadenceSummary, lastRunSummary, nextRunLabel, scheduleStatus, type ScheduleStatus } from '../desktop/schedule-status';
-import { runLimitReached } from '../desktop/schedule-end';
+import type { ScheduleCommand, ModelSequenceSupport } from '../desktop/ScheduleManager';
+import { lastRunSummary, scheduleStatus, type ScheduleStatus } from '../desktop/schedule-status';
+import { ScheduleCard } from '../desktop/ScheduleCard';
+import { useWideLayout } from './use-wide-layout';
 import type { Schedule } from '../desktop/types';
 
-type Named = { id: string; name: string };
+type Named = { id: string; name: string; color?: string };
 type Props = {
   schedules: Schedule[]; projects: Named[]; accounts: { id: string; name: string; provider: string }[];
   connected: boolean; command: ScheduleCommand | undefined; onRefresh: () => void | Promise<void>;
-  onOpenThread: (threadId: string) => void; onBack: () => void; desktop?: boolean; defaultAccount?: string;
+  onOpenThread: (threadId: string) => void; onBack: () => void; desktop?: boolean; defaultAccount?: string; /** The "Uppercase project names" setting from the Mac. */ projectNameUppercase?: boolean;
+  /** Set only when the Mac advertises `schedule_model_sequence`; omitted hides the Model section. */
+  modelSequence?: ModelSequenceSupport;
 };
 const GROUPS: { status: ScheduleStatus; title: string }[] = [{ status: 'active', title: 'Active' }, { status: 'paused', title: 'Paused' }, { status: 'ended', title: 'Ended' }];
 const errorText = (e: unknown) => e instanceof Error ? e.message : String(e);
 
-export function SchedulesScreen({ schedules, projects, accounts, connected, command, onRefresh, onOpenThread, onBack, desktop, defaultAccount }: Props) {
+export function SchedulesScreen({ schedules, projects, accounts, connected, command, onRefresh, onOpenThread, onBack, desktop, defaultAccount, modelSequence, projectNameUppercase }: Props) {
+  const wide = useWideLayout();
   const [editing, setEditing] = useState<Schedule | 'new' | null>(null);
   const [busy, setBusy] = useState(''), [confirming, setConfirming] = useState(''), [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false), [formError, setFormError] = useState('');
@@ -49,7 +53,7 @@ export function SchedulesScreen({ schedules, projects, accounts, connected, comm
       <h1>{editing === 'new' ? 'New scheduled task' : 'Edit scheduled task'}</h1>
     </header>
     <div className="companion-schedules-body">
-      <ScheduleForm key={editing === 'new' ? 'new' : editing.id} initial={editing === 'new' ? null : editing} projects={projects} accounts={accounts} defaultAccount={defaultAccount}
+      <ScheduleForm sections={wide && !desktop} key={editing === 'new' ? 'new' : editing.id} initial={editing === 'new' ? null : editing} projects={projects} accounts={accounts} defaultAccount={defaultAccount} modelSequence={modelSequence}
         busy={saving} disabled={!writable} error={formError} onSave={save} onCancel={close} />
     </div>
   </section>;
@@ -72,27 +76,19 @@ export function SchedulesScreen({ schedules, projects, accounts, connected, comm
         return <section key={status} className="companion-schedules-group" aria-label={title}>
           <h2>{title} <span>{items.length}</span></h2>
           {items.map(s => {
-            const next = status === 'active' ? nextRunLabel(s) : null, last = lastRunSummary(s), working = busy === s.id;
-            return <article className="companion-schedule-card" key={s.id} data-status={status} aria-label={s.name}>
-              <strong>{s.name}</strong>
-              <small>{projectName(s.project)} · {cadenceSummary(s.cron)}</small>
-              {next && <p>Next run {next}</p>}
-              {last && <p>Last run: {last.state} {last.session
-                ? <button type="button" className="companion-schedule-link" onClick={() => onOpenThread(last.session!)}>{last.when}</button>
-                : last.when}</p>}
+            const last = lastRunSummary(s), working = busy === s.id;
+            return <ScheduleCard key={s.id} schedule={s} compact projectName={projectName(s.project)} projectColor={projects.find(p => p.id === s.project)?.color} projectUppercase={projectNameUppercase ?? false} accountName={accounts.find(a => a.id === s.account)?.name}
+              busy={working} disabled={!writable} richHistory={wide && !desktop} onOpenThread={onOpenThread}
+              onToggle={enable => void act(s.id, enable ? 'resume' : 'pause')} onRun={() => void act(s.id, 'run')}
+              onEdit={() => { setFormError(''); setEditing(s); }} onDelete={() => setConfirming(s.id)}>
+              {last?.note && <p className="companion-schedule-note">{last.note}</p>}
               {errors[s.id] && <p role="alert" className="companion-schedule-error">{errors[s.id]}</p>}
-              <div className="companion-schedule-actions">
-                {confirming === s.id ? <>
-                  <Button variant="destructive" disabled={working || !writable} onClick={() => void act(s.id, 'delete')}>Delete?</Button>
-                  <Button variant="ghost" disabled={working} onClick={() => setConfirming('')}>Cancel</Button>
-                </> : <>
-                  <Button variant="outline" disabled={working || !writable || status === 'ended'} onClick={() => void act(s.id, s.enabled ? 'pause' : 'resume')}>{s.enabled ? 'Pause' : 'Resume'}</Button>
-                  <Button variant="outline" disabled={working || !writable || runLimitReached(s)} onClick={() => void act(s.id, 'run')}>Run now</Button>
-                  <Button variant="outline" disabled={working || !writable} onClick={() => { setFormError(''); setEditing(s); }}>Edit</Button>
-                  <Button variant="ghost" disabled={working || !writable} onClick={() => setConfirming(s.id)}>Delete</Button>
-                </>}
-              </div>
-            </article>;
+              {confirming === s.id && <div className="companion-schedule-confirm" role="group" aria-label={`Delete ${s.name}?`}>
+                <p>Delete this scheduled task? Existing threads and their messages are kept.</p>
+                <Button variant="destructive" disabled={working || !writable} onClick={() => void act(s.id, 'delete')}>Delete?</Button>
+                <Button variant="ghost" disabled={working} onClick={() => setConfirming('')}>Cancel</Button>
+              </div>}
+            </ScheduleCard>;
           })}
         </section>;
       })}

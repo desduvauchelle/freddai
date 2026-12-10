@@ -1,0 +1,2 @@
+/* Shared call waveform: a fixed-size canvas (size set inline from props), so no state ever changes its footprint. */
+.call-wave { display: block; flex: none; max-width: none; pointer-events: none; }

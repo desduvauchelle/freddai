@@ -6,8 +6,10 @@ import { openPath, openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { MessageMarkdown } from "./MessageMarkdown";
 import { LocalPageContext } from "./GeneratedFile";
 import { BrowserContext } from "./browser-context";
+import { MarkdownPanelContext } from "./markdown-panel-context";
 import { PreviewContext } from "./localhostPreview";
 import { ThreadLinksContext } from "./ThreadLinksContext";
+import { MessageAttachmentsProvider } from "./messageAttachments";
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: vi.fn(() => true) }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn().mockResolvedValue(undefined), openPath: vi.fn(), revealItemInDir: vi.fn() }));
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.mocked(isTauri).mockReset().mockReturnValue(true); });
@@ -70,18 +72,17 @@ it("offers generated images and PDFs as previews instead of losing local links",
   expect((await screen.findAllByRole("alert")).map(a => a.textContent)).toEqual([expect.stringContaining("Preview design"), expect.stringContaining("Design")]);
 });
 
-it('offers independent side-panel and default-browser buttons beside each desktop web link', async () => {
+it('opens the side panel from the link itself and offers only a default-browser button', async () => {
   const { BrowserContext } = await import('./browser-context');
   const side = vi.fn();
   render(<BrowserContext.Provider value={side}><MessageMarkdown text="[Preview](http://localhost:3000/home)" /></BrowserContext.Provider>);
-  fireEvent.click(screen.getByRole('button', { name: 'Open in side panel: http://localhost:3000/home' }));
+  expect(screen.queryByRole('button', { name: /Open in side panel/ })).toBeNull();
+  fireEvent.click(screen.getByRole('link', { name: 'Preview' }));
   expect(side).toHaveBeenCalledWith('http://localhost:3000/home');
   expect(openUrl).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Open in default browser: http://localhost:3000/home' }));
   expect(openUrl).toHaveBeenCalledWith('http://localhost:3000/home');
   expect(side).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole('link', { name: 'Preview' }));
-  expect(side).toHaveBeenCalledTimes(2);
 });
 it('reports failure from the explicit default-browser button', async () => {
   vi.mocked(openUrl).mockRejectedValueOnce(new Error('denied'));
@@ -149,5 +150,58 @@ describe("localhost links with a preview host", () => {
     fireEvent.click(screen.getByRole("link", { name: "docs" }));
     expect(openBrowser).toHaveBeenCalledWith("https://example.com/docs");
     expect(preview).not.toHaveBeenCalled();
+  });
+});
+
+describe("streamdown rendering", () => {
+  it("repairs an unterminated **bold while streaming", () => {
+    const { container } = render(<MessageMarkdown text="Working on **bold text" streaming />);
+    expect(container.querySelector("strong")?.textContent).toBe("bold text");
+  });
+  it("highlights fenced code with Shiki tokens and offers a copy button", async () => {
+    const { container } = render(<MessageMarkdown text={"```ts\nconst answer: number = 42;\n```"} />);
+    await vi.waitFor(() => expect(container.querySelector("[data-streamdown='code-block-body'] span[style*='--sdm-c']")).not.toBeNull());
+    expect(container.querySelector("[data-streamdown='code-block']")?.getAttribute("data-language")).toBe("ts");
+    expect(container.querySelector("[data-streamdown='code-block-copy-button']")).not.toBeNull();
+  });
+  it("keeps literal angle-bracket tags as text instead of sanitizing them away", () => {
+    render(<MessageMarkdown text="Use <thread_id> here" />);
+    expect(screen.getByText(/Use <thread_id> here/)).toBeTruthy();
+  });
+});
+
+describe("attachment references", () => {
+  const shot = { id: "att-1", name: "01.png", bytes: 10, mime: "image/png", sha256: "h" };
+  const render1 = (file: { id: string }, alt: string) => <img data-attachment-id={file.id} alt={alt} src="x" />;
+  it("resolves attachment:<name> against the message's own attachments", () => {
+    render(<MessageAttachmentsProvider messageId="m1" attachments={[{ ...shot, id: "other", name: "02.png" }, shot]} render={render1}><MessageMarkdown text="See ![item 4](attachment:01.png) here" /></MessageAttachmentsProvider>);
+    const img = screen.getByAltText("item 4");
+    expect(img.getAttribute("data-attachment-id")).toBe("att-1");
+    expect(document.body.textContent).not.toContain("attachment:");
+  });
+  it("shows a visible warning and logs when the attachment is missing", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    render(<MessageAttachmentsProvider messageId="m9" attachments={[shot]} render={render1}><MessageMarkdown text="![x](attachment:09.png)" /></MessageAttachmentsProvider>);
+    expect(screen.getByRole("alert").textContent).toBe("Missing attachment: 09.png");
+    expect(warn).toHaveBeenCalledWith("[attachment-ref] missing attachment", { messageId: "m9", name: "09.png", available: ["01.png"] });
+    warn.mockRestore();
+  });
+  it("opens local markdown in the side panel when the context exists, else the dialog", () => {
+    const open = vi.fn();
+    const { unmount } = render(<MarkdownPanelContext.Provider value={{ open }}><MessageMarkdown text="[Notes](docs/Notes.MD#top)" /></MarkdownPanelContext.Provider>);
+    fireEvent.click(screen.getByRole("button", { name: "Notes" }));
+    expect(open).toHaveBeenCalledWith("docs/Notes.MD#top");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    unmount();
+    render(<MessageMarkdown text="[Notes](docs/notes.md)" />);
+    fireEvent.click(screen.getByRole("button", { name: "Notes" }));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+  it("leaves html and web links alone when the markdown context exists", () => {
+    const open = vi.fn();
+    render(<MarkdownPanelContext.Provider value={{ open }}><MessageMarkdown text="[Page](out/a.html) [Web](https://example.com/a.md)" /></MarkdownPanelContext.Provider>);
+    expect(screen.getByRole("link", { name: "Web" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Page" }));
+    expect(open).not.toHaveBeenCalled();
   });
 });

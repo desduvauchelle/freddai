@@ -1,22 +1,35 @@
-import { Copy, ExternalLink, FolderOpen, PanelRightOpen } from "lucide-react";
+import { Copy, ExternalLink, FolderOpen } from "lucide-react";
 import "./MessageMarkdown.css";
 import { BrowserContext } from "./browser-context";
+import { MarkdownPanelContext, isMarkdownFile } from "./markdown-panel-context";
 import { createContext, memo, useMemo, useState, useContext } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { useSatelliteMode } from "../desktop/satellite";
 import { openPath, openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
-import Markdown, { defaultUrlTransform, type Components } from "react-markdown";
+import { Streamdown, defaultUrlTransform, type Components, type UrlTransform } from "streamdown";
+import { code } from "@streamdown/code";
 import remarkGfm from "remark-gfm";
-import { ScrollArea } from "@freddai/ui/components/scroll-area";
 import { GeneratedFile, InlineImage, InlineVideo, LocalPageContext, RemoteImage, RemoteVideo, isAudioFile, isGeneratedFile, isHtmlFile, isImageFile, isVideoFile } from "./GeneratedFile";
 import { isHostedImageUrl, mediaBasename, remarkMediaPaths } from "./remark-media-paths";
-import { splitMarkdownBlocks } from "./markdown-blocks";
 import { ThreadChip, threadLinkId } from "./ThreadChip";
+import { BoardChip } from "./BoardChip";
+import { boardLinkId } from "../boards/board-links";
 import { renderSpoken } from "./voiceCallMarkup";
+import { useSmoothStreamText } from "./useSmoothStreamText";
+import { AttachmentReference, attachmentRefName, isAttachmentUrl } from "./messageAttachments";
 import { LocalhostPreviewChips, PreviewConfirm, PreviewContext, PreviewErrorText, describePreviewError, normalizeLocalhostUrl, useLocalhostPreview, type PreviewOpen } from "./localhostPreview";
 
-// Hoisted so every message and block shares one stable plugin list and component map.
+// Hoisted so every message shares one stable plugin list and component map.
 const remarkPlugins = [remarkGfm, remarkMediaPaths];
+// Streamdown's default rehype chain (raw + sanitize + harden) would drop literal tags such as `<thread_id>` that
+// react-markdown showed as text, and harden rewrites hrefs (trailing slash, default ports) that the host matches
+// literally. Link/image safety stays with the urlTransform below, exactly as before.
+const rehypePlugins: never[] = [];
+const urlTransform: UrlTransform = (url, key, node) => isGeneratedFile(url) || isAttachmentUrl(url) || threadLinkId(url) || boardLinkId(url) ? url : defaultUrlTransform(url, key, node);
+const plugins = { code };
+// Copy only: no download or fullscreen buttons.
+const controls = { code: { copy: true, download: false }, table: { copy: true, download: false, fullscreen: false }, mermaid: false } as const;
+const linkSafety = { enabled: false };
 const hostedPath = (src: string) => { try { return new URL(src).pathname; } catch { return src; } };
 const hostedMedia = (src: string, alt: string) => isVideoFile(hostedPath(src)) ? <RemoteVideo src={src} alt={alt} /> : isAudioFile(hostedPath(src)) ? <RemoteVideo src={src} alt={alt} audio /> : <RemoteImage src={src} alt={alt} />;
 const localMedia = (href: string, alt: string) => isImageFile(href) ? <InlineImage href={href} alt={alt} /> : isVideoFile(href) ? <InlineVideo href={href} alt={alt} /> : isAudioFile(href) ? <InlineVideo href={href} alt={alt} audio /> : undefined;
@@ -31,16 +44,17 @@ export function literalHref(src: string, text: string): string {
 function MessageImage({ src, alt, ...rest }: React.ComponentProps<"img"> & { "data-href"?: string }) {
   const text = useContext(MessageTextContext);
   if (typeof src !== "string") return <img src={src} alt={alt} style={{maxWidth:"100%"}} />;
+  if (isAttachmentUrl(src)) return <AttachmentReference name={attachmentRefName(src)} alt={alt || ""} />;
   if (isHostedImageUrl(src)) return hostedMedia(src, alt || mediaBasename(src));
   const href = rest["data-href"] ?? literalHref(src, text);
   return isGeneratedFile(href) ? (localMedia(href, alt || "") ?? <GeneratedFile href={href}>{alt || "Preview file"}</GeneratedFile>) : <img src={src} alt={alt} style={{maxWidth:"100%"}} />;
 }
-const components: Components = {
-  pre: ({ children }) => <ScrollArea orientation="both" viewportProps={{ style: { maxHeight: 400 }, "aria-label": "Code block" }}><pre>{children}</pre></ScrollArea>,
-  table: ({ children }) => <ScrollArea className="message-table" orientation="horizontal" viewportProps={{ "aria-label": "Message table", tabIndex: 0 }}><table>{children}</table></ScrollArea>,
+const components = {
+  // Streamdown renders <strong> as a styled <span>; keep the semantic element.
+  strong: ({ node: _node, ...props }: React.ComponentProps<"strong"> & { node?: unknown }) => <strong {...props} />,
   a: MessageLink,
   img: MessageImage,
-};
+} as unknown as Components;
 
 /** `freddai://thread/<id>` opens that thread as a live chip. Web URLs open externally; local file paths open a preview/actions dialog; other schemes stay plain text. */
 const noPreview: PreviewOpen = () => Promise.resolve();
@@ -50,17 +64,21 @@ function MessageLink({ children, href: rawHref, title }: React.ComponentProps<"a
   const href = rawHref && !/^https?:\/\//i.test(rawHref) ? literalHref(rawHref, messageText) : rawHref;
   const [error, setError] = useState(false);
   const openBrowser = useContext(BrowserContext);
+  const markdownPanel = useContext(MarkdownPanelContext);
   const previewOpen = useContext(PreviewContext);
   const resolvePage = useContext(LocalPageContext);
   const local = previewOpen && href ? normalizeLocalhostUrl(href) : undefined;
   const preview = useLocalhostPreview(local?.url ?? "", previewOpen ?? noPreview);
   const threadId = href ? threadLinkId(href) : undefined;
   if (threadId) return <ThreadChip threadId={threadId} title={title}>{children}</ThreadChip>;
+  const boardId = href ? boardLinkId(href) : undefined;
+  if (boardId) return <BoardChip boardId={boardId} title={title}>{children}</BoardChip>;
   if (href && isHostedImageUrl(href)) return hostedMedia(href, typeof children === "string" ? children : mediaBasename(href));
   if (href && isGeneratedFile(href)) {
     const media = localMedia(href, typeof children === "string" ? children : "");
     if (media) return media;
     if (isHtmlFile(href) && openBrowser && resolvePage && isTauri()) return <LocalPageLink href={href} openBrowser={openBrowser} resolve={resolvePage}>{children}</LocalPageLink>;
+    if (isMarkdownFile(href) && markdownPanel) return <MarkdownPanelLink href={href} panel={markdownPanel}>{children}</MarkdownPanelLink>;
     return <GeneratedFile href={href}>{children}</GeneratedFile>;
   }
   let webUrl = false;
@@ -83,9 +101,13 @@ function MessageLink({ children, href: rawHref, title }: React.ComponentProps<"a
     if ((local || openBrowser) && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { openSide(); return; }
     external();
   }}>{children}</a><span className="message-link-actions">
-    {(local || openBrowser) && <button type="button" title="Open in side panel" aria-label={`Open in side panel: ${href}`} onClick={() => { setError(false); openSide(); }}><PanelRightOpen size={13} aria-hidden="true" /></button>}
     <button type="button" title="Open in default browser" aria-label={`Open in default browser: ${href}`} onClick={external}><ExternalLink size={13} aria-hidden="true" /></button>
   </span></span>{error && <small role="alert">Couldn’t open the browser. Copy the link and open it manually.</small>}{local && preview.state === "starting" && <small role="status">{describePreviewError("preview_server_starting", "", localLabel)}</small>}{local && preview.confirm && <PreviewConfirm label={localLabel} confirm={preview.confirm} onStart={preview.start} />}{local && preview.error && <PreviewErrorText code={preview.error.code} detail={preview.error.detail} label={localLabel} />}</>;
+}
+
+/** Local Markdown opens in the side panel (rendered, editable). */
+function MarkdownPanelLink({ href, panel, children }: { href: string; panel: { open(href: string): void }; children: React.ReactNode }) {
+  return <button type="button" className="generated-file-link" title={href} onClick={() => panel.open(href)}>{children}</button>;
 }
 
 /** Local HTML opens in the side browser panel; icons mirror web links (default app, reveal, copy path). */
@@ -105,12 +127,13 @@ function LocalPageLink({ href, openBrowser, resolve, children }: { href: string;
   </span></span>{error && <small role="alert">{error}</small>}</>;
 }
 
-// A block re-parses only when its own text changes, so streaming re-renders just the last block.
-const MarkdownBlock = memo(function MarkdownBlock({ text }: { text: string }) {
-  return <Markdown urlTransform={url => isGeneratedFile(url) || threadLinkId(url) ? url : defaultUrlTransform(url)} remarkPlugins={remarkPlugins} components={components}>{text}</Markdown>;
-});
-
-export const MessageMarkdown = memo(function MessageMarkdown({ text }: { text: string }) {
-  const blocks = useMemo(() => splitMarkdownBlocks(renderSpoken(text)), [text]);
-  return <MessageTextContext.Provider value={text}>{blocks.map((block, index) => <MarkdownBlock key={index} text={block} />)}<LocalhostPreviewChips text={text} /></MessageTextContext.Provider>;
+// Streamdown splits the text into blocks and memoizes them itself, so streaming re-renders only the last block
+// and repairs unterminated markdown (remend) in it.
+// New words fade in (soft blur to sharp) while text streams; the pacing hook feeds them at a reading rate.
+const wordFade = { animation: "blurIn", duration: 420, easing: "cubic-bezier(.16, 1, .3, 1)", stagger: 14 } as const;
+const prefersReducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const MessageMarkdown = memo(function MessageMarkdown({ text, streaming = false }: { text: string; streaming?: boolean }) {
+  const paced = useSmoothStreamText(text, streaming);
+  const spoken = useMemo(() => renderSpoken(paced), [paced]);
+  return <MessageTextContext.Provider value={text}><Streamdown className="message-markdown" urlTransform={urlTransform} remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components} plugins={plugins} controls={controls} linkSafety={linkSafety} isAnimating={streaming} animated={streaming && !prefersReducedMotion() ? wordFade : false} lineNumbers={false}>{spoken}</Streamdown><LocalhostPreviewChips text={text} /></MessageTextContext.Provider>;
 });

@@ -20,12 +20,21 @@ const GAZE_RANGE = 400;
 const gazers = new Map<HTMLElement, (x: number, y: number) => void>();
 let gazeFrame = 0, gazePoint: { x: number; y: number } | null = null, gazeBound = false;
 const clamp = (n: number) => Math.max(-1, Math.min(1, n));
+// Instance centres are cached so a pointermove never forces layout; they are re-measured (one batched read) only after a
+// resize, scroll or size change marks them stale.
+const gazeCenters = new Map<HTMLElement, { x: number; y: number }>();
+let gazeStale = true, gazeResize: ResizeObserver | null = null;
+const markGazeStale = () => { gazeStale = true; };
 function applyGaze() {
   gazeFrame = 0;
+  if (gazeStale) {
+    gazeStale = false;
+    for (const el of gazers.keys()) { const box = el.getBoundingClientRect(); gazeCenters.set(el, { x: box.left + box.width / 2, y: box.top + box.height / 2 }); }
+  }
   for (const [el, set] of gazers) {
-    if (!gazePoint) { set(0, 0); continue; }
-    const box = el.getBoundingClientRect();
-    set(clamp((gazePoint.x - (box.left + box.width / 2)) / GAZE_RANGE), clamp((gazePoint.y - (box.top + box.height / 2)) / GAZE_RANGE));
+    const c = gazeCenters.get(el);
+    if (!gazePoint || !c) { set(0, 0); continue; }
+    set(clamp((gazePoint.x - c.x) / GAZE_RANGE), clamp((gazePoint.y - c.y) / GAZE_RANGE));
   }
 }
 function scheduleGaze(point: { x: number; y: number } | null) {
@@ -39,6 +48,10 @@ function bindGaze() {
   if (gazeBound) return;
   gazeBound = true;
   window.addEventListener("pointermove", onGazeMove, { passive: true });
+  window.addEventListener("resize", markGazeStale);
+  window.addEventListener("scroll", markGazeStale, { passive: true, capture: true });
+  gazeStale = true;
+  if (typeof ResizeObserver !== "undefined") { gazeResize = new ResizeObserver(markGazeStale); for (const el of gazers.keys()) gazeResize.observe(el); gazeResize.observe(document.body); }
   window.addEventListener("blur", onGazeRest);
   document.documentElement.addEventListener("mouseleave", onGazeRest);
   document.addEventListener("mouseout", onGazeOut);
@@ -47,6 +60,9 @@ function unbindGaze() {
   if (!gazeBound || gazers.size) return;
   gazeBound = false;
   window.removeEventListener("pointermove", onGazeMove);
+  window.removeEventListener("resize", markGazeStale);
+  window.removeEventListener("scroll", markGazeStale, { capture: true });
+  gazeResize?.disconnect(); gazeResize = null;
   window.removeEventListener("blur", onGazeRest);
   document.documentElement.removeEventListener("mouseleave", onGazeRest);
   document.removeEventListener("mouseout", onGazeOut);
@@ -76,8 +92,9 @@ function AnimatedDormouse({ mood, label, onError, onPoke }: { mood: number; labe
     const el = root.current;
     if (!el || !setLookX || !setLookY) return;
     gazers.set(el, (x, y) => { setLookX(x); setLookY(y); });
+    gazeStale = true; gazeResize?.observe(el);
     bindGaze();
-    return () => { gazers.delete(el); unbindGaze(); };
+    return () => { gazers.delete(el); gazeCenters.delete(el); gazeResize?.unobserve(el); unbindGaze(); };
   }, [setLookX, setLookY]);
   return <button ref={root} className="dormouse-circle" type="button" aria-label={`Freddai: ${label}. Say hello to the dormouse`} title={`${label} · Say hello`}
     onClick={() => { poke?.(); onPoke?.(); }}>

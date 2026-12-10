@@ -9,7 +9,7 @@ export function ThreadConversation({task,onSend,onStage}:{task:Thread;onSend:(te
  const [text,setText]=useState(''),[files,setFiles]=useState<string[]>([]),[dragging,setDragging]=useState(false);
  const input=useRef<HTMLInputElement>(null),transcript=useRef<HTMLDivElement>(null);
  useEffect(()=>{if(transcript.current)transcript.current.scrollTop=transcript.current.scrollHeight},[task.messages?.length]);
- function attach(list:FileList|null){if(list)setFiles(previous=>[...previous,...Array.from(list).map(f=>f.name)])}
+ function attach(list:FileList|File[]|null){if(list)setFiles(previous=>[...previous,...Array.from(list).map(f=>f.name)])}
  function drop(e:DragEvent){e.preventDefault();setDragging(false);attach(e.dataTransfer.files)}
  function send(){if(!text.trim()&&!files.length)return;onSend(text.trim(),files);setText('');setFiles([])}
  return <div className={`chat-surface ${dragging?'chat-dragging':''}`} onDragOver={e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();setDragging(true)}}} onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setDragging(false)}} onDrop={drop}>
@@ -30,7 +30,7 @@ export function ThreadConversation({task,onSend,onStage}:{task:Thread;onSend:(te
   <MessageComposer onSend={send} beforeInput={<>
    {!!files.length&&<div className="chat-attachments draft-attachments">{files.map((file,i)=><span key={i}><FileText size={14}/><span>{file}</span><Button type="button" variant="ghost" size="icon" aria-label={`Remove attachment ${file}`} onClick={()=>setFiles(fs=>fs.filter((_,j)=>j!==i))}><X size={12}/></Button></span>)}</div>}
 </>}
-   input={{ 'aria-label': 'Reply to thread', placeholder: 'Message your agent…', value: text, onValueChange: setText, keyboard: 'modifier' }}
+   input={{ 'aria-label': 'Reply to thread', placeholder: 'Message your agent…', value: text, onValueChange: setText, keyboard: 'modifier', onPasteFiles: attach }}
    tools={<><input ref={input} className="sr-only" type="file" multiple aria-label="Attach files to message" onChange={e=>{attach(e.target.files);e.target.value=''}}/><Button type="button" variant="ghost" size="sm" onClick={()=>input.current?.click()}><Paperclip size={15}/>Attach</Button><span>or drop files here</span><Button className="chat-send" size="icon" aria-label="Send message" disabled={!text.trim()&&!files.length}><ArrowUp size={17}/></Button></>} /><p className="chat-composer-hint">Preview only · attachments stay local · ⌘ / Ctrl + Enter to send</p>
  </div>
 }

@@ -47,11 +47,11 @@ export function resolveDestinations(model: OfficeModel, layout: Layout, memory: 
     }
     owners.set(room.index, own);
   }
-  const place = (place: "lounge" | "lobby", spots: readonly { node: string }[], mem: Map<string, number>, pose: Pose) => {
+  const place = (place: "lounge" | "lobby", spots: readonly { node: string; pose?: Pose }[], mem: Map<string, number>, pose: Pose) => {
     const ids = model.agents.filter(a => a.place === place).sort((a, b) => (a.tag ?? 0) - (b.tag ?? 0) || a.id.localeCompare(b.id)).map(a => a.id);
     const slots = assignSlots(mem, ids, spots.length);
     mem.clear(); slots.forEach((v, k) => mem.set(k, v));
-    for (const id of ids) { const s = slots.get(id); if (s != null) dest.set(id, { node: spots[s].node, pose }); }
+    for (const id of ids) { const s = slots.get(id); if (s != null) dest.set(id, { node: spots[s].node, pose: spots[s].pose ?? pose }); }
     return ids.length - slots.size;
   };
   const loungeExtra = place("lounge", layout.loungeSpots, memory.lounge, "cup");
@@ -70,14 +70,22 @@ type Walker = {
   agent: OfficeAgent; dest: Dest | null; node: string; phase: Phase;
   route: Waypoint[]; cur: Cursor; flip: boolean; moving: boolean; clock: number;
 };
+/** Per-frame walker data, read by the walker layer without re-rendering the static scene. */
+export type CharStore = { subscribe: (cb: () => void) => () => void; getChars: () => Char[] };
 export type Stage = {
+  /** Snapshot at render time; the walker layer should read `store` so it can follow frames. */
   chars: Char[];
   /** Agent ids whose folder is still in their hands (walking to the in-tray), so the tray doesn't show it yet. */
-  carrying: Set<string>;
+  carrying: ReadonlySet<string>;
+  /** Agent ids sitting still at a desk. Identity changes only when the set does, never per frame. */
+  seated: ReadonlySet<string>;
+  /** Project ids whose waiting reserve is currently stepping away. Identity changes only when the set does. */
+  departing: ReadonlySet<string>;
   destinations: Destinations;
+  store: CharStore;
 };
 
-type Engine = { walkers: Map<string, Walker>; nav: Nav | null; populated: boolean; memory: SlotMemory; born: number };
+type Engine = { walkers: Map<string, Walker>; nav: Nav | null; populated: boolean; memory: SlotMemory; born: number; listeners: Set<() => void>; version: number; cache: { v: number; chars: Char[] } | null; store: CharStore };
 /** Threads already present within this window of mounting (initial data load) appear in place instead of walking in. */
 export const HYDRATE_MS = 1500;
 
@@ -126,6 +134,7 @@ function reconcile(e: Engine, model: OfficeModel, layout: Layout, reduced: boole
     if (agent?.place === "tray") { w.phase = "toTray"; setRoute(w, nav, "tray", { tray: DROP_MS }); }
     else { w.phase = "exit"; setRoute(w, nav, "door", {}); }
   }
+  e.version++;
   return d;
 }
 
@@ -153,28 +162,76 @@ const snapshot = (e: Engine): Stage["chars"] => [...e.walkers.entries()].sort(([
   frame: (w.moving ? Math.floor(w.clock / FRAME_MS) % 2 : 0) as 0 | 1, flip: w.flip, carry: w.phase === "toTray", leaving: w.phase !== "go",
 }));
 
-/** Characters for the current model, animated at a constant walking speed. `reduced` teleports instead of walking. */
+const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b.size && [...a].every(v => b.has(v));
+/** Walkers closer than this to their project's waiting spot count as "departing" (the reserve is replenished once they clear it). */
+const DEPART_RADIUS = 24;
+
+function discreteSets(chars: Char[], layout: Layout) {
+  const carrying = new Set<string>(), seated = new Set<string>(), departing = new Set<string>();
+  for (const c of chars) {
+    if (c.carry) carrying.add(c.agent.id);
+    if (!c.moving && c.pose === "seated") seated.add(c.agent.id);
+  }
+  for (const spot of layout.projectWaiting) {
+    if (chars.some(c => c.agent.projectId === spot.project.id && c.moving && Math.hypot(c.x - spot.x, c.y - spot.y) < DEPART_RADIUS)) departing.add(spot.project.id);
+  }
+  return { carrying, seated, departing };
+}
+
+/** Minimum gap between animation frames (~30 fps): the 2-frame walk cycle runs at 150 ms, so this keeps the look. */
+const MIN_FRAME_MS = 30;
+
+/** Characters for the current model, animated at a constant walking speed. `reduced` teleports instead of walking.
+ *  Frames notify `stage.store` subscribers (the walker layer); the hook itself only re-renders when the discrete
+ *  state the static scene depends on (seated / carrying / departing) changes, or when the walkers go idle. */
 export function useOfficeStage(model: OfficeModel, layout: Layout, reduced: boolean): Stage {
   "use no memo"; // reads and mutates a ref during render on purpose (see below); the React Compiler must not cache it
   const engine = useRef<Engine | null>(null);
-  if (!engine.current) engine.current = { walkers: new Map(), nav: null, populated: false, memory: newSlotMemory(), born: performance.now() };
+  if (!engine.current) engine.current = { walkers: new Map(), nav: null, populated: false, memory: newSlotMemory(), born: performance.now(), listeners: new Set(), version: 0, cache: null, store: null as never };
+  if (!engine.current.store) {
+    const eng = engine.current;
+    eng.store = {
+      subscribe: cb => { eng.listeners.add(cb); return () => { eng.listeners.delete(cb); }; },
+      getChars: () => { if (!eng.cache || eng.cache.v !== eng.version) eng.cache = { v: eng.version, chars: snapshot(eng) }; return eng.cache.chars; },
+    };
+  }
   const [, bump] = useReducer((n: number) => n + 1, 0);
   const e = engine.current;
   // Reconcile during render so the first paint already has everyone in place; it only mutates the ref and is idempotent.
   const destinations = useMemo(() => reconcile(e, model, layout, reduced, performance.now()), [e, model, layout, reduced]);
   const busy = [...e.walkers.values()].some(w => w.route.length > 0);
+  const discrete = useRef<{ carrying: ReadonlySet<string>; seated: ReadonlySet<string>; departing: ReadonlySet<string> } | null>(null);
   useEffect(() => {
     if (!busy) return;
     let raf = 0, last = performance.now();
     const frame = (t: number) => {
+      raf = 0;
+      if (t - last < MIN_FRAME_MS) { if (!document.hidden) raf = requestAnimationFrame(frame); return; }
       const dt = Math.min(100, t - last); last = t;
       const more = tick(e, dt);
-      bump();
-      if (more) raf = requestAnimationFrame(frame);
+      e.version++;
+      for (const cb of [...e.listeners]) cb();
+      const next = discreteSets(e.store.getChars(), layout), prev = discrete.current;
+      // Re-render the hook's owner only when the static scene's inputs changed, or once more when the walkers go idle.
+      if (!more || !prev || !sameSet(prev.seated, next.seated) || !sameSet(prev.carrying, next.carrying) || !sameSet(prev.departing, next.departing)) bump();
+      if (more && !document.hidden) raf = requestAnimationFrame(frame);
     };
-    raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
+    // Stop scheduling frames while hidden; restart (with a fresh clock) when visible again.
+    const onVisibility = () => {
+      if (document.hidden || raf) return;
+      last = performance.now();
+      raf = requestAnimationFrame(frame);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    if (!document.hidden) raf = requestAnimationFrame(frame);
+    return () => { document.removeEventListener("visibilitychange", onVisibility); cancelAnimationFrame(raf); };
   }, [busy, e, model, layout]);
-  const chars = snapshot(e);
-  return { chars, carrying: new Set(chars.filter(c => c.carry).map(c => c.agent.id)), destinations };
+  const chars = e.store.getChars(), next = discreteSets(chars, layout), prev = discrete.current;
+  // Keep set identities stable while their contents are unchanged so memoized consumers skip re-rendering.
+  discrete.current = {
+    carrying: prev && sameSet(prev.carrying, next.carrying) ? prev.carrying : next.carrying,
+    seated: prev && sameSet(prev.seated, next.seated) ? prev.seated : next.seated,
+    departing: prev && sameSet(prev.departing, next.departing) ? prev.departing : next.departing,
+  };
+  return { chars, ...discrete.current, destinations, store: e.store };
 }

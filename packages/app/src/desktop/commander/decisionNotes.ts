@@ -1,0 +1,15 @@
+import type { DecisionNote } from "../../conversation/decisions";
+import type { Proposal } from "./api";
+
+/** Answered proposals made from `threadId`, as conversation notes. Later entries win per id (a just-answered proposal overrides a stale poll). Undated or foreign ones are left out. */
+export function decisionNotesOf(answered: readonly Proposal[], threadId: string | null): DecisionNote[] {
+  const byId = new Map<string, Proposal>();
+  for (const p of answered) if (p.status !== "pending") byId.set(p.id, p);
+  const notes: DecisionNote[] = [];
+  for (const p of byId.values()) {
+    const at = p.decided_at ? Date.parse(p.decided_at) : NaN;
+    if (!threadId || p.caller_thread !== threadId || Number.isNaN(at)) continue;
+    notes.push({ id: `decision:${p.id}`, at, status: p.status === "approved" ? "approved" : p.status === "failed" ? "failed" : "declined", summary: p.summary, error: p.error });
+  }
+  return notes;
+}

@@ -8,7 +8,7 @@ const options = [{ id: 'b', label: 'Codex · Personal', provider: 'codex' }, { i
 const narrow = () => vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
 function Harness({ initial, save = vi.fn(), start = 'a' }: { initial?: AgentSelection; save?: (v: AgentSelection) => void; start?: string }) {
   const [value, setValue] = useState<AgentSelection>(initial ?? { agent: start, model: 'freddai-level:normal', effort: 'default' });
-  return <ComposerAgentPicker options={options} agent={value.agent!} provider={options.find(o => o.id === value.agent)?.provider} native={false} value={value} onChange={v => { setValue(v); save(v); }} onAgentChange={agent => setValue({ agent, model: 'freddai-level:normal', effort: 'default' })}/>;
+  return <ComposerAgentPicker options={options} agent={value.agent!} provider={options.find(o => o.id === value.agent)?.provider} native={false} value={value} onChange={v => { setValue(v); save(v); }} onAgentChange={(agent, model) => setValue({ agent, model, effort: 'default' })}/>;
 }
 const open = () => { fireEvent.click(screen.getByLabelText('Assistant and difficulty')); return screen.getByRole('dialog'); };
 const custom = (dialog: HTMLElement) => fireEvent.click(within(dialog).getByRole('button', { name: /Custom/ }));
@@ -203,4 +203,51 @@ it('selects Ultracode from the Claude thinking column', () => {
   const dialog = open(); custom(dialog);
   fireEvent.click(within(dialog).getByRole('button', { name: 'Ultracode (Extra high + workflows)' }));
   expect(save).toHaveBeenLastCalledWith({ agent: 'a', model: 'opus', effort: 'ultracode' });
+});
+
+it.each(['Smart', 'Fast'])('keeps %s selected when switching providers', level => {
+  render(<Harness/>);
+  const dialog = open();
+  const preset = within(dialog).getByRole('button', { name: level });
+  fireEvent.click(preset);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Codex · Personal' }));
+  expect(preset.getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByLabelText('Assistant and difficulty').textContent).toContain(level);
+});
+
+it('selects an Ollama tag from the host catalog without a difficulty step', async () => {
+  const tag = 'local/model:q4';
+  const save = vi.fn();
+  render(<ComposerAgentPicker options={[]} agent="" provider="ollama" native={false}
+    value={{ model: '', effort: 'default' }} onAgentChange={vi.fn()} onChange={save}
+    loadModels={async () => [{ model: tag, displayName: tag, supportedReasoningEfforts: [] }]}/>);
+  const dialog = open();
+  expect(within(dialog).queryByRole('group', { name: 'Difficulty' })).toBeNull();
+  fireEvent.click(await within(dialog).findByRole('button', { name: tag }));
+  expect(save).toHaveBeenCalledWith({ model: tag, effort: 'default', speed: undefined });
+});
+it('shows the keyboard shortcut hint only when shortcutHints is set', () => {
+  const props = { options, agent: 'a', provider: 'claude', native: false, value: { agent: 'a', model: 'freddai-level:normal', effort: 'default' }, onChange: vi.fn(), onAgentChange: vi.fn() };
+  const { unmount } = render(<ComposerAgentPicker {...props}/>);
+  expect(open().querySelector('.composer-agent-hint')).toBeNull();
+  unmount(); cleanup();
+  render(<ComposerAgentPicker {...props} shortcutHints/>);
+  const hint = open().querySelector('.composer-agent-hint')!;
+  expect(hint.textContent).toContain('⌥⌘↑');
+  expect(hint.textContent).toContain('⌥⌘→');
+});
+it('missing connection: warning chip asks to choose a connection, still opens, and picking calls onAgentChange', () => {
+  const onAgentChange = vi.fn();
+  render(<ComposerAgentPicker options={options} agent="" missing native={false} value={{ model: '', effort: 'default' }} onChange={vi.fn()} onAgentChange={onAgentChange}/>);
+  const trigger = screen.getByRole('button', { name: 'Connection removed. Choose a connection to continue.' });
+  expect(trigger.getAttribute('data-warning')).toBe('true');
+  expect(trigger.textContent).toBe('Choose connection');
+  expect(screen.queryByLabelText('Assistant and difficulty')).toBeNull();
+  fireEvent.click(trigger);
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Claude · Work' }));
+  expect(onAgentChange).toHaveBeenCalledWith('a', expect.any(String));
+});
+it('a chosen connection renders the normal chip without a warning', () => {
+  render(<Harness/>);
+  expect(screen.getByLabelText('Assistant and difficulty').getAttribute('data-warning')).toBeNull();
 });

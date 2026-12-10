@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Trash2 } from "lucide-react";
 import type { Session } from "./types";
 
 /** Keep departing rows just long enough to fade and close their space. */
-export function ThreadList({ threads, renderRow }: {
+export function ThreadList({ threads, renderRow, purging }: {
   threads: Session[];
   renderRow: (thread: Session) => ReactNode;
+  /** Ids of permanently deleted threads; their rows dissolve into a bin instead of the plain exit. */
+  purging?: ReadonlySet<string>;
 }) {
   const signature = JSON.stringify(threads.map(t => t.id));
   const [presence, setPresence] = useState({ signature, rows: threads });
@@ -22,21 +25,24 @@ export function ThreadList({ threads, renderRow }: {
   useEffect(() => { seen.current = new Set(threads.map(t => t.id)); });
   const current = new Map(threads.map(t => [t.id, t]));
   const departing = JSON.stringify(presence.rows.filter(t => !current.has(t.id)).map(t => t.id));
+  const anyPurging = (JSON.parse(departing) as string[]).some(id => purging?.has(id));
   useEffect(() => {
     const ids = new Set<string>(JSON.parse(departing));
     if (!ids.size) return;
     // Also clean up when animations are disabled or the webview is backgrounded.
     const timer = window.setTimeout(() => setPresence(previous => ({
       ...previous, rows: previous.rows.filter(t => !ids.has(t.id)),
-    })), 240);
+    })), anyPurging ? 560 : 240);
     return () => window.clearTimeout(timer);
-  }, [departing]);
+  }, [departing, anyPurging]);
 
   return presence.rows.map(thread => {
     const leaving = !current.has(thread.id);
-    return <div key={thread.id} className={`thread-presence${leaving ? " thread-departing" : ""}${prior && !prior.has(thread.id) && !leaving ? " thread-arriving" : ""}`}
+    const dissolving = leaving && !!purging?.has(thread.id);
+    return <div key={thread.id} className={`thread-presence${leaving ? " thread-departing" : ""}${dissolving ? " thread-purging" : ""}${prior && !prior.has(thread.id) && !leaving ? " thread-arriving" : ""}`}
       inert={leaving} aria-hidden={leaving || undefined}>
       <div className="thread-presence-content">{renderRow(current.get(thread.id) ?? thread)}</div>
+      {dissolving && <div className="thread-purge-bin" aria-hidden="true"><Trash2 size={16} /></div>}
     </div>;
   });
 }

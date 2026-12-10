@@ -7,7 +7,7 @@ vi.mock("./api", () => ({ commanderApi: api }));
 import { CommanderProfile, PRESETS } from "./CommanderProfile";
 
 const prof = (over: Partial<CommanderProfileData> = {}): CommanderProfileData => ({
-  name: "Commander-in-Chief", soul: "Be nice.", user: "Likes tea.", prompt_preview: "# Identity\nCommander-in-Chief",
+  name: "Master Chief", soul: "Be nice.", user: "Likes tea.", prompt_preview: "# Identity\nMaster Chief",
   revisions: [{ file: "soul", at: "2026-11-07T10:00:00Z", by: "commander", reason: "Tone tweak" }], ...over,
 });
 beforeEach(() => { api.profile.mockResolvedValue(prof()); api.memory.mockResolvedValue([]); });
@@ -15,11 +15,11 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 it("loads and displays the profile", async () => {
   render(<CommanderProfile />);
-  expect(await screen.findByDisplayValue("Commander-in-Chief")).toBeTruthy();
+  expect(await screen.findByDisplayValue("Master Chief")).toBeTruthy();
   expect(screen.getByDisplayValue("Be nice.")).toBeTruthy();
   expect(screen.getByDisplayValue("Likes tea.")).toBeTruthy();
   expect(screen.getByText("Tone tweak")).toBeTruthy();
-  expect(screen.getByText("Commander")).toBeTruthy();
+  expect(screen.getByText("Master Chief")).toBeTruthy();
   expect(screen.getByText(/keeps this up to date quietly/)).toBeTruthy();
 });
 
@@ -60,7 +60,7 @@ it("developer section is collapsed by default", async () => {
   await screen.findByDisplayValue("Be nice.");
   const d = container.querySelector("details")!;
   expect(d.open).toBe(false);
-  expect(screen.getByText(/What Commander sees/)).toBeTruthy();
+  expect(screen.getByText(/What Master Chief sees/)).toBeTruthy();
 });
 
 it("renders errors loudly", async () => {

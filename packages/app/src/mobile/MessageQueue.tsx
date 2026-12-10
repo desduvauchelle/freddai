@@ -9,6 +9,6 @@ export function MessageQueue({ messages, paused, error, active = false, disabled
 }) {
   return <SharedMessageQueue queue={{ session: '', paused: !!paused, error: error ?? null,
     messages: messages.map(message => ({ id: message.id, prompt: message.prompt || 'Attachment', options: {} })) }}
-    active={active} canSteer disabled={disabled} pendingIds={pendingIds}
+    active={active} canSteer disabled={disabled} offline={disabled} pendingIds={pendingIds}
     onAction={(action, message, prompt) => onAction(action as QueueAction, message, prompt)}/>;
 }

@@ -1,0 +1,73 @@
+.app-toast-host {
+  position: fixed; right: 16px; bottom: 16px; z-index: 1000;
+  display: flex; flex-direction: column; gap: 8px; width: 340px; max-width: calc(100vw - 32px);
+  pointer-events: none;
+}
+.app-toast {
+  pointer-events: auto; display: flex; align-items: flex-start; gap: 10px; padding: 10px 10px 10px 12px;
+  background: var(--popover, #fff); color: var(--popover-foreground, #222);
+  border: 1px solid var(--border, #ddd); border-radius: 10px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
+  opacity: 0; transform: translateY(8px); transition: opacity 150ms ease, transform 150ms ease;
+}
+.app-toast-shown { opacity: 1; transform: none; }
+.app-toast[role="button"] { cursor: pointer; }
+.app-toast:focus-visible { outline: 2px solid var(--ring, currentColor); outline-offset: 2px; }
+.app-toast-icon { flex: none; margin-top: 2px; color: var(--muted-foreground, #777); }
+.app-toast-needsApproval .app-toast-icon { color: #d97706; }
+.app-toast-threadDone .app-toast-icon { color: #16a34a; }
+.app-toast-threadFailed .app-toast-icon { color: #dc2626; }
+.app-toast-text { flex: 1; min-width: 0; }
+.app-toast-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app-toast-body {
+  margin-top: 2px; font-size: 12px; color: var(--muted-foreground, #777);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
+}
+.app-toast-close {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px;
+  border: 0; border-radius: 6px; background: transparent; color: var(--muted-foreground, #777); cursor: pointer;
+}
+.app-toast-close:hover { background: var(--accent, rgb(128 128 128 / 0.18)); color: var(--foreground, inherit); }
+@media (prefers-reduced-motion: reduce) { .app-toast { transition: none; transform: none; } }
+
+/* Phone: lift toasts above the fixed "Finish inflow" bar and respect the home-indicator inset. */
+@media (max-width: 680px), (pointer: coarse) {
+  .app-toast-host { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+  body:has(.inb-finish) .app-toast-host { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* Approval toasts: persistent, bottom-left (the thread list there has no fixed footer; the generic toasts own bottom-right), below radix popovers, dropdowns and dialogs (z-50). Hidden (not rendered) while a thread sheet or thread page is open. */
+.approval-toasts {
+  position: fixed; bottom: calc(var(--statusbar-height, 0px) + 12px); left: 16px; z-index: 30; width: 360px; max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - var(--statusbar-height, 0px) - 12px - 64px); overflow-y: auto; pointer-events: none; /* 64px keeps the titlebar clear */
+}
+.approval-toasts-list { display: flex; flex-direction: column; gap: 8px; }
+.approval-toast {
+  pointer-events: auto; display: flex; flex-direction: column; gap: 5px; padding: 8px 10px;
+  background: var(--popover, #fff); color: var(--popover-foreground, #222);
+  border: 1px solid var(--border, #ddd); border-left: 3px solid #d97706; border-radius: 10px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
+  animation: approval-toast-in 180ms ease-out;
+}
+.approval-toast-leaving { pointer-events: none; opacity: 0; transform: translateY(6px); transition: opacity 150ms ease, transform 150ms ease; }
+@keyframes approval-toast-in { from { opacity: 0; transform: translate(-8px, 8px); } to { opacity: 1; transform: none; } }
+.approval-toast-head { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.approval-toast-icon { color: #d97706; flex: none; }
+.approval-toast-thread {
+  align-self: flex-start; max-width: 100%; padding: 0; border: 0; background: none; cursor: pointer; text-align: left;
+  font: inherit; font-size: 12px; color: var(--muted-foreground, #777); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.approval-toast-thread:hover { color: var(--foreground, inherit); text-decoration: underline; }
+.approval-toast-thread:focus-visible, .approval-toast-more:focus-visible { outline: 2px solid var(--ring, currentColor); outline-offset: 2px; border-radius: 4px; }
+.approval-toast-summary {
+  display: -webkit-box; font-size: 12px; line-height: 1.4; overflow: hidden; overflow-wrap: anywhere; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+.approval-toast-command { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--muted, rgb(128 128 128 / 0.12)); border-radius: 6px; padding: 4px 6px; }
+.approval-toast-tool { margin-left: auto; font-size: 11px; font-weight: 600; color: var(--muted-foreground, #777); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.approval-toast-error { margin: 0; font-size: 12px; color: var(--destructive, #dc2626); overflow-wrap: anywhere; }
+.approval-toast-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.approval-toast .approval-command-wrap { margin: 0; }
+.approval-toast-more {
+  pointer-events: auto; align-self: flex-end; padding: 4px 10px; border: 1px solid var(--border, #ddd); border-radius: 999px;
+  background: var(--popover, #fff); color: var(--popover-foreground, #222); font-size: 12px; cursor: pointer; box-shadow: 0 2px 8px rgb(0 0 0 / 0.12);
+}
+.approval-toast-more:hover { background: var(--accent, rgb(128 128 128 / 0.18)); }
+@media (prefers-reduced-motion: reduce) { .approval-toast { animation: none; } .approval-toast-leaving { transition: none; transform: none; } }

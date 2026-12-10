@@ -1,0 +1,37 @@
+/* Schedule card, shared by the desktop schedule manager and the companion schedules screen. */
+.sched-card { display: grid; gap: 4px; padding: 8px 12px; margin: 0 0 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--card-foreground, inherit); min-width: 0; }
+/* Rows in a list share one border and are separated by dividers. */
+.sched-list { border: 1px solid var(--border); border-radius: 12px; background: var(--card); overflow: hidden; margin: 0 0 10px; }
+.sched-list > .sched-card { margin: 0; border: 0; border-radius: 0; background: transparent; }
+.sched-list > .sched-card + .sched-card { border-top: 1px solid var(--border); }
+.sched-list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; font-size: 12px; color: var(--muted-foreground); }
+.sched-card[data-health="paused"] .sched-name, .sched-card[data-health="ended"] .sched-name { color: var(--muted-foreground); font-weight: 400; }
+.sched-card[data-health="paused"] .sched-head > :not(.sched-actions), .sched-card[data-health="ended"] .sched-head > :not(.sched-actions) { opacity: .7; }
+.sched-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
+.sched-main { flex: 1 1 220px; min-width: 0; display: grid; gap: 1px; }
+.sched-name { min-width: 0; font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sched-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--muted-foreground); opacity: .6; }
+.sched-dot[data-health="active"] { background: #30a46c; opacity: 1; }
+.sched-dot[data-health="failed"] { background: var(--destructive, #e5484d); opacity: 1; }
+.sched-card p { margin: 0; }
+.sched-when { font-size: 12px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sched-card[data-compact] .sched-when { white-space: normal; }
+.sched-when [data-tone="failed"] { color: var(--destructive, #e5484d); }
+.sched-project { flex: none; }
+.sched-actions { display: flex; align-items: center; gap: 2px; margin-left: auto; flex: none; }
+.sched-actions > [role="switch"] { margin: 0 6px; }
+.sched-run-wrap { display: inline-flex; }
+.sched-expand svg { transition: transform .15s; }
+.sched-card[data-open] .sched-expand svg { transform: rotate(90deg); }
+.sched-history { font-size: 12px; color: var(--muted-foreground); padding: 2px 0 4px 18px; }
+.sched-detail-line { margin: 4px 0 6px !important; font-size: 11px; opacity: .8; }
+.sched-card [role="alert"] { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid color-mix(in oklab, var(--destructive, #e5484d) 40%, var(--border)); border-radius: 8px; font-size: 12px; }
+.sched-card [role="alert"] p { margin: 0; }
+
+/* Dark theme: lighten the global --destructive for failed-run text (contrast). */
+.dark .sched-card { --destructive: oklch(0.704 0.191 22.216); }
+
+.schedule-manager > .capture-help { margin: 4px 0; font-size: 13px; line-height: 1.5; color: var(--muted-foreground); }
+
+/* Wide-layout extras (visible only inside the companion on tablets, see mobile.css). */
+.sched-run-label, .sched-edit { display: none; }

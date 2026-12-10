@@ -44,3 +44,25 @@ it('ignores late results after closing and exposes retry on failure', async () =
   openDetails(detail); await screen.findByRole('alert');
   fireEvent.click(screen.getByText('Retry')); await screen.findByText('recovered');
 });
+
+it('shows the expired note, head, elision and tail without paging', async () => {
+  const read = vi.fn(async () => ({ expired: true as const, totalBytes: 10000, hash: 'v1', head: 'HEAD-é', tail: 'TAIL', retentionDays: 30 }));
+  const { container } = render(<ToolTextContext.Provider value={read}><ToolActivity messages={[call]} /></ToolTextContext.Provider>);
+  openDetails(container.querySelector('details')!);
+  openDetails((await screen.findByText('Call 1')).closest('details')!);
+  await screen.findByText('HEAD-é');
+  expect(screen.getByText('Full output was kept for 30 days and is no longer stored. Showing the first and last 2 KB.')).toBeTruthy();
+  expect(screen.getByText('… 9,989 bytes not kept …')).toBeTruthy();
+  expect(screen.getByText('TAIL')).toBeTruthy();
+  expect(screen.queryByText('More output')).toBeNull();
+});
+
+it('shows a read error verbatim with Retry', async () => {
+  const read = vi.fn().mockRejectedValue('storage.read_failed: disk gone');
+  const { container } = render(<ToolTextContext.Provider value={read}><ToolActivity messages={[call]} /></ToolTextContext.Provider>);
+  openDetails(container.querySelector('details')!);
+  openDetails((await screen.findByText('Call 1')).closest('details')!);
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toContain('storage.read_failed: disk gone');
+  expect(screen.getByText('Retry')).toBeTruthy();
+});

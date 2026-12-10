@@ -50,3 +50,21 @@ export function applySnapshotDelta(prev: Database, reply: SnapshotReply): Databa
   }
   return { ...prev, ...(rest as Partial<Database>), sessions: ordered };
 }
+
+const transcriptComplete = (s: Session) => s.transcriptLoaded === true && s.messages.length >= (s.summary?.message_count ?? 0);
+
+/** Open threads whose complete message list the client holds (sent as `loadedThreads`). The host sends every
+ * other open thread whole, so a thread opened, reopened or found short is never patched with a delta. */
+export function heldTranscripts(db: Database, open: readonly string[]): string[] {
+  return open.filter(id => { const s = db.sessions.find(t => t.id === id); return !!s && transcriptComplete(s); });
+}
+
+/** Open threads the host marked loaded whose messages are fewer than their own `summary.message_count`:
+ * the conversation on screen would be silently short. Callers must refetch, then fail loudly. */
+export function shortTranscripts(db: Database, open: readonly string[]): { thread: string; messages: number; expected: number }[] {
+  return open.flatMap(id => {
+    const s = db.sessions.find(t => t.id === id);
+    if (!s || s.transcriptLoaded !== true || !s.summary || s.messages.length >= s.summary.message_count) return [];
+    return [{ thread: id, messages: s.messages.length, expected: s.summary.message_count }];
+  });
+}

@@ -5,10 +5,10 @@ import { agentDisplayName } from "./types";
 import { ReconnectButton } from "./ReconnectButton";
 import { checkAccountAuth, useAccountAuth } from "./accountAuth";
 
-export function ThreadError({ error, onOpenAccounts, onContinue, continueDisabled, account, onRetry }: {
+export function ThreadError({ error, onOpenAccounts, onContinue, continueDisabled, account, onRetry, retrying }: {
   error: string; onOpenAccounts?: () => void; onContinue?: () => void; continueDisabled?: boolean;
   /** Account that ran the thread; enables the Reconnect action for auth failures. */
-  account?: { id: string; provider: string; name: string }; onRetry?: () => void;
+  account?: { id: string; provider: string; name: string }; onRetry?: () => void; retrying?: boolean;
 }) {
   const [reconnected, setReconnected] = useState(false);
   // Include persisted errors from older app versions, not just newly raised errors.
@@ -28,7 +28,7 @@ export function ThreadError({ error, onOpenAccounts, onContinue, continueDisable
     <p>{message}</p>
     {expired && <ReconnectButton account={account.id} provider={account.provider} variant="default" onReconnected={() => setReconnected(true)} />}
     {restored && <p role="status">Reconnected.</p>}
-    {restored && onRetry && <Button type="button" size="sm" onClick={onRetry}>Retry</Button>}
+    {restored && onRetry && <Button type="button" size="sm" disabled={retrying} aria-busy={retrying || undefined} onClick={onRetry}>{retrying ? "Resuming…" : "Retry"}</Button>}
     {onContinue && <Button type="button" variant="outline" size="sm" disabled={continueDisabled} onClick={onContinue}>Continue</Button>}
     {signInError && onOpenAccounts && <Button type="button" variant="outline" size="sm" onClick={onOpenAccounts}>Open Accounts</Button>}
   </div>;

@@ -4,10 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 import { createOfficeSound, readSoundEnabled, writeSoundEnabled, type OfficeSound, type SoundKind } from "../officeShared/sound";
 import { formatProjectName } from "../projectName";
 import { officeModel, type OfficeAgent, type OfficeModel, type OfficeSchedule } from "../office/officeModel";
-import { readRecentOnly, recentProjects, writeRecentOnly } from "../office/officeFilter";
 import type { OfficeProps } from "../office/index";
 import type { SceneProject } from "./draw";
 import { dueLabel, shrineCountLabel, shrineEntries } from "./shrine";
+import { OfficeMenu } from "../officeShared/OfficeMenu";
 import { useCampus, type CampusTip } from "./useCampus";
 import { OfficeVersionPicker } from "../officeShared/OfficeVersionPicker";
 import "../office/office.css";
@@ -15,10 +15,6 @@ import "../officeShared/officeShared.css";
 import "./office7.css";
 
 const FOCUSABLE = "button:not([disabled]), select:not([disabled]), [role='button'][tabindex='0']";
-const LEGEND: { label: string; color: string; glyph: string }[] = [
-  { label: "Working", color: "#2fb36d", glyph: "" }, { label: "Needs you", color: "#f5a524", glyph: "!" }, { label: "Review", color: "#4f7bff", glyph: "R" },
-  { label: "Done", color: "#8de0a8", glyph: "✓" }, { label: "Failed", color: "#e5484d", glyph: "×" },
-];
 const COUNT_PARTS: { state: OfficeAgent["state"]; label: string }[] = [
   { state: "working", label: "working" }, { state: "needs-you", label: "needs you" }, { state: "review", label: "review" },
   { state: "failed", label: "failed" }, { state: "starting", label: "starting" }, { state: "done", label: "done" },
@@ -68,18 +64,11 @@ function SoundToggle({ on, onToggle }: { on: boolean; onToggle: () => void }) {
   return <button type="button" className="office-btn" aria-label={label} title={label} aria-pressed={on} onClick={onToggle}><Icon size={13} aria-hidden="true" /></button>;
 }
 function RecentToggle({ recentOnly, hidden, onToggle }: RecentProps) {
-  const label = recentOnly ? `Showing recent projects only${hidden ? ` (${hidden} hidden)` : ""} — show all` : "Showing all projects — show recent only";
+  const label = recentOnly ? `Showing visible projects${hidden ? ` (${hidden} hidden)` : ""} — show all` : "Hide hidden projects";
   const Icon = recentOnly ? EyeOff : Eye;
   return <button type="button" className="office-btn" aria-label={label} title={label} aria-pressed={!recentOnly} data-hidden-count={hidden} onClick={onToggle}><Icon size={13} aria-hidden="true" />{recentOnly && hidden > 0 && <span className="office-btn-count">{hidden}</span>}</button>;
 }
 type RecentProps = { recentOnly: boolean; hidden: number; onToggle: () => void };
-
-function Legend({ summary }: { summary: string }) {
-  return <ul className="office7-legend" aria-label="Legend">
-    {LEGEND.map(l => <li key={l.label}><i style={{ background: l.color }} aria-hidden="true">{l.glyph}</i>{l.label}</li>)}
-    <li className="office7-summary" role="status">{summary}</li>
-  </ul>;
-}
 
 /** What the clock shrine says, shared by its tooltip and its screen-reader summary. */
 type ShrineInfo = { count: string; next: string | null };
@@ -121,12 +110,13 @@ function AgentList({ agents, onOpen }: { agents: readonly OfficeAgent[]; onOpen:
   </ul>;
 }
 
-function CampusStage({ campus, full, label, shrine }: { campus: ReturnType<typeof useCampus>; full: boolean; label: string; shrine: ShrineInfo }) {
+function CampusStage({ campus, full, label, shrine, children }: { campus: ReturnType<typeof useCampus>; full: boolean; label: string; shrine: ShrineInfo; children?: React.ReactNode }) {
   const { stageRef, canvasRef, size, handlers, tip, orientation } = campus;
   return <div ref={stageRef} className={`office7-stage${full ? " office7-stage-full" : ""}`} style={full ? undefined : { height: size.h || undefined }} data-orientation={orientation} data-layout={`${campus.layout.cols}x${campus.layout.rows}`}>
     <canvas ref={canvasRef} className="office7-canvas" aria-label={label} style={{ width: size.w || "100%", height: size.h || "100%" }} {...handlers} />
     <ShrineSummary info={shrine} />
     <Tooltip tip={tip} shrine={shrine} />
+    {children}
   </div>;
 }
 
@@ -144,20 +134,16 @@ function MiniCard({ model, projects, shell, recent, schedules, now, onOpenThread
   const [sound, toggleSound] = useCampusSound(model.agents, expanded);
   const shrine = useShrineInfo(schedules, now);
   const campus = useCampus({
-    mode: "mini", projects: scene, reduced, selected, schedules, now,
+    mode: "mini", projects: scene, reduced, paused: expanded, selected, schedules, now,
     onAgent: a => onOpenThread(a.threadId), onBuilding: id => setSelected(s => (s === id ? null : id)), onBackground: onExpand,
   });
   return <section className="office7-mini" aria-label="Office">
-    <CampusStage campus={campus} full={false} label={sceneLabel(projects.length, model.summary)} shrine={shrine} />
+    <CampusStage campus={campus} full={false} label={sceneLabel(projects.length, model.summary)} shrine={shrine}>
+      <span className="office7-sr" role="status">{model.summary}</span>
+      <OfficeMenu recentOnly={recent.recentOnly} hidden={recent.hidden} onToggleRecent={recent.onToggle} sound={{ on: sound, onToggle: toggleSound }} onFullscreen={onExpand} />
+    </CampusStage>
     <AgentList agents={model.agents} onOpen={a => onOpenThread(a.threadId)} />
     <OrderPanel projects={scene} selected={selected} shell={shell} onListening={() => {}} />
-    <footer className="office-bar office7-bar">
-      <Legend summary={model.summary} />
-      <RecentToggle {...recent} />
-      <SoundToggle on={sound} onToggle={toggleSound} />
-      <OfficeVersionPicker />
-      <button type="button" className="office-btn" aria-label="Expand office" title="Expand office" onClick={onExpand}><Maximize2 size={13} aria-hidden="true" /></button>
-    </footer>
     {children}
   </section>;
 }
@@ -198,7 +184,7 @@ function Overlay({ model, projects, recent, shell, schedules, now, onOpen, onClo
       <OrderPanel projects={scene} selected={selected} shell={shell} floating onListening={() => {}} />
     </div>
     <footer className="office-bar office7-bar office7-bar-full">
-      <Legend summary={model.summary} />
+      <span className="office7-sr" role="status">{model.summary}</span>
       <RecentToggle {...recent} />
       <SoundToggle on={sound} onToggle={toggleSound} />
       <button type="button" className="office-btn" aria-label="Zoom out" title="Zoom out (-)" onClick={campus.zoomOut}><Minus size={13} aria-hidden="true" /></button>
@@ -213,10 +199,10 @@ function Overlay({ model, projects, recent, shell, schedules, now, onOpen, onClo
 export function Office7({ sessions, projects: sourceProjects, projectNameUppercase = false, schedules, queuedThreadIds, now, variant, onOpenThread, onExpand, onClose, renderTaskControls, proposals }: OfficeProps) {
   const allProjects = useMemo(() => sourceProjects.map(p => ({ ...p, name: formatProjectName(p.name, projectNameUppercase) })), [sourceProjects, projectNameUppercase]);
   const clock = now ?? Date.now();
-  const [recentOnly, setRecentOnly] = useState(readRecentOnly);
-  const toggleRecent = useCallback(() => setRecentOnly(v => { writeRecentOnly(!v); return !v; }), []);
-  const workplace = useMemo(() => allProjects.filter(p => p.kind !== "commander"), [allProjects]);
-  const projects = useMemo(() => (recentOnly ? recentProjects(workplace, sessions, schedules, clock, queuedThreadIds) : workplace), [recentOnly, workplace, sessions, schedules, clock, queuedThreadIds]);
+  const [recentOnly, setRecentOnly] = useState(true);
+  const toggleRecent = useCallback(() => setRecentOnly(v => !v), []);
+  const workplace = useMemo(() => allProjects.filter(p => p.kind !== "commander" && p.kind !== "manager"), [allProjects]);
+  const projects = useMemo(() => (recentOnly ? workplace.filter(p => !p.dashboard_hidden) : workplace), [recentOnly, workplace, sessions, schedules, clock, queuedThreadIds]);
   const slim = useMemo(() => projects.map(p => ({ id: p.id, name: p.name, color: p.color })), [projects]);
   const model = useMemo(() => officeModel(sessions, projects, clock, schedules, queuedThreadIds, proposals), [sessions, projects, clock, schedules, queuedThreadIds, proposals]);
   const recent: RecentProps = { recentOnly, hidden: workplace.length - projects.length, onToggle: toggleRecent };

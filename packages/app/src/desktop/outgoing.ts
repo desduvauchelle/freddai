@@ -30,10 +30,7 @@ export function previewQueues(queues: ThreadQueue[] = [], replies: OutgoingReply
   return result;
 }
 
-/**
- * Desktop send-time classification, sharing the mobile rule. An optimistic reply the snapshot has not
- * confirmed yet (launched or queued) counts as in flight, so a quick second send queues behind it.
- */
+/** Shared turn-status rule with desktop delivery diagnostics. */
 export function classifyDesktopSend(args: { task: Session; id: string; outgoing: OutgoingReply[]; sessions: Session[]; queues?: ThreadQueue[]; queuedCount: number }): SendDisposition {
   const { task, id } = args;
   const queue = args.queues?.find(q => q.session === task.id);

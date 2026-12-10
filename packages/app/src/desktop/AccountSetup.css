@@ -4,3 +4,59 @@
 .setup-accounts .setup-account > .setup-rename-connection { grid-column: 1 / -1; }
 .setup-accounts .setup-account > .setup-remove-confirm { grid-column: 3 / -1; }
 .setup-account-handle { margin-left: -4px; }
+
+/* Inline row actions: status icon, Sign in again, edit, remove. */
+.account-setup { container-type: inline-size; }
+.setup-summary-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.setup-accounts .setup-account { grid-template-columns: auto auto minmax(0, 1fr) auto; }
+.setup-account-actions { flex-wrap: nowrap; gap: 4px; }
+.setup-account-actions .reconnect-action { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.setup-action-status.is-ready { color: #22c55e; }
+.setup-action-status.is-problem { color: #f59e0b; }
+.setup-action-status.is-expired { color: #ef4444; }
+.setup-action-status.is-checking { color: var(--muted-foreground); }
+html[data-freddai-appearance="light"] .setup-action-status.is-ready { color: #15803d; }
+.setup-action-remove:hover:not(:disabled) { color: var(--destructive, #ef4444); }
+.setup-account-status.inline-error { padding: 0; background: transparent; }
+/* Narrow settings column (about 900px window): icon-only Add, actions drop under the name. */
+@container (max-width: 640px) {
+  .setup-action-label { display: none; }
+}
+@container (max-width: 520px) {
+  .setup-accounts .setup-account > .setup-account-actions { grid-column: 3 / -1; grid-row: 2; justify-content: flex-start; flex-wrap: wrap; margin-top: 4px; }
+  .setup-accounts .setup-account { grid-template-columns: auto auto minmax(0, 1fr); }
+}
+
+/* Add connection / edit / remove dialogs. */
+.add-connection-dialog, .edit-connection-dialog, .remove-connection-dialog { max-width: min(520px, calc(100vw - 2rem)); }
+.add-connection-types { display: grid; gap: 6px; }
+.add-connection-type { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; text-align: left; font-size: 13px; color: inherit; background: transparent; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+.add-connection-type:hover:not(:disabled) { background: var(--accent); }
+.add-connection-type:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.add-connection-type:disabled { opacity: .5; cursor: default; }
+.add-connection-type-name { flex: 1; min-width: 0; font-weight: 500; }
+.add-connection-type .setup-chip { margin-left: 0; }
+.add-connection-form, .edit-connection-dialog form { display: grid; gap: 12px; min-width: 0; }
+.add-connection-picked { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.add-connection-picked .setup-chip { margin-left: auto; }
+.add-connection-field { display: grid; gap: 6px; font-size: 12px; min-width: 0; }
+.add-connection-field small { color: var(--muted-foreground); font-size: 11px; }
+.add-connection-mode { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; font-size: 12px; }
+.add-connection-mode legend { padding: 0; margin-bottom: 4px; font-weight: 600; }
+.add-connection-mode label { display: flex; align-items: center; gap: 8px; }
+.add-connection-form .capture-help, .add-connection-form p { margin: 0; font-size: 12px; line-height: 1.55; color: var(--muted-foreground); }
+.add-connection-form .inline-error { color: #edabab; }
+html[data-freddai-appearance="light"] .add-connection-form .inline-error, html[data-freddai-appearance="light"] .edit-connection-dialog .inline-error, html[data-freddai-appearance="light"] .remove-connection-dialog .inline-error { color: #9b1c1c; }
+.add-connection-form details { font-size: 12px; }
+.add-connection-form details summary { cursor: pointer; font-size: 12px; color: var(--muted-foreground); }
+.add-connection-form details code { overflow-wrap: anywhere; font-size: 11px; }
+.add-connection-waiting { display: grid; gap: 6px; padding: 14px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; }
+.add-connection-footer { gap: 6px; }
+.add-connection-form .color-field-picker, .edit-connection-dialog .color-field-picker { display: flex; flex-direction: column; gap: 8px; }
+.setup-accounts .setup-account-status.inline-error { padding: 0; background: transparent; }
+.setup-action-signin { display: inline-flex; align-items: center; justify-content: flex-end; min-width: 96px; }
+@container (max-width: 520px) { .setup-action-signin { min-width: 0; } .setup-action-signin:empty { display: none; } }
+.add-connection-form .add-connection-mode label { display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; text-align: left; font-weight: 400; }
+.add-connection-form .add-connection-mode input[type="radio"] { width: auto; height: auto; margin: 0; flex: none; }
+.setup-accounts .setup-account-status.inline-error { color: #f0a0a0; }
+html[data-freddai-appearance="light"] .setup-accounts .setup-account-status.inline-error { color: #c12b36; }

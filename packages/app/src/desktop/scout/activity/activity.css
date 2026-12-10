@@ -1,0 +1,31 @@
+/* Activity page. Uses the .sov base (fonts, spacing) and app CSS variables only. */
+.act-top { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.act-top h3 { font-size: 15px; font-weight: 650; }
+.act-top p { margin: 0; }
+.act-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.act-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.sov .act-seg button { height: 28px; padding: 0 10px; border: 0; background: transparent; font-size: 12px; color: var(--muted-foreground); }
+.sov .act-seg button + button { border-left: 1px solid var(--border); }
+.sov .act-seg button:hover { background: var(--accent); }
+.sov .act-seg button[aria-pressed="true"] { background: var(--muted); color: var(--foreground); font-weight: 600; }
+.act-select, .act-search { height: 28px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); color: var(--foreground); font: inherit; padding: 0 8px; }
+.act-search { flex: 1 1 200px; min-width: 160px; max-width: 360px; }
+.act-select:focus-visible, .act-search:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.act-load-err { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--sov-red) 40%, transparent); background: color-mix(in srgb, var(--sov-red) 8%, var(--card)); color: var(--sov-red); overflow-wrap: anywhere; }
+.act-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.act-row { border: 1px solid var(--border); border-radius: 10px; background: var(--card); padding: 10px 12px; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.act-row[data-failed="true"] { border-color: color-mix(in srgb, var(--sov-red) 45%, var(--border)); }
+.act-head, .act-item { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.act-time { white-space: nowrap; }
+.sov .act-bucket { border: 0; background: transparent; padding: 0; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.act-bucket-plain, .act-sender { font-weight: 600; }
+.act-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.act-step { padding: 1px 8px; border-radius: 10px; background: var(--muted); color: var(--muted-foreground); font-size: 11px; }
+.act-step[data-state="done"] { background: color-mix(in srgb, var(--sov-green) 14%, transparent); color: var(--sov-green); }
+.act-step[data-state="failed"] { background: color-mix(in srgb, var(--sov-red) 14%, transparent); color: var(--sov-red); font-weight: 600; }
+.act-step[data-state="pending"], .act-step[data-state="approved"], .act-step[data-state="running"] { background: color-mix(in srgb, var(--sov-amber) 16%, transparent); color: var(--sov-amber); }
+.act-err { display: flex; flex-direction: column; gap: 6px; }
+.sov .act-err-toggle { display: flex; align-items: baseline; gap: 8px; text-align: left; border: 0; background: transparent; padding: 0; color: var(--sov-red); min-width: 0; }
+.act-err-first { color: var(--sov-red); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.act-err-body { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.act-err-text { margin: 0; width: 100%; max-height: 260px; overflow: auto; padding: 8px 10px; border-radius: 8px; background: var(--muted); color: var(--foreground); font: 11.5px/1.45 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }

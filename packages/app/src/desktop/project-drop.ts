@@ -1,4 +1,9 @@
-// Native drop coordinates are physical pixels; DOM bounds use CSS pixels.
+// DOM bounds use CSS pixels. wry reports drop positions in logical points on macOS
+// (already CSS pixels) but physical pixels on Windows/Linux.
+export function dropPositionScale(platform: string, devicePixelRatio: number) {
+  return /Mac/.test(platform) ? 1 : devicePixelRatio;
+}
+
 export function projectDropTarget(
   position: { x: number; y: number },
   bounds: { left: number; right: number; top: number; bottom: number } | undefined,

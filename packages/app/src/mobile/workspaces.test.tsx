@@ -28,6 +28,7 @@ it('saves workspace management through the paired client', async () => {
   const saveWorkspaces = vi.fn().mockResolvedValue(undefined);
   render(<MobileApp client={{ ...disconnectedClient, snapshot: vi.fn().mockResolvedValue(data), saveWorkspaces }}/>);
   fireEvent.click(await screen.findByRole('button', { name: 'Manage workspaces' }));
+  fireEvent.click(screen.getByRole('button', { name: 'New workspace' }));
   fireEvent.change(screen.getByRole('textbox', { name: 'New workspace name' }), { target: { value: 'Personal' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
   await waitFor(() => expect(saveWorkspaces).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ name: 'Personal', projects: [] })])));
@@ -63,11 +64,11 @@ it('shows one removable chip per active filter and clears only that filter', asy
 });
 
 it('keeps the Commander tile visible under filters and opens Commander', async () => {
-  const withCommander = { ...data, projects: [{ id: 'cmd', name: 'Commander', color: '#fff', canStart: true, kind: 'commander' as const }, ...data.projects] };
+  const withCommander = { ...data, projects: [{ id: 'cmd', name: 'Master Chief', color: '#fff', canStart: true, kind: 'commander' as const }, ...data.projects] };
   render(<MobileApp client={{ ...disconnectedClient, snapshot: vi.fn().mockResolvedValue(withCommander) }}/>);
   fireEvent.change(await screen.findByRole('combobox', { name: 'Project filter' }), { target: { value: 'a' } });
   fireEvent.change(screen.getByRole('textbox', { name: 'Search threads' }), { target: { value: 'nothing' } });
-  expect(screen.getByRole('button', { name: 'Commander' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Master Chief' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Dashboard' })).toBeTruthy();
 });
 

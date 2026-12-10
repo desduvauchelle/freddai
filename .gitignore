@@ -43,3 +43,6 @@ dist-android/
 *.keystore
 
 .playwright-mcp/
+
+# board-kit asset is committed (injected into boards)
+!packages/board-kit/dist/

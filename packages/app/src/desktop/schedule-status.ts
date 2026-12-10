@@ -43,7 +43,7 @@ export const nextRunLabel = (s: Schedule, now = Date.now()): string | null =>
 export function lastRun(s: Schedule): Schedule["runs"][number] | null {
   return s.runs.length ? [...s.runs].sort((a, b) => b.due - a.due)[0] : null;
 }
-export function lastRunSummary(s: Schedule, now = Date.now()): { state: string; when: string; session: string | null } | null {
+export function lastRunSummary(s: Schedule, now = Date.now()): { state: string; when: string; session: string | null; note: string | null } | null {
   const run = lastRun(s);
-  return run ? { state: run.state, when: relativeTime(run.due, now), session: run.session } : null;
+  return run ? { state: run.state, when: relativeTime(run.due, now), session: run.session, note: run.note ?? null } : null;
 }

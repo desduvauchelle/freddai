@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useVisiblePoll } from "../hooks/use-visible-poll";
 import { invoke } from "@tauri-apps/api/core";
 import { ChevronDown, ChevronRight, RefreshCw } from "lucide-react";
-import { MessageMarkdown } from "../conversation/MessageMarkdown";
+import { DaySummaryContent, recapLine, useStoredOpen } from "./DaySummaryBody";
+import { parseDaySummary } from "./day-summary-parse";
 import "./day-summaries.css";
 
 export interface DaySummary { date: string; markdown: string; generated_at: number; provider: string; account: string; model: string; threads: number }
@@ -43,8 +45,8 @@ const message = (e: unknown) => {
     : raw;
 };
 
-function DaySection({ date, label, client, defaultOpen }: { date: string; label: string; client: DaySummariesClient; defaultOpen: boolean }) {
-  const [open, setOpen] = useState(defaultOpen);
+function DaySection({ date, label, client, defaultOpen, card }: { date: string; label: string; client: DaySummariesClient; defaultOpen: boolean; card?: boolean }) {
+  const [open, setOpen] = useStoredOpen(date, defaultOpen);
   const [state, setState] = useState<DaySummaryState | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -54,11 +56,8 @@ function DaySection({ date, label, client, defaultOpen }: { date: string; label:
   const apply = useCallback((next: DaySummaryState) => { if (alive.current) { setState(next); setFailure(null); } }, []);
   useEffect(() => { client.get(date).then(apply, e => alive.current && setFailure(message(e))); }, [client, date, apply]);
   // The host generates on a background thread; polling reads status only and never starts a provider call.
-  useEffect(() => {
-    if (!state?.running) return;
-    const timer = setInterval(() => { client.get(date).then(apply, e => alive.current && setFailure(message(e))); }, 2000);
-    return () => clearInterval(timer);
-  }, [client, date, state?.running, apply]);
+  const hostRunning = !!state?.running;
+  useVisiblePoll(() => client.get(date).then(apply, e => alive.current && setFailure(message(e))), 2000, { enabled: hostRunning });
 
   const generate = async () => {
     setBusy(true); setFailure(null);
@@ -69,15 +68,18 @@ function DaySection({ date, label, client, defaultOpen }: { date: string; label:
   const running = busy || !!state?.running;
   const summary = state?.summary ?? null;
   const error = failure ?? (state?.error ? `${state.error.reason} (${state.error.code})` : null);
+  const parsedForRecap = useMemo(() => (summary ? parseDaySummary(summary.markdown) : null), [summary]);
+  const recap = parsedForRecap ? recapLine(parsedForRecap) : null;
   const empty = state !== null && state.threads === 0 && !summary;
 
   return (
-    <section className="day-summary" data-date={date}>
-      <header className="day-summary-head">
+    <section className={card ? "day-summary day-summary--card" : "day-summary"} data-date={date} aria-label={card ? label : undefined}>
+      <header className={open ? "day-summary-head is-open" : "day-summary-head"}>
         <button type="button" className="day-summary-toggle" aria-expanded={open} onClick={() => setOpen(o => !o)}>
           {open ? <ChevronDown size={13}/> : <ChevronRight size={13}/>}
           <span className="day-summary-label">{label}</span>
           {state && state.threads > 0 && <span className="day-summary-count">{state.threads} {state.threads === 1 ? "thread" : "threads"}</span>}
+          {!open && recap && <span className="day-summary-recap">{recap}</span>}
         </button>
         {summary && <span className="day-summary-meta">generated {clock(summary.generated_at)} by {summary.provider}</span>}
         {!empty && state && (
@@ -91,7 +93,7 @@ function DaySection({ date, label, client, defaultOpen }: { date: string; label:
           {error && <p className="day-summary-error" role="alert">Summary failed: {error}</p>}
           {state === null && !failure && <p className="day-summary-muted">Loading…</p>}
           {empty && <p className="day-summary-muted">No activity</p>}
-          {summary && <div className="day-summary-md"><MessageMarkdown text={summary.markdown}/></div>}
+          {summary && <DaySummaryContent date={date} markdown={summary.markdown} threads={summary.threads}/>}
           {state && !summary && !empty && !running && !error && <p className="day-summary-muted">Not generated. Generating uses your agent subscription.</p>}
           {running && !summary && <p className="day-summary-muted">Generating…</p>}
         </div>
@@ -100,11 +102,15 @@ function DaySection({ date, label, client, defaultOpen }: { date: string; label:
   );
 }
 
-export function DaySummaries({ client = hostDaySummariesClient, now }: { client?: DaySummariesClient; now?: Date } = {}) {
+/** `variant="studio"`: Studio dashboard look, a section title like Stats and one always-expanded card per day. */
+export function DaySummaries({ client = hostDaySummariesClient, now, variant }: { client?: DaySummariesClient; now?: Date; variant?: "studio" } = {}) {
   const list = useMemo(() => days(now ?? new Date()), [now]);
+  const studio = variant === "studio";
   return (
-    <div className="day-summaries" aria-label="Daily summaries">
-      {list.map((d, i) => <DaySection key={d.date} date={d.date} label={d.label} client={client} defaultOpen={i === 0}/>)}
+    <div className={studio ? "day-summaries day-summaries--studio" : "day-summaries"} aria-label="Daily summaries">
+      {studio && <div className="home-section-title day-summaries-title"><span>Daily summaries</span></div>}
+      {studio ? <div className="day-summaries-cards">{list.map(d => <DaySection key={d.date} date={d.date} label={d.label} client={client} defaultOpen card/>)}</div>
+        : list.map((d, i) => <DaySection key={d.date} date={d.date} label={d.label} client={client} defaultOpen={i === 0}/>)}
     </div>
   );
 }

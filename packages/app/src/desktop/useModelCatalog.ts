@@ -9,7 +9,7 @@ export function useModelCatalog({ enabled, native, provider, accountId, loadMode
   const key = accountId || provider || '';
   const hasLoader = !!loadModels;
   useEffect(() => {
-    if (!enabled || !native || provider !== 'codex' || (!hasLoader && !accountId)) return;
+    if (!enabled || (!native && !hasLoader) || !['codex', 'ollama', 'antigravity'].includes(provider || '') || (!hasLoader && !accountId)) return;
     let cancelled = false;
     setError('');
     Promise.resolve(loader.current ? loader.current() : invoke<Model[]>("account_models", { account: accountId })).then(models => {

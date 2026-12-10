@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen, fireEvent } from "@testing-library/react";
 import { AccountOverview } from "./AccountOverview";
 import { AccountSetup } from "./AccountSetup";
-import { ProgressCard } from "./bug-walk/ProgressCard";
+import { ProgressCard } from "./show-and-tell/ProgressCard";
 import { isAuthError } from "./reconnect";
 import { resetAccountAuth } from "./accountAuth";
 import { empty } from "./types";
@@ -78,11 +78,14 @@ const setup = (check: unknown) => {
   });
   render(<AccountSetup db={{ ...empty, accounts: [{ ...account, config_home: "/home/.codex" }] }} native onRefresh={async () => {}} />);
 };
-it("AccountSetup row shows Sign-in expired (not Signed in) with Reconnect when the token is dead", async () => {
+it("AccountSetup row shows Sign-in expired (not Signed in) with Sign in again and a red status icon when the token is dead", async () => {
   setup({ state: "expired", error: "refresh token was already used" });
   expect(await screen.findByText("Sign-in expired")).toBeTruthy();
   expect(screen.queryByText("Signed in")).toBeNull();
-  expect(screen.getByRole("button", { name: "Reconnect" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Sign in again" })).toBeTruthy();
+  const icon = screen.getByRole("button", { name: /^Connection status for Work: Sign-in expired\. Click to check the connection\./ });
+  expect(icon.className).toContain("is-expired");
+  expect(icon.className).not.toContain("is-ready");
 });
 it("AccountSetup row shows Signed in when the token validates", async () => {
   setup({ state: "valid" });
@@ -105,7 +108,7 @@ it("thread error card offers Reconnect for the account, then Retry", async () =>
   fireEvent.click(await screen.findByRole("button", { name: "Retry" }, { timeout: 3000 }));
   expect(onRetry).toHaveBeenCalled();
 });
-it("bug walk failure card names the account and offers Reconnect on auth errors", () => {
+it("show and tell failure card names the account and offers Reconnect on auth errors", () => {
   const walk = { id: "w", phase: "error", elapsed: 0, startedAt: null, level: 0, error: "Your access token could not be refreshed because your refresh token was already used.",
     sendOpts: { project: "p", account: "c1", permission_mode: "default" } } as never;
   render(<ProgressCard walk={walk} accounts={[account]} />);

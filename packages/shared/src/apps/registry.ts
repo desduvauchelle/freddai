@@ -1,11 +1,10 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "@freddai/shared/agent/transport";
 
-export type AppId = "freddai" | "scout" | "tucky";
+export type AppId = "freddai" | "tucky";
 export type AppDescriptor = { id: AppId; name: string; tagline: string; accent: string; status: "ready" | "soon" };
 
 export const apps: AppDescriptor[] = [
   { id: "freddai", name: "Freddai", tagline: "Agent threads and projects", accent: "#f0582c", status: "ready" },
-  { id: "scout", name: "Scout", tagline: "Your projects, items and sources in one board", accent: "#7c5cff", status: "ready" },
   { id: "tucky", name: "Tucky", tagline: "Coming soon", accent: "#2fb344", status: "soon" },
 ];
 

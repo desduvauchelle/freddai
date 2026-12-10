@@ -1,0 +1,15 @@
+{
+  "name": "board-kit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Offline Tailwind v4 + Freddai tokens + component classes, injected into agent-written boards. Contract: dist/board-kit.html",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "node scripts/build.mjs --check",
+    "typecheck": "node scripts/build.mjs --check"
+  },
+  "devDependencies": {
+    "@tailwindcss/browser": "4.3.3"
+  }
+}

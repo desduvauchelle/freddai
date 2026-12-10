@@ -13,18 +13,20 @@ function StatusIcon({ status }: { status: ThreadLinkStatus }) {
 }
 
 /** Live card for another thread: title, project and status. The whole card opens the thread. Shared by Mac and iPhone. */
-export function ThreadCard({ threadId, label, titleHint, error }: { threadId?: string; label?: string; titleHint?: string; error?: string }) {
+export function ThreadCard({ threadId, projectId, label, titleHint, error }: { threadId?: string; projectId?: string; label?: string; titleHint?: string; error?: string }) {
   const links = useThreadLinks();
   const info = threadId ? links?.threadInfo(threadId) : undefined;
   const status: ThreadLinkStatus = info?.status ?? (error ? 'failed' : 'unknown');
   const title = info?.title || titleHint || 'Thread';
+  const projectName = info?.projectName || (projectId ? links?.projectName?.(projectId) : undefined);
   const detail = info?.error || error;
   const body = <>
     <MessageSquare size={15} aria-hidden="true" className="thread-card-icon" />
     <span className="thread-card-text">
       {label && <small className="thread-card-label">{label}</small>}
       <strong title={title}>{title}</strong>
-      {(info?.projectName || detail) && <small className="thread-card-meta">{detail || info?.projectName}</small>}
+      {projectName && <small className="thread-card-meta">{projectName}</small>}
+      {detail && <small className="thread-card-meta">{detail}</small>}
     </span>
     {statusLabel[status] && <span className="thread-card-status" data-status={status} role="status"><StatusIcon status={status} />{statusLabel[status]}</span>}
   </>;

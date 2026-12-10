@@ -1,10 +1,15 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { useSatelliteMode } from '../desktop/satellite';
 import { openPath, openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from '@freddai/ui/components/dialog';
 import type { ReactNode } from 'react';
+import { Copy, ExternalLink, FolderSearch } from 'lucide-react';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@freddai/ui/components/tooltip';
 import { MessageMarkdown } from './MessageMarkdown';
+import { hasNativeImageViewer, imageViewerStatus, onImageViewerAction, presentImage, presentPdf, type ImageViewerAction } from '../mobile/native-shell';
+import { PdfViewer } from '../pdf/PdfViewer';
+import { MediaBarButtons, MediaOverlayButtons, MediaToast, useMediaActions } from './MediaActions';
 import './InlineMedia.css';
 
 export type FileChunk = { mime: string; size: number; offset: number; data: string; path?: string; previewable?: boolean; kind?: 'image' | 'video' | 'audio' | 'pdf' | 'text' | 'other' };
@@ -114,26 +119,79 @@ function useFileProbe(href: string, active: boolean) {
   return { info, error };
 }
 
-export function PathActions({ path, href }: { path: string; href?: string }) {
-  const [note, setNote] = useState('');
+type ActionReporter = (note: string, error: boolean) => void;
+type PathAction = ImageViewerAction & { run: () => void };
+/**
+ * The single implementation of the path actions (copy / open / reveal) shared by the web buttons and the native image viewer.
+ * `report` receives each note; an empty note clears it.
+ */
+function usePathActions(path: string, href: string | undefined, report: ActionReporter): PathAction[] {
   const resolvePage = useContext(LocalPageContext);
   const satellite = useSatelliteMode() === true;
-  const run = (action: () => Promise<unknown>, failure: string) => { setNote(''); void action().catch(e => setNote(`${failure}: ${String(e)}`)); };
   const native = isTauri();
+  const run = (action: () => Promise<unknown>, failure: string) => { report('', false); void action().catch(e => report(`${failure}: ${String(e)}`, true)); };
   // On a satellite Mac the path exists only on the original Mac: open via the host's preview route, or say so loudly.
   const openOnHost = () => {
-    if (!href || !resolvePage) { setNote('Could not open the file: This file is on your original Mac.'); return; }
+    if (!href || !resolvePage) { report('Could not open the file: This file is on your original Mac.', true); return; }
     run(async () => {
       try { await openUrl((await resolvePage(href)).url); }
       catch (e) { throw new Error(`This file is on your original Mac and can't be opened here: ${e instanceof Error ? e.message : String(e)}`); }
     }, 'Could not open the file');
   };
+  const actions: PathAction[] = [{ id: 'copy', label: 'Copy path', run: () => run(async () => { await navigator.clipboard.writeText(path); report('Path copied', false); }, 'Could not copy the path') }];
+  if (native) actions.push({ id: 'open', label: 'Open in default app', run: () => satellite ? openOnHost() : run(() => openPath(path), 'Could not open the file') });
+  if (native && !satellite) actions.push({ id: 'reveal', label: 'Reveal in Finder', run: () => run(() => revealItemInDir(path), 'Could not reveal the file') });
+  return actions;
+}
+
+/**
+ * Presents `input` in the full-screen native image viewer (when `hasNativeImageViewer()`), wiring its action buttons to `handlers`.
+ * Notes go to the viewer's status line while it is open. Rejections are passed to `onError`, never swallowed.
+ */
+function useNativeImageViewer(onError: (message: string) => void) {
+  const viewing = useRef(false);
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+  const status: ActionReporter = (note, error) => {
+    if (!note) return;
+    void imageViewerStatus(note, error).catch(e => onErrorRef.current(`Could not update the image viewer: ${String(e)}`));
+  };
+  const present = (input: { src: string; title: string; caption: string | null }, actions: PathAction[]) => {
+    void (async () => {
+      let unlisten = () => {};
+      try {
+        unlisten = await onImageViewerAction(id => actions.find(a => a.id === id)?.run());
+        viewing.current = true;
+        await presentImage({ ...input, actions: actions.map(({ id, label }) => ({ id, label })) });
+      } catch (e) {
+        onErrorRef.current(`The image viewer could not be opened: ${e instanceof Error ? e.message : String(e)}`);
+      } finally { viewing.current = false; unlisten(); }
+    })();
+  };
+  return { viewing, status, present };
+}
+
+const PATH_ICONS = { copy: Copy, open: ExternalLink, reveal: FolderSearch } as const;
+
+/** `bar` is the one-line footer form: the path ellipsised on the left, icon-only buttons (tooltip + aria-label) on the right. */
+export function PathActions({ path, href, variant = 'full' }: { path: string; href?: string; variant?: 'full' | 'bar' }) {
+  const [note, setNote] = useState('');
+  const actions = usePathActions(path, href, setNote);
+  const feedback = note && <small role={note.startsWith('Path copied') ? 'status' : 'alert'} title={note}>{note}</small>;
+  if (variant === 'bar') return <TooltipProvider>
+    <div className="generated-file-actions generated-file-actions-bar">
+      <code title={path}>{path}</code>
+      {feedback}
+      {actions.map(a => { const Icon = PATH_ICONS[a.id as keyof typeof PATH_ICONS] ?? Copy; return <Tooltip key={a.id}>
+        <TooltipTrigger asChild><button type="button" aria-label={a.label} onClick={a.run}><Icon size={14} aria-hidden="true"/></button></TooltipTrigger>
+        <TooltipContent>{a.label}</TooltipContent>
+      </Tooltip>; })}
+    </div>
+  </TooltipProvider>;
   return <div className="generated-file-actions">
     <code>{path}</code>
-    <button type="button" onClick={() => run(async () => { await navigator.clipboard.writeText(path); setNote('Path copied'); }, 'Could not copy the path')}>Copy path</button>
-    {native && <button type="button" onClick={() => satellite ? openOnHost() : run(() => openPath(path), 'Could not open the file')}>Open in default app</button>}
-    {native && !satellite && <button type="button" onClick={() => run(() => revealItemInDir(path), 'Could not reveal the file')}>Reveal in Finder</button>}
-    {note && <small role={note.startsWith('Path copied') ? 'status' : 'alert'}>{note}</small>}
+    {actions.map(a => <button key={a.id} type="button" onClick={a.run}>{a.label}</button>)}
+    {feedback}
   </div>;
 }
 
@@ -142,12 +200,29 @@ export function GeneratedFile({ href, children }: { href: string; children: Reac
   const [open, setOpen] = useState(false);
   const { loaded, path, error, setError } = useGeneratedFile(href, open);
   const label = typeof children === 'string' ? children : 'Generated file';
+  const name = href.split('/').pop() || 'Generated file';
+  const isPdf = loaded?.kind === 'media' && loaded.mime === 'application/pdf';
+  const pdfUrl = isPdf ? loaded.url : '';
+  const pdfBase64 = pdfUrl.slice(pdfUrl.indexOf(',') + 1);
+  const pdfBytes = useMemo(() => pdfUrl ? decodeBase64(pdfBase64) : undefined, [pdfUrl, pdfBase64]);
+  const [nativeFailed, setNativeFailed] = useState(false);
+  const nativePdf = isPdf && hasNativeImageViewer() && !nativeFailed;
+  useEffect(() => {
+    if (!open) { setNativeFailed(false); return; }
+    if (!nativePdf) return;
+    let cancelled = false;
+    presentPdf({ name, dataBase64: pdfBase64 })
+      .then(() => { if (!cancelled) setOpen(false); })
+      .catch(err => { console.error('[GeneratedFile]', { event: 'native_pdf_viewer_failed', error: err instanceof Error ? err.message : String(err) }); if (!cancelled) setNativeFailed(true); });
+    return () => { cancelled = true; };
+  }, [open, nativePdf, name, pdfBase64]);
+  const openExternally = isTauri() && path ? () => { openPath(path).catch(err => console.error('[GeneratedFile]', { event: 'open_default_app_failed', path, error: err instanceof Error ? err.message : String(err) })); } : undefined;
   const preview = () => {
     if (error) return <p role="alert">{error}</p>;
-    if (!loaded) return <p role="status">Loading preview…</p>;
+    if (!loaded || nativePdf) return <p role="status">Loading preview…</p>;
     if (loaded.kind === 'none') return <p role="status">This file type cannot be previewed here.</p>;
-    if (loaded.kind === 'media') return loaded.mime === 'application/pdf'
-      ? <iframe title="PDF preview" src={loaded.url} className="generated-file-frame" />
+    if (loaded.kind === 'media') return isPdf && pdfBytes
+      ? <PdfViewer data={pdfBytes} name={name} onOpenExternally={openExternally} />
       : <img src={loaded.url} alt={label} className="generated-file-image" onError={() => setError('The image could not be displayed.')} />;
     if (loaded.mime === 'text/html') return <iframe title="HTML preview" sandbox="" srcDoc={loaded.text} className="generated-file-frame generated-file-html" />;
     if (loaded.mime === 'text/markdown') return <div className="generated-file-markdown"><MessageMarkdown text={loaded.text} /></div>;
@@ -155,8 +230,8 @@ export function GeneratedFile({ href, children }: { href: string; children: Reac
   };
   return <Dialog open={open} onOpenChange={setOpen}>
     <DialogTrigger asChild><button type="button" className="generated-file-link">{children}</button></DialogTrigger>
-    <DialogContent className="generated-file-dialog" onEscapeKeyDown={e => e.stopPropagation()}>
-      <DialogHeader><DialogTitle>{href.split('/').pop() || 'Generated file'}</DialogTitle><DialogDescription>File preview from your Mac</DialogDescription></DialogHeader>
+    <DialogContent className={isPdf ? 'generated-file-dialog generated-file-dialog-pdf' : 'generated-file-dialog'} onEscapeKeyDown={e => e.stopPropagation()}>
+      <DialogHeader><DialogTitle>{name}</DialogTitle><DialogDescription>File preview from your Mac</DialogDescription></DialogHeader>
       {path && <PathActions path={path} href={href} />}
       {preview()}
     </DialogContent>
@@ -194,14 +269,25 @@ export function InlineImage({ href, alt }: { href: string; alt: string }) {
   const [open, setOpen] = useState(false);
   const { loaded, path, error, setError } = useGeneratedFile(href, visible);
   const url = loaded?.kind === 'media' ? loaded.url : '';
-  return <span ref={holder} className="generated-thumb">
+  const viewer = useNativeImageViewer(setError);
+  const nativeViewer = hasNativeImageViewer();
+  const viewerReport: ActionReporter = (note, isError) => { if (viewer.viewing.current) viewer.status(note, isError); };
+  const actions = usePathActions(path, href, viewerReport);
+  const media = useMediaActions({ path, src: url, name: baseName(href), kind: 'image' }, viewerReport);
+  const mediaActions: PathAction[] = [{ id: 'download', label: 'Download', run: media.download }, { id: 'share', label: 'Share', run: media.share }];
+  return <span ref={holder} className="generated-thumb generated-media-host">
     {error ? <span role="alert" className="generated-thumb-error">{alt || href}: {error}</span>
       : !url ? <span role="status" className="generated-thumb-loading">{loaded?.kind === 'none' ? `${alt || href} is not an image` : `Loading ${alt || 'image'}…`}</span>
-      : <button type="button" className="generated-thumb-button" aria-label={`Open image: ${alt || href}`} onClick={() => setOpen(true)}>
-        <img src={url} alt={alt} loading="lazy" onError={() => setError('The image could not be displayed.')} />
-      </button>}
-    {url && <Lightbox open={open} onOpenChange={setOpen} src={url} alt={alt} title={alt || href.split('/').pop() || 'Image'} description="Image preview from your Mac">
+      : <span className="generated-media-frame">
+        <button type="button" className="generated-thumb-button" aria-label={`Open image: ${alt || href}`} onClick={() => nativeViewer ? viewer.present({ src: url, title: alt || href.split('/').pop() || 'Image', caption: path || null }, [...(path ? actions : []), ...mediaActions]) : setOpen(true)}>
+          <img src={url} alt={alt} loading="lazy" onError={() => setError('The image could not be displayed.')} />
+        </button>
+        <MediaOverlayButtons api={media} label={`image: ${alt || baseName(href)}`} />
+      </span>}
+    {url && <MediaToast api={media} />}
+    {url && !nativeViewer && <Lightbox open={open} onOpenChange={setOpen} src={url} alt={alt} title={alt || href.split('/').pop() || 'Image'} description="Image preview from your Mac">
       {path && <PathActions path={path} href={href} />}
+      <div className="generated-file-actions"><MediaBarButtons api={media} /><MediaToast api={media} /></div>
     </Lightbox>}
   </span>;
 }
@@ -213,25 +299,38 @@ export function RemoteImage({ src, alt }: { src: string; alt: string }) {
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
   const [note, setNote] = useState('');
+  const [viewerError, setViewerError] = useState('');
   const label = alt || src.split('?')[0].split('/').pop() || 'image';
+  const viewer = useNativeImageViewer(setViewerError);
+  const nativeViewer = hasNativeImageViewer();
+  const report: ActionReporter = (message, isError) => { if (viewer.viewing.current) viewer.status(message, isError); else setNote(message); };
   const openLink = () => {
-    setNote('');
-    if (isTauri()) void openUrl(src).catch(e => setNote(`Could not open the link: ${String(e)}`));
+    setViewerError(''); report('', false);
+    if (isTauri()) void openUrl(src).catch(e => report(`Could not open the link: ${String(e)}`, true));
     else window.open(src, '_blank', 'noopener,noreferrer');
   };
-  const copyLink = () => { setNote(''); void navigator.clipboard.writeText(src).then(() => setNote('Link copied'), e => setNote(`Could not copy the link: ${String(e)}`)); };
-  return <span ref={holder} className="generated-thumb">
+  const copyLink = () => { report('', false); void navigator.clipboard.writeText(src).then(() => report('Link copied', false), e => report(`Could not copy the link: ${String(e)}`, true)); };
+  const media = useMediaActions({ src, remote: true, name: label, kind: 'image' }, report);
+  const linkActions: PathAction[] = [{ id: 'openLink', label: 'Open link', run: openLink }, { id: 'copyLink', label: 'Copy link', run: copyLink }, { id: 'download', label: 'Download', run: media.download }, { id: 'share', label: 'Share', run: media.share }];
+  return <span ref={holder} className="generated-thumb generated-media-host">
     {failed ? <span role="alert" className="generated-thumb-error">The image could not be loaded: <a href={src} target="_blank" rel="noopener noreferrer">{src}</a></span>
       : !visible ? <span role="status" className="generated-thumb-loading">Loading {label}…</span>
-      : <button type="button" className="generated-thumb-button" aria-label={`Open image: ${label}`} onClick={() => setOpen(true)}>
-        <img src={src} alt={alt || label} loading="lazy" referrerPolicy="no-referrer" onError={() => { setFailed(true); setOpen(false); }} />
-      </button>}
-    {visible && !failed && <Lightbox open={open} onOpenChange={setOpen} src={src} alt={alt || label} title={label} description="Hosted image preview">
+      : <span className="generated-media-frame">
+        <button type="button" className="generated-thumb-button" aria-label={`Open image: ${label}`} onClick={() => nativeViewer ? viewer.present({ src, title: label, caption: null }, linkActions) : setOpen(true)}>
+          <img src={src} alt={alt || label} loading="lazy" referrerPolicy="no-referrer" onError={() => { setFailed(true); setOpen(false); }} />
+        </button>
+        <MediaOverlayButtons api={media} label={`image: ${label}`} />
+      </span>}
+    {visible && !failed && <MediaToast api={media} />}
+    {viewerError && <span role="alert" className="generated-thumb-error">{label}: {viewerError}</span>}
+    {visible && !failed && !nativeViewer && <Lightbox open={open} onOpenChange={setOpen} src={src} alt={alt || label} title={label} description="Hosted image preview">
       <div className="generated-file-actions">
         <code>{src}</code>
         <button type="button" onClick={openLink}>Open link</button>
         <button type="button" onClick={copyLink}>Copy link</button>
+        <MediaBarButtons api={media} />
         {note && <small role={note.startsWith('Link copied') ? 'status' : 'alert'}>{note}</small>}
+        <MediaToast api={media} />
       </div>
     </Lightbox>}
   </span>;
@@ -243,23 +342,34 @@ const baseName = (href: string) => { const name = href.split('?')[0].split('/').
 const PlayIcon = () => <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M8 5v14l11-7z" fill="currentColor" /></svg>;
 const ExpandIcon = () => <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>;
 
-/** Local video/audio: a compact card that probes the first chunk, and only downloads the whole file once Play is tapped. */
+/** Local files up to this size are loaded as soon as they scroll into view so the video shows its first frame; bigger ones wait for a click. */
+export const POSTER_MAX_BYTES = 32 * 1024 * 1024;
+
+/**
+ * Local video/audio. Video shows a full-width thumbnail (first frame at the real aspect ratio, 16:9 placeholder until known) with a play overlay;
+ * small files load on scroll-into-view so the frame is real, large ones load on click. Audio stays a compact card that downloads on Play.
+ */
 export function InlineVideo({ href, alt, audio = false }: { href: string; alt: string; audio?: boolean }) {
   const holder = useRef<HTMLSpanElement>(null);
   const visible = useNearViewport(holder);
   const [play, setPlay] = useState(false);
+  const [started, setStarted] = useState(false);
   const [open, setOpen] = useState(false);
+  const [ratio, setRatio] = useState<number | undefined>();
   const resume = useRef(0);
+  const videoEl = useRef<HTMLVideoElement>(null);
   const { info, error: probeError } = useFileProbe(href, visible);
-  const { loaded, path, error: loadError, setError, progress } = useGeneratedFile(href, play, { length: MEDIA_CHUNK_BYTES, mode: 'blob' });
+  const eager = !audio && !!info && info.previewable !== false && info.kind !== 'other' && info.size <= POSTER_MAX_BYTES;
+  const { loaded, path, error: loadError, setError, progress } = useGeneratedFile(href, play || eager, { length: MEDIA_CHUNK_BYTES, mode: 'blob' });
   const error = probeError || loadError;
   const name = baseName(href);
   const label = alt || name;
   const url = loaded?.kind === 'media' ? loaded.url : '';
   const unsupported = info?.previewable === false || info?.kind === 'other' || loaded?.kind === 'none';
   const large = !!info && info.size > LARGE_FILE_BYTES;
-  const loading = play && !url && !error && !unsupported;
+  const loading = (play || eager) && !url && !error && !unsupported;
   const pct = progress && progress.total ? Math.min(100, Math.round(progress.loaded / progress.total * 100)) : 0;
+  const media = useMediaActions({ path: path || info?.path, src: url, name, kind: 'video' });
   const mediaProps = { controls: true, preload: 'metadata' as const, src: url, onError: () => setError(`The ${audio ? 'audio' : 'video'} could not be played.`) };
   const player = (inLightbox: boolean) => audio
     ? <audio {...mediaProps} autoPlay />
@@ -268,30 +378,52 @@ export function InlineVideo({ href, alt, audio = false }: { href: string; alt: s
   const expand = (event: React.MouseEvent) => {
     const el = (event.currentTarget as HTMLElement).closest('.generated-media')?.querySelector('video');
     resume.current = el?.currentTime ?? 0;
+    setStarted(true);
     setOpen(true);
   };
-  return <span ref={holder} className="generated-thumb generated-media">
+  const status = loading ? (progress ? `Loading ${pct}% (${formatBytes(progress.loaded)} of ${formatBytes(progress.total)})` : 'Loading…')
+    : large ? `Large file (${formatBytes(info!.size)}), may take a while over the phone connection`
+    : info ? `Play · ${formatBytes(info.size)}` : '';
+  const startVideo = () => {
+    setStarted(true);
+    setPlay(true);
+    const attempt = videoEl.current?.play?.();
+    if (attempt && typeof attempt.catch === 'function') void attempt.catch(e => setError(`The video could not be played: ${e instanceof Error ? e.message : String(e)}`));
+  };
+  const videoCard = <>
+    <span className="generated-media-stage" style={{ aspectRatio: ratio ?? 16 / 9 }}>
+      {url && !open && <video ref={videoEl} src={url} preload="metadata" playsInline controls={started} autoPlay={started} className="generated-video"
+        onLoadedMetadata={e => { const v = e.currentTarget; if (v.videoWidth && v.videoHeight) setRatio(v.videoWidth / v.videoHeight); if (!started) v.currentTime = 0.1; }}
+        onError={() => setError('The video could not be played.')} />}
+      {open && <span className="generated-thumb-loading generated-media-expanded">Playing in expanded view</span>}
+      {!started && !open && <button type="button" className="generated-media-play" disabled={!info || loading} onClick={startVideo} aria-label={`Play video: ${label}`}>
+        <span className="generated-media-icon"><PlayIcon /></span>
+        {status && <small>{status}</small>}
+        {loading && <progress max={100} value={pct} aria-label="Loading progress" />}
+      </button>}
+      {url && !open && <button type="button" className="generated-media-expand" aria-label={`Expand video: ${label}`} onClick={expand}><ExpandIcon /></button>}
+      {!open && <MediaOverlayButtons api={media} label={`video: ${label}`} />}
+    </span>
+    <button type="button" className="generated-media-title" onClick={expand} disabled={!url}>{label}</button>
+  </>;
+  const audioCard = url
+    ? <span className="generated-media-player">{player(false)}</span>
+    : <button type="button" className="generated-media-card" disabled={loading || (!info && !play)} onClick={() => setPlay(true)} aria-label={`Play audio: ${label}`}>
+      <span className="generated-media-icon"><PlayIcon /></span>
+      <span className="generated-media-text">
+        <strong>{label}</strong>
+        <small>{status || 'Play'}</small>
+        {loading && <progress max={100} value={pct} aria-label="Loading progress" />}
+      </span>
+    </button>;
+  return <span ref={holder} className="generated-thumb generated-media generated-media-host">
     {error ? <span role="alert" className="generated-thumb-error">{label}: {error}</span>
       : unsupported ? <span role="status" className="generated-thumb-loading">{label} cannot be previewed here</span>
-      : url ? <>
-        <span className="generated-media-player">
-          {open && !audio ? <span className="generated-thumb-loading">Playing in expanded view</span> : player(false)}
-          {!audio && !open && <button type="button" className="generated-media-expand" aria-label={`Expand video: ${label}`} onClick={expand}><ExpandIcon /></button>}
-        </span>
-        {!audio && <button type="button" className="generated-media-title" onClick={expand}>{label}</button>}
-      </>
-      : <button type="button" className="generated-media-card" disabled={loading || (!info && !play)} onClick={() => setPlay(true)} aria-label={`Play ${audio ? 'audio' : 'video'}: ${label}`}>
-        <span className="generated-media-icon"><PlayIcon /></span>
-        <span className="generated-media-text">
-          <strong>{label}</strong>
-          <small>{loading ? (progress ? `Loading ${pct}% (${formatBytes(progress.loaded)} of ${formatBytes(progress.total)})` : 'Loading…')
-            : large ? `Large file (${formatBytes(info!.size)}) — may take a while over the phone connection`
-            : info ? `Play · ${formatBytes(info.size)}` : 'Play'}</small>
-          {loading && <progress max={100} value={pct} aria-label="Loading progress" />}
-        </span>
-      </button>}
+      : audio ? audioCard : videoCard}
+    {!audio && !error && <MediaToast api={media} />}
     {url && !audio && <Lightbox open={open} onOpenChange={setOpen} src={url} alt={label} title={label} description="Video preview from your Mac" media={player(true)}>
       {path && <PathActions path={path} href={href} />}
+      <div className="generated-file-actions"><MediaBarButtons api={media} /><MediaToast api={media} /></div>
     </Lightbox>}
   </span>;
 }
@@ -311,8 +443,9 @@ export function RemoteVideo({ src, alt, audio = false }: { src: string; alt: str
   };
   const copyLink = () => { setNote(''); void navigator.clipboard.writeText(src).then(() => setNote('Link copied'), e => setNote(`Could not copy the link: ${String(e)}`)); };
   const onError = () => { setFailed(true); setOpen(false); };
+  const media = useMediaActions({ src, remote: true, name: label, kind: 'video' });
   const video = (inLightbox: boolean) => <video controls playsInline preload="metadata" {...NO_REFERRER} src={src} className={inLightbox ? 'generated-video generated-video-lightbox' : 'generated-video'} onError={onError} />;
-  return <span ref={holder} className="generated-thumb generated-media">
+  return <span ref={holder} className="generated-thumb generated-media generated-media-host">
     {failed ? <span role="alert" className="generated-thumb-error">The {audio ? 'audio' : 'video'} could not be loaded: <a href={src} target="_blank" rel="noopener noreferrer">{src}</a></span>
       : !visible ? <span role="status" className="generated-thumb-loading">Loading {label}…</span>
       : audio ? <audio controls preload="metadata" {...NO_REFERRER} src={src} onError={onError} />
@@ -320,15 +453,19 @@ export function RemoteVideo({ src, alt, audio = false }: { src: string; alt: str
         <span className="generated-media-player">
           {open ? <span className="generated-thumb-loading">Playing in expanded view</span> : video(false)}
           {!open && <button type="button" className="generated-media-expand" aria-label={`Expand video: ${label}`} onClick={() => setOpen(true)}><ExpandIcon /></button>}
+          {!open && <MediaOverlayButtons api={media} label={`video: ${label}`} />}
         </span>
         <button type="button" className="generated-media-title" onClick={() => setOpen(true)}>{label}</button>
       </>}
+    {visible && !failed && !audio && <MediaToast api={media} />}
     {visible && !failed && !audio && <Lightbox open={open} onOpenChange={setOpen} src={src} alt={label} title={label} description="Hosted video preview" media={video(true)}>
       <div className="generated-file-actions">
         <code>{src}</code>
         <button type="button" onClick={openLink}>Open link</button>
         <button type="button" onClick={copyLink}>Copy link</button>
+        <MediaBarButtons api={media} />
         {note && <small role={note.startsWith('Link copied') ? 'status' : 'alert'}>{note}</small>}
+        <MediaToast api={media} />
       </div>
     </Lightbox>}
   </span>;

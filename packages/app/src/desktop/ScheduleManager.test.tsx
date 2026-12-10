@@ -5,6 +5,8 @@ import { ScheduleManager } from './ScheduleManager';
 import type { Schedule } from './types';
 vi.mock('@tauri-apps/api/core',()=>({invoke:vi.fn()}));
 afterEach(cleanup);
+const menu=async(name:'Edit'|'Delete…')=>{await userEvent.click(screen.getByRole('button',{name:/More actions for/}));await userEvent.click(await screen.findByRole('menuitem',{name}));};
+async function pickMenu(name:string){await userEvent.click(screen.getByRole('button',{name:/^More actions for/}));await userEvent.click(await screen.findByRole('menuitem',{name}));}
 vi.stubGlobal('ResizeObserver',class { observe(){} unobserve(){} disconnect(){} });
 HTMLElement.prototype.scrollIntoView=vi.fn();
 HTMLElement.prototype.hasPointerCapture=()=>false;
@@ -15,7 +17,7 @@ const db = {projects:[{id:'p',name:'Project'}],accounts:[],schedules:[schedule]}
 it('updates an existing task through day and time controls',async()=>{
   const command=vi.fn(async()=>{}),refresh=vi.fn(async()=>{});
   render(<ScheduleManager db={db} native command={command} onRefresh={refresh} onSelect={()=>{}}/>);
-  await userEvent.click(screen.getByRole('button',{name:'Edit'}));
+  await pickMenu('Edit');
   await userEvent.click(screen.getByRole('button',{name:'Friday'}));
   await userEvent.click(screen.getByRole('button',{name:'Monday'}));
   fireEvent.change(screen.getByLabelText('Schedule 1 time'),{target:{value:'14:00'}});
@@ -26,14 +28,17 @@ it('updates an existing task through day and time controls',async()=>{
 it('requires confirmation before deletion and does not launch a run',async()=>{
   const command=vi.fn(async()=>{});
   render(<ScheduleManager db={db} native command={command} onRefresh={async()=>{}} onSelect={()=>{}}/>);
-  await userEvent.click(screen.getByRole('button',{name:'Delete…'}));
+  await pickMenu('Delete…');
   expect(command).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole('button',{name:'Delete schedule'}));
   await waitFor(()=>expect(command).toHaveBeenCalledExactlyOnceWith('schedule_action',{schedule:'s',action:'delete'}));
 });
-it('disables mutations while disconnected',()=>{
+it('disables mutations while disconnected',async()=>{
   render(<ScheduleManager db={db} native={false} onRefresh={async()=>{}} onSelect={()=>{}}/>);
-  for(const name of ['Enable','Run now','Delete…']) expect((screen.getByRole('button',{name}) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button',{name:'Run now'}) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('switch',{name:'Resume Weekly check'}) as HTMLButtonElement).disabled).toBe(true);
+  await userEvent.click(screen.getByRole('button',{name:/^More actions for/}));
+  expect((await screen.findByRole('menuitem',{name:'Delete…'})).getAttribute('data-disabled')).not.toBeNull();
 });
 it('creates from thread context without sending a provider turn',async()=>{
   const command=vi.fn(async()=>{});
@@ -53,7 +58,7 @@ it('opens the selected schedule configuration beside its history and pauses thro
   await userEvent.click(screen.getByText('Run history (1)'));
   await userEvent.click(screen.getByRole('button',{name:'Open thread'}));
   expect(onSelect).toHaveBeenCalledWith('thread');
-  await userEvent.click(screen.getByRole('button',{name:'Pause'}));
+  await userEvent.click(screen.getByRole('switch',{name:'Pause Weekly check'}));
   await waitFor(()=>expect(command).toHaveBeenCalledWith('schedule_action',{schedule:'s',action:'pause'}));
   expect(screen.getByRole('switch',{name:'Enabled'}).getAttribute('aria-checked')).toBe('false');
 });
@@ -142,7 +147,7 @@ it('saves an inclusive end date and can clear it without changing schedules',asy
   fireEvent.change(screen.getByLabelText('End by'),{target:{value:'2027-01-31'}});
   await userEvent.click(screen.getByRole('button',{name:'Save schedule'}));
   await waitFor(()=>expect(command).toHaveBeenCalledWith('save_schedule',{schedule:{...schedule,end_date:'2027-01-31',max_runs:null}}));
-  await userEvent.click(screen.getByRole('button',{name:'Edit'}));
+  await pickMenu('Edit');
   await userEvent.click(screen.getByRole('combobox',{name:'Stops'}));
   await userEvent.click(screen.getByRole('option',{name:'On a specific date'}));
   await userEvent.click(screen.getByRole('button',{name:'Next week'}));
@@ -215,7 +220,7 @@ it('requires a thread when chat reuse is enabled and preserves legacy notificati
 it('keeps deletion accessible while editing and cancels without saving or running',async()=>{
   const command=vi.fn(async()=>{}),onDeleted=vi.fn(),refresh=vi.fn(async()=>{});
   render(<ScheduleManager db={db} native command={command} onDeleted={onDeleted} onRefresh={refresh} onSelect={()=>{}}/>);
-  await userEvent.click(screen.getByRole('button',{name:'Edit'}));
+  await pickMenu('Edit');
   await userEvent.click(screen.getByRole('button',{name:'Delete…'}));
   expect(screen.getByText(/Existing threads and their messages are kept/)).toBeTruthy();
   await userEvent.click(screen.getByRole('button',{name:'Keep schedule'}));
@@ -230,7 +235,7 @@ it('keeps deletion accessible while editing and cancels without saving or runnin
 it('retains the schedule editor and reports a failed deletion',async()=>{
   const command=vi.fn(async()=>{throw new Error('Host unavailable');}),onDeleted=vi.fn();
   render(<ScheduleManager db={db} native command={command} scheduleId="s" onDeleted={onDeleted} onRefresh={async()=>{}} onSelect={()=>{}}/>);
-  await userEvent.click(screen.getByRole('button',{name:'Delete…'}));
+  await menu('Delete…');
   await userEvent.click(screen.getByRole('button',{name:'Delete schedule'}));
   await waitFor(()=>expect(screen.getByText(/Host unavailable/)).toBeTruthy());
   expect(onDeleted).not.toHaveBeenCalled();
@@ -244,8 +249,9 @@ it('lets a routine save full access and shows every created thread',async()=>{
   await userEvent.click(screen.getByRole('switch',{name:'Full access'}));
   await userEvent.click(screen.getByRole('button',{name:'Save schedule'}));
   expect(command).toHaveBeenCalledWith('save_schedule',{schedule:expect.objectContaining({options:{permission_mode:'bypass'}})});
-  expect(screen.getByText(/35 runs · 35 threads/)).toBeTruthy();
+  expect(screen.getByText('35 runs')).toBeTruthy();
   await userEvent.click(screen.getByText('Run history (35)'));
+  expect(screen.getByText(/· 35 threads/)).toBeTruthy();
   expect(screen.getAllByRole('button',{name:'Open thread'})).toHaveLength(35);
 });
 
@@ -258,4 +264,68 @@ it('keeps schedule defaults: Claude/Codex accounts start with full access, other
   await userEvent.click(screen.getByRole('combobox',{name:'Schedule account'}));
   await userEvent.click(await screen.findByRole('option',{name:/Gem/}));
   expect(screen.getByRole('switch',{name:'Full access'}).getAttribute('aria-checked')).toBe('false');
+});
+
+const seqDb = {host_capabilities:{schedule_model_sequence:true},projects:[{id:'p',name:'Project'}],accounts:[{id:'a',name:'Claude',provider:'claude',color:'#d99573'},{id:'b',name:'Codex',provider:'codex',color:'#59b99a'}],schedules:[{...schedule,account:'a'}]};
+const openNew=async(over:Record<string,unknown>={},command=vi.fn(async(..._a:unknown[])=>{}))=>{
+  render(<ScheduleManager db={{...seqDb,...over}} native command={command} scheduleId="s" onRefresh={async()=>{}} onSelect={()=>{}}/>);
+  return command;
+};
+const saved=(command:ReturnType<typeof vi.fn>)=>(command.mock.calls.find(c=>c[0]==='save_schedule')![1] as {schedule:Schedule}).schedule;
+const accountPicker=()=>screen.queryByRole('combobox',{name:'Schedule account'});
+it('model sequence: empty state offers a button that adds entry 1 on the schedule account',async()=>{
+  const command=await openNew();
+  expect(screen.getByText('Uses the project’s model.')).toBeTruthy();
+  expect(accountPicker()).toBeTruthy();
+  await userEvent.click(screen.getByRole('button',{name:'Choose a model'}));
+  expect(screen.getAllByRole('button',{name:'Assistant and difficulty'})).toHaveLength(1);
+  expect(screen.getByText('Primary model.')).toBeTruthy();
+  expect(accountPicker()).toBeNull();
+  await userEvent.click(screen.getByRole('button',{name:'Save schedule'}));
+  await waitFor(()=>expect(saved(command).models).toEqual([{account:'a',model:null,effort:null,speed:null,reserve_percent:10}]));
+});
+it('model sequence: add fallback, reorder keeps account in sync with row 1, remove, and cap at 5',async()=>{
+  const command=await openNew({schedules:[{...schedule,account:'a',models:[{account:'a',model:null,effort:null,speed:null},{account:'b',model:'gpt-x',effort:'high',speed:null}]}]});
+  expect(screen.getAllByRole('button',{name:'Assistant and difficulty'})).toHaveLength(2);
+  await userEvent.clear(screen.getByRole('spinbutton',{name:'Model 2 remaining usage limit'}));
+  await userEvent.type(screen.getByRole('spinbutton',{name:'Model 2 remaining usage limit'}),'25');
+  await userEvent.click(screen.getByRole('button',{name:'Move model 2 up'}));
+  expect((screen.getByRole('button',{name:'Move model 1 up'}) as HTMLButtonElement).disabled).toBe(true);
+  await userEvent.click(screen.getByRole('button',{name:'Save schedule'}));
+  await waitFor(()=>expect(command).toHaveBeenCalled());
+  expect(saved(command)).toMatchObject({account:'b',routing:'fixed',models:[{account:'b',model:'gpt-x',effort:'high',reserve_percent:25},{account:'a'}]});
+});
+it('model sequence: appends fallbacks up to 5, removes rows, and returns to the empty state',async()=>{
+  await openNew();
+  await userEvent.click(screen.getByRole('button',{name:'Choose a model'}));
+  for(let i=0;i<4;i++) await userEvent.click(screen.getByRole('button',{name:'Add fallback model'}));
+  expect(screen.getAllByRole('button',{name:'Assistant and difficulty'})).toHaveLength(5);
+  expect((screen.getByRole('button',{name:'Add fallback model'}) as HTMLButtonElement).disabled).toBe(true);
+  for(let i=5;i>=1;i--) await userEvent.click(screen.getByRole('button',{name:`Remove model ${i}`}));
+  expect(screen.getByText('Uses the project’s model.')).toBeTruthy();
+  expect(accountPicker()).toBeTruthy();
+});
+it('model sequence: stays usable with an existing thread and keeps the sequence account',async()=>{
+  const command=await openNew({sessions:[{id:'t',title:'Thread',project:'p',account:'b',provider_id:'x',status:'idle',messages:[]}],schedules:[{...schedule,account:'a',new_chat:false,thread:'t',models:[{account:'a',model:null,effort:null,speed:null}]}]});
+  expect(screen.getByRole('button',{name:'Add fallback model'})).toBeTruthy();
+  await userEvent.click(screen.getByRole('button',{name:'Save schedule'}));
+  await waitFor(()=>expect(saved(command)).toMatchObject({account:'a',thread:'t',models:[{account:'a'}]}));
+});
+it('model sequence: rejects an entry without an account',async()=>{
+  const { validateSchedule }=await import('./ScheduleManager');
+  const ok={...schedule,prompt:'x'};
+  expect(()=>validateSchedule({...ok,models:[{account:''}]})).toThrow('Choose an agent for every model.');
+  expect(()=>validateSchedule({...ok,models:Array.from({length:6},()=>({account:'a'}))})).toThrow('at most 5');
+  expect(()=>validateSchedule({...ok,models:[{account:'a'}]})).not.toThrow();
+});
+it('model sequence: section is absent when the host lacks schedule_model_sequence',async()=>{
+  await openNew({host_capabilities:undefined});
+  expect(screen.queryByRole('button',{name:'Choose a model'})).toBeNull();
+  expect(accountPicker()).toBeTruthy();
+});
+it('shows a fallback-model note in run history next to the reason',async()=>{
+  const s={...schedule,runs:[{id:'r',due:1800000000000,state:'done',session:'thread',reason:null,note:'Claude was at 6% left, so this ran on Codex (gpt-5).'}]};
+  render(<ScheduleManager db={{...db,schedules:[s]}} native onRefresh={async()=>{}} onSelect={()=>{}}/>);
+  await userEvent.click(screen.getByText('Run history (1)'));
+  expect(screen.getByText('Claude was at 6% left, so this ran on Codex (gpt-5).')).toBeTruthy();
 });

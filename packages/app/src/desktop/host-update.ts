@@ -1,5 +1,7 @@
-/** Shown while an older background host still serves the app; the native layer retries the idle upgrade on its own. */
-export const HOST_UPDATE_NOTICE = "Update ready — applies automatically when running threads finish.";
+/** Shown when no thread is running: the native layer is about to switch to the newly installed build on its own. */
+export const HOST_UPDATE_NOTICE = "New Freddai build installed. Switching over now.";
+/** How long the notice stays; it is shown once per stale-host episode, never sticky. */
+export const HOST_UPDATE_TOAST_MS = 10_000;
 
 export const RESTART_NOW_LABEL = "Restart now";
 
@@ -12,7 +14,7 @@ export function runningThreadCount(db: { sessions?: { status: string }[] } | nul
 export function hostUpdateNotice(db: { host_update_pending?: boolean; sessions?: { status: string }[] } | null | undefined): string | null {
   if (!db?.host_update_pending) return null;
   const n = runningThreadCount(db);
-  return n > 0 ? `Update ready. Restart now to apply — interrupts ${n} running ${n === 1 ? "thread" : "threads"}.` : HOST_UPDATE_NOTICE;
+  return n > 0 ? `New Freddai build installed. It switches over automatically when ${n === 1 ? "the running thread finishes" : `the ${n} running threads finish`}.` : HOST_UPDATE_NOTICE;
 }
 
 /** A poll can fail briefly while the host restarts during an upgrade; only a sustained failure is worth an error banner. */
@@ -27,4 +29,36 @@ export function launchErrorMessage(error: string, db: { host_update_pending?: bo
   if (!db?.host_update_pending) return error;
   if (!error.startsWith("Unsupported ") && error !== "Invalid model configuration") return error;
   return `${error}. The background host has not restarted since the last update, so this option is not available yet. Use "Restart now" in the update banner.`;
+}
+
+/** What `restart_host_now` returns: the threads to resume once the new host is up. */
+export type RestartResult = { interrupted: number; resume: string[]; forced: boolean };
+
+export type RestartPhase =
+  | { kind: "restarting"; count: number }
+  | { kind: "done"; text: string }
+  | { kind: "failed"; error: string };
+
+export function restartingNotice(count: number): string {
+  return count > 0
+    ? `Restarting… ${count} ${count === 1 ? "thread" : "threads"} will resume automatically.`
+    : "Restarting…";
+}
+
+/** Success text; a thread that could not resume is always named in the count, never hidden. */
+export function restartDoneNotice(resumed: number, failed: number): string {
+  if (failed > 0) return `Restarted. Resumed ${resumed} ${resumed === 1 ? "thread" : "threads"}, ${failed} failed to resume — open ${failed === 1 ? "it" : "them"} to retry.`;
+  return resumed > 0 ? `Restarted. Resumed ${resumed} ${resumed === 1 ? "thread" : "threads"}.` : "Restarted.";
+}
+
+export function restartFailedNotice(error: string): string {
+  return `Restart failed: ${error}`;
+}
+
+/** Ids to auto-resume: the persisted list, minus threads that cannot be blindly continued. */
+export function autoResumeTargets<T extends { id: string; archived?: unknown; deleted_at?: unknown; pending?: unknown }>(
+  ids: string[], sessions: T[] | undefined, carried: (pending: unknown) => boolean,
+): T[] {
+  const wanted = new Set(ids);
+  return (sessions ?? []).filter(s => wanted.has(s.id) && !s.archived && s.deleted_at == null && !carried(s.pending));
 }

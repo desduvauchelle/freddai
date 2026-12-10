@@ -1,4 +1,4 @@
-import type { Session } from "./types";
+import { isCarriedOver, type Session } from "./types";
 
 /** Sidebar dot class for a thread status. Interrupted is red: the turn was cut off and needs the user. */
 export function dotClass(status: string): string {
@@ -11,8 +11,9 @@ export function dotClass(status: string): string {
 }
 
 /** Interrupted threads that can still be resumed from the global banner. */
-export function interruptedThreads<T extends Pick<Session, "status" | "archived" | "deleted_at">>(sessions: T[] | undefined): T[] {
-  return (sessions ?? []).filter(s => s.status === "interrupted" && !s.archived && s.deleted_at == null);
+export function interruptedThreads<T extends Pick<Session, "status" | "archived" | "deleted_at"> & { pending?: unknown }>(sessions: T[] | undefined): T[] {
+  // A thread holding a request carried over a restart needs its answer, not a blind "continue".
+  return (sessions ?? []).filter(s => s.status === "interrupted" && !s.archived && s.deleted_at == null && !isCarriedOver(s.pending));
 }
 
 export function interruptedBannerText(count: number): string {

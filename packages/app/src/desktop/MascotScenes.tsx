@@ -1,14 +1,16 @@
-import { Pin, PinOff } from "lucide-react";
+import { PinControl } from "../conversation/PinControl";
 import { useEffect, useState } from "react";
-import { Button } from "@freddai/ui/components/button";
 import { ActivityControls } from "../conversation/ActivityControls";
 import { Dormouse } from "./Dormouse";
+import { ManagerAvatar } from "../avatar/ManagerAvatar";
+import { useManagerAvatarInfo } from "../avatar/ManagerAvatarContext";
 import { MASCOT_PRIORITY, MASCOT_SIZES, mascotState, moodChip } from "./mascot-state";
 import type { Session } from "./types";
 
-/** Live activity at the end of this pane's transcript, including the first launch. */
-export function ConversationActivity({ thread, onStop, onResume, onTogglePin, disabled }: { thread: Session; onStop?: () => void; onResume?: () => void; onTogglePin?: (pinned: boolean) => void; disabled?: boolean }) {
+/** Live activity at the end of this pane's transcript, including the first launch. Stop lives in the composer, so this row only offers Resume. */
+export function ConversationActivity({ thread, onResume, onTogglePin, disabled, pending }: { thread: Session; pending?: "stop" | "resume" | null; onStop?: () => void; onResume?: () => void; onTogglePin?: (pinned: boolean) => void; disabled?: boolean }) {
   const { mood, label } = mascotState(thread, []);
+  const managerAvatar = useManagerAvatarInfo();
   const active = ["starting", "running", "waiting"].includes(thread.status);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -25,18 +27,18 @@ export function ConversationActivity({ thread, onStop, onResume, onTogglePin, di
     : thread.status === "starting" ? "Starting…"
     : thread.status === "waiting" ? "Waiting for your input…"
     : mood === 2 ? "Working…" : label;
-  const controls = <ActivityControls active={active} interrupted={thread.status === "interrupted"} onStop={onStop} onResume={onResume} disabled={disabled} />;
+  const controls = <ActivityControls active={active} interrupted={thread.status === "interrupted"} onResume={onResume} disabled={disabled} pending={pending === "stop" ? null : pending} />;
   return <aside className="conversation-activity" data-activity-state={thread.status}>
-    <Dormouse size={44} priority={4} mood={mood} label={text} />
+    {managerAvatar
+      ? <ManagerAvatar avatar={managerAvatar.avatar} name={managerAvatar.name} color={managerAvatar.color} size={44} state={mood === 2 ? "think" : "idle"} />
+      : <Dormouse size={44} priority={4} mood={mood} label={text} />}
     {thread.status === "interrupted" && controls}
     <span role="status" aria-live="polite" aria-atomic="true">{text}</span>
     {active && <small className="turn-metrics" aria-live="off">
       {thread.turn_started_at != null && <span title="Elapsed since this turn started, including tools and waiting for input">{elapsed} elapsed</span>}
       {typeof tokens === "number" && Number.isFinite(tokens) && tokens >= 0 && <span title="Last provider-reported context usage; may update only after a response">{tokens.toLocaleString()} context tokens</span>}
     </small>}
-    {onTogglePin && <Button type="button" size="icon" variant="ghost" className="activity-control activity-pin" aria-pressed={!!thread.pinned} aria-label={thread.pinned ? "Unpin thread" : "Pin thread"} title={thread.pinned ? "Unpin thread" : "Pin thread"} onClick={() => onTogglePin(!thread.pinned)}>
-      {thread.pinned ? <PinOff size={16} aria-hidden="true" /> : <Pin size={16} aria-hidden="true" />}
-    </Button>}
+    {onTogglePin && <PinControl className="activity-control activity-pin" pinned={!!thread.pinned} onToggle={onTogglePin} />}
     {thread.status !== "interrupted" && controls}
   </aside>;
 }

@@ -1,0 +1,187 @@
+/*
+ * Tablet layout for the companion's secondary screens (Schedules, Scout, Boards, Show and tell) and the
+ * Settings / Add project sheets. Everything here sits behind width media queries, so a phone
+ * (< 768px) renders exactly as before. Scoped to `.companion-container` (the iPhone/iPad app); the Mac
+ * satellite uses `.companion-desktop` and is untouched. The dashboard and the conversation screens are not listed.
+ *
+ *   >= 768px   one content column (--companion-content-max, 32px gutters), two-column card grids
+ *   >= 1024px  960px column, three-column Boards grid, two-column Scout Overview / Sources / Inflow
+ */
+/* Phone: the form's section wrappers are transparent and their titles hidden, and the card's tablet-only controls stay hidden, so a phone renders as before. */
+.schedule-section { display: contents; }
+.schedule-section-title { display: none; }
+
+@media (min-width: 768px) {
+  .companion-container .companion:is([data-screen="schedules"], [data-screen="scout"], [data-screen="boards"], [data-screen="showandtell"]) {
+    --companion-content-max: 800px;
+    --companion-gutter: 32px;
+    max-width: none;
+  }
+  /* One inset for header, tabs and body, so back button, title and cards share the same column edges. */
+  .companion-container .companion-schedules-screen, .companion-container .companion-boards-screen {
+    --inset: max(var(--companion-gutter, 32px), calc((100% - var(--companion-content-max, 800px)) / 2));
+  }
+  /* Single-task screens (form, wizard) use a narrower centered column; header follows it. */
+  .companion-container .companion-schedules-screen:has(.schedule-form) { --companion-content-max: 720px; }
+  .companion-container .companion-schedules-screen:has(.show-and-tell-step) { --companion-content-max: 640px; }
+
+  /* Header: back button icon sits on the column edge. */
+  .companion-container .companion-schedules-header, .companion-container .companion-boards-screen .board-view:not([data-desktop]) .board-view-header { padding-inline: var(--inset, 16px); padding-block: 12px; min-height: 68px; gap: 12px; }
+  .companion-container .companion-schedules-header > button:first-child, .companion-container .companion-boards-screen .board-view:not([data-desktop]) .board-view-header > button:first-child { margin-left: -12px; }
+  .companion-container .companion-schedules-header h1 { font-size: 22px; letter-spacing: -.01em; }
+  .companion-container .companion-boards-screen .board-view:not([data-desktop]) .board-view-title h1 { font-size: 22px; letter-spacing: -.01em; }
+  /* Single-row board header: keep it one compact row on a tablet too. */
+  .companion-container .companion-boards-screen .board-view:not([data-desktop]) .board-view-header[data-compact] { padding-block: 0; min-height: 56px; gap: 4px; }
+  .companion-container .companion-boards-screen .board-view:not([data-desktop]) .board-view-header[data-compact] > button:first-child { margin-left: -8px; }
+  .companion-container .companion-schedules-body { padding: 24px var(--inset, 16px) calc(32px + env(safe-area-inset-bottom)); gap: 28px; }
+  .companion-container .companion-schedules-notice { padding: 12px 16px; border-radius: 12px; }
+
+  /* New schedule: the primary action, on the column's right edge. */
+  .companion-container .companion-schedules-screen[aria-label="Scheduled tasks"] .companion-schedules-header > button:last-child { background: var(--primary); color: var(--primary-foreground); border-color: transparent; padding-inline: 18px; gap: 0; }
+  .companion-container .companion-schedules-screen[aria-label="Scheduled tasks"] .companion-schedules-header > button:last-child svg { margin-right: 8px; }
+  .companion-container .companion-schedules-screen[aria-label="Scheduled tasks"] .companion-schedules-header > button:last-child::after { content: "\00a0schedule"; }
+
+  /* Schedules list: grouped two-column card grid. */
+  .companion-container .companion-schedules-group { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+  .companion-container .companion-schedules-group > h2 { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; letter-spacing: .05em; opacity: 1; color: var(--muted-foreground); }
+  .companion-container .companion-schedules-group > h2 span { margin: 0; min-width: 24px; padding: 1px 8px; border-radius: 999px; background: var(--muted); color: var(--foreground); font-size: 12px; text-align: center; letter-spacing: 0; }
+  .companion-container .companion-schedules-empty { justify-items: center; text-align: center; padding: 72px 24px; border: 1px dashed var(--border); border-radius: 16px; color: var(--muted-foreground); }
+  .companion-container .companion-schedules-empty p { max-width: 36ch; font-size: 15px; line-height: 1.5; }
+
+  .companion-container .companion-schedules-screen .sched-card { display: flex; flex-direction: column; gap: 0; padding: 16px 18px 8px; border-radius: 14px; }
+  .companion-container .companion-schedules-screen .sched-card[data-open] { grid-column: 1 / -1; }
+  .companion-container .companion-schedules-screen .sched-head { flex: 1; grid-template-rows: auto 1fr auto; }
+  .companion-container .companion-schedules-screen .sched-dot { width: 10px; height: 10px; margin-top: 6px; }
+  .companion-container .companion-schedules-screen .sched-name { font-size: 16px; font-weight: 600; line-height: 1.3; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .companion-container .companion-schedules-screen .sched-when { font-size: 14px; }
+  .companion-container .companion-schedules-screen .sched-history { display: grid; gap: 8px; padding: 12px 0 0; border-top: 1px solid var(--border); font-size: 13px; }
+  .companion-container .companion-schedules-screen .sched-detail-line { margin: 0 0 4px !important; font-size: 13px; opacity: 1; }
+  .companion-container .companion-schedules-screen .sched-run-rich { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; align-items: center; gap: 14px; min-height: 56px; padding: 8px 8px 8px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--background); }
+  .companion-container .companion-schedules-screen .sched-run-badge { justify-self: start; padding: 3px 10px; border-radius: 999px; background: var(--muted); color: var(--foreground); font-size: 12px; font-weight: 600; line-height: 1.3; }
+  .companion-container .companion-schedules-screen .sched-run-badge[data-state="done"] { background: color-mix(in oklab, #30a46c 16%, var(--background)); color: #1f7a4d; }
+  .companion-container .companion-schedules-screen .sched-run-badge[data-state="failed"], .companion-container .companion-schedules-screen .sched-run-badge[data-state="error"], .companion-container .companion-schedules-screen .sched-run-badge[data-state="errored"] { background: color-mix(in oklab, var(--destructive, #e5484d) 14%, var(--background)); color: var(--destructive, #e5484d); }
+  .companion-container .companion-schedules-screen .sched-run-badge[data-state="running"] { background: color-mix(in oklab, var(--primary) 14%, var(--background)); color: var(--foreground); }
+  .companion-container .companion-schedules-screen .sched-run-body { display: grid; gap: 2px; min-width: 0; }
+  .companion-container .companion-schedules-screen .sched-run-body time { font-size: 14px; color: var(--foreground); }
+  .companion-container .companion-schedules-screen .sched-run-error { margin: 0; font-size: 13px; line-height: 1.4; color: var(--muted-foreground); overflow-wrap: anywhere; }
+  .companion-container .companion-schedules-screen .sched-run-error[data-failed] { color: var(--destructive, #e5484d); }
+  .companion-container .companion-schedules-screen .sched-run-open { min-height: 44px; padding-inline: 16px; font-size: 14px; }
+
+  /* Schedule form: centered column, labelled sections, short fields side by side. */
+  .companion-container .companion-schedules-body .schedule-form { width: 100%; display: grid; gap: 20px; }
+  .companion-container .schedule-section { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; align-content: start; min-width: 0; padding: 20px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
+  .companion-container .schedule-section > * { grid-column: 1 / -1; min-width: 0; }
+  .companion-container .schedule-section > label:not(.schedule-switch-row *) { grid-column: auto; }
+  .companion-container .schedule-section[data-section="what"] > label { grid-column: 1 / -1; }
+  .companion-container .schedule-section-title { display: block; margin: 0; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted-foreground); }
+  .companion-container .companion-schedules-body .schedule-section label { margin-block: 0; gap: 8px; font-size: 14px; font-weight: 500; }
+  .companion-container .schedule-section input:not([type="checkbox"]), .companion-container .schedule-section [data-slot="select-trigger"] { width: 100%; min-height: 44px; font-size: 16px; }
+  .companion-container .schedule-section textarea { min-height: 132px; font-size: 16px; }
+  /* WebKit time/date inputs carry an intrinsic min-width that pushed the "At" field past the schedule entry box. */
+  .companion-container .schedule-section input:not([type="checkbox"]) { min-width: 0; max-width: 100%; box-sizing: border-box; }
+  .companion-container .schedule-section input[type="time"], .companion-container .schedule-section input[type="date"] { display: flex; align-items: center; -webkit-appearance: none; appearance: none; }
+  .companion-container .schedule-section .capture-help, .companion-container .companion-schedules-screen .capture-help { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted-foreground); }
+  /* desktop.css is not part of the phone/tablet bundle, so the form's own structure is defined here. */
+  .companion-container .schedule-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .companion-container .schedule-section [role="switch"] { min-height: 0; height: 1.15rem; width: 2rem; margin-right: 6px; transform: scale(1.3); transform-origin: right center; }
+  .companion-container .schedule-entries { display: grid; min-width: 0; }
+  .companion-container .schedule-entries-heading, .companion-container .schedule-entry-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .companion-container .schedule-entry { display: grid; min-width: 0; margin: 0; border: 1px solid var(--border); }
+  .companion-container .schedule-entry-controls > label { flex: 1; min-width: 0; }
+  .companion-container .schedule-entry-controls > button { flex: none; align-self: end; }
+  .companion-container .schedule-weekdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .companion-container .schedule-weekdays button { min-width: 0; padding: 0; }
+  .companion-container .schedule-weekdays button[aria-pressed="true"] { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+  .companion-container .schedule-models { display: grid; gap: 10px; min-width: 0; }
+  .companion-container .schedule-models-title { font-size: 14px; font-weight: 500; }
+  .companion-container .schedule-model-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+  .companion-container .schedule-model-row > .composer-agent-trigger { flex: 1 1 0; min-width: 0; }
+  .companion-container .schedule-model-row > .capture-help { flex: 0 0 100%; }
+  .companion-container .schedule-model-position { width: 20px; text-align: center; color: var(--muted-foreground); font-size: 13px; }
+  .companion-container .schedule-section .schedule-switch-row { min-height: 44px; }
+  .companion-container .schedule-section .schedule-switch-row label { font-size: 15px; }
+  .companion-container .schedule-section .capture-controls { position: static; padding: 0; background: none; flex-wrap: wrap; }
+  .companion-container .schedule-section .capture-controls button { height: 44px; font-size: 14px; }
+  .companion-container .schedule-section .schedule-entries { gap: 14px; }
+  .companion-container .schedule-section .schedule-entries-heading { min-height: 44px; }
+  .companion-container .schedule-section .schedule-entries-heading strong { font-size: 14px; }
+  .companion-container .schedule-section .schedule-entries-heading button { height: 44px; font-size: 14px; }
+  .companion-container .schedule-section .schedule-entry { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; padding: 14px 16px 16px; border-radius: 12px; }
+  .companion-container .schedule-section .schedule-entry legend { font-size: 12px; padding: 0 6px; color: var(--muted-foreground); }
+  .companion-container .schedule-section .schedule-entry-controls { order: 1; }
+  .companion-container .schedule-section .schedule-entry > label { order: 2; grid-column: auto; }
+  .companion-container .schedule-section .schedule-entry > .schedule-weekdays, .companion-container .schedule-section .schedule-entry > p { order: 3; grid-column: 1 / -1; }
+  .companion-container .schedule-section .schedule-entry-controls > button { height: 44px; width: 44px; }
+  .companion-container .schedule-section .schedule-weekdays { gap: 8px; }
+  .companion-container .schedule-section .schedule-weekdays button { height: 44px; font-size: 14px; }
+  .companion-container .schedule-section .schedule-end-date { display: grid; gap: 12px; }
+  .companion-container .schedule-form > .capture-controls { position: sticky; bottom: calc(-32px - env(safe-area-inset-bottom)); z-index: 1; justify-content: flex-end; gap: 12px; margin: 0 -4px; padding: 14px 4px calc(14px + env(safe-area-inset-bottom)); background: var(--background); border-top: 1px solid var(--border); }
+  .companion-container .schedule-form > .capture-controls button { height: 44px; min-width: 96px; padding-inline: 22px; font-size: 15px; }
+  .companion-container .schedule-form-error { margin: 0; padding: 12px 16px; border: 1px solid var(--destructive); border-radius: 12px; font-size: 14px; color: var(--destructive); }
+
+  /* Boards: hub card grid and the open board inside the content column. */
+  .companion-container .companion-boards-screen .boards-hub { padding: 24px var(--inset, 16px) 32px; gap: 28px; }
+  .companion-container .companion-boards-screen .boards-hub { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+  .companion-container .companion-boards-screen .boards-hub > :not(.boards-group) { grid-column: 1 / -1; }
+  .companion-container .companion-boards-screen .boards-group { display: contents; }
+  .companion-container .companion-boards-screen .boards-group > h2 { grid-column: 1 / -1; margin: 12px 0 0; font-size: 13px; letter-spacing: .05em; }
+  .companion-container .companion-boards-screen .boards-group:first-of-type > h2 { margin-top: 0; }
+  .companion-container .companion-boards-screen .boards-row { padding: 16px; min-height: 96px; border-radius: 14px; gap: 14px; align-items: flex-start; }
+  .companion-container .companion-boards-screen .boards-row-text { gap: 4px; }
+  .companion-container .companion-boards-screen .boards-row-text strong { font-size: 16px; }
+  .companion-container .companion-boards-screen .boards-row-description { font-size: 14px; }
+  .companion-container .companion-boards-screen .boards-row-meta { font-size: 13px; }
+  .companion-container .companion-boards-screen .boards-archived-toggle { padding-inline: 0; }
+  .companion-container .companion-boards-screen .board-view:not([data-desktop]) .board-view-content { padding: 20px var(--inset, 16px) 28px; }
+  .companion-container .companion-boards-screen .board-view:not([data-desktop]) .board-frame { border: 1px solid var(--border); border-radius: 14px; }
+  .companion-container .companion-boards-screen .board-view:not([data-desktop]) .board-banner, .companion-container .companion-boards-screen .board-view:not([data-desktop]) .board-notice, .companion-container .companion-boards-screen .board-view:not([data-desktop]) .board-inline-error, .companion-container .companion-boards-screen .board-view:not([data-desktop]) .board-inline-notice, .companion-container .companion-boards-screen .board-view:not([data-desktop]) .board-preview-bar { padding-inline: var(--inset, 16px); }
+  .companion-container .companion-boards-screen .board-view:not([data-desktop]) .board-status-line { font-size: 13px; }
+
+  /* Scout: tabs aligned to the column, wider inflow actions. */
+  .companion-container .companion-scout-tabs { padding: 8px var(--inset, 16px); gap: 4px; }
+  .companion-container .companion-scout-tabs button { flex: 0 0 auto; padding: 0 20px; }
+  .companion-container .companion-scout-screen .scout-group-head { min-height: 44px; }
+  .companion-container .companion-scout-screen .scout-count { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--muted); margin-left: 6px; }
+  .companion-container .companion-scout-screen .scout-toolbar { min-height: 52px; }
+  .companion-container .companion-scout-screen .scout-row { padding: 6px 16px 14px; border-radius: 14px; }
+  .companion-container .companion-scout-screen .scout-buttons { gap: 10px; }
+  .companion-container .companion-scout-screen .scout-buttons button { padding-inline: 18px; }
+  .companion-container .companion-scout-screen .companion-scout-row, .companion-container .companion-scout-screen .companion-scout-card { border-radius: 14px; }
+
+  /* Show and tell: one card in the narrow column. */
+  .companion-container .companion-show-and-tell .show-and-tell-step { padding: 24px; gap: 16px; border: 1px solid var(--border); border-radius: 16px; background: var(--card); }
+  .companion-container .companion-show-and-tell .show-and-tell-hint { font-size: 14px; line-height: 1.5; }
+  .companion-container .companion-show-and-tell .show-and-tell-split button, .companion-container .companion-show-and-tell .show-and-tell-step button { min-height: 44px; }
+  .companion-container .companion-show-and-tell select { min-height: 44px; font-size: 16px; }
+
+  /* Settings and Add project sheets: tap targets and legible helper text (the sheets render in a portal, so they are matched by their own class). */
+  .companion-settings-sheet .capture-help, .companion-settings-sheet .workspace-help { font-size: 13px; line-height: 1.5; color: var(--muted-foreground); }
+  .companion-settings-sheet .workspace-settings .workspace-row-handle, .companion-settings-sheet .workspace-settings .project-drag-handle { width: 44px; height: 44px; }
+  .companion-settings-sheet .workspace-settings .workspace-project-row { min-height: 48px; gap: 8px; }
+  .companion-settings-sheet .workspace-settings .workspace-project-row > button:not(.workspace-row-handle), .companion-settings-sheet .workspace-settings .workspace-header button[aria-label^="Delete workspace"], .companion-settings-sheet .workspace-settings .workspace-header > button { min-width: 44px; min-height: 44px; }
+  .companion-settings-sheet .workspace-settings .workspace-toggle { min-height: 44px; }
+  .companion-settings-sheet .workspace-settings .workspace-body button { min-width: 44px; min-height: 44px; }
+  .companion-settings-sheet .workspace-settings .workspace-body { padding-left: 0; }
+  .companion-settings-sheet .workspace-settings .workspace-card { padding: 8px 12px; }
+  .companion-settings-sheet .workspace-settings .workspace-toolbar button { min-height: 44px; }
+  .companion-settings-sheet .workspace-settings input { min-height: 44px; }
+  /* Scout Buckets: auto-width primary action, no stretched switches, bounded mode control. */
+  .companion-container .companion-scout-screen .companion-scout-wide { width: auto; justify-self: end; padding-inline: 20px; }
+  .companion-container .companion-scout-screen .companion-scout-card [role="switch"] { min-height: 0; height: 1.15rem; width: 2rem; margin-right: 6px; transform: scale(1.3); transform-origin: right center; }
+  .companion-container .companion-scout-screen .companion-scout-switch-row { min-height: 52px; }
+  .companion-container .companion-scout-screen .companion-scout-card { gap: 10px; padding: 6px 6px 12px; }
+  .companion-container .companion-scout-screen .companion-scout-seg { max-width: 460px; }
+  .companion-container .companion-scout-screen .scout-feed-post { padding-block: 6px; }
+  .companion-project-browser-unavailable { margin: 0; padding: 16px; font-size: 14px; color: var(--muted-foreground); }
+}
+
+@media (min-width: 1024px) {
+  .companion-container .companion:is([data-screen="schedules"], [data-screen="scout"], [data-screen="boards"], [data-screen="showandtell"]) { --companion-content-max: 960px; }
+  .companion-container .companion-boards-screen .boards-hub { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .companion-container .companion-scout-screen .scout-overview, .companion-container .companion-scout-screen .companion-scout-sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+  .companion-container .companion-scout-screen .scout-overview > :is(p, .scout-banner), .companion-container .companion-scout-screen .companion-scout-sources > :is(p, .companion-scout-mac-only) { grid-column: 1 / -1; }
+  .companion-container .companion-scout-screen .scout-inflow .scout-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .companion-container .companion-scout-screen .scout-inflow .scout-list > li { display: grid; }
+  .companion-container .companion-scout-screen .scout-feed .scout-list, .companion-container .companion-scout-screen .companion-scout-buckets .companion-scout-list { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+  .companion-container .companion-scout-screen .scout-feed .scout-list > li, .companion-container .companion-scout-screen .companion-scout-buckets .companion-scout-list > li { display: grid; }
+}

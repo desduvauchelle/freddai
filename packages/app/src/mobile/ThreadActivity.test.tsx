@@ -41,3 +41,50 @@ it('offers turn controls in the companion activity row and removes them offline'
   view.rerender(<ThreadActivity thread={{ ...thread, status: 'interrupted' }} connection="down" onStop={onStop} onResume={onResume} />);
   expect(screen.queryByRole('button')).toBeNull();
 });
+
+it('passes pending stop/resume through to a disabled busy control', () => {
+  const thread = { status: 'running' } as CompanionThread;
+  const onStop = vi.fn(), onResume = vi.fn();
+  const view = render(<ThreadActivity thread={thread} connection="ok" onStop={onStop} onResume={onResume} pending="stop" />);
+  const stopping = screen.getByRole('button', { name: 'Stopping…' });
+  expect(stopping.getAttribute('aria-busy')).toBe('true');
+  expect((stopping as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(stopping);
+  expect(onStop).not.toHaveBeenCalled();
+  view.rerender(<ThreadActivity thread={{ ...thread, status: 'interrupted' }} connection="ok" onStop={onStop} onResume={onResume} pending="resume" />);
+  const resuming = screen.getByRole('button', { name: /Resuming…/ });
+  expect(resuming.getAttribute('aria-busy')).toBe('true');
+  expect((resuming as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('toggles companion pins without firing turn actions and disables pinning offline', () => {
+  const thread = { status: 'running', pinned: false } as CompanionThread;
+  const onTogglePin = vi.fn(), onStop = vi.fn();
+  const view = render(<ThreadActivity thread={thread} connection="ok" onTogglePin={onTogglePin} onStop={onStop} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Pin thread' }));
+  expect(onTogglePin).toHaveBeenLastCalledWith(true);
+  expect(onStop).not.toHaveBeenCalled();
+  view.rerender(<ThreadActivity thread={{ ...thread, pinned: true }} connection="ok" onTogglePin={onTogglePin} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Unpin thread' }));
+  expect(onTogglePin).toHaveBeenLastCalledWith(false);
+  view.rerender(<ThreadActivity thread={thread} connection="down" disabled onTogglePin={onTogglePin} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Pin thread' }));
+  expect(onTogglePin).toHaveBeenCalledTimes(2);
+});
+
+it('keeps companion pins interactive during unrelated pending actions', () => {
+  const toggle = vi.fn();
+  render(<ThreadActivity thread={{ status: 'running', pinned: true } as CompanionThread} connection="ok" disabled pending="stop" onTogglePin={toggle} />);
+  const pin = screen.getByRole('button', { name: 'Unpin thread' }) as HTMLButtonElement;
+  expect(pin.disabled).toBe(false);
+  fireEvent.click(pin);
+  expect(toggle).toHaveBeenCalledWith(false);
+});
+
+describe('manager avatar in the activity row', () => {
+  const thread = { id: 't', status: 'running' } as unknown as CompanionThread;
+  it('shows the supplied avatar instead of the default character', () => {
+    render(<ThreadActivity thread={thread} connection="ok" avatar={<span data-testid="chosen" />} />);
+    expect(screen.getByTestId('chosen')).toBeTruthy();
+  });
+});

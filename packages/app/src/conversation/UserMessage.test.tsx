@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { UserMessage } from './UserMessage';
+import { MessageAttachmentsProvider } from './messageAttachments';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -23,4 +24,22 @@ it('does not offer expansion when five lines fit', () => {
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(110);
   render(<UserMessage text={'One\nTwo\nThree\nFour\nFive'} />);
   expect(screen.queryByRole('button')).toBeNull();
+});
+
+it('shows attachment references as thumbnails, not raw markdown, when collapsed and expanded', () => {
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(132);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(110);
+  const file = { id: 'att-1', name: '01.png', bytes: 1, mime: 'image/png', sha256: 'h' };
+  render(<MessageAttachmentsProvider messageId="m1" attachments={[file]} render={(f, alt) => <img data-attachment-id={f.id} alt={alt} src="x" />}><UserMessage text={'Bug\n![item 4](attachment:01.png)'} /></MessageAttachmentsProvider>);
+  expect(document.querySelector('.user-message-preview')?.textContent).not.toContain('attachment:');
+  expect(screen.getByAltText('item 4').getAttribute('data-attachment-id')).toBe('att-1');
+  fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+  expect(document.body.textContent).not.toContain('![item 4]');
+  expect(screen.getAllByAltText('item 4').length).toBeGreaterThan(0);
+});
+
+it('flags a missing attachment in the collapsed view', () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  render(<UserMessage text="![item 4](attachment:01.png)" />);
+  expect(screen.getByRole('alert').textContent).toBe('Missing attachment: 01.png');
 });

@@ -71,41 +71,41 @@ async function nativeShell() {
 }
 const video = { path: '/c/a.mp4', name: 'a.mp4', mime: 'video/mp4', bytes: 10, durationS: 3 };
 
-it('bug walk bindings are inert outside the native shell', async () => {
+it('show and tell bindings are inert outside the native shell', async () => {
   const shell = await import('./native-shell');
-  expect(await shell.bugWalkRecordingAvailable()).toBe(false);
-  await expect(shell.startBugWalkRecording({ microphone: true })).rejects.toThrow("isn't available");
-  await expect(shell.pickBugWalkVideo()).rejects.toThrow("isn't available");
-  await expect(shell.cancelBugWalkRecording()).resolves.toBeUndefined();
+  expect(await shell.showAndTellRecordingAvailable()).toBe(false);
+  await expect(shell.startShowAndTellRecording({ microphone: true })).rejects.toThrow("isn't available");
+  await expect(shell.pickShowAndTellVideo()).rejects.toThrow("isn't available");
+  await expect(shell.cancelShowAndTellRecording()).resolves.toBeUndefined();
   expect(invoke).not.toHaveBeenCalled();
 });
 
-it('invokes the bug walk commands and unwraps results', async () => {
+it('invokes the show and tell commands and unwraps results', async () => {
   const shell = await nativeShell();
   invoke.mockImplementation(async (cmd: string) => {
     if (cmd.endsWith('|ping')) return { installed: true };
-    if (cmd.endsWith('|bug_walk_recording_available')) return { available: true };
-    if (cmd.endsWith('|stop_bug_walk_recording')) return video;
-    if (cmd.endsWith('|pick_bug_walk_video')) return { picked: true, video };
+    if (cmd.endsWith('|show_and_tell_recording_available')) return { available: true };
+    if (cmd.endsWith('|stop_show_and_tell_recording')) return video;
+    if (cmd.endsWith('|pick_show_and_tell_video')) return { picked: true, video };
   });
-  expect(await shell.bugWalkRecordingAvailable()).toBe(true);
-  await shell.startBugWalkRecording({ microphone: false });
-  expect(invoke).toHaveBeenCalledWith('plugin:native-shell|start_bug_walk_recording', { microphone: false });
-  expect(await shell.stopBugWalkRecording()).toEqual(video);
-  expect(await shell.pickBugWalkVideo()).toEqual(video);
-  await shell.cancelBugWalkRecording();
-  expect(invoke).toHaveBeenCalledWith('plugin:native-shell|cancel_bug_walk_recording', undefined);
+  expect(await shell.showAndTellRecordingAvailable()).toBe(true);
+  await shell.startShowAndTellRecording({ microphone: false });
+  expect(invoke).toHaveBeenCalledWith('plugin:native-shell|start_show_and_tell_recording', { microphone: false });
+  expect(await shell.stopShowAndTellRecording()).toEqual(video);
+  expect(await shell.pickShowAndTellVideo()).toEqual(video);
+  await shell.cancelShowAndTellRecording();
+  expect(invoke).toHaveBeenCalledWith('plugin:native-shell|cancel_show_and_tell_recording', undefined);
 });
 
 it('resolves null when the picker is cancelled and surfaces native error messages', async () => {
   const shell = await nativeShell();
   invoke.mockImplementation(async (cmd: string) => {
     if (cmd.endsWith('|ping')) return { installed: true };
-    if (cmd.endsWith('|pick_bug_walk_video')) return { picked: false };
+    if (cmd.endsWith('|pick_show_and_tell_video')) return { picked: false };
     throw 'Screen recording permission was denied';
   });
-  expect(await shell.pickBugWalkVideo()).toBeNull();
-  await expect(shell.startBugWalkRecording({ microphone: true })).rejects.toThrow('Screen recording permission was denied');
+  expect(await shell.pickShowAndTellVideo()).toBeNull();
+  await expect(shell.startShowAndTellRecording({ microphone: true })).rejects.toThrow('Screen recording permission was denied');
 });
 
 it('subscribes to recording state and unsubscribes, even before registration finishes', async () => {
@@ -114,22 +114,64 @@ it('subscribes to recording state and unsubscribes, even before registration fin
   let handler: ((p: unknown) => void) | undefined;
   const core = await import('@tauri-apps/api/core');
   vi.mocked(core.addPluginListener).mockImplementation((async (_p: string, event: string, h: (p: unknown) => void) => {
-    expect(event).toBe('bug-walk-recording-state');
+    expect(event).toBe('show-and-tell-recording-state');
     handler = h;
     return { unregister };
   }) as never);
   const seen: unknown[] = [];
-  const off = shell.onBugWalkRecordingState(s => seen.push(s));
+  const off = shell.onShowAndTellRecordingState(s => seen.push(s));
   await new Promise(r => setTimeout(r, 0));
   handler?.({ state: 'recording', elapsedS: 4 });
   handler?.({ state: 'bogus' });
   expect(seen).toEqual([{ state: 'recording', elapsedS: 4 }, { state: 'idle', elapsedS: 0 }]);
   off();
   expect(unregister).toHaveBeenCalled();
-  const early = shell.onBugWalkRecordingState(() => {});
+  const early = shell.onShowAndTellRecordingState(() => {});
   early();
   await new Promise(r => setTimeout(r, 0));
   // Unsubscribing before registration finishes never registers a listener at all.
   expect(core.addPluginListener).toHaveBeenCalledTimes(1);
   expect(unregister).toHaveBeenCalledTimes(1);
+});
+
+it('tracks the native image viewer capability and drives it through the plugin', async () => {
+  tauri();
+  invoke.mockResolvedValue({ installed: true, imageViewer: true });
+  const shell = await import('./native-shell');
+  expect(shell.hasNativeImageViewer()).toBe(false);
+  await shell.probeNativeShell();
+  expect(shell.hasNativeImageViewer()).toBe(true);
+  invoke.mockClear();
+  invoke.mockResolvedValue({});
+  const actions = [{ id: 'copy', label: 'Copy path' }];
+  await shell.presentImage({ src: 'data:image/png;base64,AAAA', title: 'Design', caption: '/tmp/a.png', actions });
+  expect(invoke).toHaveBeenCalledWith('plugin:native-shell|present_image', { src: 'data:image/png;base64,AAAA', title: 'Design', caption: '/tmp/a.png', actions });
+  await shell.presentImage({ src: 'https://x.test/a.png', title: 'a' });
+  expect(invoke).toHaveBeenLastCalledWith('plugin:native-shell|present_image', { src: 'https://x.test/a.png', title: 'a', caption: null, actions: [] });
+  await shell.imageViewerStatus('Path copied');
+  expect(invoke).toHaveBeenLastCalledWith('plugin:native-shell|image_viewer_status', { message: 'Path copied', error: false });
+  await shell.imageViewerStatus('Nope', true);
+  expect(invoke).toHaveBeenLastCalledWith('plugin:native-shell|image_viewer_status', { message: 'Nope', error: true });
+});
+
+it('leaves the image viewer capability off when the ping omits it', async () => {
+  tauri();
+  invoke.mockResolvedValue({ installed: true });
+  const shell = await import('./native-shell');
+  await shell.probeNativeShell();
+  expect(shell.hasNativeImageViewer()).toBe(false);
+});
+
+it('delivers imageViewerAction ids and ignores malformed payloads', async () => {
+  tauri();
+  invoke.mockResolvedValue({ installed: true });
+  const core = await import('@tauri-apps/api/core');
+  let emit: (payload: unknown) => void = () => {};
+  vi.mocked(core.addPluginListener).mockImplementation((async (_plugin: string, event: string, cb: (p: unknown) => void) => { if (event === 'imageViewerAction') emit = cb; return { unregister: vi.fn() }; }) as never);
+  const shell = await import('./native-shell');
+  await shell.probeNativeShell();
+  const handler = vi.fn();
+  await shell.onImageViewerAction(handler);
+  emit({ id: 'copy' }); emit({ id: '' }); emit({ id: 3 }); emit(null);
+  expect(handler.mock.calls).toEqual([['copy']]);
 });

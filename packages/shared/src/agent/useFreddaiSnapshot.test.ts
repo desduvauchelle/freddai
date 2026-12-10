@@ -18,7 +18,7 @@ describe("useFreddaiSnapshot", () => {
     const { result } = renderHook(() => useFreddaiSnapshot({ intervalMs: 60_000 }));
     await waitFor(() => expect(result.current.error).toBe("host offline"));
     expect(result.current.db).toBeNull();
-    expect(invoke).toHaveBeenCalledWith("snapshot_since", { revision: 0, hostId: null, openThreads: [] });
+    expect(invoke).toHaveBeenCalledWith("snapshot_since", { revision: 0, hostId: null, openThreads: [], loadedThreads: [] });
     expect(invoke).not.toHaveBeenCalledWith("snapshot", expect.anything());
   });
 
@@ -28,8 +28,8 @@ describe("useFreddaiSnapshot", () => {
     await waitFor(() => expect(result.current.db?.sessions.map(s => s.id)).toEqual(["a"]));
     const first = result.current.db;
     await act(async () => { await result.current.refresh(); });
-    expect(invoke).toHaveBeenNthCalledWith(1, "snapshot_since", { revision: 0, hostId: null, openThreads: ["a"] });
-    expect(invoke).toHaveBeenNthCalledWith(2, "snapshot_since", { revision: 5, hostId: "h1", openThreads: ["a"] });
+    expect(invoke).toHaveBeenNthCalledWith(1, "snapshot_since", { revision: 0, hostId: null, openThreads: ["a"], loadedThreads: [] });
+    expect(invoke).toHaveBeenNthCalledWith(2, "snapshot_since", { revision: 5, hostId: "h1", openThreads: ["a"], loadedThreads: [] });
     expect(result.current.db).toBe(first);
     expect(result.current.error).toBeNull();
   });
@@ -51,7 +51,7 @@ describe("useFreddaiSnapshot", () => {
     await waitFor(() => expect(result.current.db).not.toBeNull());
     rerender({ open: ["a"] });
     await waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
-    expect(invoke).toHaveBeenLastCalledWith("snapshot_since", { revision: 0, hostId: null, openThreads: ["a"] });
+    expect(invoke).toHaveBeenLastCalledWith("snapshot_since", { revision: 0, hostId: null, openThreads: ["a"], loadedThreads: [] });
   });
 
   it("refetches in full when the host changes or a delta cannot be applied", async () => {
@@ -61,7 +61,7 @@ describe("useFreddaiSnapshot", () => {
     const { result } = renderHook(() => useFreddaiSnapshot({ intervalMs: 60_000 }));
     await waitFor(() => expect(result.current.db).not.toBeNull());
     await act(async () => { await result.current.refresh(); });
-    expect(invoke).toHaveBeenLastCalledWith("snapshot_since", { revision: 0, hostId: null, openThreads: [] });
+    expect(invoke).toHaveBeenLastCalledWith("snapshot_since", { revision: 0, hostId: null, openThreads: [], loadedThreads: [] });
     expect(result.current.db!.sessions.map(s => s.id)).toEqual(["x"]);
     expect(result.current.error).toBeNull();
   });
@@ -81,7 +81,7 @@ describe("useFreddaiSnapshot", () => {
       expect(invoke).toHaveBeenCalledTimes(1);
       await act(async () => { resolvers[0](full(1, [session("a")])); });
       expect(invoke).toHaveBeenCalledTimes(2);
-      expect(invoke).toHaveBeenLastCalledWith("snapshot_since", { revision: 1, hostId: "h1", openThreads: [] });
+      expect(invoke).toHaveBeenLastCalledWith("snapshot_since", { revision: 1, hostId: "h1", openThreads: [], loadedThreads: [] });
     } finally { vi.useRealTimers(); }
   });
 
@@ -94,8 +94,34 @@ describe("useFreddaiSnapshot", () => {
     await act(async () => { resolvers[0](full(1, [session("stale")])); });
     expect(result.current.db).toBeNull();
     await waitFor(() => expect(resolvers.length).toBeGreaterThan(1));
-    expect(invoke).toHaveBeenNthCalledWith(2, "snapshot_since", { revision: 0, hostId: null, openThreads: ["b"] });
+    expect(invoke).toHaveBeenNthCalledWith(2, "snapshot_since", { revision: 0, hostId: null, openThreads: ["b"], loadedThreads: [] });
     await act(async () => { for (const r of resolvers.slice(1)) r(full(2, [session("b")])); });
     await waitFor(() => expect(result.current.db?.sessions.map(s => s.id)).toEqual(["b"]));
+  });
+});
+
+describe("useFreddaiSnapshot transcript bases", () => {
+  const loaded = (id: string, n: number, count = n) => ({ id, title: id, transcriptLoaded: true,
+    summary: { message_count: count, user_message_count: 0, first_user_text: null, last_assistant_text: null, last_message_at: null },
+    messages: Array.from({ length: n }, (_, i) => ({ id: `${id}-${i}`, role: "assistant", text: `${i}` })) });
+  const reply = (revision: number, sessions: unknown[]) => ({ revision, hostId: "h1", full: true, sessionIds: sessions.map(s => (s as { id: string }).id), sessions, accounts: [], projects: [], queues: [], preferences: {}, schedules: [] });
+
+  it("reports a fully held open thread in loadedThreads so the host can send deltas", async () => {
+    invoke.mockResolvedValueOnce(reply(5, [loaded("a", 3)])).mockResolvedValueOnce({ revision: 5, hostId: "h1", unchanged: true });
+    const { result } = renderHook(() => useFreddaiSnapshot({ intervalMs: 60_000, openThreads: ["a"] }));
+    await waitFor(() => expect(result.current.db?.sessions[0]?.messages).toHaveLength(3));
+    await act(async () => { await result.current.refresh(); });
+    expect(invoke).toHaveBeenNthCalledWith(2, "snapshot_since", { revision: 5, hostId: "h1", openThreads: ["a"], loadedThreads: ["a"] });
+  });
+
+  it("refetches a short open transcript in full, then fails loudly instead of showing it", async () => {
+    invoke.mockResolvedValue(reply(5, [loaded("a", 1, 900)]));
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { result } = renderHook(() => useFreddaiSnapshot({ intervalMs: 60_000, openThreads: ["a"] }));
+    await waitFor(() => expect(result.current.error).toMatch(/did not load completely \(1 of 900 messages\)/));
+    expect(result.current.db).toBeNull();
+    expect(invoke).toHaveBeenCalledTimes(3);
+    expect(errors.mock.calls.some(([line]) => String(line).includes('"event":"snapshot.transcript_short"'))).toBe(true);
+    errors.mockRestore();
   });
 });

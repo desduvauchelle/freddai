@@ -1,8 +1,9 @@
 /** Office v7 "Campus": Canvas2D renderer. Soft shaded toy-town look; all geometry comes from layout.ts, all movement from sim.ts. */
+import { drawCreature as drawChar } from "../office/drawCreature";
 import type { OfficeAgent } from "../office/officeModel";
 import { CELL_H, CELL_W, FOOT, HQ, WALL_LOW, deskCount, deskSlots, proj, type CampusLayout, type Cell, type Pt, type View } from "./layout";
 import { hash32, type Actor, type CampusSim } from "./sim";
-import { clockHands, shrineCountLabel, shrineEntries, type SceneSchedule } from "./shrine";
+import { clockHands, shrineEntries, type SceneSchedule } from "./shrine";
 
 export { hash32 };
 export { nextDueSchedule, type SceneSchedule } from "./shrine";
@@ -71,73 +72,6 @@ function box(c: Ctx, v: View, b: Box, top: string | CanvasGradient, front: strin
 
 /* ---------------------------------------------------------------- characters */
 
-type CharOpts = { t: number; phase: number; walking?: boolean; face?: number; variant: number; state?: OfficeAgent["state"]; jump?: number; wave?: number; kick?: boolean };
-function drawChar(c: Ctx, px: number, py: number, H: number, tint: RGB, o: CharOpts) {
-  const w = H * 0.54, r = w / 2;
-  const walk = o.walking ? Math.sin(o.t * 10 + o.phase) : 0;
-  const bob = o.walking ? Math.abs(walk) * H * 0.07 : 0;
-  const jump = o.jump ?? 0;
-  const baseY = py - bob - jump;
-  // contact shadow
-  const sh = c.createRadialGradient(px, py, 0, px, py, w * 0.85);
-  sh.addColorStop(0, "rgba(20,36,24,.38)"); sh.addColorStop(1, "rgba(20,36,24,0)");
-  c.save(); c.translate(px, py); c.scale(1, 0.34); c.beginPath(); c.arc(0, 0, w * 0.85 * (1 - Math.min(0.3, jump / (H * 2))), 0, Math.PI * 2); c.fillStyle = sh; c.fill(); c.restore();
-  // feet
-  const dark = mul(tint, 0.55);
-  for (const s of [-1, 1]) {
-    const lift = o.kick && s > 0 ? Math.abs(Math.sin(o.t * 3.4 + o.phase)) * H * 0.2 : o.walking ? Math.max(0, Math.sin(o.t * 10 + o.phase + (s > 0 ? Math.PI : 0))) * H * 0.07 : 0;
-    c.beginPath(); c.ellipse(px + s * r * 0.45, baseY - lift - H * 0.025, r * 0.38, H * 0.05, 0, 0, Math.PI * 2); c.fillStyle = css(mul(dark, 0.6)); c.fill();
-  }
-  const top = baseY - H, bot = baseY - H * 0.05;
-  const lean = o.walking ? walk * 0.04 * H : 0;
-  // arms
-  for (const s of [-1, 1]) {
-    if (s > 0 && o.wave) {
-      const a = Math.sin(o.t * 9 + o.phase) * 0.45 * o.wave;
-      c.beginPath(); c.ellipse(px + r + H * 0.1 + lean, baseY - H * 0.78, H * 0.065, H * 0.15, -0.5 + a, 0, Math.PI * 2);
-      c.fillStyle = css(mul(tint, 0.9)); c.fill();
-      continue;
-    }
-    const sw = o.walking ? Math.sin(o.t * 10 + o.phase + (s > 0 ? 0 : Math.PI)) * H * 0.06 : 0;
-    c.beginPath(); c.ellipse(px + s * (r + H * 0.015) + lean, baseY - H * 0.42 + sw, H * 0.065, H * 0.13, s * 0.25, 0, Math.PI * 2);
-    c.fillStyle = css(mul(tint, s < 0 ? 0.92 : 0.7)); c.fill();
-  }
-  // body capsule
-  c.save(); c.translate(lean, 0);
-  c.beginPath(); c.roundRect(px - r, top, w, bot - top, r); c.closePath();
-  const g = c.createLinearGradient(px - r, 0, px + r, 0);
-  g.addColorStop(0, css(mix(tint, WHITE, 0.38))); g.addColorStop(0.45, css(tint)); g.addColorStop(1, css(mul(tint, 0.62)));
-  c.fillStyle = g; c.fill();
-  c.save(); c.clip();
-  const gb = c.createLinearGradient(0, top, 0, bot);
-  gb.addColorStop(0.55, "rgba(0,0,0,0)"); gb.addColorStop(1, "rgba(10,14,30,.28)");
-  c.fillStyle = gb; c.fillRect(px - r, top, w, bot - top);
-  // overall band (toy-overalls) in lower half
-  c.fillStyle = css(mix(mul(tint, 0.55), [40, 60, 120], 0.5), 0.55); c.fillRect(px - r, baseY - H * 0.34, w, H * 0.32);
-  c.restore();
-  // goggle strap + eye(s)
-  const ey = top + H * 0.3;
-  c.fillStyle = "#2b3040"; c.fillRect(px - r, ey - H * 0.035, w, H * 0.07);
-  const two = o.variant % 2 === 1, er = (two ? 0.15 : 0.23) * w * 1.15, face = (o.face ?? 0) * r * 0.12;
-  for (const ex of two ? [-r * 0.36, r * 0.36] : [0]) {
-    const x = px + ex + face;
-    c.beginPath(); c.arc(x, ey, er * 1.28, 0, Math.PI * 2); c.fillStyle = "#9aa3b5"; c.fill();
-    c.beginPath(); c.arc(x, ey, er, 0, Math.PI * 2); c.fillStyle = "#fff"; c.fill();
-    c.beginPath(); c.arc(x + face * 0.8, ey + er * 0.05, er * 0.5, 0, Math.PI * 2); c.fillStyle = "#2a1d14"; c.fill();
-    c.beginPath(); c.arc(x + face * 0.8 - er * 0.17, ey - er * 0.18, er * 0.17, 0, Math.PI * 2); c.fillStyle = "#fff"; c.fill();
-  }
-  // smile
-  c.beginPath(); c.arc(px + face, ey + H * 0.2, r * 0.3, 0.15 * Math.PI, 0.85 * Math.PI); c.strokeStyle = "rgba(30,24,36,.7)"; c.lineWidth = Math.max(1, H * 0.03); c.lineCap = "round"; c.stroke();
-  // specular dot
-  c.beginPath(); c.ellipse(px - r * 0.45, top + H * 0.09, r * 0.17, H * 0.055, -0.5, 0, Math.PI * 2); c.fillStyle = "rgba(255,255,255,.75)"; c.fill();
-  // tuft / antenna by variant
-  if (o.variant >= 2) {
-    c.beginPath(); c.moveTo(px, top + 1); c.quadraticCurveTo(px + r * 0.1, top - H * 0.1, px + r * 0.05, top - H * 0.14);
-    c.strokeStyle = css(mul(tint, 0.5)); c.lineWidth = Math.max(1.2, H * 0.035); c.stroke();
-    c.beginPath(); c.arc(px + r * 0.05, top - H * 0.15, H * 0.045, 0, Math.PI * 2); c.fillStyle = css(mix(tint, WHITE, 0.55)); c.fill();
-  }
-  c.restore();
-}
 
 
 const FONT = `ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
@@ -304,13 +238,6 @@ export function drawScene(c: Ctx, s: SceneInput): SceneOut {
         const [px, py] = P(x, y);
         drawChar(c, px, py, Hc, ADMIRER[hsh % ADMIRER.length]!, { t: reduced ? 0 : t, phase: (hsh % 100) / 12, variant: hsh % 4, face: ox < 0 ? 1 : -1 });
       } });
-    });
-    const label = shrineCountLabel(entries.length);
-    if (label) bubbles.push(() => {
-      const [x, y] = P(sh.cx, sh.cy + R * 1.42);
-      c.font = `800 11px ${FONT}`; const tw2 = c.measureText(label).width + 14;
-      c.beginPath(); c.roundRect(x - tw2 / 2, y - 9, tw2, 18, 9); c.fillStyle = "#2a3350"; c.fill();
-      c.fillStyle = "#ffe08a"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(label, x, y + 0.5);
     });
   }
 

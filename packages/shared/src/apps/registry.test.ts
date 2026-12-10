@@ -8,13 +8,8 @@ import { apps, currentAppId, openApp } from "./registry";
 describe("app registry", () => {
   beforeEach(() => { invoke.mockReset(); invoke.mockResolvedValue(undefined); });
 
-  it("lists Freddai, Scout and Tucky (soon)", () => {
-    expect(apps.map(a => [a.id, a.status])).toEqual([["freddai", "ready"], ["scout", "ready"], ["tucky", "soon"]]);
-  });
-
-  it("opens Scout in its own window", async () => {
-    await openApp("scout");
-    expect(invoke).toHaveBeenCalledWith("open_app_window", { id: "scout" });
+  it("lists Freddai and Tucky (soon)", () => {
+    expect(apps.map(a => [a.id, a.status])).toEqual([["freddai", "ready"], ["tucky", "soon"]]);
   });
 
   it("focuses the main window for Freddai", async () => {
@@ -29,12 +24,12 @@ describe("app registry", () => {
 
   it("propagates invoke failures", async () => {
     invoke.mockRejectedValueOnce("window failed");
-    await expect(openApp("scout")).rejects.toBe("window failed");
+    await expect(openApp("freddai")).rejects.toBe("window failed");
   });
 
   it("reads the current app from ?app=", () => {
-    window.history.replaceState(null, "", "/?app=scout");
-    expect(currentAppId()).toBe("scout");
+    window.history.replaceState(null, "", "/?app=tucky");
+    expect(currentAppId()).toBe("tucky");
     window.history.replaceState(null, "", "/");
     expect(currentAppId()).toBe("freddai");
   });

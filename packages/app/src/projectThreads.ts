@@ -1,3 +1,5 @@
+export const PROJECT_THREAD_PAGE_SIZE = 50;
+
 import { bucketThreads, compareThreadRecency, type Session } from './desktop/types';
 
 type ProjectThread = Pick<Session, 'id' | 'status' | 'updated' | 'last_user_message_at'> & { pinned?: boolean; pending?: unknown };

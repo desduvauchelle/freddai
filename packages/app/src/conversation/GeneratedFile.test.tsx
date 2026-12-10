@@ -1,11 +1,22 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
+import { waitFor } from '@testing-library/react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { GeneratedFileContext, LocalPageContext, PathActions, type FileChunk } from './GeneratedFile';
 import { MessageMarkdown } from './MessageMarkdown';
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true, invoke: vi.fn().mockResolvedValue(true) }));
 vi.mock('@tauri-apps/plugin-opener', () => ({ openPath: vi.fn(), openUrl: vi.fn(), revealItemInDir: vi.fn() }));
-afterEach(cleanup);
+const viewer = vi.hoisted(() => ({ available: false, handler: undefined as undefined | ((id: string) => void), dismiss: undefined as undefined | (() => void), present: vi.fn(), status: vi.fn() }));
+vi.mock('../pdf/PdfViewer', () => ({ PdfViewer: ({ name, data }: { name: string; data: Uint8Array }) => <div data-testid="pdf-viewer-stub">{name}:{data.length}</div> }));
+const pdf = vi.hoisted(() => ({ present: vi.fn() }));
+vi.mock('../mobile/native-shell', () => ({
+  presentPdf: (args: unknown) => pdf.present(args),
+  hasNativeImageViewer: () => viewer.available,
+  presentImage: (input: unknown) => { viewer.present(input); return new Promise<void>((resolve, reject) => { viewer.dismiss = resolve; if (viewer.present.mock.results.at(-1)?.value === 'reject') reject(new Error('A viewer is already open')); }); },
+  imageViewerStatus: (message: string, error = false) => { viewer.status(message, error); return Promise.resolve(); },
+  onImageViewerAction: (handler: (id: string) => void) => { viewer.handler = handler; return Promise.resolve(() => { viewer.handler = undefined; }); },
+}));
+afterEach(() => { cleanup(); viewer.available = false; viewer.handler = undefined; viewer.present.mockReset(); viewer.status.mockReset(); pdf.present.mockReset(); });
 it('renders a referenced image inline as a thumbnail, then opens a lightbox with path actions', async () => {
   const read = vi.fn<(href: string, offset: number) => Promise<FileChunk>>()
     .mockResolvedValueOnce({ mime: 'image/png', size: 6, offset: 0, data: btoa('abc'), path: '/Users/me/design.png' })
@@ -32,11 +43,28 @@ it('reports a missing image inline without navigating away', async () => {
   expect((await screen.findByRole('alert')).textContent).toContain('File unavailable');
   expect(read).toHaveBeenCalledWith('sandbox:/mnt/data/design.png', 0);
 });
-it('loads PDFs in the preview', async () => {
-  const read = vi.fn().mockResolvedValue({ mime: 'application/pdf', size: 6, offset: 0, data: btoa('%PDF-x') });
-  render(<GeneratedFileContext.Provider value={read}><MessageMarkdown text="[A4 PDF](file:///tmp/design.pdf)" /></GeneratedFileContext.Provider>);
+const pdfRead = () => vi.fn().mockResolvedValue({ mime: 'application/pdf', size: 6, offset: 0, data: btoa('%PDF-x') });
+it('opens PDFs in the in-dialog viewer', async () => {
+  render(<GeneratedFileContext.Provider value={pdfRead()}><MessageMarkdown text="[A4 PDF](file:///tmp/design.pdf)" /></GeneratedFileContext.Provider>);
   fireEvent.click(screen.getByRole('button', { name: 'A4 PDF' }));
-  expect((await screen.findByTitle('PDF preview')).getAttribute('src')).toContain('data:application/pdf;base64,');
+  expect((await screen.findByTestId('pdf-viewer-stub')).textContent).toBe('design.pdf:6');
+  expect(document.querySelector('.generated-file-dialog-pdf')).toBeTruthy();
+});
+it('hands PDFs to the native viewer when available and skips the dialog viewer', async () => {
+  viewer.available = true; pdf.present.mockResolvedValue(undefined);
+  render(<GeneratedFileContext.Provider value={pdfRead()}><MessageMarkdown text="[A4 PDF](file:///tmp/design.pdf)" /></GeneratedFileContext.Provider>);
+  fireEvent.click(screen.getByRole('button', { name: 'A4 PDF' }));
+  await waitFor(() => expect(pdf.present).toHaveBeenCalledWith({ name: 'design.pdf', dataBase64: btoa('%PDF-x') }));
+  expect(screen.queryByTestId('pdf-viewer-stub')).toBeNull();
+});
+it('falls back to the dialog viewer and logs loudly when the native PDF viewer fails', async () => {
+  viewer.available = true; pdf.present.mockRejectedValue(new Error('no pdfkit'));
+  const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  render(<GeneratedFileContext.Provider value={pdfRead()}><MessageMarkdown text="[A4 PDF](file:///tmp/design.pdf)" /></GeneratedFileContext.Provider>);
+  fireEvent.click(screen.getByRole('button', { name: 'A4 PDF' }));
+  expect(await screen.findByTestId('pdf-viewer-stub')).toBeTruthy();
+  expect(spy).toHaveBeenCalledWith('[GeneratedFile]', { event: 'native_pdf_viewer_failed', error: 'no pdfkit' });
+  spy.mockRestore();
 });
 it('renders HTML in a fully sandboxed frame, decodes UTF-8 and shows the resolved path', async () => {
   const html = '<h1>Café ☕</h1>';
@@ -154,4 +182,32 @@ it('uses the plain original-Mac message when no resolver exists', async () => {
   await new Promise(r => setTimeout(r, 0));
   fireEvent.click(screen.getByRole('button', { name: 'Open in default app' }));
   expect((await screen.findByRole('alert')).textContent).toContain('This file is on your original Mac.');
+});
+
+const nativeImage = () => {
+  viewer.available = true;
+  const read = vi.fn().mockResolvedValue({ mime: 'image/png', size: 3, offset: 0, data: btoa('abc'), path: '/Users/me/design.png' });
+  render(<GeneratedFileContext.Provider value={read}><MessageMarkdown text="[Design](/tmp/design.png)" /></GeneratedFileContext.Provider>);
+};
+it('opens inline images in the native viewer, with shared path actions, instead of the web lightbox', async () => {
+  nativeImage();
+  await screen.findByRole('img', { name: 'Design' });
+  fireEvent.click(screen.getByRole('button', { name: 'Open image: Design' }));
+  await waitFor(() => expect(viewer.present).toHaveBeenCalledTimes(1));
+  expect(viewer.present).toHaveBeenCalledWith({
+    src: `data:image/png;base64,${btoa('abc')}`, title: 'Design', caption: '/Users/me/design.png',
+    actions: [{ id: 'copy', label: 'Copy path' }, { id: 'open', label: 'Open in default app' }, { id: 'download', label: 'Download' }, { id: 'share', label: 'Share' }],
+  });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  viewer.handler?.('copy');
+  await waitFor(() => expect(viewer.status).toHaveBeenCalledWith('Path copied', false));
+  expect(writeText).toHaveBeenCalledWith('/Users/me/design.png');
+  writeText.mockRejectedValue(new Error('denied'));
+  viewer.handler?.('copy');
+  await waitFor(() => expect(viewer.status).toHaveBeenCalledWith('Could not copy the path: Error: denied', true));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  viewer.dismiss?.();
+  await waitFor(() => expect(viewer.handler).toBeUndefined());
 });

@@ -238,21 +238,29 @@ export function fitScale(l: CampusLayout, w: number, h: number, pad = 8): number
   return Math.max(2, Math.min((w - pad * 2) / b.w, (h - pad * 2 - PLATE_TOP_PX) / b.h));
 }
 
+/** Landscape wants at least as many columns as rows; portrait at least as many rows as columns. */
+const matchesOrientation = (l: CampusLayout) => (l.orientation === "landscape" ? l.cols >= l.rows : l.rows >= l.cols);
+/** Scales within this fraction of the best count as a tie. */
+const FIT_TIE = 0.03;
+
 /**
- * Picks the column count (and so the grid shape) whose campus renders largest inside w x h. The whole campus always fits;
- * a bigger scale also means bigger wall lettering and bigger people.
+ * Picks the column count (and so the grid shape) whose WHOLE campus (grid + HQ + lower zone, as projected) renders largest in
+ * w x h: every column count 1..min(n, 12) is tried. Scales within 3% of the best tie; ties prefer a grid shaped like the
+ * orientation, then fewer empty cells in the last row, then the larger scale. The whole campus always fits (see fitScale).
  */
 export function chooseLayout(n: number, o: Orientation, w: number, h: number, pad = 8): { layout: CampusLayout; S: number } {
-  const first = gridFor(n, o).cols;
-  let best: { layout: CampusLayout; S: number } | null = null;
   const maxC = Math.max(1, Math.min(Math.max(1, n), 12));
+  const cands: { layout: CampusLayout; S: number }[] = [];
   for (let c = 1; c <= maxC; c++) {
     const layout = campusLayout(n, o, c);
-    if (best && layout.cols === best.layout.cols) continue;
-    const S = w > 0 && h > 0 ? fitScale(layout, w, h, pad) : 10;
-    if (!best || S > best.S * 1.015 || (S > best.S * 0.985 && Math.abs(layout.cols - first) < Math.abs(best.layout.cols - first))) best = { layout, S };
+    if (cands.some(k => k.layout.cols === layout.cols)) continue;
+    cands.push({ layout, S: w > 0 && h > 0 ? fitScale(layout, w, h, pad) : 10 });
   }
-  return best ?? { layout: campusLayout(n, o), S: 10 };
+  const top = Math.max(...cands.map(k => k.S));
+  const empty = (l: CampusLayout) => l.cols * l.rows - l.count;
+  const tied = cands.filter(k => k.S >= top * (1 - FIT_TIE));
+  tied.sort((a, b) => Number(matchesOrientation(b.layout)) - Number(matchesOrientation(a.layout)) || empty(a.layout) - empty(b.layout) || b.S - a.S);
+  return tied[0] ?? { layout: campusLayout(n, o), S: 10 };
 }
 
 /** Fit-to-container view: the whole island, centred, with room above for the status badges. */

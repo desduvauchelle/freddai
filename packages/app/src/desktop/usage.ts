@@ -73,6 +73,12 @@ export function usageSummary(windows: UsageWindow[], now: number) {
   return { session, weekly, limiting: lowest(lines), lines };
 }
 
+/** True when the session or the (unscoped-preferred) weekly window has nothing left; a scoped window like "Fable only" at 0% does not count while All models has room. */
+export function isUsageExhausted(windows: UsageWindow[], now: number): boolean {
+  const { session, weekly } = usageSummary(windows, now);
+  return session?.remaining === 0 || weekly?.remaining === 0;
+}
+
 export function usageErrorSummary(error: string | null | undefined, provider: string): string {
   if (/not supported/i.test(error ?? "") || !["claude", "codex", "antigravity", "copilot"].includes(provider)) return "Usage not supported";
   if (isAuthError(error) || /expired|reconnect/i.test(error ?? "")) return "Sign-in expired · reconnect";

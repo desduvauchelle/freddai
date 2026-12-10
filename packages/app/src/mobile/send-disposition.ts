@@ -1,9 +1,4 @@
-/**
- * A sent message is classified exactly once, at send time:
- *  - 'bubble': the thread is idle with nothing queued or in flight, so the message is the turn itself.
- *  - 'queue':  anything else; the message goes straight to the queue row and is never shown as a bubble first.
- * Mobile and desktop both use this so the rule cannot diverge.
- */
+/** Only an active turn queues a normal send. */
 export type SendDisposition = 'bubble' | 'queue';
 
 export const BUSY_STATUSES = ['starting', 'running', 'waiting'];
@@ -23,8 +18,6 @@ export type DispositionInput = {
 export function sendDisposition(input: DispositionInput): SendDisposition {
   if (input.isNewThread) return 'bubble';
   if (input.status && BUSY_STATUSES.includes(input.status)) return 'queue';
-  if ((input.queued ?? 0) > 0 || input.queuePaused || input.queueError) return 'queue';
-  if ((input.unreflectedLocal ?? 0) > 0) return 'queue';
   return 'bubble';
 }
 

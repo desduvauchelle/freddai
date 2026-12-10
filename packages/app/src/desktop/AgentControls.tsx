@@ -41,6 +41,7 @@ export function AgentControls({ account, native, value, onChange, disabled = fal
     <small>Custom model and effort apply to {context}.</small>
   </div>;
   const options = [...levelChoices(provider), ...(choices.length || level === 'custom' ? [{ value: 'custom', label: 'Custom' }] : [])];
+  if (provider === "ollama") return <div className="dashboard-agent-controls"><DashboardSelect label="Model" displayValue={concrete || "Choose model…"} value={concrete} options={choices} disabled={disabled || !choices.length} onChange={pickModel}/>{error && <small role="status">{error}</small>}</div>;
   if (inline) return <div className="dashboard-agent-controls"><DashboardSelect label="Difficulty" value={selectedLevel} onChange={choose} disabled={disabled || !provider} options={options}/> {customPanel}</div>;
   const label = level === 'custom' ? 'Custom' : levelName(value.model);
   return <span className="agent-controls-group">

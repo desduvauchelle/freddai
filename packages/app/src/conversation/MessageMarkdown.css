@@ -12,6 +12,9 @@
 .generated-thumb-button img{display:block;max-width:min(100%,520px);max-height:320px;object-fit:contain}
 .generated-thumb-loading,.generated-thumb-error{font-size:12px;opacity:.75}
 [data-slot="dialog-content"].generated-file-dialog{position:fixed;top:50%;left:50%;translate:-50% -50%;width:min(1200px,calc(100vw - 48px));max-width:calc(100vw - 48px);max-height:calc(100dvh - 48px);overflow:auto;display:flex;flex-direction:column;gap:12px}
+.generated-file-dialog-pdf{height:calc(100dvh - 48px);overflow:hidden!important}
+.generated-file-dialog-pdf .pdf-viewer{flex:1 1 auto;height:auto}
+@media (max-width:640px){[data-slot="dialog-content"].generated-file-dialog-pdf{top:0;left:0;translate:none;width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}}
 .generated-file-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px}
 .generated-file-actions code{flex:1 1 100%;overflow-wrap:anywhere}
 .generated-file-actions button{font:inherit;color:inherit;background:var(--secondary,#292a30);border:1px solid var(--border,#454650);border-radius:5px;padding:4px 8px;cursor:pointer}
@@ -35,3 +38,31 @@
 .preview-chip-status { font-size: .85em; opacity: .7; white-space: normal; overflow-wrap: anywhere; }
 .preview-chip-error, .preview-chip-confirm { white-space: normal; overflow-wrap: anywhere; }
 .preview-chip-error { color: var(--destructive, #c0392b); font-size: .85em; }
+
+/* Streamdown root. It is a wrapper div, so it is laid out as if its blocks were direct children of the message
+   (the transcript's prose-column and table-breakout rules in ThreadTranscript.css key off that). */
+.message-markdown { display: contents; }
+.chat-assistant > .native-message > .message-markdown > :not([data-streamdown="table-wrapper"]) { max-width: 800px; margin-inline: auto; }
+.chat-assistant > .native-message > .message-markdown > [data-streamdown="table-wrapper"] { max-width: 100%; min-width: 0; margin-block: 12px; }
+/* Streamdown's utilities read the shadcn tokens; point them at the app's theme-aware palette inside messages. */
+.message-markdown { --muted: var(--adaptive-surface, #252832); --muted-foreground: var(--adaptive-muted, #a0a1ac); --border: var(--adaptive-border, #383b44); --sidebar: var(--adaptive-card, #1d1e22); --background: var(--adaptive-background, #141519); --foreground: var(--adaptive-text, #dedee3); }
+.message-markdown > * { margin-block: 0; }
+.message-markdown > :where(p, ul, ol, blockquote, hr) { margin-block: 8px; }
+.message-markdown > :where(h1, h2, h3, h4, h5, h6) { margin: 15px 0 8px; font-size: 14px; font-weight: 600; }
+.native-message .message-markdown :is(ul, ol) { padding-left: 22px; list-style-position: outside; }
+.message-markdown li { padding: 0; margin: 2px 0; }
+.native-message .message-markdown li > :is(ul, ol) { margin: 2px 0; }
+.message-markdown [data-streamdown="code-block"], .message-markdown [data-streamdown="table-wrapper"] { margin-block: 12px; border-radius: 8px; }
+/* The code block draws its own frame; drop the transcript's <pre> chrome inside it (and avoid a second scrollbar). */
+.native-message .message-markdown.message-markdown [data-streamdown="code-block-body"] { padding: 8px 10px; border-radius: 6px; }
+.native-message .message-markdown.message-markdown [data-streamdown="code-block-body"] > pre { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; overflow: visible; font-size: inherit; }
+.message-markdown [data-streamdown="code-block-body"] code { font-size: 11px; background: transparent; padding: 0; white-space: pre; }
+.message-markdown [data-streamdown="table-wrapper"] table { min-width: 100%; }
+.message-markdown [data-streamdown="table-cell"], .message-markdown [data-streamdown="table-header-cell"] { border: 0; min-width: 0; max-width: none; padding: 6px 10px; }
+@media(pointer:coarse){.message-markdown [data-streamdown$="-button"], .message-markdown [data-streamdown="table-wrapper"] button { min-width: 36px; min-height: 36px; }}
+.generated-file-dialog-pdf [data-slot="dialog-header"],.generated-file-dialog-pdf .generated-file-actions{padding-inline:12px}
+
+/* Streaming word reveal (Streamdown `animated` stamps [data-sd-animate] on each new word). */
+@keyframes sd-blurIn { from { opacity: 0; filter: blur(3px); transform: translateY(2px); } to { opacity: 1; filter: blur(0); transform: none; } }
+.message-markdown [data-sd-animate] { animation: var(--sd-animation, sd-blurIn) var(--sd-duration, 420ms) var(--sd-easing, cubic-bezier(.16, 1, .3, 1)) var(--sd-delay, 0ms) both; }
+@media (prefers-reduced-motion: reduce) { .message-markdown [data-sd-animate] { animation: none; } }

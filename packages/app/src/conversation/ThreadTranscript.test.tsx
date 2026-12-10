@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ThreadTranscript } from "./ThreadTranscript";
 import { TodoPanel } from "./TodoList";
@@ -26,6 +26,22 @@ describe("ThreadTranscript", () => {
     expect(screen.getByText(/Tool activity · 2 calls/)).toBeTruthy();
     // No role labels on any density.
     expect(container.querySelector("article > small")).toBeNull();
+  });
+
+  it("resolves attachment references per message and flags unknown names", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const a = { ...file, id: "a1", name: "01.png", mime: "image/png" };
+    const b = { ...file, id: "b1", name: "01.png", mime: "image/png" };
+    render(<ThreadTranscript renderAttachmentImage={(f, alt) => <img data-attachment-id={f.id} alt={alt} src="x" />} messages={[
+      { id: "1", role: "user", text: "![one](attachment:01.png)", attachments: [a] },
+      { id: "2", role: "user", text: "![two](attachment:01.png) ![gone](attachment:07.png)", attachments: [b] },
+    ]} />);
+    expect(screen.getByAltText("one").getAttribute("data-attachment-id")).toBe("a1");
+    expect(screen.getByAltText("two").getAttribute("data-attachment-id")).toBe("b1");
+    expect(screen.getByRole("alert").textContent).toBe("Missing attachment: 07.png");
+    expect(document.body.textContent).not.toContain("](attachment:");
+    expect(warn).toHaveBeenCalledWith("[attachment-ref] missing attachment", { messageId: "2", name: "07.png", available: ["01.png"] });
+    warn.mockRestore();
   });
 
   it("shows pending outgoing messages with their status line", () => {
@@ -76,6 +92,22 @@ describe("ThreadTranscript background sub-agents", () => {
     expect(children[4].textContent).toContain("Second agent");
     expect(container.querySelectorAll(".background-tasks li")).toHaveLength(3);
     expect(container.querySelector("details .background-tasks")).toBeNull();
+  });
+
+  it("drops finished tasks whose launch is outside the loaded transcript but keeps running and legacy ones at the bottom", () => {
+    const messages = [{ id: "u1", role: "user", text: "Recent request" }, { id: "a1", role: "assistant", text: "Recent reply" }];
+    const { container } = render(<ThreadTranscript messages={messages} tasks={[
+      { id: "old", tool_use_id: "gone1", description: "Old finished agent", status: "completed" },
+      { id: "oldf", tool_use_id: "gone2", description: "Old failed agent", status: "failed" },
+      { id: "live", tool_use_id: "gone3", description: "Live agent", status: "running" },
+      { id: "legacy", description: "Legacy agent", status: "stopped" },
+    ]} />);
+    const rows = [...container.querySelectorAll(".background-tasks li")].map(li => li.textContent);
+    expect(rows).toHaveLength(2);
+    expect(rows.some(t => t?.includes("Live agent"))).toBe(true);
+    expect(rows.some(t => t?.includes("Legacy agent"))).toBe(true);
+    expect(container.textContent).not.toContain("Old finished agent");
+    expect(container.textContent).not.toContain("Old failed agent");
   });
 
   it("shows each sub-agent as its own visible row with live status, outside tool activity", () => {
@@ -188,4 +220,14 @@ describe("ThreadTranscript system notices", () => {
     expect(container.querySelectorAll(".chat-user")).toHaveLength(1);
     expect(container.textContent).not.toContain("2d67414b");
   });
+});
+
+it("opens a child thread and follows its activity while the parent remains mounted", () => {
+  const child = { id: "agent", description: "Inspect layout", status: "running" };
+  const { rerender } = render(<ThreadTranscript messages={[]} tasks={[child]} />);
+  fireEvent.click(screen.getByRole("button", { name: "Open sub-agent thread: Inspect layout" }));
+  expect(screen.getByRole("dialog").textContent).toContain("No activity received yet.");
+  rerender(<ThreadTranscript messages={[]} tasks={[{ ...child, activity: ["Using Read"], summary: "Finished review", status: "completed" }]} />);
+  expect(screen.getByRole("dialog").textContent).toContain("Finished review");
+  expect(screen.getByRole("dialog").textContent).toContain("Using Read");
 });

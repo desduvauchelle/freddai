@@ -99,9 +99,13 @@ function ServiceChips({ account }: { account: GoogleAccount }) {
 type Flow = { id: string };
 
 /** Accounts list. Connecting needs the sign-in redirect to land on the Mac, so `connect` is desktop-only. */
-export function GoogleAccountsPanel({ command, native, accounts, error: loadError, onChanged, connect }: {
+export function GoogleAccountsPanel({ command, native, accounts, error: loadError, onChanged, connect, disconnect: disconnectAccount, lastErrorFor }: {
   command: GoogleCommand; native: boolean; accounts: GoogleAccount[] | null; error: string; onChanged: () => Promise<void>;
   connect?: { canConnect: boolean; blockedReason: string; openExternal: (url: string) => Promise<void>; pollMs?: number };
+  /** Replaces the default `google_disconnect` call (the Sources tab removes through the connectors provider). Throw to show an error. */
+  disconnect?: (email: string) => Promise<{ revokeError?: string } | void>;
+  /** An extra error to show for an account (for example the Sources tab's service error); shown only when the account has no error line already. */
+  lastErrorFor?: (email: string) => string | null | undefined;
 }) {
   const [flow, setFlow] = useState<Flow | null>(null), [authUrl, setAuthUrl] = useState(""), [error, setError] = useState(""), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false), [removing, setRemoving] = useState("");
   const token = useRef(0), latest = useRef({ command, onChanged });
@@ -142,9 +146,9 @@ export function GoogleAccountsPanel({ command, native, accounts, error: loadErro
   async function disconnect(email: string) {
     setBusy(true); setError(""); setNotice("");
     try {
-      const result = await command("google_disconnect", { email }) as { ok: boolean; revokeError?: string };
+      const result = (disconnectAccount ? await disconnectAccount(email) : await command("google_disconnect", { email })) as { ok?: boolean; revokeError?: string } | void;
       setRemoving("");
-      if (result.revokeError) setError(`${email} was disconnected from Freddai, but Google did not revoke its access: ${result.revokeError}`);
+      if (result && result.revokeError) setError(`${email} was disconnected from Freddai, but Google did not revoke its access: ${result.revokeError}`);
       else setNotice(`Disconnected ${email}.`);
       await onChanged();
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
@@ -174,6 +178,7 @@ export function GoogleAccountsPanel({ command, native, accounts, error: loadErro
       </div>
       <ServiceChips account={account} />
       {account.status === "needs_reauth" && <p role="status" className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-400"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />Needs reconnecting. Google no longer accepts the saved sign-in.{!connect && " Reconnect it in Freddai on your Mac."}</p>}
+      {account.status !== "error" && lastErrorFor?.(account.email) && <p role="alert" className="flex items-start gap-2 text-sm text-destructive"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" /><span className="break-words">{lastErrorFor(account.email)}</span></p>}
       {account.status === "error" && <p role="alert" className="flex items-start gap-2 text-sm text-destructive"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" /><span className="break-words">{account.lastError || "Google returned an error."}</span></p>}
       {removing === account.email && <div role="alert" className="space-y-3 rounded-lg border bg-muted/40 p-4">
         <p className="text-sm">Disconnect {account.email}? Freddai will ask Google to revoke its access. Triggers that use this account stop firing.</p>

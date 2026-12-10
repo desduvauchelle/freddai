@@ -1,0 +1,20 @@
+/* Scout inbox: shared shell and the source banner used by the Sources pane. */
+.scout-inbox { --sin-fg: var(--foreground); --sin-muted: var(--muted-foreground); --sin-line: var(--border); --sin-card: var(--card);
+  position: relative; flex: 1; height: 100%; min-height: 0; min-width: 0; overflow: hidden; display: flex; flex-direction: column;
+  background: var(--adaptive-background, var(--background)); color: var(--foreground); font-size: 12px; line-height: 1.4; }
+.scout-inbox *, .scout-inbox *::before, .scout-inbox *::after { box-sizing: border-box; }
+:where(.scout-inbox) button { font: inherit; color: inherit; cursor: pointer; }
+.scout-inbox button:focus-visible, .scout-inbox summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.sin-empty { margin: 24px 0; padding: 26px 16px; text-align: center; color: var(--muted-foreground); border: 1px dashed var(--border); border-radius: 10px; font-size: 13px; }
+.sin-source-banner { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--sin-banner-border, rgba(127,127,127,.3)); font-size: 12px; line-height: 1.4; }
+.sin-source-banner__text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sin-source-banner__dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: currentColor; }
+.sin-source-banner--error { --sin-banner-border: rgba(220,70,70,.55); background: rgba(220,70,70,.1); }
+.sin-source-banner--error .sin-source-banner__dot { color: #dc4646; }
+/* Phone layout (iPhone app embeds this page full-screen). Tokens only, so light and dark both follow the app theme. */
+@media (max-width: 520px) {
+  .scout-inbox { font-size: 15px; line-height: 1.45; }
+  /* source banner stays compact */
+  .sin-source-banner { margin: 0; padding: 8px 10px; font-size: 12px; line-height: 1.35; }
+  .sin-empty { font-size: 14px; }
+}

@@ -24,26 +24,9 @@ try {
     await page.waitForFunction(() => scrollY > 0);
     await page.evaluate(() => scrollTo(0, 0));
     await page.getByRole('button', { name: 'Simulate spoken request' }).click();
-    const card = page.getByRole('region', { name: 'Command review' });
-    await card.waitFor();
-    await page.waitForTimeout(350); // slide-in animation
-    assert.match(await card.getByRole('textbox', { name: 'Instruction' }).inputValue(), /say hello/);
-    await card.getByRole('textbox', { name: 'Instruction' }).fill('Hello from the review card');
-    assert.ok(await card.evaluate(inside), `${width}: review card fits the viewport`);
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width}: sheet causes no horizontal overflow`);
-    assert.equal(await page.locator('[data-slot="sheet-overlay"], [data-radix-dialog-overlay]').count(), 0, `${width}: no modal overlay`);
-    assert.equal(await page.evaluate(() => getComputedStyle(document.body).overflow), 'visible', `${width}: sheet does not lock scroll`);
-    // The page behind the sheet still scrolls and the pill stays reachable.
-    await page.mouse.move(10, 100);
-    await page.mouse.wheel(0, 300);
-    await page.waitForFunction(() => scrollY > 0);
-    await page.evaluate(() => scrollTo(0, 0));
-    await page.screenshot({ path: `/tmp/freddai-dashboard-review-${width}.png` });
-    await page.evaluate(() => document.documentElement.style.setProperty('--companion-viewport-height', '300px'));
-    assert.ok(await page.locator('.dashboard-review-sheet').evaluate(el => el.getBoundingClientRect().height <= 300), `${width}: review scrolls within keyboard-reduced viewport`);
-    await page.evaluate(() => document.documentElement.style.removeProperty('--companion-viewport-height'));
-    await page.keyboard.press('Escape');
-    await card.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => document.querySelector('output')?.textContent?.includes('say hello'));
+    assert.equal(await page.getByRole('region', { name: 'Command review' }).count(), 0, `${width}: speech goes straight to Commander`);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width}: no horizontal overflow`);
     await page.getByRole('button', { name: 'Mute' }).click();
     await page.getByRole('button', { name: 'Unmute' }).waitFor();
     await page.waitForTimeout(1100);
@@ -52,5 +35,5 @@ try {
     await pill.waitFor({ state: 'hidden' });
     await page.close();
   }
-  console.log('PASS: compact call pill fits phone, tablet and desktop; the page scrolls during the call; the review sheet is non-modal and closes on Escape; mute, timer and hangup work offline.');
+  console.log('PASS: compact call pill fits phone, tablet and desktop; the page scrolls during the call; utterances go directly to chat; mute, timer and hangup work offline.');
 } finally { await browser.close(); }

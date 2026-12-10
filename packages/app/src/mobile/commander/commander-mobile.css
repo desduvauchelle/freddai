@@ -37,19 +37,32 @@
 .companion-fh-back { position: absolute; left: 8px; top: calc(env(safe-area-inset-top, 0px) + 8px); pointer-events: auto; }
 .companion-fh-error { position: absolute; bottom: 2px; left: 12px; right: 12px; justify-content: center; pointer-events: auto; }
 .companion-fh-spacer { height: var(--companion-fh-h); flex: none; }
+/* iPhone/iPad regular threads: no avatar. The project name and thread title fill the bar row between the native menu button (left) and the native actions/call buttons (right), left-aligned like a native title.
+   Taps pass through (nothing here is interactive); the centre block still reserves the old 56px so the spacer and transcript offsets do not change. */
+.companion-fh-center[data-avatarless] { flex: 1 1 auto; min-width: 0; max-width: none; height: 56px; justify-content: center; align-items: stretch; margin: 0 var(--companion-fh-side-r, 128px) 0 var(--companion-fh-side-l, 60px); }
+/* In a sheet there is no menu button on the left, and the native bar adds a close button on the right (call, actions, close). */
+.companion-fh-center[data-avatarless][data-sheet] { margin: 0 var(--companion-fh-side-r, 176px) 0 var(--companion-fh-side-l, 16px); }
+.companion-fh-center[data-avatarless] .companion-fh-pill { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; pointer-events: none; text-align: left; }
+.companion-fh-center[data-avatarless] .companion-fh-pill strong { font: -apple-system-headline; font-size: 16px; font-weight: 600; }
+.companion-fh-center[data-avatarless] .companion-fh-pill small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 1.3; color: var(--muted-foreground); }
+.companion-fh-center[data-avatarless] .companion-fh-pill small b { font-weight: 700; }
+.companion-fh-center[data-avatarless] .companion-fh-pill small i { font-style: normal; }
 /* Strips rendered above the body (queued messages) start below the header, and then the transcript needs no extra spacer. */
 .companion[data-floating-header] > .companion-outbox { margin-top: calc(var(--companion-fh-h) + 8px); }
 .companion[data-floating-header] > .companion-outbox ~ .companion-body-wrap .companion-fh-spacer { height: 0; }
 
 /* Bottom sheet: medium and large detents. Dragging or tapping the grabber toggles them. */
 .companion-sheet-root { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; justify-content: flex-end; }
-.companion-sheet-backdrop { position: absolute; inset: 0; border: 0; padding: 0; background: rgb(0 0 0 / .32); animation: companion-sheet-fade .2s ease-out; }
+.companion-sheet-backdrop { position: absolute; inset: 0; border: 0; padding: 0; background: rgb(0 0 0 / .32); animation: companion-sheet-fade var(--motion-base, 240ms) var(--ease-out-expo, ease-out); }
 .companion-sheet { position: relative; display: flex; flex-direction: column; height: 52dvh; max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 8px); border-radius: 20px 20px 0 0; background: var(--background); color: var(--foreground);
-  box-shadow: 0 -8px 30px rgb(0 0 0 / .25); transition: height .28s cubic-bezier(.2, .8, .2, 1); animation: companion-sheet-in .28s cubic-bezier(.2, .8, .2, 1); }
+  box-shadow: 0 -8px 30px rgb(0 0 0 / .25); transition: height var(--motion-slow, 320ms) var(--ease-out-expo, ease-out); animation: companion-sheet-in var(--motion-slow, 320ms) var(--ease-out-expo, ease-out); }
 .companion-sheet[data-detent="large"] { height: calc(100dvh - env(safe-area-inset-top, 0px) - 8px); }
 .companion-sheet-grabber { flex: none; display: grid; place-items: center; width: 100%; height: 28px; border: 0; background: transparent; padding: 0; touch-action: none; }
 .companion-sheet-grabber span { width: 36px; height: 5px; border-radius: 3px; background: color-mix(in oklab, var(--muted-foreground) 55%, transparent); }
 .companion-sheet-body { flex: 1; min-height: 0; overflow: auto; padding: 4px 16px calc(16px + env(safe-area-inset-bottom, 0px)); overscroll-behavior: contain; }
+/* Nested: hosted in the native thread sheet, so the panel fills the thread area under the floating header instead of being a second sheet. The native composer floats above it. */
+.companion-sheet-root[data-nested] { inset: var(--companion-fh-h, 0px) 0 0 0; z-index: 5; justify-content: stretch; }
+.companion-sheet-root[data-nested] > .companion-sheet { flex: 1; height: auto; max-height: none; padding-top: 8px; border-radius: 0; box-shadow: none; transition: none; animation: companion-sheet-fade var(--motion-base, 240ms) var(--ease-out-expo, ease-out); }
 @keyframes companion-sheet-in { from { transform: translateY(100%); } }
 @keyframes companion-sheet-fade { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .companion-sheet, .companion-sheet-backdrop { animation: none; transition: none; } }
@@ -64,3 +77,198 @@
 .companion-commander .commander-avatar-circle, .companion-fh-avatar { background: #eae5d7; }
 .companion-commander-tabs { overflow-x: auto; }
 .companion-commander-tabs button { flex-shrink: 0; min-height: 44px; white-space: nowrap; padding-inline: 9px; }
+.commander-subthreads > summary { min-height: 40px; }
+.commander-subthread { min-height: 40px; }
+.commander-subthreads-hide, .commander-subthread-hide { width: 32px; height: 32px; min-width: 32px; }
+
+/* One control row above the call and queue, with delegation opening over the transcript. */
+.companion[data-compact-commander] > .companion-activity {
+  position: relative;
+  z-index: 2;
+  min-height: 44px;
+  padding: 0 12px;
+  gap: 4px;
+  border-top: 1px solid var(--border);
+}
+.companion[data-compact-commander] > .companion-activity > [role="status"] {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.companion[data-compact-commander] > .companion-activity .activity-stop { margin-inline-start: 0; }
+.companion[data-compact-commander] > .companion-activity .pin-control {
+  width: 44px;
+  height: 44px;
+  flex: none;
+}
+.companion[data-compact-commander] > .companion-activity .commander-subthreads {
+  width: auto;
+  margin: 0;
+  flex: none;
+  border: 0;
+  background: transparent;
+}
+.companion[data-compact-commander] .commander-subthreads > summary {
+  min-height: 44px;
+  min-width: 44px;
+  justify-content: center;
+  border-radius: 8px;
+}
+.companion[data-compact-commander] .commander-subthreads[open] > summary { background: var(--accent); }
+.companion[data-compact-commander] .commander-subthreads > summary svg { transform: none; }
+.companion[data-compact-commander] .commander-subthreads > .commander-list {
+  position: absolute;
+  inset: auto 12px calc(100% + 4px);
+  max-height: min(280px, calc(var(--companion-viewport-height, 100dvh) * 0.3));
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--background);
+  box-shadow: 0 6px 18px #0004;
+}
+.companion[data-compact-commander] .commander-subthreads .commander-link { min-height: 44px; }
+.companion[data-compact-commander] .commander-subthreads .commander-chip {
+  max-width: 26%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.companion[data-compact-commander] .companion-call { padding: 0 12px 4px; }
+
+.companion[data-compact-commander] > .companion-compose-area { padding: 0 12px 6px; }
+.companion[data-compact-commander] > .companion-compose-area[data-native-composer] { padding-bottom: 0; }
+.companion[data-compact-commander] .companion-compose-area > .message-queue {
+  max-height: max(46px, calc(var(--companion-viewport-height, 100dvh) * 0.2));
+  margin: 0 0 4px;
+  border-radius: 12px;
+  overscroll-behavior: contain;
+}
+.companion[data-compact-commander] .companion-compose-area[data-native-composer] > .message-queue:last-child { margin-bottom: 0; }
+.companion[data-compact-commander] .message-queue li { padding-block: 0; }
+.companion[data-compact-commander] .message-queue:has(form) { max-height: max(140px, calc(var(--companion-viewport-height, 100dvh) * 0.3)); }
+.companion[data-compact-commander] .companion-composer textarea {
+  min-height: 36px;
+  padding: 7px 12px 3px;
+  line-height: 1.5;
+}
+.companion[data-compact-commander] .companion-composer-tools { padding-block: 0 2px; }
+.companion[data-compact-commander] .companion-composer-tools > .composer-agent-trigger {
+  min-height: 44px;
+  overflow: hidden;
+}
+
+/* Project sheet Manager tab: compact entry card. */
+.manager-entry { display: flex; flex-direction: column; gap: 10px; margin: 8px 16px; padding: 14px; border: 1px solid var(--border); border-radius: 16px; background: var(--card); min-width: 0; }
+.manager-entry-head { display: flex; align-items: center; gap: 12px; min-height: 52px; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; }
+.manager-entry-head > i { flex: none; width: 12px; height: 12px; border-radius: 50%; }
+.manager-entry-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.manager-entry-text strong { font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.manager-entry-text small { font-size: 14px; color: var(--muted-foreground); }
+.manager-entry-text small[data-state="none"] { font-style: italic; }
+.manager-entry-open { min-height: 48px; border: 0; border-radius: 12px; background: var(--primary); color: var(--primary-foreground); font-size: 16px; font-weight: 600; }
+.manager-entry button:disabled { opacity: .6; }
+.manager-entry-needs h3 { margin: 4px 0 6px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted-foreground); }
+.manager-entry-needs ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.manager-entry-needs li button { display: block; width: 100%; min-height: 44px; padding: 8px 4px; border: 0; border-top: 1px solid color-mix(in oklab, var(--border) 60%, transparent); background: transparent; color: var(--foreground); font: inherit; font-size: 16px; text-align: left; overflow-wrap: anywhere; }
+.manager-entry-needs li:first-child button { border-top: 0; }
+.manager-entry-needs p { margin: 4px 0 0; font-size: 13px; color: var(--muted-foreground); }
+
+/* First-run state of a manager chat (no thread yet). */
+.manager-first { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 24px 20px; text-align: center; min-width: 0; }
+.manager-first-line { margin: 0; font-size: 17px; line-height: 1.4; max-width: 28ch; overflow-wrap: anywhere; }
+.manager-first-objective { margin: 0; font-size: 14px; line-height: 1.4; color: var(--muted-foreground); max-width: 36ch; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.manager-first-note { margin: 0; font-size: 13px; color: var(--muted-foreground); max-width: 36ch; }
+.manager-first-starters { display: flex; flex-direction: column; gap: 8px; width: min(100%, 420px); }
+.manager-first-starters button { min-height: 48px; padding: 8px 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); color: var(--foreground); font: inherit; font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
+.manager-first-starters button:disabled { opacity: .5; }
+
+/* Board and Activity in the phone sheet: 44pt rows, 16px titles, wrapping instead of clipping at 320px. */
+.companion-commander-panel .chief-row { min-height: 44px; padding: 8px 6px; font-size: 16px; flex-wrap: wrap; row-gap: 2px; }
+.companion-commander-panel .chief-row-icon { width: 20px; }
+.companion-commander-panel .chief-row-main { flex: 1 1 140px; }
+.companion-commander-panel .chief-row-title { white-space: normal; overflow-wrap: anywhere; font-size: 16px; }
+.companion-commander-panel .chief-row-detail { white-space: normal; font-size: 13px; overflow-wrap: anywhere; }
+.companion-commander-panel .chief-row-age { font-size: 12px; }
+.companion-commander-panel .chief-section-head { font-size: 12px; margin: 4px 0 6px; }
+.companion-commander-panel .chief-filter { min-height: 44px; padding: 0 14px; font-size: 14px; }
+/* Board to-do actions on touch: 44px targets, and the dismiss x is always visible (there is no hover on a phone). */
+.companion-commander-panel .chief-row-check { width: 44px; height: 44px; margin: -12px -12px -12px -10px; }
+.companion-commander-panel .chief-row-dismiss { width: 44px; height: 44px; margin: -12px -8px -12px 0; opacity: 1; }
+.companion-commander-panel .chief-row-dismiss svg { width: 16px; height: 16px; }
+.companion-commander-panel .chief-add-form input, .companion-commander-panel .chief-add-form select { min-height: 44px; font-size: 16px; }
+.companion-commander-panel .chief-add-form select { max-width: 140px; }
+.companion-commander-panel .commander-subthread .commander-link { min-height: 44px; text-align: left; }
+.companion-commander-panel .chief-act-row { min-height: 44px; font-size: 16px; }
+.companion-commander-panel .chief-act-time { width: 68px; font-size: 12px; }
+.companion-commander-panel .chief-act-snippet { display: none; }
+.companion-commander-panel .chief-act-details { margin-left: 0; font-size: 13px; }
+.companion-commander-panel .chief-badge { min-height: 22px; font-size: 12px; }
+.companion-commander-panel .commander-link { min-height: 44px; }
+
+/* A manager's header pill: colour dot, project name, muted "Manager". */
+.companion-fh-manager { display: flex !important; align-items: center; gap: 6px; }
+.companion-fh-manager > i { flex: none; width: 9px; height: 9px; border-radius: 50%; }
+.companion-fh-manager > small { flex: none; font-size: 12px; font-weight: 500; color: var(--muted-foreground); }
+
+/* The Manager tab body scrolls on its own (landscape phones, large text). */
+.companion-body-manager { flex-direction: column; align-items: stretch; overflow-y: auto; padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+.companion[data-floating-header] .manager-first { padding-top: calc(var(--companion-fh-h) + 24px); }
+
+/* The native composer floats over the bottom of the sheet; leave room so the last card or row can be scrolled clear of it. */
+.companion[data-compact-commander] .companion-sheet-body { padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
+.manager-first-starting { margin: 0; font-size: 14px; color: var(--muted-foreground); }
+
+.commander-card-source { display: grid; gap: 2px; min-width: 0; font-size: 12px; color: var(--muted-foreground); }
+.commander-card-source p { margin: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.commander-card-source strong { color: var(--foreground); font-weight: 600; }
+
+/* Needs you card (NeedsYouCard.tsx): the desktop WaitingCard in touch sizes. Every control is at least 44px. */
+.cm-needs-card { list-style: none; display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px; border-radius: 14px; border: 1px solid var(--border); background: var(--card); }
+.cm-needs-card[data-tone="bad"] { border-color: color-mix(in oklab, var(--destructive, #e5484d) 55%, var(--border)); }
+.cm-needs-thread { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.cm-needs-thread .cm-needs-age { flex: none; margin-left: auto; }
+.cm-needs-thread-title { display: block; max-width: 100%; min-height: 44px; margin: -8px 0 -6px; padding: 8px 0; border: 0; background: none; text-align: left; font: inherit; font-size: 14.5px; font-weight: 650; color: var(--foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.cm-needs-thread-title { cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--foreground) 30%, transparent); text-underline-offset: 3px; }
+.cm-needs-thread-title[data-muted] { color: var(--muted-foreground); font-weight: 500; min-height: 0; margin: 0; padding: 0; }
+.cm-needs-thread-state { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted-foreground); flex-wrap: wrap; }
+.cm-needs-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted-foreground); }
+.cm-needs-dot[data-live="running"] { background: #30a46c; }
+.cm-needs-dot[data-live="waiting"] { background: #f5a524; }
+.cm-needs-dot[data-live="failed"] { background: var(--destructive, #e5484d); }
+.cm-needs-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cm-needs-pill { font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: color-mix(in oklab, var(--primary) 16%, transparent); color: var(--foreground); }
+.cm-needs-pill[data-tone="bad"] { background: color-mix(in oklab, var(--destructive, #e5484d) 18%, transparent); color: var(--destructive, #e5484d); }
+.cm-needs-age { font-size: 12px; color: var(--muted-foreground); }
+.cm-needs-status { font-size: 11px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted-foreground); }
+.cm-needs-question { margin: 0; font-size: 15.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.cm-needs-ask { margin: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.cm-needs-ask .cm-needs-label { display: block; }
+.cm-needs-result { min-width: 0; font-size: 13.5px; line-height: 1.45; }
+.cm-needs-result-body { min-width: 0; overflow-wrap: anywhere; }
+.cm-needs-result-body[data-clamped] { max-height: calc(var(--wlines, 6) * 1.45em); overflow: hidden; }
+.cm-needs-result .message-markdown > :where(p, ul, ol, blockquote, hr, table, pre, h1, h2, h3, h4, h5, h6) { margin: 0 0 4px; }
+.cm-needs-result .message-markdown > :last-child { margin-bottom: 0; }
+.cm-needs-result .message-markdown :where(h1, h2, h3, h4, h5, h6) { font-size: inherit; font-weight: 650; line-height: inherit; margin: 0 0 4px; }
+.cm-needs-result .message-markdown :is(ul, ol) { padding-left: 18px; }
+.cm-needs-result .message-markdown li { margin: 0; }
+.cm-needs-result .message-markdown :not(pre) > code { font-size: 12.5px; padding: 1px 4px; border-radius: 4px; background: color-mix(in oklab, var(--foreground) 9%, transparent); }
+.cm-needs-more { min-height: 44px; padding: 0; border: 0; background: none; color: var(--primary); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.cm-needs-brief { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 8px 10px; border-radius: 10px; background: color-mix(in oklab, var(--foreground) 5%, transparent); }
+.cm-needs-label { font-size: 11.5px; font-weight: 600; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: .03em; }
+.cm-needs-brief p { margin: 0; font-size: 13.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cm-needs-checks { margin: 0; font-size: 12.5px; color: var(--muted-foreground); }
+.cm-needs-decide { display: flex; flex-direction: column; gap: 8px; }
+.cm-needs-options { display: flex; flex-direction: column; gap: 6px; }
+.cm-needs-option { min-height: 44px; max-width: 100%; padding: 8px 14px; font-size: 14px; text-align: left; justify-content: flex-start; white-space: normal; line-height: 1.3; }
+.cm-needs-reply { display: flex; align-items: flex-end; gap: 8px; }
+.cm-needs-reply textarea { flex: 1 1 auto; min-width: 0; min-height: 44px; resize: none; max-height: 120px; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--background); color: inherit; font: inherit; font-size: 16px; line-height: 1.3; }
+.cm-needs-send { flex: none; width: 44px; min-width: 44px; height: 44px; padding: 0; border-radius: 50%; }
+.cm-needs-inthread { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.cm-needs-inthread p { margin: 0; font-size: 13.5px; color: var(--muted-foreground); }
+.cm-needs-answer { min-height: 44px; padding: 0 16px; font-size: 14px; }
+.cm-needs-actions { display: flex; gap: 6px; }
+.cm-needs-action { flex: 1 1 0; min-width: 44px; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 6px 4px; border-radius: 10px; border: 1px solid var(--border); background: transparent; color: var(--foreground); font: inherit; font-size: 11.5px; font-weight: 500; cursor: pointer; }
+.cm-needs-action[data-variant="yes"] { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
+.cm-needs-action:disabled { opacity: .5; cursor: not-allowed; }

@@ -3,12 +3,14 @@ import { ArrowLeft, ArrowUpRight, Code2, Plus, Terminal } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@freddai/ui/components/sheet";
 import { Button } from "@freddai/ui/components/button";
 import { Dot, labelStatus } from "./ThreadStatus";
+import { ThreadRowPin } from "./ThreadRowPin";
 import { agentDisplayName, threadListStatus, type Account, type Session } from "./types";
 import type { HomeRecent } from "./HomeView";
-import { orderProjectThreads } from "../projectThreads";
+import { orderProjectThreads, PROJECT_THREAD_PAGE_SIZE } from "../projectThreads";
 import { formatProjectName } from "../projectName";
+import { innerPopupOpen } from "./innerPopup";
 
-const PAGE = 20;
+const PAGE = PROJECT_THREAD_PAGE_SIZE;
 
 export function relativeTime(at: number, now: number): string {
   const s = Math.max(0, Math.round((now - at) / 1000));
@@ -20,12 +22,7 @@ export function relativeTime(at: number, now: number): string {
 }
 
 /** Side sheet listing one project's threads; a thread opens inside the sheet so the dashboard behind it never changes. */
-/** True while a non-Radix popup (composer autocomplete, menu, combobox) inside the sheet is open and should consume Escape itself. */
-function innerPopupOpen(root: ParentNode): boolean {
-  return !!root.querySelector('[role="listbox"], [role="menu"], [role="combobox"][aria-expanded="true"], textarea[aria-expanded="true"]');
-}
-
-export function ProjectSheet({ project, accounts = [], sessions, pending = [], queuedThreadIds, read, now, threadId, composing = false, renderCompose, onSelectThread, onBack, onClose, onNewThread, onOpenInMain, renderThread, uppercase }: {
+export function ProjectSheet({ project, accounts = [], sessions, pending = [], queuedThreadIds, read, now, threadId, composing = false, renderCompose, onSelectThread, onTogglePin, onBack, onClose, onNewThread, onOpenInMain, renderThread, uppercase }: {
   uppercase?: boolean;
   accounts?: readonly Account[];
   /** Shows the new-thread composer panel instead of the list. */
@@ -39,18 +36,20 @@ export function ProjectSheet({ project, accounts = [], sessions, pending = [], q
   read: Record<string, number>;
   now: number;
   threadId: string | null;
+  /** Shows a pin toggle on each thread row when provided. */
+  onTogglePin?: (id: string, pinned: boolean) => void;
   onSelectThread: (id: string) => void; onBack: () => void; onClose: () => void; onNewThread?: () => void; onOpenInMain?: (id: string) => void;
   renderThread: (id: string) => ReactNode;
 }) {
-  const [all, setAll] = useState(false);
+  const [limit, setLimit] = useState(PAGE);
   const [visible, setVisible] = useState(true);
   const finishClose = useEffectEvent(onClose);
-  // Keep the portal mounted long enough for Radix's exit animation. The
+  // Keep the portal mounted for the sheet exit (--surface-exit 220ms in ui styles.css, plus 40ms slack; keep the two in sync). The
   // fallback also completes dismissal in a backgrounded webview.
   useEffect(() => {
     if (visible) return;
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const timer = window.setTimeout(() => finishClose(), reduced ? 0 : 280);
+    const timer = window.setTimeout(() => finishClose(), reduced ? 0 : 260);
     return () => window.clearTimeout(timer);
   }, [visible]);
   const open = threadId ? sessions.find(t => t.id === threadId) : undefined;
@@ -58,7 +57,7 @@ export function ProjectSheet({ project, accounts = [], sessions, pending = [], q
     ...pending.map(draft => ({ id: draft.id, status: draft.status, updated: now, draft, session: undefined as Session | undefined })),
     ...sessions.map(session => ({ ...session, session, draft: undefined as HomeRecent | undefined })),
   ], read, row => row.draft || queuedThreadIds?.has(row.id) ? 1 : 0);
-  const shown = all ? rows : rows.slice(0, PAGE);
+  const shown = rows.slice(0, limit);
   const nested = !!threadId || composing;
   return <Sheet open={visible} onOpenChange={setVisible}>
     <SheetContent side="right" className="project-sheet native-workspace w-[min(760px,96vw)] gap-0 p-0 sm:max-w-none" aria-describedby={undefined}
@@ -91,15 +90,17 @@ export function ProjectSheet({ project, accounts = [], sessions, pending = [], q
             {onNewThread && <Button type="button" size="sm" onClick={onNewThread}><Plus size={13} aria-hidden="true" />New thread</Button>}
           </div> : <ul aria-label={`Threads in ${project.name}`} className="flex flex-col">
             {shown.map(row => { const p = row.draft; if (p) return <li key={p.id} className="flex items-center gap-2 px-3 py-2 text-sm"><Dot status={p.status} /><span className="min-w-0 flex-1 truncate">{p.title}</span><span className="text-xs text-muted-foreground">{labelStatus(p.status)}</span></li>;
-              const t = row.session!; const status = threadListStatus(t, read), agent = accounts.find(a => a.id === t.account); return <li key={t.id}>
-              <button type="button" className="task-row compact-session project-sheet-row w-full text-left" title={`${t.title || "Untitled thread"} · ${labelStatus(status)} · ${relativeTime(t.updated, now)}`} onClick={() => onSelectThread(t.id)}>
+              const t = row.session!; const status = threadListStatus(t, read), agent = accounts.find(a => a.id === t.account); return <li key={t.id} className="project-sheet-item flex items-center">
+              <button type="button" className="task-row compact-session project-sheet-row min-w-0 flex-1 text-left" onClick={() => onSelectThread(t.id)}>
                 <span className="session-agent" aria-label={agent ? agentDisplayName(agent) : "Agent"} style={{ color: agent?.color }}>{agent?.provider === "codex" ? <Code2 size={14} /> : <Terminal size={14} />}</span>
                 <strong className="session-title">{t.title || "Untitled thread"}</strong>
                 <Dot status={status} />
               </button>
+              {onTogglePin && <ThreadRowPin pinned={!!t.pinned} onToggle={pinned => onTogglePin(t.id, pinned)} />}
             </li>; })}
           </ul>}
-          {rows.length > PAGE && <Button type="button" variant="ghost" size="sm" className="mt-1" onClick={() => setAll(v => !v)}>{all ? "Show less" : `Show more (${rows.length - PAGE})`}</Button>}
+          {rows.length > limit && <Button type="button" variant="ghost" size="sm" className="mt-1" onClick={() => setLimit(v => v + PAGE)}>Show more ({rows.length - limit})</Button>}
+          {limit > PAGE && rows.length > PAGE && <Button type="button" variant="ghost" size="sm" className="mt-1" onClick={() => setLimit(PAGE)}>Show less</Button>}
         </div>}
     </SheetContent>
   </Sheet>;

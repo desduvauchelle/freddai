@@ -1,10 +1,11 @@
 @import "tailwindcss";
+@import "../../app/node_modules/streamdown/styles.css";
 
 @custom-variant dark (&:is(.dark *));
 @source "../../app/src";
 @source "./";
 @source "../../shared/src";
-@source "../../scout/src";
+@source "../../app/node_modules/streamdown/dist/*.js";
 
 :root {
   --background: oklch(0.985 0 0);
@@ -87,26 +88,68 @@
    Tailwind animation plugins. Animate only compositor-friendly properties. */
 :root {
   --surface-enter: 380ms;
-  --surface-exit: 260ms;
+  --surface-exit: 220ms;
   --surface-ease: cubic-bezier(.22, .68, .18, 1);
 }
+:root { --motion-press: 90ms; --motion-exit: 160ms; --motion-enter: 340ms; --motion-celebrate: 700ms; --ease-out-expo: cubic-bezier(.16, 1, .3, 1); --ease-in: cubic-bezier(.4, 0, 1, 1); --ease-spring-soft: cubic-bezier(.34, 1.3, .5, 1); --ease-spring-pop: cubic-bezier(.34, 1.56, .64, 1); }
+@supports (animation-timing-function: linear(0, 1)) { :root { --ease-spring-soft: linear(0, 0.0429 3.1%, 0.1492 6.3%, 0.2899 9.4%, 0.4426 12.5%, 0.5911 15.6%, 0.7248 18.8%, 0.8376 21.9%, 0.9272 25%, 0.9939 28.1%, 1.0396 31.3%, 1.0673 34.4%, 1.0808 37.5%, 1.0833 40.6%, 1.0784 43.8%, 1.0687 46.9%, 1.0566 50%, 1.0438 53.1%, 1.0316 56.3%, 1.0208 59.4%, 1.0118 62.5%, 1.0047 65.6%, 0.9995 68.8%, 0.9961 71.9%, 0.994 75%, 0.9931 78.1%, 0.9936 84.4%, 0.9955 90.6%, 0.9976 96.9%, 1 100%); --ease-spring-pop: linear(0, 0.0657 3.1%, 0.2257 6.3%, 0.4297 9.4%, 0.6385 12.5%, 0.8247 15.6%, 0.9726 18.8%, 1.0763 21.9%, 1.1372 25%, 1.1616 28.1%, 1.1581 31.3%, 1.1363 34.4%, 1.1046 37.5%, 1.0703 40.6%, 1.0383 43.8%, 1.0119 46.9%, 0.9925 50%, 0.9803 53.1%, 0.9744 56.3%, 0.9736 59.4%, 0.9763 62.5%, 0.9811 65.6%, 0.9866 68.8%, 0.9921 71.9%, 0.9967 75%, 1.0003 78.1%, 1.0039 84.4%, 1.0041 90.6%, 1.0025 96.9%, 1 100%); } }
+@media (prefers-reduced-motion: reduce) { :root { --motion-press: 1ms; --motion-exit: 1ms; --motion-enter: 1ms; --motion-celebrate: 1ms; } }
 [data-slot="sheet-content"] { --sheet-x: 0; --sheet-y: 0; }
 [data-slot="sheet-content"][data-side="right"] { --sheet-x: 100%; }
 [data-slot="sheet-content"][data-side="left"] { --sheet-x: -100%; }
 [data-slot="sheet-content"][data-side="top"] { --sheet-y: -100%; }
 [data-slot="sheet-content"][data-side="bottom"] { --sheet-y: 100%; }
-[data-slot="sheet-content"][data-state="open"] { animation: surface-sheet-in var(--surface-enter) var(--surface-ease) both; }
-[data-slot="sheet-content"][data-state="closed"] { animation: surface-sheet-out var(--surface-exit) cubic-bezier(.4, 0, .65, 1) both; pointer-events: none; }
-:is([data-slot="sheet-overlay"], [data-slot="dialog-overlay"])[data-state="open"] { animation: surface-fade-in var(--surface-enter) ease both; }
-:is([data-slot="sheet-overlay"], [data-slot="dialog-overlay"])[data-state="closed"] { animation: surface-fade-out var(--surface-exit) ease both; }
-[data-slot="dialog-content"][data-state="open"] { animation: surface-dialog-in 300ms var(--surface-ease) both; }
-[data-slot="dialog-content"][data-state="closed"] { animation: surface-dialog-out 220ms ease-in both; }
+[data-slot="sheet-content"][data-state="open"] { animation: surface-sheet-in var(--surface-enter) var(--ease-out-expo) both; }
+[data-slot="sheet-content"][data-state="closed"] { animation: surface-sheet-out var(--surface-exit) var(--ease-in) both; pointer-events: none; }
+/* Overlays: sheet keeps the plain fade; dialog adds a blur ramp. */
+[data-slot="sheet-overlay"][data-state="open"] { animation: surface-fade-in var(--surface-enter) ease both; }
+[data-slot="sheet-overlay"][data-state="closed"] { animation: surface-fade-out var(--surface-exit) ease both; pointer-events: none; }
+[data-slot="dialog-overlay"][data-state="open"] { animation: surface-overlay-in 200ms var(--ease-out-expo) both; }
+[data-slot="dialog-overlay"][data-state="closed"] { animation: surface-overlay-out var(--motion-exit) var(--ease-in) both; }
+/* Dialog content: spring transform, opacity done by 60% of the enter duration, children stagger 30ms. */
+[data-slot="dialog-content"][data-state="open"] { animation: surface-dialog-in var(--motion-enter) var(--ease-spring-soft) both, surface-dialog-fade calc(var(--motion-enter) * .6) ease-out both; }
+[data-slot="dialog-content"][data-state="closed"] { animation: surface-dialog-out var(--motion-exit) var(--ease-in) both; }
+[data-slot="dialog-content"][data-state="open"] > :not([data-slot="dialog-close"]) { animation: surface-dialog-rise 260ms var(--ease-out-expo) both; animation-delay: calc(var(--i, 0) * 30ms); }
+[data-slot="dialog-content"] > :nth-child(1) { --i: 0; }
+[data-slot="dialog-content"] > :nth-child(2) { --i: 1; }
+[data-slot="dialog-content"] > :nth-child(3) { --i: 2; }
+[data-slot="dialog-content"] > :nth-child(4) { --i: 3; }
+[data-slot="dialog-content"] > :nth-child(5) { --i: 4; }
+[data-slot="dialog-content"] > :nth-child(n+6) { --i: 5; }
 @keyframes surface-sheet-in { from { transform: translate3d(var(--sheet-x), var(--sheet-y), 0); } to { transform: translate3d(0, 0, 0); } }
-@keyframes surface-sheet-out { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(var(--sheet-x), var(--sheet-y), 0); } }
+@keyframes surface-sheet-out { from { transform: translate3d(0, 0, 0); opacity: 1; } to { transform: translate3d(var(--sheet-x), var(--sheet-y), 0); opacity: 0; } }
 @keyframes surface-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes surface-fade-out { from { opacity: 1; } to { opacity: 0; } }
-@keyframes surface-dialog-in { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: none; } }
-@keyframes surface-dialog-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(4px) scale(.99); } }
+@keyframes surface-overlay-in { from { opacity: 0; -webkit-backdrop-filter: blur(0); backdrop-filter: blur(0); } to { opacity: 1; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); } }
+@keyframes surface-overlay-out { from { opacity: 1; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); } to { opacity: 0; -webkit-backdrop-filter: blur(0); backdrop-filter: blur(0); } }
+@keyframes surface-dialog-in { from { transform: translateY(10px) scale(.96); } to { transform: none; } }
+@keyframes surface-dialog-fade { from { opacity: 0; } 60%, to { opacity: 1; } }
+@keyframes surface-dialog-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(6px) scale(.97); } }
+@keyframes surface-dialog-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* Button: shared press feel for every variant (Tailwind classes untouched). */
+[data-slot="button"] { transition: transform var(--motion-press) var(--ease-out-expo), background-color 140ms, color 140ms, border-color 140ms, box-shadow 140ms, opacity 140ms; }
+[data-slot="button"]:where([data-variant="default"]):hover:not(:disabled) { transform: translateY(-1px); background-color: color-mix(in srgb, var(--primary) 90%, var(--background)); }
+[data-slot="button"]:active:not(:disabled) { transform: scale(.97); }
+
+/* Switch: thumb springs and stretches while pressed, then settles. 260ms is the demo's switch duration (no token). */
+[data-slot="switch-thumb"] { transition: translate 260ms var(--ease-spring-pop), transform 260ms var(--ease-spring-pop), background-color 140ms; transform-origin: left center; }
+[data-slot="switch-thumb"][data-state="checked"] { transform-origin: right center; }
+[data-slot="switch"]:active:not(:disabled) [data-slot="switch-thumb"] { transform: scaleX(1.15); }
+
+/* Tooltip: fade + 4px rise in, quick fade out. Open delay (180ms) is the TooltipProvider default. */
+[data-slot="tooltip-content"][data-state="delayed-open"], [data-slot="tooltip-content"][data-state="instant-open"] { animation: surface-tooltip-in 160ms var(--ease-out-expo) both; }
+[data-slot="tooltip-content"][data-state="closed"] { animation: surface-fade-out 100ms linear both; }
+@keyframes surface-tooltip-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+/* Reduced motion: every surface becomes a <=120ms opacity fade, no transform, blur or stagger. */
 @media (prefers-reduced-motion: reduce) {
-  :is([data-slot="sheet-content"], [data-slot="sheet-overlay"], [data-slot="dialog-content"], [data-slot="dialog-overlay"])[data-state] { animation: none; }
+  :is([data-slot="sheet-content"], [data-slot="sheet-overlay"], [data-slot="dialog-content"], [data-slot="dialog-overlay"])[data-state="open"] { animation: surface-fade-in 120ms linear both; }
+  :is([data-slot="sheet-content"], [data-slot="sheet-overlay"], [data-slot="dialog-content"], [data-slot="dialog-overlay"])[data-state="closed"] { animation: surface-fade-out 120ms linear both; }
+  [data-slot="dialog-content"][data-state] > * { animation: none; }
+  [data-slot="tooltip-content"][data-state="delayed-open"], [data-slot="tooltip-content"][data-state="instant-open"] { animation: surface-fade-in 100ms linear both; }
+  [data-slot="button"] { transition: background-color 120ms, color 120ms, border-color 120ms, opacity 120ms; }
+  [data-slot="button"]:where([data-variant="default"]):hover:not(:disabled), [data-slot="button"]:active:not(:disabled) { transform: none; }
+  [data-slot="switch-thumb"] { transition: background-color 120ms; }
+  [data-slot="switch"]:active:not(:disabled) [data-slot="switch-thumb"] { transform: none; }
 }

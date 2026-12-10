@@ -42,20 +42,91 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-it('shows a titlebar Dashboard button only while the thread list is hidden', async () => {
+it('brand is the Dashboard button; there is no sidebar toggle and no separate Home button', async () => {
   render(<DesktopApp />);
   await screen.findAllByText('Unit project');
   const header = document.querySelector('header.app-titlebar') as HTMLElement;
-  expect(within(header).queryByRole('button', { name: 'Dashboard' })).toBeNull();
+  const brand = within(header).getByRole('button', { name: 'Dashboard' });
+  expect(brand.className).toContain('titlebar-brand');
+  expect(brand.getAttribute('title')).toBe('Dashboard (⌘ 1)');
+  expect(brand.getAttribute('aria-current')).toBe('page');
+  expect(header.querySelector('.titlebar-home-button:not(.titlebar-chief-button):not(.titlebar-scout-button)')).toBeNull();
+  expect(within(header).queryByRole('button', { name: /thread list/ })).toBeNull();
   fireEvent.click(screen.getAllByText('Existing conversation')[0]);
+  fireEvent.keyDown(await screen.findByRole('button', { name: 'Thread actions' }), { key: 'ArrowDown' });
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Open as page' }));
   expect(screen.queryByRole('region', { name: 'Home' })).toBeNull();
-  fireEvent.click(within(header).getByRole('button', { name: 'Hide thread list' }));
-  const home = await within(header).findByRole('button', { name: 'Dashboard' });
-  expect(home.previousElementSibling).toBe(within(header).getByRole('button', { name: 'Show thread list' }));
-  expect(home.getAttribute('aria-current')).toBeNull();
-  fireEvent.click(home);
+  expect(brand.getAttribute('aria-current')).toBeNull();
+  fireEvent.click(brand);
   expect(await screen.findByRole('region', { name: 'Home' })).toBeTruthy();
-  expect(home.getAttribute('aria-current')).toBe('page');
-  fireEvent.click(within(header).getByRole('button', { name: 'Show thread list' }));
-  await waitFor(() => expect(within(header).queryByRole('button', { name: 'Dashboard' })).toBeNull());
+  expect(brand.getAttribute('aria-current')).toBe('page');
+});
+
+it('titlebar right side reads: stats, search, quick actions, view options, settings gear; no More actions menu', async () => {
+  render(<DesktopApp />);
+  await screen.findAllByText('Unit project');
+  const actions = document.querySelector('header.app-titlebar .titlebar-actions') as HTMLElement;
+  const labelOf = (el: Element) => el.getAttribute('aria-label') ?? el.getAttribute('role') ?? el.className;
+  const kids = [...actions.children].map(labelOf);
+  const at = (l: string) => kids.findIndex(k => k === l);
+  expect(at('Thread statistics')).toBeGreaterThanOrEqual(0);
+  expect(at('Thread statistics')).toBeLessThan(at('Global search'));
+  expect(at('Global search')).toBeLessThan(at('Quick actions'));
+  expect(at('Quick actions')).toBeLessThan(at('View options'));
+  expect(at('View options')).toBeLessThan(at('Settings'));
+  expect(kids.some(k => /layout/i.test(k))).toBe(false);
+  expect(kids.at(-1)).toBe('Settings');
+  expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();
+});
+
+it('the gear opens Settings, whose Updates page offers Check for updates', async () => {
+  render(<DesktopApp />);
+  await screen.findAllByText('Unit project');
+  fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+  expect(await screen.findByRole('navigation', { name: 'Settings sections' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Updates' }));
+  expect(await screen.findByRole('button', { name: 'Check for updates' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Screen grab' })).toBeTruthy();
+});
+
+it('"/" opens the global search unless typing in a field', async () => {
+  render(<DesktopApp />);
+  await screen.findAllByText('Unit project');
+  const input = document.createElement('input'); document.body.appendChild(input);
+  fireEvent.keyDown(input, { key: '/' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  input.remove();
+  fireEvent.keyDown(document.body, { key: '/' });
+  expect(await screen.findByRole('dialog')).toBeTruthy();
+});
+
+it('keeps the gaps between titlebar action buttons draggable', async () => {
+  render(<DesktopApp />);
+  await screen.findAllByText('Unit project');
+  const actions = document.querySelector('header.app-titlebar .titlebar-actions') as HTMLElement;
+  expect(actions.hasAttribute('data-tauri-drag-region')).toBe(true);
+  expect(within(actions).getAllByRole('button').some(b => b.hasAttribute('data-tauri-drag-region'))).toBe(false);
+});
+
+it('Studio is the only home: no sidebar, no thread-list toggle, Dashboard + Master Chief + Scout in the titlebar', async () => {
+  render(<DesktopApp />);
+  const header = document.querySelector('header.app-titlebar') as HTMLElement;
+  expect(await within(header).findByRole('button', { name: 'Dashboard' })).toBeTruthy();
+  expect(within(header).getByRole('button', { name: 'Scout' })).toBeTruthy();
+  expect(within(header).queryByRole('button', { name: /thread list/ })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Threads' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Open Scout' })).toBeNull();
+});
+
+it('keeps Studio without a sidebar while a thread is open from the dashboard, and Escape returns to it', async () => {
+  render(<DesktopApp />);
+  const header = document.querySelector('header.app-titlebar') as HTMLElement;
+  await within(header).findByRole('button', { name: 'Dashboard' });
+  fireEvent.click((await screen.findAllByText('Existing conversation'))[0]);
+  await screen.findByRole('button', { name: 'Thread actions' });
+  expect(screen.queryByRole('region', { name: 'Threads' })).toBeNull();
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Thread actions' })).toBeNull());
+  expect(screen.getByRole('region', { name: 'Home' })).toBeTruthy();
+  expect(within(header).getByRole('button', { name: 'Dashboard' })).toBeTruthy();
 });

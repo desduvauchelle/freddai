@@ -30,9 +30,20 @@ export type GoogleTrigger = DeliveryFields & {
 
 export type GoogleOperation =
   | "google_config_get" | "google_config_set" | "google_connect_start" | "google_connect_status"
-  | "google_capability" | "google_accounts" | "google_disconnect" | "google_triggers" | "google_trigger_save" | "google_trigger_delete";
+  | "google_capability" | "google_accounts" | "google_disconnect" | "google_triggers" | "google_trigger_save" | "google_trigger_delete"
+  | "email_followups_status"
+  | "gmail_cards_capability" | "gmail_card_message" | "gmail_card_draft_get" | "gmail_card_draft_save" | "gmail_card_draft_send";
 /** Same shape on desktop (Tauri commands) and mobile (paired-Mac composer). Rejections carry the host's text. */
 export type GoogleCommand = (operation: GoogleOperation, input: Record<string, unknown>) => Promise<unknown>;
+
+/** One assigned mailbox as the host reports it (`email_followups_status`). */
+export type FollowupSource = { account: string; projects: string[]; last_checked_at: string | null; last_suggested_at: string | null; pending: number; last_error: string | null };
+export type EmailFollowupsStatus = { sources: FollowupSource[] };
+/** Typed client for `email_followups_status`; works on desktop (Tauri) and mobile/companion (`googleCommand`). Rejections carry the host's text. */
+export async function emailFollowupsStatus(command: GoogleCommand): Promise<EmailFollowupsStatus> {
+  const result = await command("email_followups_status", {}) as Partial<EmailFollowupsStatus> | null;
+  return { sources: Array.isArray(result?.sources) ? result!.sources : [] };
+}
 
 export const EVENT_LABEL: Record<GoogleTriggerEvent, string> = {
   gmail_message_received: "A new email arrives",

@@ -12,7 +12,7 @@ import '../desktop/CommandCard.css';
 export function CompanionCommandCard({ draft, projects, assistant, onAssistant, onChangeInstruction, onSend, onDismiss, error, sending, client, selection, onSelection, modelConfiguration, projectNameUppercase }: CommandReviewProps & {
   projectNameUppercase?: boolean;
   modelConfiguration?: import("../desktop/model-levels").ModelConfiguration;
-  client: CompanionClient; selection: AgentSelection; onSelection: (selection: AgentSelection) => void; projects: CompanionProject[]; assistant: string; onAssistant: (id: string) => void;
+  client: CompanionClient; selection: AgentSelection; onSelection: (selection: AgentSelection) => void; projects: CompanionProject[]; assistant: string; onAssistant: (id: string, model: string) => void;
 }) {
   const project = projects.find(p => p.id === draft.projectId);
   const provider = project?.assistants?.find(a => a.id === assistant)?.provider || project?.provider;

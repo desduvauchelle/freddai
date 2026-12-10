@@ -10,7 +10,7 @@ import { nativeCommanderClient } from '../native-client';
 const snapshot: CompanionSnapshot = {
   projects: [
     { id: 'a', name: 'Alpha', color: '#fff', canStart: true },
-    { id: 'c', name: 'Commander-in-Chief', color: '#d98a3d', canStart: true, kind: 'commander', objective: 'Chief of staff' },
+    { id: 'c', name: 'Master Chief', color: '#d98a3d', canStart: true, kind: 'commander', objective: 'Chief of staff' },
   ],
   threads: [
     { id: 'ct', project: 'c', title: 'Chat', status: 'waiting', updated: 5, messages: [], canReply: true, queued: 0, error: null, pending: { id: 1 } as never },
@@ -30,7 +30,7 @@ it('lists the commander project first in the native drawer and marks its kind', 
 it('keeps the commander out of the native project cards and exposes its cluster model', () => {
   const model = buildDashboardModel(snapshot, true, '', {}, false);
   expect(model.projects.map(p => p.id)).toEqual(['a']);
-  expect(model.commander).toEqual({ sending: false, id: 'c', name: 'Commander-in-Chief', needsYou: 1, running: 0, doneToday: 0 });
+  expect(model.commander).toEqual({ sending: false, id: 'c', name: 'Master Chief', needsYou: 1, running: 0, doneToday: 0 });
   expect(buildDashboardModel({ ...snapshot, projects: [snapshot.projects[0]] }, true, '', {}, false).commander).toBeNull();
 });
 

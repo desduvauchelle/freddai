@@ -8,12 +8,14 @@ import type { GoogleCommand, GoogleConfig } from "../google";
 import type { DeliveryData } from "./DeliveryControls";
 import { ConnectedServicesPanel } from "./ConnectedServices";
 import { tauriConnectorsApi, type ConnectorsApi } from "../connectors-client";
+import { AppleMailPanel } from "./AppleMail";
+import { tauriAppleMailApi, type AppleMailApi } from "../apple-mail-client";
 
 /** Tauri command names match the host operations; arguments are camelCase on the JS side. */
 export const desktopGoogleCommand: GoogleCommand = (operation, input) => invoke(operation, input);
 
-export function ConnectedAccountsSettings({ db, native, command = desktopGoogleCommand, openExternal = openUrl, pollMs, connectorsApi = tauriConnectorsApi }: {
-  db: DeliveryData; native: boolean; command?: GoogleCommand; openExternal?: (url: string) => Promise<void>; pollMs?: number; connectorsApi?: ConnectorsApi;
+export function ConnectedAccountsSettings({ db, native, command = desktopGoogleCommand, openExternal = openUrl, pollMs, connectorsApi = tauriConnectorsApi, appleMailApi = tauriAppleMailApi }: {
+  db: DeliveryData; native: boolean; command?: GoogleCommand; openExternal?: (url: string) => Promise<void>; pollMs?: number; connectorsApi?: ConnectorsApi; appleMailApi?: AppleMailApi;
 }) {
   const [config, setConfig] = useState<GoogleConfig | null>(null), [configError, setConfigError] = useState("");
   const support = useGoogleHostSupport(command, native);
@@ -37,5 +39,6 @@ export function ConnectedAccountsSettings({ db, native, command = desktopGoogleC
       connect={{ canConnect: saved, blockedReason: "Save a Google client ID above before connecting an account.", openExternal, pollMs }} />
     <GoogleTriggersPanel command={command} native={native} accounts={accounts} db={db} triggers={triggers} error={triggersError} reload={reloadTriggers} />
     <ConnectedServicesPanel api={connectorsApi} native={native} openExternal={openExternal} pollMs={pollMs} />
+    <AppleMailPanel api={appleMailApi} native={native} />
   </div>;
 }

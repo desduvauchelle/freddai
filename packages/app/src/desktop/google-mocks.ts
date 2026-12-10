@@ -1,4 +1,5 @@
-import type { GoogleAccount, GoogleCommand, GoogleConfig, GoogleConnectStatus, GoogleOperation, GoogleTrigger } from "../google";
+import type { DraftView, MessageReply } from "../conversation/gmailCardData";
+import type { GoogleAccount, GoogleCommand, GoogleConfig, FollowupSource, GoogleConnectStatus, GoogleOperation, GoogleTrigger } from "../google";
 
 /** In-memory stand-in for the host's google_* operations. Used by tests and the screenshot preview only. */
 export const mockAccounts: GoogleAccount[] = [
@@ -22,11 +23,16 @@ export type MockHostOptions = {
   connects?: GoogleAccount;
   /** false answers google_capability like a background host that predates the Google operations. */
   hostSupportsGoogle?: boolean;
+  /** Answer for email_followups_status. */
+  followups?: FollowupSource[];
+  /** Gmail email-card data. `drafts` is keyed by draft id; a missing id answers {missing:true}. */
+  gmail?: { messages?: Record<string, MessageReply>; threads?: Record<string, MessageReply>; drafts?: Record<string, DraftView>; supported?: boolean };
 };
 export function createMockGoogleHost(options: MockHostOptions = {}) {
   let accounts = [...(options.accounts ?? [])], triggers = [...(options.triggers ?? [])];
   let config: GoogleConfig = options.config ?? { clientId: null, hasClientSecret: false, secretStorage: "keychain" };
   let polls = 0;
+  const gmail = { drafts: { ...(options.gmail?.drafts ?? {}) } as Record<string, DraftView> };
   const calls: { operation: GoogleOperation; input: Record<string, unknown> }[] = [];
   const command: GoogleCommand = async (operation, input) => {
     calls.push({ operation, input });
@@ -44,6 +50,7 @@ export function createMockGoogleHost(options: MockHostOptions = {}) {
         return status;
       }
       case "google_accounts": return { accounts };
+      case "email_followups_status": return { sources: options.followups ?? [] };
       case "google_disconnect": accounts = accounts.filter(a => a.email !== input.email); return { ok: true };
       case "google_triggers": return { triggers };
       case "google_trigger_save": {
@@ -53,6 +60,28 @@ export function createMockGoogleHost(options: MockHostOptions = {}) {
         return { trigger: saved };
       }
       case "google_trigger_delete": triggers = triggers.filter(t => t.id !== input.id); return { ok: true };
+      case "gmail_cards_capability": return { supported: options.gmail?.supported !== false };
+      case "gmail_card_message": {
+        const found = input.thread_id ? options.gmail?.threads?.[input.thread_id as string] : options.gmail?.messages?.[input.message_id as string];
+        if (!found) throw `Gmail returned 404: message ${String(input.message_id ?? input.thread_id)} not found`;
+        return { account: "alex@example.com", ...found };
+      }
+      case "gmail_card_draft_get": {
+        const draft = gmail.drafts[input.draft_id as string];
+        return draft ? { account: "alex@example.com", ...draft, missing: false } : { account: "alex@example.com", draft_id: input.draft_id, missing: true };
+      }
+      case "gmail_card_draft_save": {
+        const draft = gmail.drafts[input.draft_id as string];
+        if (!draft) return { account: "alex@example.com", draft_id: input.draft_id, missing: true };
+        gmail.drafts[draft.draft_id] = { ...draft, to: input.to as string[], cc: input.cc as string[], bcc: input.bcc as string[], subject: input.subject as string, body: input.body as string };
+        return { account: "alex@example.com", ...gmail.drafts[draft.draft_id], missing: false };
+      }
+      case "gmail_card_draft_send": {
+        const draft = gmail.drafts[input.draft_id as string];
+        if (!draft) throw `Gmail returned 404: draft ${String(input.draft_id)} not found`;
+        delete gmail.drafts[draft.draft_id];
+        return { account: "alex@example.com", ok: true, message_id: "sent-1", thread_id: draft.thread_id ?? "th-1" };
+      }
     }
   };
   return { command, calls };

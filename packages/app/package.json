@@ -6,7 +6,9 @@
   "exports": {
     ".": "./src/index.tsx",
     "./desktop": "./src/desktop/DesktopApp.tsx",
-    "./bug-walk-pill": "./src/desktop/bug-walk/RecordingPill.tsx",
+    "./board-window": "./src/boards/BoardWindow.tsx",
+    "./speech-roots": "./src/desktop/SpeechRoots.tsx",
+    "./show-and-tell-pill": "./src/desktop/show-and-tell/RecordingPill.tsx",
     "./mobile": "./src/mobile/MobileApp.tsx",
     "./mobile-pairing": "./src/mobile/Pairing.tsx",
     "./mobile-client": "./src/mobile/native-client.ts",
@@ -16,7 +18,9 @@
     "./desktop/use-theme": "./src/desktop/use-theme.ts",
     "./conversation/ThreadTranscript": "./src/conversation/ThreadTranscript.tsx",
     "./conversation/MessageComposer": "./src/conversation/MessageComposer.tsx",
-    "./desktop/AgentRequest": "./src/desktop/AgentRequest.tsx"
+    "./desktop/AgentRequest": "./src/desktop/AgentRequest.tsx",
+    "./desktop/ComposerAgentPicker": "./src/desktop/ComposerAgentPicker.tsx",
+    "./desktop/agent-selection": "./src/desktop/agent-selection.ts"
   },
   "scripts": {
     "typecheck": "tsc",
@@ -30,6 +34,7 @@
     "@freddai/ui": "workspace:*",
     "@rive-app/canvas": "2.48.0",
     "@rive-app/react-canvas": "4.38.0",
+    "@streamdown/code": "^2.0.0",
     "@tauri-apps/api": "^2.12.4",
     "@tauri-apps/plugin-dialog": "^2.8.4",
     "@tauri-apps/plugin-opener": "^2.7.2",
@@ -37,10 +42,11 @@
     "@xterm/xterm": "^6.0.0",
     "fuse.js": "^7.5.0",
     "lucide-react": "^1.66.0",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.2.0",
     "react-dom": "^19.3.1",
-    "react-markdown": "^10.1.0",
-    "remark-gfm": "^4.0.1"
+    "remark-gfm": "^4.0.1",
+    "streamdown": "^2.7.1"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",

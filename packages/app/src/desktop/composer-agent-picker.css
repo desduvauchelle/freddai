@@ -1,4 +1,7 @@
-.composer-agent-trigger { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; padding: 7px 10px; border: 1px solid var(--adaptive-border, #7775); border-radius: 9px; background: transparent; color: inherit; cursor: pointer; font: inherit; font-size: 12px; }
+:root { --agent-pill-radius: 9px; }
+.composer-agent-trigger { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; padding: 7px 10px; border: 1px solid var(--adaptive-border, #7775); border-radius: var(--agent-pill-radius); background: transparent; color: inherit; cursor: pointer; font: inherit; font-size: 12px; }
+.composer-agent-trigger[data-warning=true] { border-color: var(--warning, #e0a43c); color: var(--warning, #e0a43c); }
+.composer-agent-trigger[data-warning=true] .composer-agent-trigger-label > strong { color: inherit; }
 .composer-agent-trigger-label { flex: 1 1 auto; display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; }
 .composer-agent-trigger:disabled { opacity: .5; cursor: default; }
 .composer-agent-trigger-label > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
@@ -38,3 +41,9 @@
 .composer-agent-done:focus-visible { outline: 2px solid var(--ring, #b59ae9); outline-offset: 2px; }
 .composer-agent-menu button > .usage-ring { flex: 0 0 auto; align-self: center; }
 .composer-agent-menu button.composer-agent-back { min-height: 28px; width: auto; justify-self: start; padding: 4px 8px; font-size: 12px; opacity: .8; }
+.composer-agent-menu button[data-exhausted=true] { opacity: .45; }
+.composer-agent-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin: 0; padding-top: 10px; font-size: 11px; color: inherit; }
+.composer-agent-hint > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; opacity: .75; }
+.composer-agent-hint kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--adaptive-border, #8886); border-radius: 5px; background: #8881; font: 11px ui-monospace, monospace; letter-spacing: .08em; color: var(--adaptive-text, #cbd0de); }
+.composer-agent-hint kbd + kbd { margin-left: 0; }
+.composer-agent-hint > span > kbd:last-of-type { margin-right: 2px; }

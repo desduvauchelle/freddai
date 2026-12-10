@@ -8,7 +8,7 @@ try {
  const errors=[]; page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(() => {
    const sessions=[];
-   const db={accounts:[],projects:Array.from({length:12},(_,i)=>'Project '+i).map(id=>({id,name:id,path:'/offline/'+id,color:'#aaa',policy:'inherit',account:null,last:null})),sessions,preferences:{prefer_last:false,fallback:null,last:null}};
+   const db={accounts:[],projects:Array.from({length:12},(_,i)=>'Project '+i).map(id=>({id,name:id,path:'/offline/'+id,color:'#aaa',policy:'inherit',account:null,last:null})),sessions,preferences:{last:null}};
    localStorage.setItem('freddai.read',JSON.stringify({t6:94,t7:93}));
    window.isTauri=true;
    window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'},currentWebview:{label:'main'}},transformCallback:()=>1,invoke:async(cmd)=>{

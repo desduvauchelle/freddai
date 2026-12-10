@@ -15,6 +15,15 @@ export function readThreadPins(raw: string | null): Record<string, boolean> {
     return Object.fromEntries(Object.entries(parsed).filter(([, value]) => typeof value === "boolean"));
   } catch { return {}; }
 }
+export function clearThreadPin(id: string) {
+  const { [id]: _removed, ...rest } = readThreadPins(localStorage.getItem(key));
+  if (Object.keys(rest).length) localStorage.setItem(key, JSON.stringify(rest)); else localStorage.removeItem(key);
+  window.dispatchEvent(new Event(event));
+}
+export function clearAllThreadPins() {
+  localStorage.removeItem(key);
+  window.dispatchEvent(new Event(event));
+}
 export function useThreadPins() {
   const raw = useSyncExternalStore(subscribe, () => localStorage.getItem(key), () => null);
   return [readThreadPins(raw), (id: string, pinned: boolean) => {

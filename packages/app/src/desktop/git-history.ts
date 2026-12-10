@@ -17,7 +17,9 @@ export type GitHistory = {
   commits: GitCommit[];
 };
 /** What the main pane shows when it is not a thread. */
-export type PaneSelection = { kind: "git"; projectId: string } | null;
+/** `boards`: the Boards hub (optionally one project's or workspace's boards) or, with `boardId`, one board; `hub` says whether the hub sits behind the board. */
+export type PaneSelection = { kind: "git"; projectId: string } | { kind: "project"; projectId: string }
+  | { kind: "boards"; filter?: import("../boards/BoardsHub").BoardsFilter; boardId?: string | null; hub: boolean; /** Opened from the dashboard: closing returns there. */ returnHome?: boolean } | null;
 
 export const gitGroups: { group: GitChange["group"]; label: string }[] = [
   { group: "conflicted", label: "Conflicts" },

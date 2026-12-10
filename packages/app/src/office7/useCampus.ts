@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { stableViewportHeight } from "../officeShared/viewport";
 import type { OfficeAgent } from "../office/officeModel";
 import { drawScene, type SceneOut, type SceneProject, type SceneSchedule } from "./draw";
 import { applyCamera, chooseLayout, clampCamera, fitView, pickOrientation, PLATE_TOP_PX, projectedBounds, zoomCameraAt, type Camera, type CampusLayout, type Orientation } from "./layout";
@@ -8,11 +9,19 @@ export type CampusTip = { x: number; y: number; agent?: OfficeAgent; project?: S
 const DRAG_PX = 5;
 const HOME: Camera = { zoom: 1, panX: 0, panY: 0 };
 const PAD = 8;
+/** Frame-rate cap: ~30 fps. */
+export const MIN_FRAME_MS = 33;
+/** Pure gate for the rAF loop: draw only when at least `minInterval` ms passed since the last draw. */
+export const shouldDraw = (now: number, last: number, minInterval: number = MIN_FRAME_MS) => now - last >= minInterval;
+/** Backing-store DPR cap: full overlay 2, mini card 1.5 (never below 1.5 on hi-dpi, so text stays crisp). */
+export const capDpr = (full: boolean, raw: number) => Math.min(full ? 2 : 1.5, raw || 1);
 
 type Opts = {
   mode: "mini" | "full";
   projects: readonly SceneProject[];
   reduced: boolean;
+  /** Stop the render loop while true (e.g. the full overlay is covering the mini card). */
+  paused?: boolean;
   selected: string | null;
   /** Scheduled work shown at the clock shrine. */
   schedules?: readonly SceneSchedule[];
@@ -23,15 +32,15 @@ type Opts = {
   onBackground?: () => void;
 };
 
-export function useCampus({ mode, projects, reduced, selected, schedules, now: clock, onAgent, onBuilding, onBackground }: Opts) {
+export function useCampus({ mode, projects, reduced, paused = false, selected, schedules, now: clock, onAgent, onBuilding, onBackground }: Opts) {
   const full = mode === "full";
   const stageRef = useRef<HTMLDivElement>(null), canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
-  const [vh, setVh] = useState(() => (typeof window === "undefined" ? 800 : window.innerHeight));
+  const [vh, setVh] = useState(() => (typeof window === "undefined" ? 800 : stableViewportHeight()));
   const [orientation, setOrientation] = useState<Orientation>("landscape");
   const [hovered, setHovered] = useState<string | null>(null);
   const [tip, setTip] = useState<CampusTip | null>(null);
-  const [dpr, setDpr] = useState(() => Math.min(3, (typeof window !== "undefined" && window.devicePixelRatio) || 1));
+  const [dpr, setDpr] = useState(() => capDpr(full, typeof window !== "undefined" ? window.devicePixelRatio : 1));
   const cam = useRef<Camera>(HOME);
   const outRef = useRef<SceneOut>({ agents: [], buildings: [], signs: [] });
   const dirty = useRef(true), visible = useRef(true), lastNow = useRef(typeof performance !== "undefined" ? performance.now() : 0);
@@ -46,14 +55,18 @@ export function useCampus({ mode, projects, reduced, selected, schedules, now: c
     if (r.width) take(r.width, r.height);
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(entries => { const e = entries[0]; if (e) take(e.contentRect.width, e.contentRect.height); });
     ro?.observe(el);
-    const onWin = () => { setVh(window.innerHeight); setDpr(Math.min(3, window.devicePixelRatio || 1)); };
+    const onWin = () => { setVh(stableViewportHeight()); setDpr(capDpr(full, window.devicePixelRatio)); };
     window.addEventListener("resize", onWin); window.addEventListener("orientationchange", onWin);
     return () => { ro?.disconnect(); window.removeEventListener("resize", onWin); window.removeEventListener("orientationchange", onWin); };
   }, [full]);
 
-  const maxH = Math.max(260, vh * (orientation === "portrait" ? 1 : 0.62));
+  // Mini card: portrait maps (phones) stay within ~45% of the screen so the native project cards below remain on screen.
+  const maxH = full ? Math.max(260, vh * (orientation === "portrait" ? 1 : 0.62)) : Math.max(260, vh * (orientation === "portrait" ? 0.45 : 0.62));
   const refH = full ? size.h : maxH;
-  useEffect(() => { setOrientation(prev => pickOrientation(size.w, refH, prev)); }, [size.w, refH]);
+  // Orientation is judged against one height that does not depend on the orientation itself (the mini cap differs per
+  // orientation, so judging against it made widths near the flip point oscillate portrait <-> landscape forever).
+  const orientH = full ? size.h : Math.max(260, vh * 0.62);
+  useEffect(() => { setOrientation(prev => pickOrientation(size.w, orientH, prev)); }, [size.w, orientH]);
 
   // Whole campus always fits: pick the grid shape that renders largest in the container (mini: its height cap), then size the mini stage to the content.
   const { layout, S: fitS } = useMemo(() => chooseLayout(projects.length, orientation, size.w, refH, PAD), [projects.length, orientation, size.w, refH]);
@@ -98,20 +111,25 @@ export function useCampus({ mode, projects, reduced, selected, schedules, now: c
   useEffect(() => {
     let raf = 0, running = false;
     const stop = () => { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; };
-    const frame = () => {
+    let lastDraw = -Infinity;
+    const frame = (now: number) => {
       raf = 0;
       if (!running) return;
-      if (!reduced || dirty.current) draw();
+      if (reduced ? dirty.current : shouldDraw(now, lastDraw)) { draw(); lastDraw = now; }
       raf = requestAnimationFrame(frame);
     };
-    const start = () => { if (running || document.hidden || !visible.current) return; running = true; raf = requestAnimationFrame(frame); };
+    const start = () => { if (paused || running || document.hidden || !visible.current) return; running = true; lastDraw = -Infinity; raf = requestAnimationFrame(frame); };
     const onVis = () => (document.hidden ? stop() : start());
+    // Window blur pauses the loop; focus resumes with one immediate draw.
+    const onBlur = () => stop();
+    const onFocus = () => { if (paused || document.hidden) return; dirty.current = true; draw(); start(); };
     document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("blur", onBlur); window.addEventListener("focus", onFocus);
     const io = typeof IntersectionObserver === "undefined" || !stageRef.current ? null : new IntersectionObserver(es => { visible.current = es.some(e => e.isIntersecting); if (visible.current) { dirty.current = true; start(); } else stop(); });
     if (io && stageRef.current) io.observe(stageRef.current);
-    draw(); start();
-    return () => { stop(); io?.disconnect(); document.removeEventListener("visibilitychange", onVis); };
-  }, [draw, reduced]);
+    if (!paused) { draw(); start(); }
+    return () => { stop(); io?.disconnect(); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("blur", onBlur); window.removeEventListener("focus", onFocus); };
+  }, [draw, reduced, paused]);
 
   useEffect(() => { dirty.current = true; draw(); }, [projects, layout, w, h, dpr, selected, hovered, schedules, clock, draw]);
 

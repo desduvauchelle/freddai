@@ -1,0 +1,93 @@
+/* Host proposals (Inflow check, item panel, phone). Self-contained: only app CSS variables. */
+.prp { --prp-orange: #ea580c; --prp-green: #16a34a; --prp-red: #dc2626; --prp-amber: #d97706; font-size: 13px; line-height: 1.45; color: var(--foreground); min-width: 0; }
+.prp *, .prp *::before, .prp *::after { box-sizing: border-box; }
+.prp-call { background: color-mix(in oklab, #ea580c 10%, var(--card)); border: 1px solid color-mix(in oklab, #ea580c 35%, var(--border)); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.prp-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.prp-eyebrow { font: 600 10.5px/1.2 ui-monospace, SFMono-Regular, monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-foreground); margin: 0; }
+.prp-orange { color: var(--prp-orange); }
+.prp-muted { color: var(--muted-foreground); font-size: 12px; }
+.prp-seen { font-size: 11.5px; color: var(--muted-foreground); border: 1px solid var(--border); border-radius: 10px; padding: 0 7px; }
+.prp-actions, .prp-evidence, .prp-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.prp-action-row { display: flex; align-items: flex-start; gap: 8px; justify-content: space-between; }
+.prp-action-text, .prp-step-text { min-width: 0; overflow-wrap: anywhere; }
+.prp-badge, .prp-state { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11px; border: 1px solid var(--border); background: var(--card); white-space: nowrap; }
+.prp-badge-enforced { color: var(--prp-green); border-color: color-mix(in oklab, #16a34a 40%, var(--border)); }
+.prp-badge-internal { color: var(--muted-foreground); }
+.prp-badge-unsupported { color: var(--prp-amber); border-color: color-mix(in oklab, #d97706 45%, var(--border)); }
+.prp-state-done, .prp-state-executed { color: var(--prp-green); }
+.prp-state-held, .prp-state-uncertain, .prp-state-needs_you, .prp-state-partial { color: var(--prp-amber); }
+.prp-state-failed { color: var(--prp-red); }
+.prp-state-running, .prp-state-executing, .prp-state-approved { color: var(--prp-orange); }
+.prp-args { font-size: 12px; } .prp-args summary { cursor: pointer; color: var(--muted-foreground); }
+.prp-args pre { margin: 4px 0 0; padding: 8px; border-radius: 6px; background: var(--muted); font: 11.5px/1.4 ui-monospace, SFMono-Regular, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto; }
+.prp-evidence li { font-size: 12.5px; } .prp-evidence q { font-style: italic; }
+.prp-reason { margin: 0; font-size: 12.5px; color: var(--prp-amber); }
+.prp-stale { border: 1px solid var(--prp-red); background: color-mix(in oklab, #dc2626 8%, var(--card)); color: var(--foreground); border-radius: 6px; padding: 6px 10px; font-size: 12.5px; }
+.prp-link { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font: inherit; }
+.prp-step { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.prp-step-n { font: 11px ui-monospace, monospace; color: var(--muted-foreground); }
+.prp-step-text { flex: 1; }
+.prp-buttons { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+.prp-buttons-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.prp-buttons-row > * { flex: 1 1 auto; }
+.prp-error { margin: 0; color: var(--prp-red); font-size: 12.5px; overflow-wrap: anywhere; }
+.prp-toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 60; background: var(--foreground); color: var(--background); padding: 8px 14px; border-radius: 8px; font-size: 13px; box-shadow: 0 6px 24px rgba(0,0,0,.25); max-width: calc(100vw - 32px); }
+.prp-targets { border: 1px solid var(--border); border-radius: 10px; padding: 12px; background: var(--card); display: flex; flex-direction: column; gap: 8px; }
+.prp-kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; }
+.prp-kv dt { color: var(--muted-foreground); } .prp-kv dd { margin: 0; overflow-wrap: anywhere; }
+.prp-orphan { border: 1px solid var(--border); background: var(--card); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.prp-batch { font-size: 12px; color: var(--muted-foreground); }
+.prp-batch.prp-error { color: var(--prp-red); }
+/* Phone list */
+.prp-phone { border-bottom: 1px solid var(--border); background: var(--background); max-height: 55dvh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.prp-phone > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; cursor: pointer; font-weight: 600; list-style: none; }
+.prp-phone > summary::-webkit-details-marker { display: none; }
+.prp-phone-list { list-style: none; margin: 0; padding: 0 12px 12px; display: flex; flex-direction: column; gap: 10px; }
+.prp-phone-card { border: 1px solid var(--border); border-radius: 12px; background: var(--card); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.prp-phone-card h3 { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.prp-phone-card .prp-buttons button { min-height: 44px; }
+.prp-phone-card .prp-buttons-row button { min-height: 44px; }
+.prp-phone-lines { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+
+/* Training rows, outcomes and step errors (scout-mail-actions.md "UI"). */
+.prp-row, .prp-outcome-wrap, .prp-outcome { --prp-orange: #ea580c; --prp-green: #16a34a; --prp-red: #dc2626; --prp-amber: #d97706; }
+.prp-step-error { flex-basis: 100%; color: var(--prp-red); font-size: 12px; padding-left: 28px; }
+.prp-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); flex-wrap: wrap; }
+.prp-row:first-child { border-top: 0; }
+.prp-row-main { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.prp-row .prp-row-title { text-align: left; font-weight: 600; font-size: 13px; background: none; border: 0; padding: 0; color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.prp-row .prp-row-title:hover { text-decoration: underline; }
+.prp-row-sender { font-size: 12px; }
+.prp-chain { font-size: 12px; color: var(--prp-orange); }
+.prp-row-buttons { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.prp-outcome-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.prp-outcome { font-size: 12px; font-weight: 600; }
+.prp-outcome .prp-link:disabled { opacity: .5; cursor: not-allowed; text-decoration: none; }
+.prp-outcome-undone { color: var(--muted-foreground); }
+
+.prp-check { margin: 0; flex: none; }
+.prp-conf { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.prp-conf-low { color: var(--muted-foreground, #6b7280); }
+.prp-conf-mid { color: #b45309; border-color: color-mix(in srgb, #f59e0b 45%, transparent); }
+.prp-conf-high { color: #15803d; border-color: color-mix(in srgb, #16a34a 45%, transparent); }
+
+/* Phone: stack sender / subject / action, buttons on their own full-width line. */
+@media (max-width: 680px) {
+  .prp-rv { align-items: flex-start; gap: 6px 10px; }
+  .prp-rv-line { flex-wrap: wrap; row-gap: 2px; }
+  .prp-rv-sender { flex: 1 1 0; max-width: none; min-width: 0; font-size: 14px; }
+  .prp-rv-meta { order: 2; }
+  .prp-rv .prp-row-title { flex: 1 1 100%; order: 3; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+  .prp-rv .prp-conf { order: 4; }
+  .prp-rv-sub { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .prp-row-main { flex: 1 1 calc(100% - 34px); }
+  .prp-row-buttons { flex: 1 1 100%; flex-wrap: nowrap; }
+  .prp-row-buttons > button { flex: 1 1 0; min-height: 40px; }
+  .prp-outcome-wrap { align-items: flex-start; }
+}
+.prp-note-proposal { list-style: none; border-top: 1px solid var(--border); padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; }
+.prp-note-diff { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 6px; }
+.prp-note-diff h5 { margin: 0 0 4px; }
+.prp-outgoing { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--prp-amber); border-radius: 8px; }
+.prp-outgoing p { margin: 0; }
+.prp-outgoing-body { margin: 0; padding: 6px 8px; white-space: pre-wrap; font: inherit; font-size: 12.5px; border-radius: 6px; background: var(--muted); }

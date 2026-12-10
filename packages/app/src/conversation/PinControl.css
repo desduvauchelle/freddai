@@ -1,0 +1,15 @@
+.pin-glyph { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; border-radius: 50%; transition: color 180ms ease, background-color 180ms ease, box-shadow 180ms ease; }
+.pin-glyph[data-pinned="true"] { color: #a16207; background: #facc1533; box-shadow: 0 0 0 4px #facc1533; }
+.pin-glyph[data-pinned="true"] svg { fill: #facc15; }
+.dark .pin-glyph[data-pinned="true"], [data-theme="dark"] .pin-glyph[data-pinned="true"] { color: #fde047; }
+.pin-control { flex-shrink: 0; min-width: 44px; min-height: 44px; }
+.pin-glyph[data-motion="in"] { animation: pin-in 420ms ease-out; }
+.pin-glyph[data-motion="out"] { animation: pin-out 360ms ease-out; }
+button:active .pin-glyph, [role="button"]:active > .pin-glyph { transform: scale(.86) rotate(-14deg); }
+@keyframes pin-in { 0% { transform: translateY(-4px) rotate(-28deg) scale(.8); } 55% { transform: translateY(1px) rotate(10deg) scale(1.22); } 80% { transform: rotate(-5deg) scale(.96); } 100% { transform: none; } }
+@keyframes pin-out { 0% { transform: rotate(0) scale(1); } 40% { transform: translateY(-3px) rotate(-24deg) scale(1.15); } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .pin-glyph { transition: none; } .pin-glyph[data-motion] { animation: none; } button:active .pin-glyph, [role="button"]:active > .pin-glyph { transform: none; } }
+.pin-control.row-pin { min-width: 22px; min-height: 22px; width: 22px; height: 22px; padding: 0; border-radius: 50%; }
+.pin-control.row-pin .pin-glyph[data-pinned="false"] { color: var(--muted-foreground); opacity: .6; }
+.pin-control.row-pin:hover .pin-glyph[data-pinned="false"] { opacity: 1; }
+.pin-control.row-pin .pin-glyph[data-pinned="true"] { box-shadow: 0 0 0 2px #facc1533; }

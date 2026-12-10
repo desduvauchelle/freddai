@@ -51,19 +51,18 @@ it("store: auth_check maps states, shows checking in between, never throws, and 
   expect(refresh).toHaveBeenCalled();
   window.removeEventListener("freddai:usage-refresh", refresh);
 });
-it("valid row: green Signed in, NO inline Reconnect, Reconnect… lives in the menu", async () => {
+it("valid row: green Signed in with an inline Sign in again and no actions menu", async () => {
   check = { state: "valid" };
   setup();
   expect(await screen.findByText("Signed in")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull();
-  await userEvent.click(screen.getByRole("button", { name: "Actions for LC" }));
-  expect(screen.getByRole("menuitem", { name: "Reconnect…" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Sign in again" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Actions for LC" })).toBeNull();
 });
-it("expired row: warning status with inline Reconnect", async () => {
+it("expired row: warning status with inline Sign in again", async () => {
   check = { state: "expired", error: "x" };
   setup();
   expect(await screen.findByText("Sign-in expired")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Reconnect" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Sign in again" })).toBeTruthy();
   expect(screen.queryByText("Signed in")).toBeNull();
 });
 it("a stale 'ready' login result does not force Signed in over a failing live check", async () => {
@@ -72,7 +71,7 @@ it("a stale 'ready' login result does not force Signed in over a failing live ch
   setup();
   expect(await screen.findByText("Sign-in expired")).toBeTruthy();
   expect(screen.queryByText("Signed in")).toBeNull();
-  expect(screen.getByRole("button", { name: "Reconnect" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Sign in again" })).toBeTruthy();
   loginState = null;
 });
 it("Check connection runs auth_check and flips status and button together", async () => {
@@ -81,15 +80,13 @@ it("Check connection runs auth_check and flips status and button together", asyn
   await screen.findByText("Signed in");
   invoke.mockClear();
   check = { state: "expired" };
-  await userEvent.click(screen.getByRole("button", { name: "Actions for LC" }));
-  await userEvent.click(screen.getByRole("menuitem", { name: "Check connection" }));
+  await userEvent.click(screen.getByRole("button", { name: /^Connection status for LC/ }));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("auth_check", { account: "lc" }));
   expect(await screen.findByText("Sign-in expired")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Reconnect" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Sign in again" })).toBeTruthy();
   // A usage read elsewhere proving the token works updates this row too.
   act(() => reportUsageResult("lc", null));
-  expect(await screen.findByText("Signed in")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull();
+  expect(await screen.findByText(/^Signed in/)).toBeTruthy();
 });
 it("thread error with an old auth failure shows no Reconnect once the live check says the account is valid", async () => {
   const { ThreadError } = await import("./ThreadError");

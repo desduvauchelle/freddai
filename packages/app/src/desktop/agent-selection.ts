@@ -1,7 +1,9 @@
-import { isLevel, levelChoices } from "./model-levels";
+import { isLevel, levelChoices, levelMapping, levelValue, selectionLevel, type Level, type ModelConfiguration } from "./model-levels";
 export type AgentSelection = { model: string; effort: string; speed?: string; agent?: string };
 export type ServiceTier = { id: string; name: string; description?: string };
 export type Model = { model: string; displayName: string; isDefault?: boolean; supportedReasoningEfforts: { reasoningEffort: string }[]; serviceTiers?: ServiceTier[] };
+/** Providers that run the Claude binary; only these can stop one sub-agent (mirrors crates/core provider_capabilities). */
+export const supportsSubagentStop = (provider?: string) => provider === "claude" || provider === "ollama" || provider === "openrouter";
 export const defaultSelection: AgentSelection = { model: "", effort: "default" };
 export function effortChoices(provider: string, model: string, models: Model[]): string[] {
   if (isLevel(model)) return [];
@@ -33,3 +35,30 @@ export function speedChoices(provider: string, model: string, models: Model[]): 
   return tier ? [{ value: "fast", label: tier.name === "Fast" || !tier.name ? "Fast mode" : tier.name, description: tier.description }] : [];
 }
 export const speedLabel = (speed?: string | null) => (speed === "fast" ? "Fast mode" : "Standard");
+
+type OrderableAssistant = { id: string; label: string; account?: { provider?: string }; provider?: string };
+const assistantProvider = (option: OrderableAssistant) => option.account?.provider || option.provider || '';
+/** Provider groups in the order the picker lists them. */
+export const assistantGroups = (options: OrderableAssistant[]) => [...new Set(options.map(assistantProvider))].sort();
+/** Assistants of one provider group, sorted by label (the picker's order). */
+export const assistantsInGroup = <T extends OrderableAssistant>(options: T[], group: string): T[] => options.filter(o => assistantProvider(o) === group).sort((a, b) => a.label.localeCompare(b.label));
+/** Flat assistant order exactly as the picker modal shows it. Shared by the picker and the keyboard shortcut. */
+export const orderedAssistants = <T extends OrderableAssistant>(options: T[]): T[] => assistantGroups(options).flatMap(group => assistantsInGroup(options, group));
+/** Next/previous assistant id, wrapping around; null with fewer than 2 assistants. */
+export function stepAssistant(ids: string[], current: string, direction: 'next' | 'previous'): string | null {
+  if (ids.length < 2) return null;
+  const index = ids.indexOf(current);
+  if (index < 0) return ids[direction === 'next' ? 0 : ids.length - 1];
+  return ids[(index + (direction === 'next' ? 1 : ids.length - 1)) % ids.length];
+}
+/** The level model value an assistant switch carries over (custom models reset to Normal). */
+export function assistantSwitchModel(provider: string | undefined, model: string): string {
+  const level = selectionLevel(model);
+  return levelValue(provider, level === 'custom' ? 'normal' : level);
+}
+/** The selection a level pick produces: preset model, default effort, speed kept only when the level's model supports it. */
+export function levelSelection(value: AgentSelection, provider: string | undefined, level: Level, models: Model[] = [], configuration?: ModelConfiguration): AgentSelection {
+  const prov = provider || '';
+  const family = levelMapping(prov, level, configuration).family;
+  return { ...value, model: levelValue(provider, level), effort: 'default', speed: speedChoices(prov, family, models).length ? value.speed : undefined };
+}

@@ -7,7 +7,7 @@ beforeAll(() => {
   window.matchMedia ||= ((query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} })) as never;
 });
 it('starts with the selected assistant and preserves the prompt through polling', async () => {
-  const data: CompanionSnapshot = { projects: [{ id: 'p', name: 'Project', color: '#777', canStart: true, defaultAssistant: 'a', assistants: [{ id: 'a', name: 'First', provider: 'codex' }, { id: 'b', name: 'Second', provider: 'claude' }] }], threads: [] };
+  const data: CompanionSnapshot = { projects: [{ id: 'p', name: 'Project', color: '#777', canStart: true, resolvedAssistant: 'a', assistants: [{ id: 'a', name: 'First', provider: 'codex' }, { id: 'b', name: 'Second', provider: 'claude' }] }], threads: [] };
   const start = vi.fn(async () => 'new-thread');
   render(<MobileApp client={{ ...disconnectedClient, snapshot: async () => structuredClone(data), start }} />);
   fireEvent.click(await screen.findByRole('button', { name: 'New thread' }));

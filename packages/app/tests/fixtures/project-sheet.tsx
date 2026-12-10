@@ -22,7 +22,7 @@ const projects: Project[] = ['Freddai', 'Landing page', 'Billing API'].map((name
 const titles = ['Fix the build', 'Polish the dashboard tiles', 'Investigate flaky voice test', 'Write release notes', 'Refactor sidebar rows'];
 const statuses = ['running', 'done', 'waiting', 'done', 'failed'];
 const initial: Session[] = Array.from({ length: 12 }, (_, i) => ({ id: `t${i}`, title: titles[i % 5] + (i > 4 ? ` ${i}` : ''), project: `p${i % 3}`, account: i % 2 ? 'c' : 'a', status: statuses[i % 5], updated: NOW - (i + 1) * 600_000, provider_id: null, messages: [], pending: null, error: null }) as unknown as Session);
-const db = { accounts: [account, codex], projects, sessions: [], preferences: { fallback: 'a' } } as never;
+const db = { accounts: [account, codex], projects, sessions: [], preferences: { last_selected: 'a' } } as never;
 
 function Convo({ s }: { s: Session }) {
   return <div className="chat-surface" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>

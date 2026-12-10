@@ -3,7 +3,7 @@ import { cn } from "@freddai/ui/lib/utils"
 import { Tooltip as TooltipPrimitive } from "radix-ui"
 
 function TooltipProvider({
-  delayDuration = 0,
+  delayDuration = 180,
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Provider>) {
   return (

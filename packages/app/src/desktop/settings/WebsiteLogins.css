@@ -1,0 +1,30 @@
+.website-logins { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.website-logins h3 { margin: 0; font-size: 14px; }
+.website-logins .wl-note { margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; color: var(--muted-foreground); font-size: 13px; line-height: 1.55; background: var(--muted, transparent); }
+.website-logins .wl-help { margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 1.6; }
+.website-logins ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.website-logins li { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; min-width: 0; }
+.website-logins .wl-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 260px; }
+.website-logins .wl-main strong { font-size: 13px; overflow-wrap: anywhere; }
+.website-logins .wl-meta { color: var(--muted-foreground); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.website-logins .wl-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.website-logins .wl-error { color: var(--destructive, #b3261e); font-size: 13px; margin: 0; }
+.website-logins .wl-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; border: 1px solid var(--border); white-space: nowrap; }
+.website-logins .wl-badge[data-tone="good"] { color: var(--success, #1a7f37); border-color: currentColor; }
+.website-logins .wl-badge[data-tone="warn"] { color: var(--warning, #9a6700); border-color: currentColor; }
+.website-logins .wl-badge[data-tone="bad"] { color: var(--destructive, #b3261e); border-color: currentColor; }
+.website-logins .wl-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.website-logins .wl-empty { margin: 0; padding: 20px 16px; border: 1px dashed var(--border); border-radius: 8px; color: var(--muted-foreground); font-size: 13px; text-align: center; line-height: 1.6; }
+.website-logins .wl-badge[data-kind="session"] { color: var(--success, #1a7f37); border-color: currentColor; }
+.website-logins .wl-badge[data-kind="password"] { color: var(--muted-foreground); }
+.wl-dialog form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.wl-dialog label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; min-width: 0; }
+.wl-dialog .wl-help { margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 1.6; }
+.wl-dialog .wl-error { color: var(--destructive, #b3261e); font-size: 13px; margin: 0; overflow-wrap: anywhere; }
+.wl-dialog .wl-actions { display: flex; gap: 6px; align-items: center; }
+.wl-dialog summary { cursor: pointer; font-size: 13px; }
+.wl-dialog .wl-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
+.wl-dialog .wl-fields > .wl-wide { grid-column: 1 / -1; }
+.wl-dialog fieldset { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-top: 8px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 640px) { .wl-dialog .wl-fields, .wl-dialog fieldset { grid-template-columns: minmax(0, 1fr); } }
+.wl-dialog .wl-link { padding: 0; height: auto; text-decoration: underline; text-underline-offset: 3px; }

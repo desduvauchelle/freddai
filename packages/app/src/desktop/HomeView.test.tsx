@@ -1,8 +1,13 @@
+import type { ComponentProps } from "react";
+import { ContextMenuItem } from '@freddai/ui/components/context-menu';
 import { resetDrafts, getDraft, setDraft, newThreadDraftKey } from "./drafts";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HomeView, homeProjects } from "./HomeView";
-import { HOME_RECENT_ONLY_KEY } from "../office/officeFilter";
+import userEvent from "@testing-library/user-event";
+import { showAndTell } from "./show-and-tell/showAndTell";
+import { HomeTitlebarControls } from "./HomeTitlebarControls";
+import { SHOW_HIDDEN_KEY } from "./home-view-options";
 import { resolveHomeLaunch, type HomeLaunchPlan } from "./home-launch";
 import type { Account, Project, Session } from "./types";
 
@@ -21,9 +26,9 @@ vi.mock("./VoiceControls", () => ({
   MicButton: ({ onText }: { onText: (t: string, b: HTMLElement) => void }) => mic.ready ? <button type="button" aria-label="Dictate" onClick={e => onText("ship it", e.currentTarget)} /> : null,
   VoiceNotice: () => null,
 }));
-afterEach(() => { cleanup(); resetDrafts(); mic.ready = false; localStorage.removeItem(HOME_RECENT_ONLY_KEY); });
+afterEach(() => { vi.restoreAllMocks(); cleanup(); resetDrafts(); mic.ready = false; localStorage.removeItem(SHOW_HIDDEN_KEY); localStorage.removeItem("freddai.home.recentThreads"); localStorage.removeItem("freddai.home.columns"); });
 
-const db = (over: Record<string, unknown> = {}) => ({ accounts: [account], projects: [project("alpha", "Alpha"), project("beta", "Beta")], sessions: [], preferences: { fallback: "a" }, ...over }) as never;
+const db = (over: Record<string, unknown> = {}) => ({ accounts: [account], projects: [project("alpha", "Alpha"), project("beta", "Beta")], sessions: [], preferences: { last_selected: "a" }, ...over }) as never;
 const props = (sessions: Session[], projects = [project("alpha", "Alpha"), project("beta", "Beta")]) => ({
   sessions, projects, accounts: [account], now: NOW, canCreate: true,
   onNewThread: vi.fn(), onOpenThread: vi.fn(), resolveLaunch: vi.fn((id: string): HomeLaunchPlan => resolveHomeLaunch(db(), id, "bypass")), onAddProject: vi.fn(), onCreateThread: vi.fn(async () => {}), onRespond: vi.fn(async () => {}),
@@ -33,7 +38,7 @@ HTMLElement.prototype.scrollIntoView ??= () => {};
 function chooseDashboard(label: string, option: string) {
   if (!screen.queryByRole('dialog')) fireEvent.click(screen.getByRole('button', { name: 'Assistant and difficulty' }));
   screen.queryByRole('button', { name: '← Levels' }) && fireEvent.click(screen.getByRole('button', { name: '← Levels' }));
-  if (label === 'Difficulty') fireEvent.click(screen.getByRole('button', { name: 'Project defaults' }));
+  if (label === 'Difficulty') fireEvent.click(screen.getByRole('button', { name: 'Automatic' }));
   else if (screen.queryByRole('button', { name: /Back to assistants/ })) fireEvent.click(screen.getByRole('button', { name: /Back to assistants/ }));
   fireEvent.click(screen.getByRole('button', { name: option }));
 }
@@ -80,27 +85,6 @@ it("does not render a counters row or project colour square on project cards", (
   expect(screen.getByRole("article", { name: "Project Beta" })).toBeTruthy();
 });
 
-it("renders a needs-you card for any project, even without activity today, and opens the thread", () => {
-  const p = props([thread("9", { project: "beta", title: "Fix the build", updated: MIDNIGHT - 86_400_000, pending })]);
-  render(<HomeView {...p} />);
-  const card = within(screen.getByRole("article", { name: "Request in Fix the build" }));
-  expect(card.getByText("Beta")).toBeTruthy();
-  expect(card.getByText("Fix the build")).toBeTruthy();
-  expect(screen.getByText("Approval needed")).toBeTruthy();
-  fireEvent.click(card.getByRole("button", { name: /Open thread/ }));
-  expect(p.onOpenThread).toHaveBeenCalledWith("9");
-});
-
-
-
-it("renders the three daily summary sections without generating", async () => {
-  render(<HomeView {...props([])} />);
-  const region = screen.getByRole("region", { name: "Daily summaries" });
-  expect(await within(region).findByText("No activity")).toBeTruthy();
-  expect(region.querySelectorAll(".day-summary").length).toBe(3);
-  expect(within(region).queryByRole("button", { name: /Generate summary/ })).toBeNull();
-});
-
 it("hides the per-project mic when dictation is disabled", () => {
   render(<HomeView {...props([thread("1")])} />);
   expect(screen.queryByRole("button", { name: "Dictate" })).toBeNull();
@@ -125,11 +109,30 @@ it("shows a visible error when creating the dictated thread fails", async () => 
 
 
 
-it("shows the chip when the mic is pressed", () => {
+it("the card camera opens Record Zone / Record App and starts a show and tell for that project", async () => {
+  const spy = vi.spyOn(showAndTell, "start").mockResolvedValue(undefined as never);
+  render(<HomeView {...props([thread("1")])} native />);
+  fireEvent.keyDown(within(screen.getByRole("article", { name: "Project Beta" })).getByRole("button", { name: "Show and tell for Beta" }), { key: "ArrowDown" });
+  expect((await screen.findAllByRole("menuitem")).map(i => i.querySelector("strong")?.textContent)).toEqual(["Record Zone", "Record App"]);
+  await userEvent.click(screen.getByRole("menuitem", { name: /Record App/ }));
+  expect(spy).toHaveBeenCalledExactlyOnceWith({ project: "beta" }, "app");
+});
+
+it("the card camera is absent outside the native app and disabled when a thread cannot be created", () => {
+  const { rerender } = render(<HomeView {...props([thread("1")])} />);
+  expect(screen.queryByRole("button", { name: "Show and tell for Alpha" })).toBeNull();
+  rerender(<HomeView {...props([thread("1")])} native canCreate={false} />);
+  expect((screen.getByRole("button", { name: "Show and tell for Alpha" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it("keeps launch details off the card when either action is pressed", () => {
   mic.ready = true;
   render(<HomeView {...props([thread("1")])} />);
-  fireEvent.pointerDown(within(screen.getByRole("article", { name: "Project Alpha" })).getByRole("button", { name: "Dictate" }));
-  expect(screen.getByLabelText(/^Agent: Claude · Main/)).toBeTruthy();
+  const card = within(screen.getByRole("article", { name: "Project Alpha" }));
+  for (const name of ["New thread in Alpha", "Dictate"]) {
+    fireEvent.pointerDown(card.getByRole("button", { name }));
+    expect(card.queryByText(/Claude · Main/)).toBeNull();
+  }
 });
 
 
@@ -139,7 +142,7 @@ it("shows the chip when the mic is pressed", () => {
 it("resolveHomeLaunch picks the project's fixed account and reports missing ones", () => {
   const other: Account = { id: "b", name: "Work", provider: "codex", color: "#000" };
   const fixed = { ...project("alpha", "Alpha"), policy: "fixed" as const, account: "b" };
-  const plan = resolveHomeLaunch(db({ accounts: [account, other], projects: [fixed] }), "alpha", "ask");
+  const plan = resolveHomeLaunch(db({ accounts: [account, other], projects: [fixed], preferences: { new_thread_policy: "project", last_selected: "a" } }), "alpha", "ask");
   expect(plan).toMatchObject({ ok: true, account: "b", provider: "codex", permission_mode: "ask", model: null, label: "Codex · Work · default model · default effort" });
   expect(resolveHomeLaunch(db({ accounts: [] }), "alpha", "ask")).toMatchObject({ ok: false });
   expect(resolveHomeLaunch(db(), "nope", "ask")).toMatchObject({ ok: false });
@@ -148,7 +151,7 @@ it("resolveHomeLaunch picks the project's fixed account and reports missing ones
 it("changes the single shared Home model under Projects", () => {
   const onHomeSelection = vi.fn();
   render(<HomeView {...props([thread("1")])} homeSelections={{ a: { model: "opus", effort: "default" } }} onHomeSelection={onHomeSelection} />);
-  const header = screen.getByRole("group", { name: "Dashboard task defaults" });
+  const header = screen.getByRole("group", { name: "Dashboard task agent" });
   expect(within(header).getByRole("button", { name: "Assistant and difficulty" }).textContent).toContain("Opus");
   chooseDashboard("Difficulty", "Fast");
   expect(onHomeSelection).toHaveBeenCalledWith("a", { model: "freddai-level:fast", effort: "default" });
@@ -166,8 +169,8 @@ it('keeps Commander out of ordinary project cards', () => {
   render(<HomeView {...p} commander={{ onOpen: open, onSend: vi.fn(async () => {}) }} />);
   expect(screen.queryByRole('article', { name: 'Project Ada' })).toBeNull();
   expect(screen.queryByRole('button', { name: "Boss's office · Ada" })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: "Open Commander" }));
-  expect(open).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: /Open .+'s work/ }));
+  expect(screen.getByRole('dialog')).toBeTruthy();
 });
 
 
@@ -188,25 +191,15 @@ it("shows at most three recent live project threads and opens the chosen thread"
   expect(p.onOpenThread).toHaveBeenCalledWith("second");
 });
 
-it("reorders dashboard projects with the shared move callback and preserves drafts across moves", () => {
-  const p = props([]), onMoveProject = vi.fn();
-  const { rerender } = render(<HomeView {...p} onMoveProject={onMoveProject} />);
-  fireEvent.click(screen.getByRole("button", { name: "New thread in Alpha" }));
-  setDraft(newThreadDraftKey("alpha"), "Keep this draft");
-  fireEvent.keyDown(screen.getByRole("button", { name: "Reorder Alpha" }), { altKey: true, key: "ArrowDown" });
-  expect(onMoveProject).toHaveBeenCalledWith("alpha", "beta", true);
-  rerender(<HomeView {...p} projects={[p.projects[1], p.projects[0]]} onMoveProject={onMoveProject} />);
-  expect(screen.getAllByRole("article").map(node => node.getAttribute("aria-label"))).toEqual(["Project Beta", "Project Alpha"]);
-  expect(getDraft(newThreadDraftKey("alpha"))).toBe("Keep this draft");
-});
-
-it("renders one sortable group per workspace with a handle per card", () => {
-  const p = props([]);
-  const workspaces = [{ id: "w1", name: "Work", color: "#111", projects: ["alpha"] }, { id: "w2", name: "Play", color: "#222", projects: [] }];
-  render(<HomeView {...p} workspaces={workspaces} onMoveProject={vi.fn()} onMoveProjectToWorkspace={vi.fn()} />);
-  expect(screen.getByRole("region", { name: "Work" })).toBeTruthy();
-  expect(screen.getByRole("region", { name: "Other projects" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Reorder Beta" })).toBeTruthy();
+it("dashboard project cards pin and unpin a thread without opening it", () => {
+  const onTogglePin = vi.fn();
+  const p = props([thread("one", { updated: NOW, pinned: true }), thread("two", { updated: NOW - 1000 })]);
+  render(<HomeView {...p} onTogglePin={onTogglePin} />);
+  const recent = within(screen.getByRole("list", { name: "Recent threads in Alpha" }));
+  fireEvent.click(recent.getByRole("button", { name: "Unpin thread" }));
+  fireEvent.click(recent.getByRole("button", { name: "Pin thread" }));
+  expect(onTogglePin.mock.calls).toEqual([["one", false], ["two", true]]);
+  expect(p.onOpenThread).not.toHaveBeenCalled();
 });
 
 it("lets the dashboard choose a connected provider and shows that account's model", () => {
@@ -221,7 +214,7 @@ it("lets the dashboard choose a connected provider and shows that account's mode
   expect(screen.getByRole("button", { name: "Assistant and difficulty" }).textContent).toContain("Chosen-codex-model");
   expect(screen.queryByLabelText("Custom model ID")).toBeNull();
 
-  chooseDashboard("Agent provider for dashboard threads", "Project defaults");
+  chooseDashboard("Agent provider for dashboard threads", "Automatic");
   expect(onHomeAccount).toHaveBeenLastCalledWith("");
 });
 
@@ -240,7 +233,7 @@ it("updates recent thread status with the shared sidebar status and read cursors
 it('displays the last-selected integration while keeping automatic dashboard selection', () => {
   const accounts = [account, { ...account, id: 'rs', name: 'RS', provider: 'codex' as const }];
   const onHomeAccount = vi.fn();
-  const preferences = { new_thread_policy: 'last_selected', last_selected: 'rs', fallback: 'a' };
+  const preferences = { new_thread_policy: 'last_selected', last_selected: 'rs' };
   const resolveLaunch = (id: string) => resolveHomeLaunch(db({ accounts, preferences }), id, 'bypass');
   const p = { ...props([]), accounts, resolveLaunch, onHomeAccount };
   const view = render(<HomeView {...p} />);
@@ -306,6 +299,17 @@ it("opens a project sheet from the name, shows threads latest first, a thread in
   expect(screen.getByRole("article", { name: "Project Alpha" })).toBe(tile);
 });
 
+it("reports the thread shown inside the project sheet so its transcript is loaded", () => {
+  const p = props([thread("old", { title: "Old one", updated: NOW - 9000 })]);
+  const onWatchThreads = vi.fn();
+  render(<HomeView {...p} renderThread={id => <div data-testid="convo">conversation {id}</div>} onWatchThreads={onWatchThreads} />);
+  fireEvent.click(screen.getByRole("button", { name: "Show threads in Alpha" }));
+  fireEvent.click(within(screen.getByRole("list", { name: "Threads in Alpha" })).getByRole("button", { name: /Old one/ }));
+  expect(onWatchThreads).toHaveBeenLastCalledWith(["old"]);
+  fireEvent.click(screen.getByRole("button", { name: "Back to threads" }));
+  expect(onWatchThreads).toHaveBeenLastCalledWith([]);
+});
+
 describe("project panel", () => {
   const setup = (extra: object = {}) => {
     const p = props([thread("a", { title: "Alpha thread", updated: NOW - 1000 })]);
@@ -331,7 +335,7 @@ describe("project panel", () => {
     fireEvent.click(screen.getByRole("button", { name: /Alpha thread/ }));
     expect(screen.getByTestId("convo").textContent).toContain("conversation a");
     expect(p.onOpenThread).not.toHaveBeenCalled();
-    expect(screen.getByRole("region", { name: "Home" })).toBe(home);
+    expect(screen.getByRole("region", { name: "Home", hidden: true })).toBe(home);
     fireEvent.click(screen.getByRole("button", { name: /Open full page/ }));
     expect(p.onOpenThread).toHaveBeenCalledWith("a");
   });
@@ -372,66 +376,84 @@ it("shows an empty project sheet with a New thread action", () => {
   expect(onNewThread).toHaveBeenCalledWith("beta");
 });
 
-describe("old projects filter", () => {
-  const DAY = 24 * 60 * 60 * 1000;
-  const mixed = () => ({ ...props([thread("new", { project: "alpha", updated: NOW - DAY }), thread("old", { project: "beta", updated: NOW - 8 * DAY })]), schedules: [] });
-  const names = () => screen.queryAllByRole("article").map(n => n.getAttribute("aria-label"));
+/** The view-options menu lives in the titlebar; render it beside the dashboard, wired to the same shared stores. */
+const withControls = (p: { projects: { dashboard_hidden?: boolean }[]; onAddProject: () => void }) => <><HomeTitlebarControls hiddenCount={p.projects.filter(x => x.dashboard_hidden).length} onAddProject={p.onAddProject} /><HomeView {...(p as unknown as ComponentProps<typeof HomeView>)} /></>;
+const openViewMenu = () => fireEvent.pointerDown(screen.getByRole("button", { name: "View options" }), { button: 0, ctrlKey: false });
+const closeViewMenu = () => fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+const toggleHiddenViaMenu = () => { openViewMenu(); fireEvent.click(screen.getByRole("menuitemcheckbox", { name: /Show hidden projects/ })); closeViewMenu(); };
 
-  it("hides projects with no recent activity by default", () => {
-    render(<HomeView {...mixed()} />);
+describe("manual project visibility", () => {
+  const mixed = () => ({ ...props([thread("old", { updated: NOW - 30 * 86400000 })], [project("alpha", "Alpha"), { ...project("beta", "Beta"), dashboard_hidden: true }]), schedules: [] });
+  const names = () => screen.queryAllByRole("article").map(n => n.getAttribute("aria-label"));
+  it("keeps old projects visible and manually hidden projects absent, even with active work", () => {
+    render(<HomeView {...mixed()} sessions={[thread("working", { project: "beta", status: "running" })]} />);
     expect(names()).toEqual(["Project Alpha"]);
   });
-  it("shows a counted toggle that reveals old projects, flips its label and persists", () => {
-    const p = mixed();
-    const { unmount } = render(<HomeView {...p} />);
-    const toggle = screen.getByRole("button", { name: /Show old projects \(1\)/ });
-    expect(toggle.getAttribute("aria-pressed")).toBe("false");
-    expect(toggle.getAttribute("title")).toContain("last 7 days");
-    fireEvent.click(toggle);
+  it("reveals hidden projects from the titlebar View options menu and keeps the choice on return", () => {
+    const { unmount } = render(withControls(mixed()));
+    const toggle = screen.getByRole("button", { name: "View options" });
+    expect(toggle.textContent).toBe("");
+    toggleHiddenViaMenu();
     expect(names()).toEqual(["Project Alpha", "Project Beta"]);
-    expect(screen.getByRole("button", { name: /Hide old projects/ }).getAttribute("aria-pressed")).toBe("true");
-    expect(localStorage.getItem(HOME_RECENT_ONLY_KEY)).toBe("false");
+    openViewMenu();
+    expect(screen.getByRole("menuitemcheckbox", { name: /Show hidden projects/ }).getAttribute("aria-checked")).toBe("true");
+    closeViewMenu();
+    unmount(); render(withControls(mixed()));
+    expect(names()).toEqual(["Project Alpha", "Project Beta"]);
+  });
+  it("opens project options from the kebab and routes Project settings", () => {
+    const onOpenProjectSettings = vi.fn();
+    render(<HomeView {...mixed()} onSetProjectHidden={vi.fn()} onOpenProjectSettings={onOpenProjectSettings} />);
+    fireEvent.pointerDown(screen.getByRole("button", { name: "More actions for Alpha" }), { button: 0, ctrlKey: false });
+    expect(screen.getByRole("menuitem", { name: "Hide project" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Project settings…" }));
+    expect(onOpenProjectSettings).toHaveBeenCalledWith("alpha");
+  });
+  it("right-clicking a thread row opens the thread menu, not the project menu", () => {
+    const onRename = vi.fn();
+    const m = mixed();
+    render(<HomeView {...m} onSetProjectHidden={vi.fn()} threadMenu={id => <ContextMenuItem onSelect={() => onRename(id)}>Rename…</ContextMenuItem>} />);
+    const card = screen.getByRole("article", { name: "Project Alpha" });
+    fireEvent.contextMenu(card.querySelector(".home-recent-open")!);
+    expect(screen.queryByRole("menuitem", { name: "Hide project" })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename…" }));
+    expect(onRename).toHaveBeenCalledTimes(1);
+  });
+  it("saves Hide from a card context menu and offers Unhide beneath the threads", () => {
+    const onSetProjectHidden = vi.fn();
+    render(<><HomeTitlebarControls hiddenCount={1} onAddProject={vi.fn()} /><HomeView {...mixed()} onSetProjectHidden={onSetProjectHidden} /></>);
+    fireEvent.contextMenu(screen.getByRole("article", { name: "Project Alpha" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Hide project" }));
+    expect(onSetProjectHidden).toHaveBeenCalledWith("alpha", true);
+    toggleHiddenViaMenu();
+    fireEvent.click(within(screen.getByRole("article", { name: "Project Beta" })).getByRole("button", { name: "Unhide" }));
+    expect(onSetProjectHidden).toHaveBeenCalledWith("beta", false);
+  });
+  it("offers Pin project / Unpin project above Hide and calls onSetProjectPinned", () => {
+    const onSetProjectPinned = vi.fn();
+    const { unmount } = render(<HomeView {...mixed()} onSetProjectHidden={vi.fn()} onSetProjectPinned={onSetProjectPinned} />);
+    fireEvent.contextMenu(screen.getByRole("article", { name: "Project Alpha" }));
+    const items = screen.getAllByRole("menuitem").map(i => i.textContent);
+    expect(items.indexOf("Pin project")).toBe(items.indexOf("Hide project") - 1);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pin project" }));
+    expect(onSetProjectPinned).toHaveBeenCalledWith("alpha", true);
     unmount();
-    render(<HomeView {...p} />);
-    expect(names()).toEqual(["Project Alpha", "Project Beta"]);
+    const m = mixed(); m.projects = m.projects.map(p => p.id === "alpha" ? { ...p, dashboard_pinned: true } : p);
+    render(<HomeView {...m} onSetProjectPinned={onSetProjectPinned} />);
+    fireEvent.pointerDown(screen.getByRole("button", { name: "More actions for Alpha" }), { button: 0, ctrlKey: false });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Unpin project" }));
+    expect(onSetProjectPinned).toHaveBeenCalledWith("alpha", false);
   });
-  it("renders no toggle when nothing is old", () => {
-    render(<HomeView {...props([thread("a"), thread("b", { project: "beta" })])} schedules={[]} />);
-    expect(screen.queryByRole("button", { name: /old projects/ })).toBeNull();
-  });
-  it("offers a way back when every project is old", () => {
-    render(<HomeView {...props([thread("a", { updated: NOW - 9 * DAY }), thread("b", { project: "beta", updated: NOW - 9 * DAY })])} schedules={[]} />);
-    expect(screen.getByText(/All 2 projects are old\./)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Show old projects." }));
-    expect(names()).toEqual(["Project Alpha", "Project Beta"]);
-  });
-  it("keeps an old project with an enabled schedule", () => {
-    const p = mixed();
-    render(<HomeView {...p} schedules={[{ id: "s1", name: "Nightly", project: "beta", next_due: NOW + DAY, enabled: true }]} />);
-    expect(names()).toEqual(["Project Alpha", "Project Beta"]);
-  });
-  it("reorders relative to a visible neighbour so hidden projects keep their place in the saved order", () => {
-    const projects = [project("alpha", "Alpha"), project("hidden", "Hidden"), project("gamma", "Gamma")];
-    const p = props([thread("a", { project: "alpha" }), thread("g", { project: "gamma" }), thread("h", { project: "hidden", updated: NOW - 9 * DAY })], projects);
-    const onMoveProject = vi.fn();
-    render(<HomeView {...p} schedules={[]} onMoveProject={onMoveProject} />);
-    fireEvent.keyDown(screen.getByRole("button", { name: "Reorder Alpha" }), { altKey: true, key: "ArrowDown" });
-    expect(onMoveProject).toHaveBeenCalledWith("alpha", "gamma", true);
-  });
-});
-
-describe("needs you section", () => {
-  afterEach(cleanup);
-  it("is hidden when nothing is waiting", () => {
-    render(<HomeView {...props([thread("a")])} schedules={[]} />);
-    expect(screen.queryByRole("region", { name: "Needs you" })).toBeNull();
-    expect(screen.queryByText("Nothing is waiting on you.")).toBeNull();
-  });
-  it("appears before Projects when a thread is waiting", () => {
-    render(<HomeView {...props([thread("a", { pending })])} schedules={[]} />);
-    const needs = screen.getByRole("region", { name: "Needs you" });
-    const projects = screen.getByRole("region", { name: "Projects" });
-    expect(needs.compareDocumentPosition(projects) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  it("shows pinned projects once in a Pinned group above workspaces, without workspace actions", () => {
+    const p = props([], [project("alpha", "Alpha"), { ...project("beta", "Beta"), dashboard_pinned: true }, project("gamma", "Gamma")]);
+    render(<HomeView {...p} workspaces={[{ id: "work", name: "Work", color: "#888", projects: ["alpha", "beta"] }]} onMoveProjectToWorkspace={vi.fn()} onSetProjectPinned={vi.fn()} />);
+    expect(screen.getAllByRole("heading", { level: 3 }).map(h => h.textContent)).toEqual(["Pinned", "Work", "Other projects"]);
+    expect(within(screen.getByRole("region", { name: "Pinned" })).getAllByRole("article").map(a => a.getAttribute("aria-label"))).toEqual(["Project Beta"]);
+    expect(screen.getAllByRole("article", { name: "Project Beta" })).toHaveLength(1);
+    fireEvent.contextMenu(screen.getByRole("article", { name: "Project Beta" }));
+    expect(screen.queryByRole("menuitem", { name: "Remove from workspace" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Move to workspace" })).toBeNull();
+    expect(screen.getByRole("menuitem", { name: "Unpin project" })).toBeTruthy();
   });
 });
 
@@ -443,3 +465,107 @@ it('routes every project plus to the host composer without adding a local messag
   expect(p.onCreateThread).not.toHaveBeenCalled();
   expect(screen.queryByRole('textbox')).toBeNull();
 });
+
+it("offers workspace actions for the card's own workspace section, including an existing destination", () => {
+  const move = vi.fn();
+  const workspaces = [
+    { id: "w1", name: "Work", color: "#111", projects: ["alpha"] },
+    { id: "w2", name: "Play", color: "#222", projects: ["beta"] },
+  ];
+  render(<HomeView {...props([])} workspaces={workspaces} onMoveProjectToWorkspace={move} />);
+  fireEvent.contextMenu(within(screen.getByRole("region", { name: "Work" })).getByRole("article", { name: "Project Alpha" }));
+  openMove();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Play" }));
+  expect(move).toHaveBeenLastCalledWith("alpha", "w2", undefined, "w1");
+  move.mockClear();
+  fireEvent.contextMenu(within(screen.getByRole("region", { name: "Work" })).getByRole("article", { name: "Project Alpha" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Remove from workspace" }));
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  expect(screen.getByText("Remove Alpha from Work?")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(move).not.toHaveBeenCalled();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.contextMenu(within(screen.getByRole("region", { name: "Work" })).getByRole("article", { name: "Project Alpha" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Remove from workspace" }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove from workspace" }));
+  expect(move).toHaveBeenLastCalledWith("alpha", null, undefined, "w1");
+});
+
+it('disables every project plus when canCreate is false and re-enables it when true', () => {
+  const p = props([]);
+  const { rerender } = render(<HomeView {...p} canCreate={false} />);
+  for (const name of ['Alpha', 'Beta']) expect((screen.getByRole('button', { name: 'New thread in ' + name }) as HTMLButtonElement).disabled).toBe(true);
+  rerender(<HomeView {...p} canCreate={true} />);
+  for (const name of ['Alpha', 'Beta']) expect((screen.getByRole('button', { name: 'New thread in ' + name }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+describe("recent threads per project", () => {
+  const many = Array.from({ length: 12 }, (_, i) => thread(`t${i}`, { updated: NOW - i * 1000 }));
+  const alpha = () => [project("alpha", "Alpha")];
+  it("homeProjects honours the limit and keeps latest when it is 0", () => {
+    expect(homeProjects(many, alpha(), NOW)[0].recent.map(t => t.id)).toEqual(["t0", "t1", "t2"]);
+    const none = homeProjects(many, alpha(), NOW, [], 0)[0];
+    expect(none.recent).toEqual([]);
+    expect(none.latest).toBe("t0");
+    expect(homeProjects(many, alpha(), NOW, [], 10)[0].recent.map(t => t.id)).toEqual(many.slice(0, 10).map(t => t.id));
+  });
+  it("renders one View options button and a threads-per-project segment defaulting to 3", () => {
+    const p = props(many, alpha());
+    render(withControls(p));
+    expect(screen.getByRole("button", { name: "View options" }).textContent).toBe("");
+    expect(screen.queryByRole("combobox", { name: "Recent threads per project" })).toBeNull();
+    expect(within(screen.getByRole("region", { name: "Projects" })).getAllByText(/^Title t\d+$/)).toHaveLength(3);
+    openViewMenu();
+    expect(screen.getByRole("menuitemradio", { name: "3", checked: true })).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add project" }));
+    expect(p.onAddProject).toHaveBeenCalled();
+  });
+  it("uses the stored preference", () => {
+    localStorage.setItem("freddai.home.recentThreads", "1");
+    render(withControls(props(many, alpha())));
+    expect(within(screen.getByRole("region", { name: "Projects" })).getAllByText(/^Title t\d+$/)).toHaveLength(1);
+    openViewMenu();
+    expect(within(screen.getByRole("group", { name: "Threads per project" })).getByRole("menuitemradio", { name: "1" }).getAttribute("aria-checked")).toBe("true");
+  });
+  it("applies the columns preference to the project grid and persists it", () => {
+    render(withControls(props(many, alpha())));
+    const grid = () => document.querySelector(".studio-grid") as HTMLElement;
+    expect(grid().style.gridTemplateColumns).toBe("");
+    openViewMenu();
+    fireEvent.click(within(screen.getByRole("group", { name: "Columns" })).getByRole("menuitemradio", { name: "3" }));
+    expect(grid().style.gridTemplateColumns).toContain("/ 3");
+    expect(localStorage.getItem("freddai.home.columns")).toBe("3");
+  });
+});
+
+describe("card menu git actions", () => {
+  const git = (status: object) => ({ client: { status: vi.fn(async () => ({ branch: "main", upstream: "origin/main", ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, files: 0, ...status })) }, onShip: vi.fn(), onOpenHistory: vi.fn() });
+  const openMenu = () => fireEvent.pointerDown(screen.getByRole("button", { name: "More actions for Alpha" }), { button: 0, ctrlKey: false });
+
+  it("shows Git history and Commit & push with the change count and runs the sidebar handlers", async () => {
+    const g = git({ files: 3, ahead: 2 });
+    render(<HomeView {...props([])} native git={g} />);
+    openMenu();
+    const ship = await screen.findByRole("menuitem", { name: /Commit & push/ });
+    await waitFor(() => expect(screen.getByRole("menuitem", { name: /Commit & push/ }).getAttribute("aria-disabled")).toBeNull());
+    expect(within(ship).getByText("5")).toBeTruthy();
+    expect(ship.querySelector(".home-menu-badge")?.getAttribute("aria-label")).toBe("3 files changed · 2 commits to push");
+    fireEvent.click(ship);
+    expect(g.onShip).toHaveBeenCalledWith("alpha");
+  });
+
+  it("disables Commit & push when everything is pushed and opens history", async () => {
+    const g = git({});
+    render(<HomeView {...props([])} native git={g} />);
+    openMenu();
+    await waitFor(() => expect(g.client.status).toHaveBeenCalledWith("/p/alpha"));
+    expect((await screen.findByRole("menuitem", { name: /Commit & push/ })).getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(screen.getByRole("menuitem", { name: /Git history/ }));
+    expect(g.onOpenHistory).toHaveBeenCalledWith("alpha");
+  });
+});
+
+function openMove() {
+  const t = screen.getByRole("menuitem", { name: "Move to workspace" });
+  fireEvent.keyDown(t, { key: "ArrowRight" });
+}

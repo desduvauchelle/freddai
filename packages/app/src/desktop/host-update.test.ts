@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { launchErrorMessage } from "./host-update";
+import { autoResumeTargets, launchErrorMessage, restartDoneNotice, restartFailedNotice, restartingNotice } from "./host-update";
 
 describe("launchErrorMessage", () => {
   it("explains host-rejected options while an update is pending", () => {
@@ -14,5 +14,28 @@ describe("launchErrorMessage", () => {
   it("leaves errors unchanged when no update is pending", () => {
     expect(launchErrorMessage("Unsupported reasoning effort", { host_update_pending: false })).toBe("Unsupported reasoning effort");
     expect(launchErrorMessage("Unsupported reasoning effort", null)).toBe("Unsupported reasoning effort");
+  });
+});
+
+describe("restart banners", () => {
+  it("announces automatic resume while restarting", () => {
+    expect(restartingNotice(3)).toBe("Restarting… 3 threads will resume automatically.");
+    expect(restartingNotice(1)).toBe("Restarting… 1 thread will resume automatically.");
+    expect(restartingNotice(0)).toBe("Restarting…");
+  });
+  it("reports resumed counts and names failures", () => {
+    expect(restartDoneNotice(3, 0)).toBe("Restarted. Resumed 3 threads.");
+    expect(restartDoneNotice(0, 0)).toBe("Restarted.");
+    expect(restartDoneNotice(6, 1)).toBe("Restarted. Resumed 6 threads, 1 failed to resume — open it to retry.");
+    expect(restartDoneNotice(5, 2)).toContain("2 failed to resume — open them to retry");
+  });
+  it("shows the real reason on failure", () => {
+    expect(restartFailedNotice("Background host did not start.")).toBe("Restart failed: Background host did not start.");
+  });
+  it("auto-resume skips archived, deleted and carried-request threads", () => {
+    const sessions = [
+      { id: "a" }, { id: "b", archived: true }, { id: "c", deleted_at: 5 }, { id: "d", pending: "card" }, { id: "e" },
+    ];
+    expect(autoResumeTargets(["a", "b", "c", "d"], sessions, p => p === "card").map(s => s.id)).toEqual(["a"]);
   });
 });

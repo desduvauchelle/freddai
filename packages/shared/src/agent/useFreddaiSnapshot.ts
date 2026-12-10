@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { applySnapshotDelta, type SnapshotReply } from "./applySnapshotDelta";
+import { invoke } from "@freddai/shared/agent/transport";
+import { applySnapshotDelta, heldTranscripts, shortTranscripts, type SnapshotReply } from "./applySnapshotDelta";
 import { reconcileSnapshot } from "./reconcileSnapshot";
 import type { Database } from "./types";
 
@@ -37,13 +37,24 @@ export function useFreddaiSnapshot(options: FreddaiSnapshotOptions = {}): { db: 
       for (let attempt = 0; attempt < 3; attempt++) {
         const key = scope.current;
         if (c.scope !== key) { reset(); c.scope = key; }
-        const reply = await invoke<SnapshotReply>("snapshot_since", { revision: c.revision, hostId: c.hostId, openThreads: JSON.parse(key) as string[] });
+        const open = JSON.parse(key) as string[];
+        // Open threads whose whole transcript we hold; the host sends every other open thread complete.
+        const loadedThreads = c.revision && raw.current ? heldTranscripts(raw.current, open) : [];
+        const reply = await invoke<SnapshotReply>("snapshot_since", { revision: c.revision, hostId: c.hostId, openThreads: open, loadedThreads });
         if (!live.current) return;
         if (scope.current !== key) continue; // the open threads changed while this was in flight
         // A different host (restart/upgrade) answers in full; a partial reply from another host cannot be merged.
         if (c.hostId !== null && reply.hostId !== c.hostId && !reply.full) { reset(); continue; }
         const next = applySnapshotDelta(raw.current ?? EMPTY, reply);
         if (!next) { reset(); continue; } // inconsistent delta: ask for a full snapshot
+        const short = shortTranscripts(next, open);
+        if (short.length) {
+          // Never show a silently short conversation: refetch in full, then fail loudly.
+          console.error(JSON.stringify({ event: "snapshot.transcript_short", attempt, threads: short }));
+          reset();
+          if (attempt < 2) continue;
+          throw new Error(`Conversation did not load completely (${short.map(s => `${s.messages} of ${s.expected} messages`).join(", ")})`);
+        }
         c.revision = reply.revision;
         c.hostId = reply.hostId;
         if (!reply.unchanged || !raw.current) {

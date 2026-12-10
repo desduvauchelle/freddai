@@ -24,7 +24,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(async () => null) }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ onDragDropEvent: vi.fn(async () => () => {}) }) }));
 vi.mock("./Dormouse", () => ({ Dormouse: () => null }));
 beforeEach(() => {
-  localStorage.clear(); fixture.count = 20; fixture.commander = true;
+  localStorage.clear(); localStorage.setItem('freddai.home.layout', 'classic'); fixture.count = 20; fixture.commander = true;
   HTMLElement.prototype.scrollIntoView = vi.fn();
   HTMLElement.prototype.hasPointerCapture = () => false;
   vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
@@ -58,14 +58,13 @@ it("shows one removable chip per active filter, only while active, and clears ju
 it("keeps Dashboard and Commander links, and the dashboard project list, independent of sidebar filters", async () => {
   render(<DesktopApp />);
   await within(screen.getByLabelText("Thread list")).findByText("Thread 19");
-  fireEvent.click(screen.getByRole("button", { name: "Dashboard" }));
+  fireEvent.click(screen.getAllByRole("button", { name: "Dashboard" })[0]);
   const before = projectHeadings();
   expect(before.join(" ")).toContain("Alpha project");
   expect(before.join(" ")).toContain("Beta project");
   await choose("Project filter", "Alpha project");
   await choose("Status filter", "Running");
-  fireEvent.change(screen.getByRole("textbox", { name: "Search threads" }), { target: { value: "zzz-no-match" } });
   expect(screen.getAllByRole("button", { name: "Open Commander" }).length).toBeGreaterThan(0);
-  expect(screen.getByRole("button", { name: "Dashboard" })).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: "Dashboard" })[0]).toBeTruthy();
   expect(projectHeadings()).toEqual(before);
 });

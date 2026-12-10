@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { relativeResetLabel, resetLabel, usageErrorSummary, usageSummary, windowKind } from "./usage";
+import { isUsageExhausted, relativeResetLabel, resetLabel, usageErrorSummary, usageSummary, windowKind } from "./usage";
 
 const now = new Date(2026, 10, 10, 12, 0, 0).getTime();
 const at = (offsetMs: number) => (now + offsetMs) / 1000;
@@ -84,5 +84,19 @@ describe("usageErrorSummary", () => {
     expect(usageErrorSummary(null, "antigravity")).toBe("Usage unavailable");
     expect(usageErrorSummary(null, "copilot")).toBe("Usage unavailable");
     expect(usageErrorSummary("token expired", "copilot")).toBe("Sign-in expired · reconnect");
+  });
+});
+
+describe("isUsageExhausted", () => {
+  const w = (label: string, used_percent: number) => ({ label, used_percent, resets_at: at(3600000) });
+  it("is exhausted when session or All models weekly is at 0 left", () => {
+    expect(isUsageExhausted([w("Session", 100), w("Weekly", 10)], now)).toBe(true);
+    expect(isUsageExhausted([w("Session", 10), w("Weekly", 100)], now)).toBe(true);
+  });
+  it("ignores a scoped weekly window at 0 while All models has room", () => {
+    expect(isUsageExhausted([w("Session", 10), w("Weekly", 20), w("Fable only · Weekly", 100)], now)).toBe(false);
+  });
+  it("is not exhausted with no windows", () => {
+    expect(isUsageExhausted([], now)).toBe(false);
   });
 });

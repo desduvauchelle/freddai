@@ -35,8 +35,23 @@ it("saves the edited settings", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Save autonomy settings" }));
   await screen.findByText("Saved");
   expect(api.saveCommanderSettings).toHaveBeenCalledWith({
-    autonomy: { mode: "budgeted", maxConcurrent: 2, dailyStartCap: 5, allowedProjectIds: ["beta"] },
+    autonomy: { mode: "budgeted", maxConcurrent: 2, dailyStartCap: 5, allowedProjectIds: ["beta"], reviewPolicy: "auto" },
     heartbeat: { enabled: true, intervalMinutes: 30, activeStart: "08:00", activeEnd: "20:00" },
+  });
+});
+
+it("switches finished-work review to manual and saves it", async () => {
+  api.saveCommanderSettings.mockImplementation(async s => s);
+  render(<CommanderSettings projects={projects} />);
+  const auto = await screen.findByRole("button", { name: "Master Chief checks it and only asks me when needed" });
+  expect(auto.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "I review every result" }));
+  expect(screen.getByRole("button", { name: "I review every result" }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Save autonomy settings" }));
+  await screen.findByText("Saved");
+  expect(api.saveCommanderSettings).toHaveBeenCalledWith({
+    autonomy: { mode: "propose", maxConcurrent: 2, dailyStartCap: 5, allowedProjectIds: [], reviewPolicy: "manual" },
+    heartbeat: DEFAULT_COMMANDER_SETTINGS.heartbeat,
   });
 });
 

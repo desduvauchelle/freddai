@@ -48,3 +48,34 @@ it("explains the browser preview", () => {
   render(<AgentConfigSettings native={false} accounts={accounts} projects={[]} />);
   expect(screen.getByText("Agent configuration needs the Mac app.")).toBeTruthy();
 });
+
+const two = [
+  { id: "a1", name: "Work", provider: "claude" as const, color: "x", config_home: "/h/.claude-work" },
+  { id: "c1", name: "Codex", provider: "codex" as const, color: "y", config_home: "/h/.codex" },
+];
+it("never leaves a blank panel when switching from a Claude profile on Hooks to a Codex profile", async () => {
+  invoke.mockImplementation(async (_c: string, { request }: { request: { op: string } }) => request.op === "hooks_list" ? { hooks: [], events: [], scopes: [{ id: "user", label: "User", path: "/p" }] } : list([server]));
+  render(<AgentConfigSettings native accounts={two} projects={[]} />);
+  await userEvent.click(await screen.findByRole("tab", { name: "Hooks" }));
+  await userEvent.selectOptions(screen.getByLabelText("Account profile"), "c1");
+  expect(screen.queryByRole("tab", { name: "Hooks" })).toBeNull();
+  expect(screen.getByRole("tab", { name: "MCP servers" }).getAttribute("aria-selected")).toBe("true");
+  expect(await screen.findByText("gh")).toBeTruthy();
+});
+it("drops an open edit form when the profile changes so it cannot save into another config", async () => {
+  invoke.mockResolvedValue(list([server]));
+  render(<AgentConfigSettings native accounts={two} projects={[]} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+  expect(screen.getByLabelText("Command")).toBeTruthy();
+  await userEvent.selectOptions(screen.getByLabelText("Account profile"), "c1");
+  await screen.findByText("gh");
+  expect(screen.queryByLabelText("Command")).toBeNull();
+});
+it("logs failed calls with inputs and error", async () => {
+  const err = vi.spyOn(console, "error").mockImplementation(() => {});
+  invoke.mockRejectedValue("boom: bad toml");
+  render(<AgentConfigSettings native accounts={accounts} projects={[]} />);
+  await screen.findByRole("alert");
+  expect(err).toHaveBeenCalledWith("[agent-config] FAILED", expect.stringContaining("bad toml"));
+  expect(err.mock.calls[0][1]).toContain("mcp_list");
+});

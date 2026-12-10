@@ -1,5 +1,7 @@
-import type { ComponentProps, KeyboardEvent, ReactNode, Ref } from 'react';
+import type { ClipboardEvent, ComponentProps, KeyboardEvent, ReactNode, Ref } from 'react';
+import { Paperclip } from 'lucide-react';
 import { Textarea } from '@freddai/ui/components/textarea';
+import { filesToAttach } from './paste-files';
 import { SuggestTextarea, type SuggestContext, type SuggestLoader } from '../desktop/ComposerSuggest';
 
 export type MessageInputProps = Omit<ComponentProps<typeof Textarea>, 'value' | 'onChange' | 'ref'> & {
@@ -10,10 +12,20 @@ export type MessageInputProps = Omit<ComponentProps<typeof Textarea>, 'value' | 
   suggestions?: { context: SuggestContext; loader?: SuggestLoader };
   onSend?: (steer: boolean) => void;
   keyboard?: 'desktop' | 'adaptive' | 'modifier';
+  /** Files pasted from the clipboard (screenshots, copied files). Real text pastes (Word, Excel) stay text pastes. */
+  onPasteFiles?: (files: File[]) => void;
 };
 
 /** One message input: suggestions consume keys first; IME and soft Return never send accidentally. */
-export function MessageInput({ value, onValueChange, inputRef, threadId, suggestions, onSend, keyboard = 'desktop', onKeyDown, ...props }: MessageInputProps) {
+export function MessageInput({ value, onValueChange, inputRef, threadId, suggestions, onSend, keyboard = 'desktop', onKeyDown, onPaste, onPasteFiles, ...props }: MessageInputProps) {
+  function paste(e: ClipboardEvent<HTMLTextAreaElement>) {
+    onPaste?.(e);
+    if (e.defaultPrevented || !onPasteFiles) return;
+    const files = filesToAttach(e.clipboardData);
+    if (!files) return;
+    e.preventDefault();
+    onPasteFiles(files);
+  }
   function keyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     onKeyDown?.(e);
     if (e.defaultPrevented || !onSend || e.key !== 'Enter' || e.shiftKey || e.altKey || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
@@ -24,8 +36,8 @@ export function MessageInput({ value, onValueChange, inputRef, threadId, suggest
     onSend(modifier);
   }
   return suggestions
-    ? <SuggestTextarea {...props} data-thread-id={threadId} value={value} onValueChange={onValueChange} composerRef={inputRef} context={suggestions.context} loader={suggestions.loader} onKeyDown={keyDown} />
-    : <Textarea {...props} data-thread-id={threadId} ref={inputRef} value={value} onChange={e => onValueChange(e.target.value)} onKeyDown={keyDown} />;
+    ? <SuggestTextarea {...props} data-thread-id={threadId} value={value} onValueChange={onValueChange} composerRef={inputRef} context={suggestions.context} loader={suggestions.loader} onKeyDown={keyDown} onPaste={paste} />
+    : <Textarea {...props} data-thread-id={threadId} ref={inputRef} value={value} onChange={e => onValueChange(e.target.value)} onKeyDown={keyDown} onPaste={paste} />;
 }
 
 export type MessageComposerProps = {
@@ -37,16 +49,20 @@ export type MessageComposerProps = {
   afterTools?: ReactNode;
   className?: string;
   toolsClassName?: string;
+  /** A file is being dragged over this composer: show the drop affordance. */
+  dropActive?: boolean;
 };
 
 /** Existing composer layout shared by new threads, replies and companion web views.
  * Owners retain draft/attachment state and platform actions; this owns input and submit behavior. */
-export function MessageComposer({ input, onSend, beforeInput, afterInput, tools, afterTools, className = 'chat-composer', toolsClassName = 'chat-composer-tools' }: MessageComposerProps) {
-  return <form className={className} onSubmit={e => { e.preventDefault(); onSend(false); }}>
+export function MessageComposer({ input, onSend, beforeInput, afterInput, tools, afterTools, className = 'chat-composer', toolsClassName = 'chat-composer-tools', dropActive }: MessageComposerProps) {
+  return <form className={className} data-drop-active={dropActive ? 'true' : undefined} onSubmit={e => { e.preventDefault(); onSend(false); }}>
     {beforeInput}
     <MessageInput {...input} onSend={onSend} />
     {afterInput}
     <div className={toolsClassName}>{tools}</div>
     {afterTools}
+    {dropActive && <svg className="composer-ants" aria-hidden="true"><rect /></svg>}
+    {dropActive && <div className="composer-drop-hint" aria-hidden="true"><span><Paperclip size={16} />Drop to attach</span></div>}
   </form>;
 }

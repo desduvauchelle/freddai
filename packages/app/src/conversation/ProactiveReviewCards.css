@@ -1,0 +1,67 @@
+.proactive-review {
+  display: grid;
+  gap: .625rem;
+  width: min(100%, 46rem);
+  box-sizing: border-box;
+  margin: .875rem auto;
+  padding-inline: .75rem;
+  color: var(--foreground);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.proactive-review h2 {
+  margin: 0;
+  font-size: .875rem;
+  font-weight: 650;
+}
+
+.proactive-review p {
+  margin: 0;
+  font-size: .8125rem;
+}
+
+.proactive-review-card {
+  display: grid;
+  gap: .75rem;
+  padding: .875rem;
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  background: var(--card);
+  color: var(--card-foreground);
+}
+
+.proactive-review-card dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: .5rem .75rem;
+  margin: 0;
+  font-size: .8125rem;
+  line-height: 1.45;
+}
+
+.proactive-review-card dt { font-weight: 650; }
+.proactive-review-card dd { margin: 0; min-width: 0; }
+.proactive-review-card a { text-decoration: underline; text-underline-offset: .18em; }
+.proactive-review-card q { display: block; margin-top: .2rem; color: var(--muted-foreground); }
+.proactive-review-project { display: block; color: var(--muted-foreground); }
+
+.proactive-review-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.proactive-review-actions button {
+  min-height: 2.25rem;
+  padding: .2rem .625rem;
+  border: 1px solid var(--border);
+  border-radius: .45rem;
+  background: var(--background);
+  font-size: .8125rem;
+}
+.proactive-review-actions button:enabled:hover { background: var(--accent); }
+.proactive-review-actions button:disabled { opacity: .55; }
+.proactive-review a:focus-visible,
+.proactive-review button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+@media (max-width: 550px) {
+  .proactive-review-card dl { display: block; }
+  .proactive-review-card dd + dt { margin-top: .5rem; }
+  .proactive-review-actions button { min-height: 2.75rem; }
+}

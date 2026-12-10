@@ -1,40 +1,42 @@
 /* Home hub: dense workbench pane, reuses workspace tokens. */
 .home-view { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px 20px; display: flex; flex-direction: column; gap: 14px; background: var(--adaptive-background, var(--background)); }
-.home-status { display: flex; align-items: center; gap: 12px; }
-.home-status > div { display: flex; flex-direction: column; font-size: 12px; }
-.home-status span { color: var(--muted-foreground); font-size: 11px; }
+.home-view > .home-section { margin-top: 16px; gap: 12px; } /* 14px flex gap + 16px = 30px between major blocks */
+.home-view > .home-section > .home-section-title { height: auto; min-height: 28px; padding-bottom: 6px; }
+@media (max-width: 619px) { .home-view > .home-section { margin-top: 12px; } }
+.home-view > .home-boards { margin-top: 16px; }
 .home-section { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .home-section-title { display: flex; align-items: center; gap: 8px; height: 24px; font: 600 10px/1 ui-monospace, SFMono-Regular, monospace; letter-spacing: .6px; text-transform: uppercase; color: var(--muted-foreground); border-bottom: 1px solid var(--border); }
 .home-section-title > button { margin-left: auto; height: 22px; font-size: 11px; gap: 4px; text-transform: none; letter-spacing: 0; }
-.home-count { font-weight: 400; }
 .home-empty { margin: 0; font-size: 11px; color: var(--muted-foreground); }
 .home-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
-.home-tile, .home-request { border: 1px solid var(--border); border-radius: 5px; background: var(--card); padding: 8px 10px; min-width: 0; animation: motion-rise-in var(--motion-base, 240ms) var(--motion-ease-out, ease-out) both; }
+.home-tile { border: 1px solid var(--border); border-radius: 5px; background: var(--card); padding: 8px 10px; min-width: 0; animation: motion-rise-in var(--motion-base, 240ms) var(--motion-ease-out, ease-out) both; }
 .home-tile { animation: none; }
-.home-tile > header, .home-request > header { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.home-tile > header strong, .home-request > header strong { font-size: 12px; font-weight: 550; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-request > header strong { flex: 1; }
+.home-tile > header { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.home-tile > header strong { font-size: 12px; font-weight: 550; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-tile > header strong { flex: 1; }
 .home-project-dot { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
-.home-tile-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-.home-tile-actions > *, .home-tile-actions .composer-mic, .home-tile-add { box-sizing: border-box; width: 28px; height: 28px; min-width: 28px; padding: 0; margin: 0; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.home-tile-actions svg { width: 14px; height: 14px; }
-.home-tile-actions .composer-mic svg { width: 14px; height: 14px; }
+.home-tile-actions { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 4px; }
+.home-tile-actions > *, .home-tile-actions .composer-mic, .home-tile-add, .home-tile-grab, .home-tile-more { box-sizing: border-box; width: 34px; height: 34px; min-width: 34px; padding: 0; margin: 0; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.home-tile-more { width: 28px; height: 28px; min-width: 28px; }
+.home-tile-more svg { width: 14px; height: 14px; }
+.home-tile-actions svg, .home-tile-actions .composer-mic svg { width: 18px; height: 18px; }
 .home-tile-actions .composer-mic[data-state="recording"] { color: var(--destructive, #dc2626); background: color-mix(in srgb, var(--destructive, #dc2626) 14%, transparent); }
+.home-tile-manager { position: relative; }
+.home-tile-manager[data-needs]::after { content: ""; position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--warning, #e0a43c); box-shadow: 0 0 0 2px var(--card, var(--background, #1c1a22)); }
+.home-menu-needs { margin-left: auto; width: 7px; height: 7px; border-radius: 50%; background: var(--warning, #e0a43c); }
+.office-order-manager { position: relative; display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 0 12px; min-height: 32px; border: 1px solid var(--o-line); border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.office-order-manager[data-needs]::after { content: ""; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--warning, #e0a43c); }
 .home-tile-error { margin: 6px 0 0; }
 .home-tile .voice-notice { margin-top: 6px; }
 .home-recent { list-style: none; margin: 6px 0 0; padding: 0; }
-.home-recent button { display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; padding: 5px 3px; border: 0; border-radius: 3px; background: transparent; color: inherit; text-align: left; font-size: 11px; cursor: pointer; }
-.home-recent button:hover { background: var(--accent); }
-.home-recent button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
-.home-recent button span:not(.state-dot) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-recent li { display: flex; align-items: center; gap: 2px; border-radius: 3px; }
+/* Row hover spans the full width, pin included; the pin keeps no hover chip of its own. */
+.home-recent li:hover { background: var(--accent); }
+.home-recent .home-recent-open { display: flex; align-items: center; gap: 7px; flex: 1; width: auto; min-width: 0; padding: 5px 3px; border: 0; border-radius: 3px; background: transparent; color: inherit; text-align: left; font-size: 11px; cursor: pointer; }
+.home-recent .home-recent-open:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.home-recent .home-recent-open span:not(.state-dot) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-recent .state-dot { flex-shrink: 0; }
-.home-queue { display: flex; flex-direction: column; gap: 8px; }
-.home-request-project { font: 10px ui-monospace, SFMono-Regular, monospace; color: var(--muted-foreground); flex-shrink: 0; }
-.home-request > header > button { height: 22px; font-size: 11px; gap: 3px; flex-shrink: 0; }
-.home-request .approval-card { margin-top: 6px; }
-.home-queue .thread-presence + .thread-presence { margin-top: 8px; }
-@media (prefers-reduced-motion: reduce) { .home-tile, .home-request { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .home-tile { animation: none; } }
 .home-tile-open { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; border-radius: 3px; }
 .home-tile-open:hover strong { text-decoration: underline; }
 .home-tile-open strong { display: block; }
@@ -45,42 +47,24 @@
 @keyframes home-started-fade { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .home-started { animation: none; } }
 
-.home-header-actions { margin-left: auto; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; text-transform: none; letter-spacing: 0; }
-.home-header-actions > button { height: 22px; font-size: 11px; gap: 4px; }
-.home-section-title:has(.home-header-actions) { height: auto; min-height: 28px; flex-wrap: wrap; }
 .home-model { display: flex; align-items: center; gap: 4px; font-weight: 400; }
 .home-model .agent-controls summary { padding: 2px 6px; }
 .home-model .agent-controls-panel { top: calc(100% + 6px); bottom: auto; left: auto; right: 0; font: 11px/1.4 -apple-system, BlinkMacSystemFont, sans-serif; }
 
-.home-project-card { position: relative; min-width: 0; }
-.home-project-card > .home-tile { height: 100%; }
-.home-project-card .home-tile > header { padding-left: 18px; }
-.home-project-reorder { position: absolute; top: 10px; left: 6px; z-index: 2; touch-action: none; opacity: 1; }
-.home-project-card[data-dragging="true"] { opacity: .35; }
-.home-project-card--overlay { cursor: grabbing; box-shadow: 0 12px 32px rgba(0,0,0,.35); transform: scale(1.02); border-radius: 10px; }
-.home-workspace-group { border-radius: 10px; transition: outline-color 150ms ease, background-color 150ms ease; outline: 2px solid transparent; outline-offset: 4px; }
-.home-workspace-group[data-over="true"] { outline-color: var(--primary); background: color-mix(in srgb, var(--primary) 6%, transparent); }
+.home-tile-end { display: contents; }
+/* Desktop dashboard: drag handle left edge, menu right edge, name centred on the card (equal side tracks). */
+/* Two classes so desktop.css `.project-drag-handle { position: relative }` (loaded later) cannot pull the handle back into flow above the card. Centred on the 28px header row, mirroring the menu button. */
+.studio-card { transition: transform var(--motion-base, 240ms) var(--ease-out-expo, ease-out); }
 .home-tiles { min-height: 48px; }
 
 .home-agent-select { max-width: 220px; min-width: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--background); color: var(--foreground); padding: 2px 6px; font: inherit; font-weight: 400; }
 
-.home-workspace-group + .home-workspace-group { margin-top: 16px; }
-.home-workspace-heading { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--muted-foreground); overflow-wrap: anywhere; }
 
-/* --- Dashboard drag and drop (smooth sortable) --- */
-.home-project-card { will-change: transform; }
-.home-project-card[data-dragging="true"] { opacity: .4; }
-.home-workspace-group .home-tiles:empty, .home-workspace-group .home-tiles { min-height: 56px; }
-@media (prefers-reduced-motion: reduce) { .home-project-card { transition: none !important; } .home-workspace-group { transition: none; } }
-/* --- end drag and drop --- */
 
 /* --- Home section rhythm: Needs you / Projects / Daily summaries --- */
-.home-view > .home-section { margin-top: 16px; gap: 12px; } /* 14px flex gap + 16px = 30px between major blocks */
-.home-view > .home-section > .home-section-title { height: auto; min-height: 28px; padding-bottom: 6px; }
-.home-view > .home-section > .home-section-title > .home-count { margin-left: auto; }
-.home-view > .home-section > .dashboard-project-toolbar { margin-bottom: 0; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
-.home-view > .home-section > .dashboard-project-toolbar > .home-section-title { padding-bottom: 0; min-height: 28px; height: auto; }
-@media (max-width: 619px) { .home-view > .home-section { margin-top: 12px; } }
+/* Board chips: global strip between the office and the projects, workspace rows under the heading, footer in a card. Nothing renders (no space) without boards. */
+.home-boards:empty { display: none; }
+.home-tile > .board-chips[data-variant="footer"] { margin-top: 8px; }
 /* --- end home section rhythm --- */
 .home-section-title > button + button { margin-left: 0; }
 .home-empty-action { all: unset; cursor: pointer; text-decoration: underline; color: inherit; }
@@ -96,3 +80,58 @@
 .project-sheet .project-sheet-row:has(> .state-Done) { opacity: .82; }
 .project-sheet .project-sheet-row:has(> .state-Done):is(:hover, :focus-visible) { opacity: 1; }
 .project-sheet { --navigator-inset: 12px; --navigator-icon: 14px; --navigator-gap: 8px; }
+
+/* Portaled project menus must own their surface and sit above dashboard cards. */
+.home-project-menu { max-height: var(--radix-context-menu-content-available-height, calc(100dvh - 16px)); overflow-y: auto; overflow-wrap: anywhere; z-index: 90; min-width: 160px; max-width: calc(100vw - 16px); padding: 5px; border: 1px solid var(--border); border-radius: 8px; background: var(--adaptive-background, var(--popover, #1b1c1f)); color: var(--adaptive-text, var(--popover-foreground, #e1e1e6)); box-shadow: 0 12px 32px #0005; }
+.home-project-menu [role="menuitem"] { padding: 9px 10px; border-radius: 4px; font-size: 13px; cursor: default; outline: none; user-select: none; }
+.home-project-menu [data-highlighted] { background: var(--adaptive-surface, var(--accent, #34363c)); }
+@media (pointer: coarse) { .home-project-menu [role="menuitem"] { min-height: 44px; display: flex; align-items: center; } }
+/* Projects title row hosts the model picker; lives here because dashboard-launch-controls.css is not loaded by the desktop bundle (DesktopApp imports AgentControls unused, so the import is dropped). */
+.home-projects-title { flex-wrap: wrap; row-gap: 6px; column-gap: 6px; }
+.home-projects-title > button ~ button { margin-left: 0; }
+/* Icon buttons are bordered 28px squares like the selects, so the 6px column-gap reads as the same visible spacing between every control. */
+.home-projects-title > .home-projects-icon { width: 30px; height: 30px; padding: 0; border-radius: var(--agent-pill-radius); }
+.home-projects-title .composer-agent-trigger { height: 30px; box-sizing: border-box; padding-top: 0; padding-bottom: 0; }
+.home-projects-title > .dashboard-launch-controls { margin-left: 0; flex-shrink: 0; font: 400 12px/1.2 -apple-system, BlinkMacSystemFont, sans-serif; }
+
+/* Thread completion ping on dashboard rows: green sweep + check that draws itself 150ms after the dot pop. */
+.home-recent li.home-recent-celebrate { position: relative; overflow: hidden; border-radius: 3px; }
+.home-recent li.home-recent-celebrate::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent 0%, rgba(130, 186, 145, .18) 50%, transparent 100%); transform: translateX(-100%); animation: row-sweep var(--motion-celebrate) var(--ease-out-expo) both; pointer-events: none; }
+.home-recent-check { flex-shrink: 0; color: #82ba91; }
+.home-recent-check path { stroke-dasharray: 1; stroke-dashoffset: 1; animation: home-check-draw 320ms var(--ease-out-expo) 150ms forwards; }
+@keyframes home-check-draw { to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .home-recent li.home-recent-celebrate::after { display: none; }
+  .home-recent-check path { animation: none; stroke-dashoffset: 0; }
+}
+.home-project-menu [role="menuitem"] { display: flex; align-items: center; gap: 8px; }
+.home-project-menu [data-danger] { color: var(--destructive, #dc2626); }
+.home-project-menu [data-danger] svg { color: inherit; }
+.home-project-menu [role="menuitem"]:has(.home-menu-badge) { display: flex; align-items: center; gap: 8px; }
+.home-menu-badge { margin-left: auto; min-width: 16px; padding: 0 5px; border-radius: 8px; background: var(--primary); color: var(--primary-foreground, #fff); font-size: 11px; line-height: 16px; text-align: center; }
+
+.thread-row-pin { display: inline-flex; flex: 0 0 auto; }
+.home-recent .pin-control.row-pin { width: 18px; height: 18px; min-width: 18px; min-height: 18px; background: transparent; }
+.home-recent .pin-control.row-pin svg { width: 10px; height: 10px; }
+
+/* --- View options menu (Projects header) --- */
+.home-view-menu { min-width: 250px; max-width: 280px; padding: 6px; }
+.home-view-menu .home-view-menu-label { padding: 6px 8px 4px; font: 600 10px/1 ui-monospace, SFMono-Regular, monospace; letter-spacing: .6px; text-transform: uppercase; color: var(--muted-foreground); }
+.home-view-menu [data-slot="dropdown-menu-separator"] { margin: 6px -6px; background: var(--border); }
+.home-view-menu [data-slot="dropdown-menu-item"] { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 4px; font-size: 13px; }
+.home-view-menu .home-view-menu-check { padding: 7px 8px 7px 32px; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+.home-view-menu .home-view-menu-check > span:first-child { left: 8px; width: 14px; height: 14px; border: 1px solid var(--border); border-radius: 3px; background: var(--background); }
+.home-view-menu .home-view-menu-check[data-state="checked"] > span:first-child { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+.home-view-menu .home-view-menu-check > span:first-child svg { width: 11px; height: 11px; }
+.home-view-menu .home-view-menu-check > span:nth-child(2) { flex: 1; }
+.home-view-menu .home-view-menu-count { font-size: 11px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.home-view-menu .home-view-segments { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; margin: 0 2px 4px; padding: 2px; border: 1px solid var(--border); border-radius: 6px; background: color-mix(in srgb, var(--muted, var(--accent)) 60%, transparent); }
+.home-view-menu .home-view-segments-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.home-view-menu .home-view-segments-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.home-view-menu .home-view-segment { min-width: 0; white-space: nowrap; padding: 4px 6px; justify-content: center; border-radius: 4px; font-size: 12px; line-height: 1.3; text-align: center; font-variant-numeric: tabular-nums; }
+.home-view-menu .home-view-segment > span:first-child { display: none; }
+.home-view-menu .home-view-segment[data-state="checked"] { background: var(--background); color: var(--foreground); font-weight: 600; box-shadow: 0 0 0 1px var(--border), 0 1px 2px #0002; }
+.home-view-menu .home-view-segment:not([data-state="checked"]) { color: var(--muted-foreground); }
+.home-view-menu .home-view-segment[data-highlighted] { background: var(--adaptive-surface, var(--accent)); color: var(--foreground); }
+.home-view-menu .home-view-segment[data-state="checked"][data-highlighted] { background: var(--background); }
+/* --- end view options menu --- */

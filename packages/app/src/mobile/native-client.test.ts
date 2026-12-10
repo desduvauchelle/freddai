@@ -15,6 +15,20 @@ it('reads summaries without generating and generates only through the explicit c
   await nativeCompanionClient.summaries!.generate('2026-11-04', false);
   expect(invoke).toHaveBeenLastCalledWith('companion_composer', { operation: 'summarize_day', input: { date: '2026-11-04', force: false } });
 });
+it('saves task routing alone through save_model_configuration', async () => {
+  const routing = { coding: { account: 'a1', level: 'smart' as const } };
+  await nativeCompanionClient.saveTaskRouting!(routing);
+  expect(invoke).toHaveBeenLastCalledWith('companion_composer', { operation: 'save_model_configuration', input: { task_routing: routing } });
+});
+it('forwards both approval scopes through the native companion bridge', async () => {
+  const request = { thread: 't1', requestId: '92', allow: true, answers: {} };
+  await nativeCompanionClient.respond({ ...request, scope: 'session' });
+  expect(invoke).toHaveBeenLastCalledWith('companion_respond', { ...request, scope: 'session' });
+  await nativeCompanionClient.respond(request);
+  expect(invoke).toHaveBeenLastCalledWith('companion_respond', { ...request, scope: null });
+  await nativeCompanionClient.setPermissionMode({ thread: 't', mode: 'bypass' });
+  expect(invoke).toHaveBeenLastCalledWith('companion_set_permission_mode', { thread: 't', mode: 'bypass' });
+});
 it('passes the start flag to preview_open', async () => {
   const { previewOpen } = await import('./native-client');
   await previewOpen('t1', 'http://localhost:3000/');
@@ -22,22 +36,58 @@ it('passes the start flag to preview_open', async () => {
   await previewOpen('t1', 'http://localhost:3000/', true);
   expect(invoke).toHaveBeenLastCalledWith('preview_open', { threadId: 't1', url: 'http://localhost:3000/', start: true });
 });
-it('streams bug walk upload progress from the Rust event around the send command', async () => {
+it('streams show and tell upload progress from the Rust event around the send command', async () => {
   const handlers: Record<string, (e: { payload: { sent: number; total: number } }) => void> = {};
   const unlisten = vi.fn();
   vi.doMock('@tauri-apps/api/event', () => ({ listen: async (name: string, h: (e: { payload: { sent: number; total: number } }) => void) => { handlers[name] = h; return unlisten; } }));
   vi.resetModules();
-  const { bugWalkSend, bugWalkStatus } = await import('./native-client');
+  const { showAndTellSend, showAndTellStatus, showAndTellUploadStatus, showAndTellDelete, showAndTellCleanup } = await import('./native-client');
   const core = await import('@tauri-apps/api/core');
   const mocked = core.invoke as unknown as ReturnType<typeof vi.fn>;
-  mocked.mockImplementationOnce((async () => { handlers['bug-walk://upload']({ payload: { sent: 5, total: 10 } }); return { id: 'w1' }; }) as never);
+  mocked.mockImplementationOnce((async () => { handlers['show-and-tell://upload']({ payload: { sent: 5, total: 10 } }); return { id: 'w1' }; }) as never);
   const progress = vi.fn();
-  const video = { path: '/tmp/freddai-bugwalk/a.mp4', name: 'a.mp4', mime: 'video/mp4', bytes: 10, durationS: 3 };
+  const video = { path: '/tmp/freddai-showandtell/a.mp4', name: 'a.mp4', mime: 'video/mp4', bytes: 10, durationS: 3 };
   const opts = { project: 'p', permission_mode: 'ask' as const, split: 'single' as const };
-  await expect(bugWalkSend(video, 'iPhone', opts, progress)).resolves.toEqual({ id: 'w1' });
-  expect(progress).toHaveBeenCalledWith(5, 10);
-  expect(mocked).toHaveBeenCalledWith('companion_bug_walk_send', { path: video.path, name: 'a.mp4', device: 'iPhone', opts });
+  await expect(showAndTellSend(video, 'iPhone', opts, progress)).resolves.toEqual({ id: 'w1' });
+  expect(progress).toHaveBeenCalledWith(5, 10, undefined);
+  expect(mocked).toHaveBeenCalledWith('companion_show_and_tell_send', { path: video.path, name: 'a.mp4', device: 'iPhone', opts });
   expect(unlisten).toHaveBeenCalled();
-  await bugWalkStatus('w1');
-  expect(mocked).toHaveBeenLastCalledWith('companion_bug_walk_status', { id: 'w1' });
+  await showAndTellStatus('w1');
+  expect(mocked).toHaveBeenLastCalledWith('companion_show_and_tell_status', { id: 'w1' });
+  await showAndTellSend(video, 'iPhone', opts, undefined, { uploadId: 'u1', offset: 7 });
+  expect(mocked).toHaveBeenLastCalledWith('companion_show_and_tell_send', { path: video.path, name: 'a.mp4', device: 'iPhone', opts, uploadId: 'u1', offset: 7 });
+  await showAndTellUploadStatus('u1');
+  expect(mocked).toHaveBeenLastCalledWith('companion_show_and_tell_upload_status', { id: 'u1' });
+  await showAndTellDelete(video.path);
+  expect(mocked).toHaveBeenLastCalledWith('companion_show_and_tell_delete', { path: video.path });
+  await showAndTellCleanup([video.path]);
+  expect(mocked).toHaveBeenLastCalledWith('companion_show_and_tell_cleanup', { keep: [video.path] });
+});
+it('ships client diagnostics to the Mac as a client_log composer operation and never throws', async () => {
+  nativeCompanionClient.log!('manager.first_send.begin', { project: 'p1' });
+  expect(invoke).toHaveBeenLastCalledWith('companion_composer', { operation: 'client_log', input: { event: 'manager.first_send.begin', detail: { project: 'p1' } } });
+  vi.mocked(invoke).mockRejectedValueOnce(new Error('offline'));
+  const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  expect(() => nativeCompanionClient.log!('x.y', {})).not.toThrow();
+  await Promise.resolve(); await Promise.resolve();
+  expect(spy).toHaveBeenCalled(); spy.mockRestore();
+});
+it('sends the managed project id on commander operations only when a manager is addressed', async () => {
+  const c = nativeCompanionClient.commander!;
+  await c.state();
+  expect(invoke).toHaveBeenLastCalledWith('companion_composer', { operation: 'commander_state', input: {} });
+  await c.state('p1');
+  expect(invoke).toHaveBeenLastCalledWith('companion_composer', { operation: 'commander_state', input: { project: 'p1' } });
+  await c.ensureManager!('p1');
+  expect(invoke).toHaveBeenLastCalledWith('companion_composer', { operation: 'manager_ensure', input: { project: 'p1' } });
+  await c.activity!({ project: 'p1', limit: 50 });
+  expect(invoke).toHaveBeenLastCalledWith('companion_composer', { operation: 'commander_activity', input: { limit: 50, project: 'p1' } });
+  await c.activity!();
+  expect(invoke).toHaveBeenLastCalledWith('companion_composer', { operation: 'commander_activity', input: {} });
+  await c.respond({ id: 'x', approve: true, project: 'p1' });
+  expect(invoke).toHaveBeenLastCalledWith('companion_composer', { operation: 'commander_proposal_respond', input: { id: 'x', approve: true, project: 'p1' } });
+  await c.saveTodo({ id: 't' }, 'p1');
+  expect(invoke).toHaveBeenLastCalledWith('companion_composer', { operation: 'commander_todo_save', input: { todo: { id: 't' }, project: 'p1' } });
+  await c.todos();
+  expect(invoke).toHaveBeenLastCalledWith('companion_composer', { operation: 'commander_todos', input: {} });
 });

@@ -1,0 +1,7 @@
+/* The one project tag recipe. Do not restyle .project-pill anywhere else (see project-pill.guard.test.ts). */
+.project-pill { box-sizing: border-box; display: inline-flex; align-items: center; flex-shrink: 0; gap: 5px; height: 20px; padding: 0 7px; margin: 0; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--muted-foreground); font: inherit; font-size: 11px; font-weight: 400; line-height: 1; max-width: 140px; min-width: 0; text-transform: none; letter-spacing: normal; vertical-align: middle; }
+.project-pill-dot { flex-shrink: 0; width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+.project-pill-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.project-pill { cursor: pointer; }
+button.project-pill:hover { background: color-mix(in srgb, var(--muted-foreground) 12%, transparent); }
+button.project-pill:focus-visible { outline: 2px solid var(--ring, var(--muted-foreground)); outline-offset: 1px; }

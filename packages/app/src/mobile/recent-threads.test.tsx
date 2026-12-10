@@ -15,21 +15,21 @@ const rows = () => screen.queryAllByRole('button', { name: /^Task \d\d/ });
 const section = () => screen.getByRole('region', { name: 'Recent threads' });
 const sectionRows = () => within(section()).queryAllByRole('button', { name: /^Task \d\d/ });
 
-it('Recent view lists the newest threads across projects, 25 first, +25 per Show more, back to 25, and persists the choice', async () => {
-  render(<MobileApp client={{ ...disconnectedClient, snapshot: vi.fn().mockResolvedValue(data(70)) }}/>);
+it('Recent view lists the newest threads across projects, 50 first, +25 per Show more, back to 50, and persists the choice', async () => {
+  render(<MobileApp client={{ ...disconnectedClient, snapshot: vi.fn().mockResolvedValue(data(90)) }}/>);
   await screen.findByRole('combobox', { name: 'Thread view' });
   view('Recent');
-  expect(rows()).toHaveLength(25);
-  expect(rows()[0].querySelector('strong')!.textContent).toBe('Task 69');
+  expect(rows()).toHaveLength(50);
+  expect(rows()[0].querySelector('strong')!.textContent).toBe('Task 89');
   expect(within(rows()[0]).getByText('Alpha')).toBeTruthy();
   expect(localStorage.getItem('freddai.companion.threadNavView')).toBe('recent');
   fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
-  expect(rows()).toHaveLength(50);
+  expect(rows()).toHaveLength(75);
   fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
-  expect(rows()).toHaveLength(70);
+  expect(rows()).toHaveLength(90);
   expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Show less' }));
-  expect(rows()).toHaveLength(25);
+  expect(rows()).toHaveLength(50);
 });
 
 it('Projects view ends with an always-visible Recent section: 5 rows with project tags, +10 then Show less, hidden without threads', async () => {
@@ -63,15 +63,15 @@ it('Recent paging resets to the first page when search or filters change', async
   await screen.findByRole('combobox', { name: 'Thread view' });
   view('Recent');
   fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
-  expect(rows()).toHaveLength(50);
+  expect(rows()).toHaveLength(60);
   fireEvent.change(screen.getByLabelText('Search threads'), { target: { value: 'Task' } });
-  expect(rows()).toHaveLength(25);
+  expect(rows()).toHaveLength(50);
   fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
   fireEvent.change(screen.getByLabelText('Search threads'), { target: { value: '' } });
-  expect(rows()).toHaveLength(25);
+  expect(rows()).toHaveLength(50);
   fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
   fireEvent.change(screen.getByLabelText('Project filter'), { target: { value: 'a' } });
-  expect(rows()).toHaveLength(25);
+  expect(rows()).toHaveLength(30);
   // The Projects-view section resets too.
   view('Projects');
   fireEvent.click(within(section()).getByRole('button', { name: 'Show more' }));

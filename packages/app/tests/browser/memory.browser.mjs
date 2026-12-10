@@ -26,7 +26,7 @@ try {
         });
         return { revision: ++revision, hostId: 'memory-fixture', full: true, desktopProjection: true, sessions,
           accounts: [], projects: [{ id: 'p', name: 'Memory project', path: '/offline', color: '#aaa', policy: 'inherit', account: null, last: null }],
-          preferences: { prefer_last: false, fallback: null, last: null } };
+          preferences: { last: null } };
       }
       if (command === 'tool_text') {
         window.memoryCalls.push({ command, args });

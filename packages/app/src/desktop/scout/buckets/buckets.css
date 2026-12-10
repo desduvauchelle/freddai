@@ -1,0 +1,53 @@
+/* Shared Bucket badge + activation strip (used by the Rules page). App CSS variables only. */
+.bk-muted { color: var(--muted-foreground); }
+.bk-badge { display: inline-flex; align-items: center; justify-content: center; border: 1px solid; border-radius: 9px; font: 700 11px/1 ui-monospace, monospace; flex-shrink: 0; }
+/* activation strip */
+.bka { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+.bka-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.bka-spacer { flex: 1; }
+.bka-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.bka-mode { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 12px; font-size: 12px; font-weight: 600; border: 1px solid var(--border); color: var(--muted-foreground); }
+.bka-mode-training { color: var(--bk-orange); border-color: color-mix(in oklab, var(--bk-orange) 40%, var(--border)); background: color-mix(in oklab, var(--bk-orange) 9%, var(--card)); }
+.bka-mode-automatic { color: var(--bk-green); border-color: color-mix(in oklab, var(--bk-green) 40%, var(--border)); background: color-mix(in oklab, var(--bk-green) 9%, var(--card)); }
+.bka-chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 11px; font-size: 11.5px; border: 1px solid var(--border); }
+.bka-chip-warn { color: var(--bk-orange); border-color: color-mix(in oklab, var(--bk-orange) 40%, var(--border)); background: color-mix(in oklab, var(--bk-orange) 9%, var(--card)); }
+.bka-note { font-size: 12px; }
+.bka-seg { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--border); border-radius: 10px; background: var(--muted, transparent); max-width: 100%; }
+.bka-seg-opt { display: inline-flex; flex-direction: row; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 3px 12px; border: 0; border-radius: 8px; background: transparent; color: color-mix(in oklab, var(--foreground) 80%, var(--muted)); font: 600 12.5px/1.2 inherit; white-space: nowrap; cursor: pointer; }
+.bka-seg-opt > svg { flex-shrink: 0; }
+.bka-seg-opt:hover:not(:disabled):not(.bka-seg-on) { color: var(--foreground); }
+.bka-seg-opt:focus-visible { outline: 2px solid var(--ring, currentColor); outline-offset: 1px; }
+/* Disabled keeps AA text (muted-foreground, no opacity fade); the lighter tone and not-allowed cursor mark it as unavailable. */
+.bka-seg-opt:disabled { color: var(--muted-foreground); cursor: not-allowed; }
+.bka-seg-on { background: var(--foreground); color: var(--background); }
+.bka-seg-on:disabled { color: var(--background); opacity: .8; }
+/* Orange/green pills are darkened so white text clears 4.5:1. */
+.bka-seg-on.bka-seg-training { background: color-mix(in oklab, var(--bk-orange) 80%, black); color: #fff; }
+.bka-seg-on.bka-seg-automatic { background: color-mix(in oklab, var(--bk-green) 80%, black); color: #fff; }
+.bka-explain { margin: 0; font-size: 12px; }
+.bka-live { opacity: .8; }
+@media (max-width: 640px) { .bka-seg { width: 100%; } .bka-seg-opt { flex: 1; padding: 3px 6px; } }
+.bka-reason, .bka-hint, .bka-ok, .bka-err { margin: 0; font-size: 12px; }
+.bka-ok { color: var(--bk-green); }
+.bka-err { color: var(--destructive, #dc2626); }
+.bka-warnings { margin: 0; padding-left: 18px; font-size: 12px; color: var(--muted-foreground); display: flex; flex-direction: column; gap: 2px; }
+
+.bka, .bka-err, .bka-ok { --bk-orange: #ea580c; --bk-green: #16a34a; }
+
+.bka-ready { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; font-size: 12px; flex-wrap: wrap; }
+.bka-ready-yes { color: #16a34a; font-weight: 600; }
+
+/* step info hover card (StepInfoCard.tsx): fixed, rendered in a portal so no panel clips it */
+.bk-info { position: fixed; z-index: 60; box-sizing: border-box; width: 280px; max-width: calc(100vw - 16px); display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--popover, var(--card)); color: var(--foreground); box-shadow: 0 8px 24px rgb(0 0 0 / .18); pointer-events: auto; }
+.bk-info-title { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.3; }
+.bk-info-line { margin: 0; font-size: 12px; line-height: 1.45; color: var(--foreground); }
+@media (prefers-reduced-motion: no-preference) { .bk-info { animation: bk-info-in 120ms ease-out; } }
+@keyframes bk-info-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* Bucket mode icon (mode-icon.tsx): one boxed icon, tone by mode. Off and Paused are muted. */
+.bmi { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; border: 1px solid var(--border); color: var(--muted-foreground); }
+.bmi:focus-visible { outline: 2px solid var(--ring, currentColor); outline-offset: 1px; }
+.bmi-training { border-color: color-mix(in srgb, #f59e0b 45%, transparent); color: #f59e0b; }
+.bmi-automatic { border-color: color-mix(in srgb, #10b981 45%, transparent); color: #10b981; }
+.bmi[data-status="unknown"] { border-style: dashed; }
+@media (hover: none) and (max-width: 900px) { .bmi { width: 32px; height: 32px; } }

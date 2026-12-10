@@ -56,6 +56,12 @@ export function MicButton({ target, onText, className = "", label: idleLabel = "
   const here = mine || (snap.source === "hotkey" && target);
   const recording = here && snap.phase === "recording", transcribing = here && snap.phase === "transcribing";
   const latestText = useRef(onText); latestText.current = onText;
+  // Keep the overlay ~360ms after recording ends so the bars can collapse into a dot before the spinner takes over.
+  const [leaving, setLeaving] = useState(false), wasRecording = useRef(false);
+  useEffect(() => {
+    if (wasRecording.current && !recording) { setLeaving(true); const t = setTimeout(() => setLeaving(false), 360); wasRecording.current = false; return () => clearTimeout(t); }
+    wasRecording.current = recording;
+  }, [recording]);
   const mode = recording ? "recording" : transcribing ? "transcribing" : "idle";
   useEffect(() => { onListening?.(recording); return () => onListening?.(false); }, [recording, onListening]);
   function abort() { pressed.current = null; if (active.current) { active.current = false; setMine(false); void voice.cancel(); } }
@@ -102,7 +108,7 @@ export function MicButton({ target, onText, className = "", label: idleLabel = "
   return <span className="desktop-recording-control" data-state={mode}>
     <Button ref={button} type="button" variant={variant} size="icon" className={`composer-mic ${className}`} data-state={mode}
       aria-label={recording ? "Recording — tap Send or Cancel" : transcribing ? "Transcribing…" : idleLabel}
-      title={`Tap to record · Hold to talk (${shortcutLabel(snap.status.shortcut)})`}
+      title={snap.status.shortcut === "None" ? "Tap to record" : `Tap to record · Hold to talk (${shortcutLabel(snap.status.shortcut)})`}
       disabled={disabled || transcribing || (!here && (snap.phase === "recording" || snap.phase === "transcribing"))}
       onPointerDown={(e: PointerEvent<HTMLButtonElement>) => {
         if (e.button !== 0 || active.current) return;
@@ -114,8 +120,8 @@ export function MicButton({ target, onText, className = "", label: idleLabel = "
       onKeyDown={(e: KeyboardEvent<HTMLButtonElement>) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); if (!e.repeat) { if (active.current) void end(); else { pressed.current = Date.now(); begin(); } } } }}
       onKeyUp={(e: KeyboardEvent<HTMLButtonElement>) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); release(); } }}
       onClick={e => { e.preventDefault(); if (e.detail === 0 && !active.current && !transcribing) begin(); }}
-    >{transcribing ? <Loader2 size={18} className="animate-spin" /> : <Mic size={18} />}</Button>
-    {mine && recording && <RecordingFeedback elapsed={elapsed} levels={levels} {...gesture} finger={finger} onCancel={abort} onSend={() => void end()} />}
+    ><span className="mic-swap" key={mode}>{transcribing ? <Loader2 size={18} className="animate-spin" /> : <Mic size={18} />}</span></Button>
+    {((mine && recording) || leaving) && <RecordingFeedback elapsed={elapsed} levels={levels} {...gesture} finger={finger} leaving={!recording} onCancel={abort} onSend={() => void end()} />}
   </span>;
 }
 

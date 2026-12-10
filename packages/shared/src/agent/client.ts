@@ -1,14 +1,15 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "@freddai/shared/agent/transport";
 import type { LaunchOptions } from "./types";
 
 /** Starts a new thread (or resumes `existing`) and resolves with the session id. */
-export async function launchThread(input: { project: string; account?: string | null; prompt: string; existing?: string | null; options?: LaunchOptions }): Promise<string> {
+export async function launchThread(input: { project?: string | null; account?: string | null; prompt: string; existing?: string | null; options?: LaunchOptions; scout?: boolean }): Promise<string> {
   const result = await invoke<unknown>("launch", {
-    project: input.project,
+    project: input.project ?? null,
     account: input.account ?? null,
     prompt: input.prompt,
     existing: input.existing ?? null,
     options: input.options ?? null,
+    ...(input.scout ? { scout: true } : {}),
   });
   if (typeof result === "string") return result;
   const id = (result as { id?: unknown; session?: unknown } | null);

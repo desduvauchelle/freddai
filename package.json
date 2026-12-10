@@ -18,6 +18,7 @@
     "native:install": "bash scripts/install-macos.sh",
     "ios:install": "bash scripts/install-ios.sh",
     "ios:test:layout": "bash scripts/test-ios-layout.sh",
+    "ios:test:endpointer": "bash scripts/tests/ios-call-endpointer/run.sh",
     "ios:test:ui": "bash scripts/test-ios-layout.sh --ui",
     "ios:archive": "bash scripts/distribute-ios.sh archive",
     "ios:upload": "bash scripts/distribute-ios.sh upload",

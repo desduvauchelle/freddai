@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { cn } from "@freddai/ui/lib/utils"
+import { modalRegistration } from "@freddai/ui/lib/modal-registry"
 import { XIcon } from "lucide-react"
 import { Dialog as DialogPrimitive } from "radix-ui"
 
@@ -66,6 +67,7 @@ function DialogContent({
         )}
         {...props}
       >
+        {modalRegistration()}
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close

@@ -21,6 +21,9 @@
 .message-queue-preview form button { width: auto; height: 28px; padding: 0 10px; }
 .message-queue li.message-queue-system { min-height: 28px; opacity: .75; font-style: italic; color: var(--adaptive-muted, #9690a6); }
 .message-queue-state { display: block; margin: 6px 10px; color: var(--adaptive-muted, #aaa7b4); }
+.message-queue-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.message-queue-header .message-queue-state { margin-right: 0; }
+.message-queue .message-queue-resume { margin-right: 6px; padding: 0 10px; color: var(--adaptive-text, #dedbe8); background: #ffffff14; }
 .message-queue-badge { display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 8px; background: #ffffff14; color: var(--adaptive-muted, #aaa7b4); font-size: 10px; line-height: 16px; }
 
 /* Enter grows from zero height; exit (class added by MessageQueue.tsx, unmounted after 180ms) collapses. */
@@ -30,3 +33,13 @@
 @keyframes message-queue-row-out { from { opacity: 1; max-height: 240px; } to { opacity: 0; max-height: 0; min-height: 0; padding-block: 0; border-top-width: 0; } }
 @keyframes message-queue-section-out { from { opacity: 1; max-height: 400px; } to { opacity: 0; max-height: 0; padding-bottom: 0; margin-bottom: 0; border-width: 0; } }
 @media (prefers-reduced-motion: reduce) { .message-queue, .message-queue li, .message-queue li.message-queue-leaving, .message-queue.message-queue-leaving { animation: none; } }
+
+.message-queue-account { display: flex; align-items: center; gap: 8px; margin: 0 10px 6px; font-size: 12px; color: var(--adaptive-text, #dedbe8); }
+.message-queue-account select { min-width: 0; max-width: 100%; padding: 2px 6px; color: inherit; background: #ffffff14; border: 1px solid #ffffff1f; border-radius: 6px; }
+
+/* Drag handle (only rendered when the host supports reordering): visible on row hover or keyboard focus. */
+.message-queue .message-queue-handle { flex: none; width: 18px; min-width: 18px; height: 28px; padding: 0; color: var(--adaptive-muted, #9690a6); cursor: grab; opacity: 0; touch-action: none; transition: opacity 120ms ease-out; }
+.message-queue li:hover .message-queue-handle, .message-queue .message-queue-handle:focus-visible, .message-queue li.message-queue-dragging .message-queue-handle { opacity: 1; }
+.message-queue li { position: relative; }
+.message-queue li.message-queue-dragging { z-index: 1; background: var(--adaptive-surface, #292a32); box-shadow: 0 4px 14px #0006; cursor: grabbing; }
+.message-queue li.message-queue-dragging .message-queue-handle { cursor: grabbing; }

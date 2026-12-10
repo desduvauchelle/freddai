@@ -5,12 +5,13 @@ import { CompanionDashboard } from '../CompanionDashboard';
 import { disconnectedClient, type CompanionClient, type CommanderClient } from '../companion';
 import { createFixtureClient } from '../fixture-client';
 import { MobileApp } from '../MobileApp';
-import { ApprovalCard, CommanderPanel, CommanderSheet, groupMobileTodos } from './CommanderChrome';
+import { ApprovalCard, CommanderPanel, CommanderSheet } from './CommanderChrome';
 import type { CommanderData } from './useCommanderData';
 
 vi.mock('../../desktop/Dormouse', () => ({ Dormouse: ({ label }: { label: string }) => <span data-testid="mascot">{label}</span> }));
 beforeAll(() => { window.matchMedia = ((query: string) => ({ matches: true, media: query, addEventListener() {}, removeEventListener() {} })) as never; });
-beforeEach(() => localStorage.clear());
+// These tests drive the Master Chief cluster, which lives in the dashboard's Master Chief segment.
+beforeEach(() => { localStorage.clear(); localStorage.setItem('freddai.dashboard.mobileView', 'chief'); });
 afterEach(cleanup);
 
 const proposal = (extra: Partial<Proposal> = {}): Proposal => ({
@@ -28,27 +29,30 @@ it('renders the Commander cluster above the projects and opens the screen from t
   const client = createFixtureClient();
   const snapshot = await client.snapshot(new AbortController().signal);
   render(<CompanionDashboard client={client} snapshot={snapshot} connected onOpen={vi.fn()} onNew={vi.fn()} onOpenCommander={onOpen} onSendCommander={vi.fn()} />);
-  const cluster = await screen.findByRole('region', { name: 'Commander-in-Chief cluster' });
-  expect(within(cluster).getByRole('button', { name: 'Open Commander-in-Chief' })).toBeTruthy();
-  expect(within(cluster).getByRole('button', { name: 'Message Commander-in-Chief' })).toBeTruthy();
-  expect(within(cluster).getByRole('button', { name: /Dictate task in Commander-in-Chief/ })).toBeTruthy();
+  const cluster = await screen.findByRole('region', { name: 'Master Chief cluster' });
+  expect(within(cluster).getByRole('button', { name: 'Open Master Chief' })).toBeTruthy();
+  expect(within(cluster).getByRole('button', { name: 'Message Master Chief' })).toBeTruthy();
+  expect(within(cluster).getByRole('button', { name: /Dictate task in Master Chief/ })).toBeTruthy();
   const pill = await within(cluster).findByRole('button', { name: /status: 2 needs you · 1 running · 2 done/ });
   expect(pill.textContent).toBe('2 needs you1 running2 done');
   // The commander project is the cluster, not a card in the project list.
-  expect(screen.queryByRole('article', { name: 'Project Commander-in-Chief' })).toBeNull();
+  expect(screen.queryByRole('article', { name: 'Project Master Chief' })).toBeNull();
+  fireEvent.click(screen.getByRole('tab', { name: 'Overview' }));
   expect(screen.getByRole('article', { name: 'Project Freddai' })).toBeTruthy();
-  fireEvent.click(within(cluster).getByRole('button', { name: 'Open Commander-in-Chief' }));
-  fireEvent.click(pill);
+  fireEvent.click(screen.getByRole('tab', { name: 'Master Chief' }));
+  const again = await screen.findByRole('region', { name: 'Master Chief cluster' });
+  fireEvent.click(within(again).getByRole('button', { name: 'Open Master Chief' }));
+  fireEvent.click(await within(again).findByRole('button', { name: /status: 2 needs you/ }));
   expect(onOpen).toHaveBeenCalledTimes(2);
 });
 
 it('opens the established Commander thread from plus without a separate composer', async () => {
   const client = createFixtureClient(), snapshot = await client.snapshot(new AbortController().signal), onOpen = vi.fn(), onSend = vi.fn();
   render(<CompanionDashboard client={client} snapshot={snapshot} connected onOpen={vi.fn()} onNew={vi.fn()} onOpenCommander={onOpen} onSendCommander={onSend} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Message Commander-in-Chief' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Message Master Chief' }));
   expect(onOpen).toHaveBeenCalledTimes(1);
   expect(onSend).not.toHaveBeenCalled();
-  expect(screen.queryByRole('textbox', { name: 'Message to Commander-in-Chief' })).toBeNull();
+  expect(screen.queryByRole('textbox', { name: 'Message to Master Chief' })).toBeNull();
 });
 
 it('hides the cluster without a commander project or client support', async () => {
@@ -86,47 +90,90 @@ it('shows a failed approval loudly instead of as success', () => {
   expect(screen.getByRole('alert').textContent).toContain('Project folder is missing');
 });
 
-it('groups to-dos by project in project order, with a trailing No project group', () => {
-  const groups = groupMobileTodos([todo('a', 'freddai'), todo('b', 'lucy'), todo('c', null), todo('d', 'lucy'), todo('e', 'gone')], projects);
-  expect(groups.map(g => [g.name, g.todos.map(t => t.id)])).toEqual([['Lucy Web', ['b', 'd']], ['Freddai', ['a']], ['No project', ['c', 'e']]]);
-});
-
-const data = (over: Partial<CommanderData> = {}): CommanderData => ({ state: null, proposals: [], todos: [], notes: [], error: '', loading: false, refresh: vi.fn(async () => {}), ...over });
+const data = (over: Partial<CommanderData> = {}): CommanderData => ({ state: null, proposals: [], todos: [], notes: [], activity: [], activityError: '', exists: true, loaded: true, error: '', loading: false, refresh: vi.fn(async () => {}), ensure: vi.fn(), ...over });
 const clientWith = (commander: Partial<CommanderClient>): CompanionClient => ({ ...disconnectedClient, commander: commander as CommanderClient });
 
-it('lists to-do owner chips, the verification checklist and a visible action for every needs-you item', async () => {
+it('shows the check count and a visible done action for a review to-do under Needs you', async () => {
   const saveTodo = vi.fn(async (t: Partial<Todo>) => todo(t.id!, null, t));
   const review = todo('r', 'lucy', { status: 'needs_review', owner: 'thread', thread: 'th-1', verification: [
     { requirement: 'Dark mode on all cards', status: 'met', evidence: 'screenshot' }, { requirement: 'Contrast checked', status: 'unclear', evidence: null }] });
-  render(<CommanderPanel tab="todos" client={clientWith({ saveTodo })} data={data({ todos: [review, todo('o', 'freddai', { owner: 'commander' })] })} projects={projects} onOpenThread={vi.fn()} />);
-  expect(screen.getByRole('region', { name: 'To-dos for Lucy Web' })).toBeTruthy();
-  expect(screen.getByRole('region', { name: 'To-dos for Freddai' })).toBeTruthy();
-  expect(screen.getByText('Thread')).toBeTruthy(); expect(screen.getByText('Commander')).toBeTruthy();
-  const checklist = screen.getByRole('list', { name: 'Verification' });
-  expect(within(checklist).getAllByRole('listitem')).toHaveLength(2);
-  expect(within(checklist).getByText('Dark mode on all cards').closest('li')?.getAttribute('data-status')).toBe('met');
-  fireEvent.click(screen.getByRole('button', { name: 'Mark "Todo r" done' }));
+  render(<CommanderPanel tab="waiting" client={clientWith({ saveTodo })} data={data({ todos: [review] })} projects={projects} onOpenThread={vi.fn()} />);
+  expect(screen.getByText('1 of 2 checks met')).toBeTruthy();
+  expect(screen.getByText('Thread no longer available')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: "Yes, it's done" }));
   await waitFor(() => expect(saveTodo).toHaveBeenCalledWith({ id: 'r', status: 'done', completion_basis: 'user_confirmed' }));
+});
+
+const emptyBoard = { in_progress: [], next: [], done: [], recurring: [] };
+const boardItem = (id: string, section: 'in_progress' | 'next') => ({ id: `todo:${id}`, title: `Todo ${id}`, section, kind: 'task' as const, updated: 'now' });
+
+it('Board marks a to-do done, dismisses it and adds one, saving through the commander client and refreshing', async () => {
+  const saveTodo = vi.fn(async (t: Partial<Todo>) => todo(t.id ?? 'new', null, t)), refresh = vi.fn(async () => {});
+  render(<CommanderPanel tab="board" client={clientWith({ saveTodo })} data={data({ refresh })} projects={projects} commanderId="freddai" board={{ ...emptyBoard, next: [boardItem('a', 'next'), boardItem('b', 'next')] }} onOpenThread={vi.fn()} />);
+  fireEvent.click(screen.getAllByRole('button', { name: 'Mark done' })[0]);
+  await waitFor(() => expect(saveTodo).toHaveBeenLastCalledWith({ id: 'a', status: 'done', completion_basis: 'user_confirmed' }));
+  fireEvent.click(screen.getAllByRole('button', { name: 'Dismiss' })[1]);
+  await waitFor(() => expect(saveTodo).toHaveBeenLastCalledWith({ id: 'b', status: 'dropped' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'New to-do' }), { target: { value: 'Call the accountant' } });
+  fireEvent.submit(screen.getByRole('textbox', { name: 'New to-do' }).closest('form')!);
+  await waitFor(() => expect(saveTodo).toHaveBeenLastCalledWith({ title: 'Call the accountant', project: 'freddai', owner: 'me', status: 'open' }));
+  expect(refresh).toHaveBeenCalledTimes(3);
+});
+
+it('Board shows a failed to-do save loudly and a manager adds to its own project', async () => {
+  const saveTodo = vi.fn().mockRejectedValue(new Error('disk full'));
+  render(<CommanderPanel tab="board" scope={{ kind: 'manager', projectId: 'lucy', projectName: 'Lucy Web' }} client={clientWith({ saveTodo })} data={data()} projects={projects} board={{ ...emptyBoard, in_progress: [boardItem('a', 'in_progress')] }} onOpenThread={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Mark done' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('disk full');
+  expect(screen.queryByRole('combobox', { name: 'To-do project' })).toBeNull();
+  fireEvent.change(screen.getByRole('textbox', { name: 'New to-do' }), { target: { value: 'Ship it' } });
+  fireEvent.submit(screen.getByRole('textbox', { name: 'New to-do' }).closest('form')!);
+  await waitFor(() => expect(saveTodo).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Ship it', project: 'lucy' }), 'lucy'));
+});
+
+it("a manager's Threads tab lists every thread of its project merged with delegated ones, newest first, without archived ones", () => {
+  const t = (id: string, project: string, updated: number, extra = {}) => ({ id, title: `Thread ${id}`, project, status: 'done', updated, ...extra });
+  render(<CommanderPanel tab="threads" scope={{ kind: 'manager', projectId: 'lucy', projectName: 'Lucy Web' }} client={clientWith({})} data={data()} projects={projects}
+    threads={[t('deleg', 'freddai', 5)]} allThreads={[t('old', 'lucy', 1), t('new', 'lucy', 9), t('gone', 'lucy', 7, { archived: true }), t('other', 'freddai', 8)]} onOpenThread={vi.fn()} />);
+  const list = screen.getByRole('list', { name: 'Threads in Lucy Web' });
+  expect(within(list).getAllByRole('button').map(b => b.textContent)).toEqual(['Thread new', 'Thread deleg', 'Thread old']);
 });
 
 it('shows approvals and review to-dos under Waiting and reports a save error', async () => {
   const saveTodo = vi.fn().mockRejectedValue(new Error('disk full'));
   render(<CommanderPanel tab="waiting" client={clientWith({ saveTodo, respond: vi.fn() })} data={data({ proposals: [proposal()], todos: [todo('r', 'lucy', { status: 'needs_review' })] })} projects={projects} onOpenThread={vi.fn()} />);
   expect(screen.getByRole('article', { name: 'Proposal: Start a task in Lucy Web' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Drop "Todo r"' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Drop it' }));
   expect((await screen.findByRole('alert')).textContent).toContain('disk full');
 });
 
 it('shows the sheet tabs with a waiting badge, reports tab changes and closes from the backdrop', () => {
   const onTab = vi.fn(), onClose = vi.fn();
   render(<CommanderSheet open onClose={onClose} tab="waiting" onTab={onTab} waiting={3}><p>body</p></CommanderSheet>);
-  expect(screen.getByRole('dialog', { name: 'Commander' }).getAttribute('data-detent')).toBe('medium');
-  expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['To-dos', 'Notes', 'Waiting3', 'Sub-threads', 'Settings']);
+  expect(screen.getByRole('dialog', { name: 'Master Chief' }).getAttribute('data-detent')).toBe('medium');
+  expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Needs you3', 'Board', 'Activity', 'Threads', 'Notes', 'Settings']);
   fireEvent.click(screen.getByRole('tab', { name: /Notes/ }));
   expect(onTab).toHaveBeenCalledWith('notes');
   fireEvent.click(screen.getByRole('button', { name: 'Expand sheet' }));
   fireEvent.keyDown(screen.getByRole('button', { name: 'Expand sheet' }), { key: 'Enter' });
-  fireEvent.click(screen.getByRole('button', { name: 'Close Commander sheet' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Close Master Chief sheet' }));
+  expect(onClose).toHaveBeenCalled();
+});
+
+it('nested sheet renders the tabs and body in place with no backdrop, grabber or modal semantics, and Escape closes it', () => {
+  const onTab = vi.fn(), onClose = vi.fn();
+  const { container } = render(<CommanderSheet nested open onClose={onClose} tab="waiting" onTab={onTab} waiting={2}><p>body</p></CommanderSheet>);
+  expect(container.querySelector('.companion-sheet-root')?.hasAttribute('data-nested')).toBe(true);
+  const region = screen.getByRole('region', { name: 'Master Chief' });
+  expect(region.getAttribute('aria-modal')).toBeNull();
+  expect(region.hasAttribute('data-detent')).toBe(false);
+  expect(screen.getByRole('tablist', { name: 'Master Chief sections' })).toBeTruthy();
+  expect(screen.getByText('body')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Close Master Chief sheet' })).toBeNull();
+  expect(container.querySelector('.companion-sheet-backdrop, .companion-sheet-grabber')).toBeNull();
+  fireEvent.click(screen.getByRole('tab', { name: /Notes/ }));
+  expect(onTab).toHaveBeenCalledWith('notes');
+  fireEvent.keyDown(window, { key: 'Escape' });
   expect(onClose).toHaveBeenCalled();
 });
 
@@ -134,8 +181,8 @@ it('opens the Commander chat with a compact header and no pinned tabs or approva
   const client = createFixtureClient();
   render(<MobileApp client={client} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Dashboard' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Open Commander-in-Chief' }));
-  const header = await screen.findByRole('banner', { name: 'Commander-in-Chief header' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Open Master Chief' }));
+  const header = await screen.findByRole('banner', { name: 'Master Chief header' });
   // Name pill only: no status text block.
   expect(within(header).queryByText(/needs you ·/)).toBeNull();
   // Chat is the main view; the old tab bar and pinned approval card are gone.
@@ -143,18 +190,19 @@ it('opens the Commander chat with a compact header and no pinned tabs or approva
   expect(screen.queryByRole('tab')).toBeNull();
   expect(screen.queryByRole('article', { name: /Proposal: Start a task in Lucy Web/ })).toBeNull();
   // The avatar carries the waiting badge and opens the sheet.
-  const avatar = await within(header).findByRole('button', { name: /open To-dos, Notes, Waiting and Sub-threads/ });
+  const avatar = await within(header).findByRole('button', { name: /open Needs you, Board, Activity, Threads and Notes/ });
   expect(within(header).getByRole('status').textContent).toMatch(/\d/);
   fireEvent.click(avatar);
-  expect(screen.getAllByRole('tab').map(t => t.textContent?.replace(/\d+$/, ''))).toEqual(['To-dos', 'Notes', 'Waiting', 'Sub-threads', 'Settings']);
+  expect(screen.getAllByRole('tab').map(t => t.textContent?.replace(/\d+$/, ''))).toEqual(['Needs you', 'Board', 'Activity', 'Threads', 'Notes', 'Settings']);
   const card = await screen.findByRole('article', { name: /Proposal: Start a task in Lucy Web/ });
   fireEvent.click(within(card).getByRole('button', { name: /Yes/ }));
   await waitFor(() => expect(within(card).getByRole('status').textContent).toContain('Started a task.'));
-  fireEvent.click(screen.getByRole('tab', { name: /To-dos/ }));
-  expect(await screen.findByRole('region', { name: 'To-dos for Lucy Web' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: 'Board' }));
+  expect(await screen.findByRole('textbox', { name: 'New to-do' })).toBeTruthy();
+  expect(screen.queryByRole('tab', { name: /To-dos/ })).toBeNull();
   fireEvent.click(screen.getByRole('tab', { name: /Notes/ }));
   expect(await screen.findByText('Weekly focus')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Close Commander sheet' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Close Master Chief sheet' }));
   expect(screen.queryByRole('dialog')).toBeNull();
   await act(async () => {});
 });
@@ -181,14 +229,14 @@ it('lists hidden background work in the avatar sheet and opens it from there', a
   const readSnapshot = client.snapshot;
   client.snapshot = async (...args) => { const data = await readSnapshot(...args); return { ...data, threads: [...data.threads, bg] }; };
   render(<MobileApp client={client} />);
-  await screen.findByRole('button', { name: 'Commander' });
+  await screen.findByRole('button', { name: 'Master Chief' });
   expect(screen.queryByText('Background research')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Commander' }));
-  const header = await screen.findByRole('banner', { name: 'Commander-in-Chief header' });
-  fireEvent.click(within(header).getByRole('button', { name: /open To-dos/ }));
-  fireEvent.click(screen.getByRole('tab', { name: 'Sub-threads' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Master Chief' }));
+  const header = await screen.findByRole('banner', { name: 'Master Chief header' });
+  fireEvent.click(within(header).getByRole('button', { name: /open Needs you/ }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Threads' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Background research' }));
-  expect(screen.queryByRole('dialog', { name: 'Commander' })).toBeNull();
+  expect(screen.queryByRole('dialog', { name: 'Master Chief' })).toBeNull();
 });
 
 it('continues the main conversation when a new composer targets Commander', async () => {
@@ -201,4 +249,17 @@ it('continues the main conversation when a new composer targets Commander', asyn
   fireEvent.click(screen.getByRole('button', { name: 'Start thread' }));
   await waitFor(() => expect(client.reply).toHaveBeenCalledWith(expect.objectContaining({ thread: 'cmd1', prompt: 'Review my priorities' })));
   expect(client.start).not.toHaveBeenCalled();
+});
+
+it('shows the email provenance of a suggestion as plain text', () => {
+  const { container } = render(<ApprovalCard proposal={proposal({ source: { kind: 'email', account: 'me@example.com', from: 'Sam <sam@acme.test>', subject: '<i>Quote</i>', date: '2026-11-07T09:00:00Z', message_id: 'm', thread_id: 't', reason: 'Sam wants a quote.' } })} respond={vi.fn()} />);
+  expect(screen.getByText('From an email')).toBeTruthy();
+  expect(container.querySelector('.commander-card-source')?.textContent).toContain('Sam <sam@acme.test>');
+  expect(container.querySelector('.commander-card-source')?.textContent).toContain('<i>Quote</i>');
+  expect(container.querySelector('.commander-card-source i')).toBeNull();
+  expect(screen.getByText('Sam wants a quote.')).toBeTruthy();
+});
+it('shows no email rows for a proposal without a source', () => {
+  render(<ApprovalCard proposal={proposal()} respond={vi.fn()} />);
+  expect(screen.queryByText('From an email')).toBeNull();
 });

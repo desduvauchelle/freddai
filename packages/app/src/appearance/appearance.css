@@ -76,8 +76,7 @@ html[data-freddai-appearance="light"] :is(.native-workspace, .native-dialog) .er
 html[data-freddai-appearance="light"] .native-workspace .skip-link { background: var(--primary); color: var(--primary-foreground); }
 html[data-freddai-appearance="light"] :is(.companion-connection > span[data-connected="true"], .companion-state[data-status="running"]) { background: #28724c; }
 html[data-freddai-appearance="light"] :is(.companion-state[data-status="waiting"], .companion-state[data-status="error"]) { background: #9a581e; }
-html[data-freddai-appearance="light"] .native-banner { background: #fffbeb; color: #78500d; border-color: #edd59b; }
-html[data-freddai-appearance="light"] :is(.native-error, .inline-error, .thread-menu-error) { background: #fff1f2; color: #9f1239; border-color: #fecdd3; }
+html[data-freddai-appearance="light"] :is(.inline-error, .thread-menu-error) { background: #fff1f2; color: #9f1239; border-color: #fecdd3; }
 html[data-freddai-appearance="light"] .approval-card { background: #fffbeb; border-color: #d5ae58; }
 html[data-freddai-appearance="light"] .approval-card > strong { color: #78500d; }
 html[data-freddai-appearance="light"] .state-In-progress { background: #356cac; color: #356cac; }
@@ -88,3 +87,22 @@ html[data-freddai-appearance="light"] .state-Done { background: #28724c; color: 
 }
 
 html[data-freddai-appearance="light"] .state-Failed { background: #c12b36; color: #c12b36; }
+
+html[data-freddai-appearance="light"][data-freddai-theme="parchment"] {
+  --app-background: #f5f1ea;
+  --app-card: #ffffff;
+  --app-foreground: #24201c;
+  --app-surface: #f0ebe3;
+  --app-muted-foreground: #70695f;
+  --app-primary: #322c25;
+  --app-accent: #ebe5dc;
+  --app-border: #e4ded4;
+  --app-ring: #6657c7;
+}
+html[data-freddai-theme="parchment"],
+html[data-freddai-theme="parchment"] :is(.dev-app, .capture-panel, .dev-popup) {
+  --radius: 0.625rem;
+}
+html[data-freddai-theme="parchment"] .home-tile {
+  border-radius: var(--radius);
+}

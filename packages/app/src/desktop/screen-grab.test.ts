@@ -63,6 +63,19 @@ describe("runScreenGrab", () => {
     expect(deps.focusComposer).toHaveBeenCalledWith("new");
   });
 
+  it("a card-scoped grab opens the new composer in that project and attaches there", async () => {
+    const { deps, drafts } = setup([shot], { project: "beta" });
+    expect(await runScreenGrab("new", deps)).toBe("attached");
+    expect(deps.openNewThread).toHaveBeenCalledWith("beta");
+    expect(drafts).toEqual({ new: [shot] });
+  });
+
+  it("a cancelled card-scoped grab opens nothing", async () => {
+    const { deps } = setup(null, { project: "beta" });
+    expect(await runScreenGrab("new", deps)).toBe("cancelled");
+    expect(deps.openNewThread).not.toHaveBeenCalled();
+  });
+
   it("does not attach to a thread that closed during the capture", async () => {
     const { deps, drafts } = setup([shot], { isLive: () => false });
     expect(await runScreenGrab("current", deps)).toBe("cancelled");

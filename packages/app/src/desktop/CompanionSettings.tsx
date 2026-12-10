@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useVisiblePoll } from "../hooks/use-visible-poll";
 import { invoke } from '@tauri-apps/api/core';
 import { Button } from '@freddai/ui/components/button';
 import { Input } from '@freddai/ui/components/input';
@@ -11,13 +12,15 @@ export function CompanionSettings({ native }: { native: boolean }) {
   const satellite = useSatelliteMode();
   const [state, setState] = useState<Devices>(), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const [relay, setRelay] = useState(''), [loaded, setLoaded] = useState(false), [tick, setTick] = useState(Date.now());
+  const refreshDevices = useRef<() => void>(() => {});
   useEffect(() => {
     if (!native) return;
     let active = true;
-    const refresh = () => { void invoke<Devices>('companion_devices').then(value => { if (active) { setState(value); setTick(Date.now()); } }).catch(e => { if (active) setError(String(e)); }); };
-    refresh(); const timer = setInterval(refresh, 2000);
-    return () => { active = false; clearInterval(timer); };
+    refreshDevices.current = () => { void invoke<Devices>('companion_devices').then(value => { if (active) { setState(value); setTick(Date.now()); } }).catch(e => { if (active) setError(String(e)); }); };
+    refreshDevices.current();
+    return () => { active = false; refreshDevices.current = () => {}; };
   }, [native]);
+  useVisiblePoll(() => refreshDevices.current(), 2000, { enabled: native });
   useEffect(() => { if (state && !loaded) { setRelay(state.relay || ''); setLoaded(true); } }, [state, loaded]);
   async function action(action: string, id = '') {
     setBusy(true); setError('');

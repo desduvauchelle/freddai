@@ -16,7 +16,7 @@ export function ProjectObjective({ projectId, objective, disabled = false, onSav
   }
   return <div className="project-objective">
     <label>Objective
-      <textarea aria-label="Objective" rows={3} value={value} disabled={disabled || busy} placeholder="What this project is, who it's for, and its current goal. Commander uses this to route work."
+      <textarea aria-label="Objective" rows={3} maxLength={4000} value={value} disabled={disabled || busy} placeholder="What this project is, who it's for, and its current goal. Your assistant uses this to route work."
         onChange={e => { setValue(e.target.value); setSaved(false); }} />
     </label>
     <div className="commander-card-actions">

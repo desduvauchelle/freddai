@@ -1,13 +1,13 @@
 import { useLayoutEffect, useState } from "react";
-import { isTheme, readTheme, THEME_STORAGE_KEY, type Theme } from "./themes";
+import { isAlwaysLight, isTheme, readTheme, THEME_STORAGE_KEY, type Theme } from "./themes";
 
 import { useSystemAppearance } from "../appearance/use-system-appearance";
 
 export function useTheme() {
-  const appearance = useSystemAppearance();
   const [theme, setTheme] = useState<Theme>(() => {
     try { return readTheme(window.localStorage); } catch { return "freddai"; }
   });
+  const { appearance, systemAppearance } = useSystemAppearance(isAlwaysLight(theme));
   const [saved, setSaved] = useState(true);
   useLayoutEffect(() => {
     document.documentElement.dataset.freddaiTheme = theme;
@@ -24,5 +24,5 @@ export function useTheme() {
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
   }, []);
-  return { theme, setTheme, saved, appearance };
+  return { theme, setTheme, saved, appearance, systemAppearance };
 }

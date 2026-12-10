@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { localDateKey, type DaySummariesClient, type DaySummaryState } from '../desktop/DaySummaries';
+import { tracePoll } from './js-trace';
 import type { NativeSummary } from './native-dashboard';
 
 /** Cached reads only. Generation is exclusively a native button action. */
@@ -26,8 +27,9 @@ export function useNativeSummaries(client: DaySummariesClient | undefined, enabl
       }));
     };
     void read();
+    tracePoll('daySummary', true);
     const timer = setInterval(() => void read(), 5000);
-    return () => { generation.current++; clearInterval(timer); };
+    return () => { tracePoll('daySummary', false, 'cleanup'); generation.current++; clearInterval(timer); };
   // The date keys are derived from today; polling never invokes generate.
   }, [client, enabled, today]);
   const summaries: NativeSummary[] = !enabled || !client ? [] : dates.map(({ date, label }) => {

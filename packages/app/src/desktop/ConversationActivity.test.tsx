@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest";
 import type { Session } from "./types";
 import { ConversationActivity } from "./MascotScenes";
+import { ManagerAvatarContext } from "../avatar/ManagerAvatarContext";
 
 vi.mock("./Dormouse", () => ({ Dormouse: ({ mood }: { mood: number }) => <div data-testid="character" data-mood={mood} /> }));
 afterEach(cleanup);
@@ -60,13 +61,11 @@ it("tracks dispatch time across updates and waiting, resets per turn and hides o
   } finally { vi.useRealTimers(); }
 });
 
-it("keeps Stop and Resume scoped to their own conversation panes", () => {
+it("leaves Stop to the composer and keeps Resume scoped to its own pane", () => {
   const stopLeft = vi.fn(), resumeRight = vi.fn();
-  render(<><ConversationActivity thread={{ ...thread, status: "running" }} onStop={stopLeft} />
+  render(<><ConversationActivity thread={{ ...thread, status: "running" }} onStop={stopLeft} pending="stop" />
     <ConversationActivity thread={{ ...thread, id: "right", status: "interrupted" }} onResume={resumeRight} /></>);
-  fireEvent.click(screen.getByRole("button", { name: /Stop current turn/ }));
-  expect(stopLeft).toHaveBeenCalledOnce();
-  expect(resumeRight).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: /Stop current turn|Stopping/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Resume" }));
   expect(resumeRight).toHaveBeenCalledOnce();
 });
@@ -87,4 +86,19 @@ it("shows a pin toggle on every activity line, independent of Stop and Resume", 
   expect(screen.getByRole("button", { name: "Pin thread" })).toBeTruthy();
   view.rerender(<ConversationActivity thread={{ ...thread, status: "running" }} />);
   expect(screen.queryByRole("button", { name: /pin thread/i })).toBeNull();
+});
+
+it('keeps pins interactive while turn controls are disabled', () => {
+  const toggle = vi.fn();
+  render(<ConversationActivity thread={{ ...thread, status: 'running', pinned: true }} disabled onTogglePin={toggle} onStop={vi.fn()} />);
+  const pin = screen.getByRole('button', { name: 'Unpin thread' }) as HTMLButtonElement;
+  expect(pin.disabled).toBe(false);
+  fireEvent.click(pin);
+  expect(toggle).toHaveBeenCalledWith(false);
+});
+
+it("shows the manager's chosen avatar instead of the default character inside a manager chat", () => {
+  render(<ManagerAvatarContext.Provider value={{ avatar: { style: "soft", shape: "pip", color: "rose" }, name: "Demo", color: "#336699" }}><ConversationActivity thread={{ ...thread, status: "running" }} /></ManagerAvatarContext.Provider>);
+  expect(screen.queryByTestId("character")).toBeNull();
+  expect(screen.getByRole("img", { name: "Demo avatar" }).closest("[data-style]")?.getAttribute("data-style")).toBe("soft");
 });

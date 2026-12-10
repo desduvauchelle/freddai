@@ -53,3 +53,11 @@ it("shows a Speed select for Opus and reports fast; hidden for Sonnet", async ()
   rerender(<AgentControls native={false} provider="claude" inline value={{ model: "sonnet", effort: "default" }} onChange={onChange} />);
   expect(screen.queryByLabelText("Speed")).toBeNull();
 });
+
+it("antigravity loads its model catalog so Custom lists the models the CLI advertises", async () => {
+  const loadModels = vi.fn().mockResolvedValue([{ model: "gemini-4-neon", displayName: "Gemini 4 Neon", supportedReasoningEfforts: [] }]);
+  render(<AgentControls native={false} provider="antigravity" loadModels={loadModels} value={{ model: "freddai-level:smart", effort: "default" }} onChange={vi.fn()} />);
+  await waitFor(() => expect(loadModels).toHaveBeenCalled());
+  await userEvent.click(screen.getByRole("combobox", { name: "Agent difficulty" }));
+  expect((await screen.findAllByRole("option")).map(o => o.textContent)).toEqual(["Smart", "Normal", "Fast", "Custom"]);
+});

@@ -1,6 +1,6 @@
 import type { Project } from "../types";
 import type { Proposal, Todo } from "./api";
-import type { ToolsTab } from "./CommanderTools";
+import { groupReviewTodos, type ToolsTab } from "./CommanderTools";
 
 export const AWAY_MS = 10 * 60_000;
 export const LAST_VISIT_KEY = "freddai.commander.lastVisit";
@@ -24,13 +24,13 @@ export function awayCards(todos: readonly Todo[], proposals: readonly Proposal[]
   const name = (id: string | null) => projects.find(p => p.id === id)?.name;
   const cards: AwayCard[] = [];
   const finished = todos.filter(t => t.status === "done" && Date.parse(t.updated_at) >= since).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
-  if (finished.length) cards.push({ id: "finished", kind: "finished", title: `${plural(finished.length, "task")} finished`, detail: [finished[0].title, name(finished[0].project)].filter(Boolean).join(" · "), tab: "todos", thread: finished.length === 1 ? finished[0].thread : null });
-  const pending = proposals.filter(p => p.status === "pending"), review = todos.filter(t => t.status === "needs_review");
+  if (finished.length) cards.push({ id: "finished", kind: "finished", title: `${plural(finished.length, "task")} finished`, detail: [finished[0].title, name(finished[0].project)].filter(Boolean).join(" · "), tab: "board", thread: finished.length === 1 ? finished[0].thread : null });
+  const pending = proposals.filter(p => p.status === "pending"), review = groupReviewTodos(todos, proposals);
   const waiting = pending.length + review.length;
-  if (waiting) cards.push({ id: "waiting", kind: "waiting", title: `${waiting} waiting on you`, detail: pending[0]?.summary ?? review[0]?.title ?? "", tab: "waiting" });
+  if (waiting) cards.push({ id: "waiting", kind: "waiting", title: `${waiting} waiting on you`, detail: pending[0]?.summary ?? review[0]?.primary.title ?? "", tab: "waiting" });
   const next = todos.filter(t => t.status === "open" || t.status === "in_progress")
     .sort((a, b) => (a.due ? Date.parse(a.due) : Infinity) - (b.due ? Date.parse(b.due) : Infinity))[0];
-  if (next) cards.push({ id: "next", kind: "next", title: "Up next", detail: [next.title, name(next.project)].filter(Boolean).join(" · "), tab: "todos", thread: next.thread });
+  if (next) cards.push({ id: "next", kind: "next", title: "Up next", detail: [next.title, name(next.project)].filter(Boolean).join(" · "), tab: "board", thread: next.thread });
   return cards.slice(0, 3);
 }
 

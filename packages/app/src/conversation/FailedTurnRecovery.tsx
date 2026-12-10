@@ -9,34 +9,44 @@ export function failedTurnMessage(messages: Message[]) {
   return [...messages].reverse().find(message => message.role === 'user' && (message.text.trim() || message.attachments?.length));
 }
 
-/** Recovery is explicit: keep the failed conversation and drafts, and start a fresh attempt. */
-export function FailedTurnRecovery({ messages, options, initialAgent, initialSelection, native, disabled, modelConfiguration, loadModels, onResend }: {
+/** Recovery is explicit: keep the failed conversation and drafts, then retry here or start a fresh attempt. */
+export function FailedTurnRecovery({ messages, options, initialAgent, initialSelection, native, disabled, modelConfiguration, loadModels, onResend, onRetry, onDismiss }: {
   messages: Message[]; options: AssistantOption[]; initialAgent: string; initialSelection: AgentSelection;
   native: boolean; disabled?: boolean; modelConfiguration?: ModelConfiguration;
   loadModels?: (agent: string) => Promise<Model[]>;
   onResend: (message: Message, selection: AgentSelection, requestId: string) => Promise<void>;
+  onRetry?: (message: Message, selection: AgentSelection, requestId: string) => Promise<void>;
+  /** Mark the thread done and drop the failure. Rejections show inline; the caller also reports them. */
+  onDismiss?: () => Promise<void>;
 }) {
   const [selection, setSelection] = useState<AgentSelection>({ ...initialSelection, agent: initialAgent });
-  const [sending, setSending] = useState(false), [error, setError] = useState('');
+  const [sending, setSending] = useState<'' | 'retry' | 'resend' | 'dismiss'>(''), [error, setError] = useState('');
   const inFlight = useRef(false), request = useRef({ signature: '', id: '' });
   const message = failedTurnMessage(messages);
   const agent = options.find(option => option.id === selection.agent);
   if (!message) return null;
+  const run = async (kind: 'retry' | 'resend' | 'dismiss', signature: string, call: (requestId: string) => Promise<void>) => {
+    if (inFlight.current) return;
+    inFlight.current = true; setSending(kind); setError('');
+    if (request.current.signature !== signature) request.current = { signature, id: crypto.randomUUID() };
+    try { await call(request.current.id); }
+    catch (error) { setError(error instanceof Error ? error.message : String(error)); }
+    finally { inFlight.current = false; setSending(''); }
+  };
+  const reason = disabled ? (native ? 'Another action is still running.' : 'Only available in the desktop app.') : !agent ? 'Pick an agent to resend.' : '';
   return <section aria-label="Failed message recovery" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginBlock: 16 }}>
-    <p style={{ flexBasis: '100%', margin: 0 }}>Change model and resend the last message in a new thread. Attachments are included.</p>
+    <p style={{ flexBasis: '100%', margin: 0 }}>Retry here, or change model and resend in a new thread. Attachments are included.</p>
     <ComposerAgentPicker options={options} agent={selection.agent || ''} account={agent?.account} provider={agent?.provider || agent?.account?.provider}
-      onAgentChange={agent => setSelection({ agent, model: 'freddai-level:normal', effort: 'default' })}
+      onAgentChange={(agent, model) => setSelection({ agent, model, effort: 'default' })}
       native={native} modelConfiguration={modelConfiguration} value={selection} onChange={value => setSelection({ ...value, agent: selection.agent })}
-      loadModels={loadModels ? () => loadModels(selection.agent || '') : undefined} disabled={disabled || sending}/>
-    <Button disabled={disabled || sending || !agent} onClick={async () => {
-      if (inFlight.current) return;
-      inFlight.current = true; setSending(true); setError('');
-      const signature = JSON.stringify([message, selection]);
-      if (request.current.signature !== signature) request.current = { signature, id: crypto.randomUUID() };
-      try { await onResend(message, selection, request.current.id); }
-      catch (error) { setError(error instanceof Error ? error.message : String(error)); }
-      finally { inFlight.current = false; setSending(false); }
-    }}>{sending ? 'Resending…' : 'Resend in new thread'}</Button>
-    {error && <p role="alert" style={{ flexBasis: '100%' }}>{error}</p>}
+      loadModels={loadModels ? () => loadModels(selection.agent || '') : undefined} disabled={disabled || !!sending}/>
+    {onRetry && <Button disabled={disabled || !!sending}
+      onClick={() => run('retry', JSON.stringify(['retry', message, selection]), id => onRetry(message, selection, id))}>{sending === 'retry' ? 'Retrying…' : 'Retry in this thread'}</Button>}
+    <Button variant={onRetry ? 'outline' : undefined} disabled={disabled || !!sending || !agent}
+      onClick={() => run('resend', JSON.stringify([message, selection]), id => onResend(message, selection, id))}>{sending === 'resend' ? 'Resending…' : 'Resend in new thread'}</Button>
+    {onDismiss && <Button variant="ghost" disabled={disabled || !!sending} aria-label="Dismiss this error and mark the thread as done" title="Dismiss this error and mark the thread as done"
+      onClick={() => run('dismiss', 'dismiss', () => onDismiss())}>{sending === 'dismiss' ? 'Dismissing…' : 'Dismiss'}</Button>}
+    {reason && <p style={{ flexBasis: '100%', margin: 0, opacity: 0.7, fontSize: '0.875em' }}>{reason}</p>}
+    {error && <p role="alert" style={{ flexBasis: '100%', margin: 0, color: 'var(--destructive, #b91c1c)' }}>{error}</p>}
   </section>;
 }

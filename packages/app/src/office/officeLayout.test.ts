@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { BAND_H, DESKS, floorPlan, planCols, miniCols, bestFullLayout, ROOM_H, ROOM_W, SOUTH, TRAY_MAX, type Layout } from "./officeLayout";
+import { BAND_H, DESKS, LOUNGE_MAX, floorPlan, planCols, miniCols, bestFullLayout, ROOM_H, ROOM_W, SOUTH, TRAY_MAX, type Layout, type Rect } from "./officeLayout";
 import { planRoute, routeWaypoints } from "./officePath";
 
 const projects = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, name: `Project ${i}`, color: "#88aa44" }));
@@ -136,4 +136,47 @@ it('does not put the boss in the project task waiting line', () => {
   const layout = floorPlan([chief, ...projects(2)], 3);
   expect(layout.rooms[0].project.kind).toBe('commander');
   expect(layout.projectWaiting.map(spot => spot.project.id)).toEqual(['p0', 'p1']);
+});
+
+it.each([[13, 8, 2600], [6, 3, 1500], [1, 1, 1200]])("widens %i projects (%i cols) to a minWidth of %i without breaking rooms, walls or reachability", (count, cols, minWidth) => {
+  const natural = floorPlan(projects(count), cols), l = floorPlan(projects(count), cols, minWidth);
+  expect(natural.width).toBeLessThan(minWidth);
+  expect(l.width).toBe(minWidth);
+  expect(l.height).toBe(natural.height);
+  expect(l.band.w).toBe(l.width - 16);
+  for (const s of [l.lobby, l.lounge, l.library, l.shrine, l.you]) expect(s.x + s.w).toBeLessThanOrEqual(l.band.x + l.band.w);
+  expect(l.you.x + l.you.w).toBe(l.band.x + l.band.w);
+  for (const r of l.rooms) { expect(r.x).toBeGreaterThanOrEqual(8); expect(r.x + r.w).toBeLessThanOrEqual(l.width - 8); expect(r.y + r.h).toBeLessThanOrEqual(l.band.y); }
+  for (const a of l.rooms) for (const b of l.rooms) if (a !== b) expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y).toBe(true);
+  for (const [a, b] of edges(l)) { const p = l.nav.nodes[a], q = l.nav.nodes[b]; expect(p.x === q.x || p.y === q.y, `${a} - ${b}`).toBe(true); }
+  for (const room of l.rooms) for (const desk of room.desks) { expect(desk.x).toBeGreaterThan(room.x); expect(desk.x + 80).toBeLessThan(room.x + room.w); expect(planRoute(l.nav, "door", desk.seat.node)).not.toBeNull(); }
+  for (const t of [...l.loungeSpots.map(s => s.node), "tray"]) expect(planRoute(l.nav, "door", t), t).not.toBeNull();
+  expect(l.tray.x + l.tray.w).toBeLessThanOrEqual(l.you.x + l.you.w);
+  expect(floorPlan(projects(count), cols, 10).width).toBe(natural.width);
+});
+
+it.each([[1, 1, 0], [6, 3, 0], [14, 7, 0], [14, 7, 2100]])("splits the lounge into a coffee nook and a library between lobby and shrine (%i projects, %i cols, minWidth %i)", (count, cols, minWidth) => {
+  const l = floorPlan(projects(count), cols, minWidth);
+  const band = [l.lobby, l.lounge, l.library, l.shrine, l.you];
+  for (let i = 1; i < band.length; i++) expect(band[i].x, `section ${i}`).toBe(band[i - 1].x + band[i - 1].w);
+  for (const r of band) { expect(r.y).toBe(l.band.y); expect(r.h).toBe(BAND_H); }
+  expect(l.lounge.w).toBeLessThan(l.library.w);
+  expect(l.library.x).toBe(l.lounge.x + l.lounge.w);
+  expect(l.library.x + l.library.w).toBe(l.shrine.x);
+  const inside = (r: Rect, p: { x: number; y: number }) => p.x > r.x + 4 && p.x < r.x + r.w - 4 && p.y > r.y && p.y < r.y + r.h;
+  expect(l.coffeeSpots.length).toBeGreaterThanOrEqual(2);
+  expect(l.libSpots.length).toBeGreaterThanOrEqual(3);
+  expect(l.loungeSpots.length).toBeLessThanOrEqual(LOUNGE_MAX);
+  expect(l.loungeSpots).toHaveLength(l.coffeeSpots.length + l.libSpots.length);
+  for (const s of l.coffeeSpots) expect(inside(l.lounge, s), s.node).toBe(true);
+  for (const s of l.libSpots) { expect(inside(l.library, s), s.node).toBe(true); expect(s.pose).toBe("sit"); }
+  for (const t of l.tables) expect(inside(l.lounge, t)).toBe(true);
+  for (const p of l.libPieces) expect(inside(l.library, { x: p.x + p.w / 2, y: p.y + 10 })).toBe(true);
+  // idle agents spread across both rooms: the first two spots are one of each
+  expect(l.loungeSpots.slice(0, 2).map(s => s.room)).toEqual(["coffee", "library"]);
+  for (const s of l.loungeSpots) {
+    expect(planRoute(l.nav, "door", s.node), s.node).not.toBeNull();
+    expect(planRoute(l.nav, s.node, "door"), s.node).not.toBeNull();
+  }
+  expect(planRoute(l.nav, "lounge:0", "lib:0")).not.toBeNull();
 });

@@ -1,5 +1,6 @@
 import { MessageInput } from "../../conversation/MessageComposer";
 import { useState } from "react";
+import { ProjectPill } from "../../ProjectPill";
 import { ArrowUpRight, Check, CircleAlert, Pencil, X } from "lucide-react";
 import { commanderApi, type Proposal } from "./api";
 import { formatProposalResult } from "./formatResult";
@@ -31,7 +32,7 @@ export function ApprovalCard({ proposal, projectName, projectColor, onDecided, o
   return <article className="commander-card" data-status={shown.status} aria-label={`Proposal: ${shown.summary}`}>
     <p className="commander-card-summary">{shown.summary}</p>
     <div className="commander-card-meta">
-      {(projectName || shown.project) && <span className="commander-chip"><i style={{ background: projectColor ?? "var(--muted-foreground)" }} aria-hidden="true" />{projectName ?? shown.project}</span>}
+      <ProjectPill name={projectName ?? shown.project} color={projectColor} />
       <span className="commander-chip" data-muted>{shown.tool.replace(/^freddai_/, "").replace(/_/g, " ")}</span>
     </div>
     {hasPrompt && (editing

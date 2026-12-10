@@ -1,4 +1,3 @@
-import { VOICE_CALL_SUFFIX } from "../conversation/voiceCallMarkup";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { disconnectedClient, type CompanionClient, type CompanionSnapshot } from './companion';
@@ -12,6 +11,7 @@ const shell = vi.hoisted(() => {
     setMode: vi.fn(async () => {}), setComposerText: vi.fn(async () => {}), discardFiles: vi.fn(async () => {}), pickOption: vi.fn(async () => null as string | null),
     setDashboard: vi.fn(async (_model: unknown) => {}),
     setVoice: vi.fn(async () => {}), appendComposerText: vi.fn(async () => {}),
+    consumePendingNotification: vi.fn(async () => null as string | null),
     on,
   };
 });
@@ -22,21 +22,22 @@ const callIo = vi.hoisted(() => ({
 vi.mock('./companion-call', () => ({ companionCallIo: () => ({ ...callIo, listen: async (handler: typeof callIo.handler) => { callIo.handler = handler; return () => {}; } }) }));
 vi.mock('./native-shell', () => ({
   hasNativeVoiceCall: () => false, hasNativeDashboardContent: () => true, isNativeShell: () => true, probeNativeShell: async () => true, useNativeShell: () => true,
-  setMode: shell.setMode, setComposerText: shell.setComposerText, discardFiles: shell.discardFiles, pickOption: shell.pickOption,
+  setWebOverlay: async () => {}, onWebOverlayClosed: async () => () => {}, setMode: shell.setMode, setComposerText: shell.setComposerText, discardFiles: shell.discardFiles, pickOption: shell.pickOption,
   setVoice: shell.setVoice, appendComposerText: shell.appendComposerText, onVoiceRecorded: shell.on('voiceRecorded'), onVoiceError: shell.on('voiceError'),
-  setDashboard: shell.setDashboard, onDashboardAction: shell.on('dashboardAction'),
+  setDashboard: shell.setDashboard, onDashboardAction: shell.on('dashboardAction'), consumePendingNotification: shell.consumePendingNotification,
   setConnection: vi.fn(async () => {}), setThreads: vi.fn(async () => {}), setThreadMeta: vi.fn(async () => {}),
-  onNavBack: shell.on('navBack'), onComposerSend: shell.on('composerSend'), onConnectionTap: shell.on('connectionTap'), onThreadAction: shell.on('threadAction'), onSelectThread: shell.on('selectThread'),
+  onNavBack: shell.on('navBack'), onDiagBatch: shell.on('diagBatch'), onComposerSend: shell.on('composerSend'), onConnectionTap: shell.on('connectionTap'), onThreadAction: shell.on('threadAction'), onSelectThread: shell.on('selectThread'),
   onSearch: shell.on('search'), onSetFilter: shell.on('setFilter'), onNewThread: shell.on('newThread'), onMoveProject: shell.on('moveProject'), onShowOlder: shell.on('showOlder'), onShowLess: shell.on('showLess'), onSetView: shell.on('setView'), onRecentPage: shell.on('recentPage'), onDashboard: shell.on('dashboard'),
 }));
 import { MobileApp } from './MobileApp';
 import { setThreads as sentThreads } from './native-shell';
+import { COMPANION_RECENT_PAGING } from '../recentThreads';
 
 const assistants = [{ id: 'a', name: 'Personal', provider: 'claude' }, { id: 'b', name: 'Work', provider: 'codex' }];
 const data: CompanionSnapshot = {
   projects: [
-    { id: 'p1', name: 'First', color: '#777', canStart: true, defaultAssistant: 'a', assistants },
-    { id: 'p2', name: 'Second', color: '#777', canStart: true, defaultAssistant: 'a', assistants },
+    { id: 'p1', name: 'First', color: '#777', canStart: true, resolvedAssistant: 'a', assistants },
+    { id: 'p2', name: 'Second', color: '#777', canStart: true, resolvedAssistant: 'a', assistants },
   ],
   threads: [{ id: 't1', project: 'p1', title: 'Old thread', status: 'done', updated: 5, messages: [], canReply: true, queued: 0, error: null }],
 };
@@ -49,7 +50,19 @@ const clientWith = (extra: Partial<CompanionClient> = {}): CompanionClient => ({
 const rawModeCalls = () => shell.setMode.mock.calls as unknown as [string, Record<string, unknown>][];
 // Most assertions predate the `call` payload; they compare mode and options without it.
 const modeCalls = () => rawModeCalls().map(([mode, { call: _call, ...options }]) => [mode, options] as [string, Record<string, unknown>]);
+// The call controls (End call, Mute, Speak, errors) are native and replace the thread's composer; JS pushes their state in `set_mode`.
+const lastCall = () => rawModeCalls().at(-1)?.[1]?.call as { active?: boolean; inline?: boolean } | undefined;
+const expectInlineCall = async () => { await waitFor(() => expect(lastCall()).toEqual(expect.objectContaining({ active: true, inline: true }))); expect(screen.queryByRole('button', { name: 'End call' })).toBeNull(); };
+const endNativeCall = () => act(async () => { (shell.handlers.threadAction as (p: { action: string }) => void)({ action: 'hangup' }); });
 const send = (text: string, files: unknown[] = []) => act(async () => { (shell.handlers.composerSend as (t: string, f: unknown[]) => void)(text, files); });
+
+// A created thread opens as a full-page conversation (sheets only come from list taps).
+async function openFullPageConversation() {
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
+  await act(async () => { shell.handlers.newThread(); });
+  await send('Hello');
+  await waitFor(() => expect(modeCalls().at(-1)).toEqual(['conversation', expect.objectContaining({ title: 'Old thread', threadSheet: false })]));
+}
 
 // Composer tests enter New thread through the same explicit native action as users.
 async function renderNew(ui: Parameters<typeof render>[0]) {
@@ -113,11 +126,11 @@ it('uploads native attachments by path, sends their ids, and discards the tmp fi
   await screen.findByRole('button', { name: 'Project: First' });
   await send('See photo', [file]);
   await waitFor(() => expect(client.start).toHaveBeenCalledWith(expect.objectContaining({ options: expect.objectContaining({ attachments: ['att-photo.jpg'] }) })));
-  expect(client.attachPath).toHaveBeenCalledWith(file);
+  expect(client.attachPath).toHaveBeenCalledWith(file, expect.any(Function));
   await waitFor(() => expect(shell.discardFiles).toHaveBeenCalledWith([file.path]));
 });
 
-it('shows an upload spinner until the attachment finishes, then a sending spinner until acknowledgment', async () => {
+it('shows an upload spinner until the attachment finishes, then no sending text in the thread', async () => {
   let finishUpload!: (value: { id: string; name: string; bytes: number; mime: string; sha256: string }) => void;
   let finishSend!: (id: string) => void;
   const client = clientWith({
@@ -128,12 +141,31 @@ it('shows an upload spinner until the attachment finishes, then a sending spinne
   await screen.findByRole('button', { name: 'Project: First' });
   await send('See upload', [file]);
   const status = await screen.findByText('Uploading 1 of 1: photo.jpg…');
+  const report = vi.mocked(client.attachPath!).mock.calls[0]?.[1];
+  expect(report).toBeTypeOf('function');
+  await act(async () => report!(50));
+  expect(await screen.findByText(/photo.jpg.*50%/)).toBeTruthy();
   expect(status.querySelector('svg')).toBeTruthy();
   await act(async () => finishUpload({ ...file, id: 'att-photo.jpg', sha256: '' }));
-  expect(await screen.findByText('Sending…')).toBeTruthy();
-  expect(screen.queryByText('Uploading 1 of 1: photo.jpg…')).toBeNull();
+  await waitFor(() => expect(screen.queryByText(/Uploading 1 of 1/)).toBeNull());
+  expect(screen.queryByText('Sending…')).toBeNull();
   await act(async () => finishSend('thread-upload'));
-  await waitFor(() => expect(screen.queryByText('Sending…')).toBeNull());
+});
+
+it('opens a clean new task and persists its send while the previous photo is uploading', async () => {
+  let finish!: (attachment: { id: string; name: string; bytes: number; mime: string; sha256: string }) => void;
+  const client = clientWith({ attachPath: vi.fn(() => new Promise<Awaited<ReturnType<NonNullable<CompanionClient['attachPath']>>>>(resolve => { finish = resolve; })) });
+  await renderNew(<MobileApp client={client} />);
+  await screen.findByRole('button', { name: 'Project: First' });
+  await send('First task', [file]);
+  await screen.findByText('Uploading 1 of 1: photo.jpg…');
+  await act(async () => { shell.handlers.newThread(); });
+  expect(screen.queryByText('First task')).toBeNull();
+  await send('Second task');
+  const queue = JSON.parse(localStorage.getItem('freddai.companion.outbox.v1') || '[]');
+  expect(queue.map((item: { prompt: string }) => item.prompt)).toEqual(['First task', 'Second task']);
+  await act(async () => finish({ ...file, id: 'attachment', sha256: '' }));
+  await waitFor(() => expect(client.start).toHaveBeenCalledTimes(2));
 });
 
 it('retains rejected text and chips in the outbox without overwriting the next draft', async () => {
@@ -165,7 +197,7 @@ it('returns from a conversation to the native home on Android Back without start
   await act(async () => { (shell.handlers.selectThread as (p: { id: string }) => void)({ id: 't1' }); });
   await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('conversation'));
   await act(async () => { shell.handlers.navBack(); });
-  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('new'));
   expect(client.start).not.toHaveBeenCalled();
 });
 
@@ -178,6 +210,26 @@ it('shows the mic only when the Mac reports dictation ready, and auto-sends the 
   expect(client.transcribe).toHaveBeenCalledWith({ path: '/tmp/freddai-attachments/x/dictation.m4a' });
   expect(shell.setVoice).toHaveBeenCalledWith(true, 'transcribing');
   expect(shell.setVoice).toHaveBeenLastCalledWith(true, 'idle');
+});
+
+it('adds no status text to the thread while a voice message uploads, transcribes and sends', async () => {
+  let finish!: (value: { text: string; durationMs: number; model: string }) => void;
+  let finishSend!: (id: string) => void;
+  const client = clientWith({ voice: vi.fn(async () => ({ enabled: true, ready: true })), start: vi.fn(() => new Promise<string>(resolve => { finishSend = resolve; })),
+    transcribe: vi.fn(() => new Promise<{ text: string; durationMs: number; model: string }>(resolve => { finish = resolve; })) });
+  await renderNew(<MobileApp client={client} />);
+  await screen.findByRole('button', { name: 'Project: First' });
+  await waitFor(() => expect(shell.setVoice).toHaveBeenCalledWith(true));
+  await act(async () => { void (shell.handlers.voiceRecorded as (p: string, ms: number, draft: object) => unknown)('/tmp/freddai-attachments/x/dictation.m4a', 900, { text: '', files: [] }); });
+  await waitFor(() => expect(client.transcribe).toHaveBeenCalled());
+  const noStatus = () => expect(screen.queryByText(/Uploading recording|Transcribing on your Mac|Sending…/)).toBeNull();
+  noStatus();
+  expect(shell.setVoice).toHaveBeenLastCalledWith(true, 'transcribing');
+  await act(async () => finish({ text: 'hello there', durationMs: 900, model: 'base' }));
+  await waitFor(() => expect(client.start).toHaveBeenCalled());
+  expect(screen.getAllByText('hello there').length).toBeGreaterThan(0);
+  noStatus();
+  await act(async () => finishSend('voice-thread'));
 });
 
 it('hides the mic when dictation is not ready and surfaces transcription and microphone errors', async () => {
@@ -194,11 +246,11 @@ it('hides the mic when dictation is not ready and surfaces transcription and mic
   expect((await screen.findByRole('alert')).textContent).toContain('Microphone access is off');
 });
 
-it('surfaces a failed dictation status check loudly and keeps the mic hidden', async () => {
+it('reports unknown dictation availability accurately and keeps the mic hidden', async () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const client = clientWith({ voice: vi.fn(async () => { throw new Error('Unknown composer operation'); }) });
   await renderNew(<MobileApp client={client} />);
-  expect((await screen.findByRole('alert')).textContent).toContain('Dictation unavailable: Unknown composer operation');
+  expect((await screen.findByRole('alert')).textContent).toContain('Couldn’t check dictation availability: Unknown composer operation');
   expect(warn).toHaveBeenCalledWith('[voice]', expect.any(String), 'Unknown composer operation');
   expect(shell.setVoice).not.toHaveBeenCalledWith(true);
   warn.mockRestore();
@@ -377,7 +429,7 @@ it.each([false, true])('records actual viewing only after the transcript loads w
   expect(snapshot.mock.calls[0][1]).toBeUndefined();
   await act(async () => { (shell.handlers.selectThread as (p: { id: string }) => void)({ id: 't1' }); });
   expect(snapshot.mock.calls.at(-1)?.[1]).toBe('t1');
-  expect(await screen.findByText('Loading conversation…')).toBeTruthy();
+  expect(screen.queryByText('Loading conversation…')).toBeNull();
   expect(markRead).not.toHaveBeenCalled();
   const full = structuredClone(data);
   full.threadList = { ignoreUnread };
@@ -390,7 +442,7 @@ it.each([false, true])('records actual viewing only after the transcript loads w
 });
 
 
-const dashboardAction = (event: { action: string; project?: string; assistant?: string; path?: string; send?: boolean; thread?: string }) => act(async () => {
+const dashboardAction = (event: { action: string; value?: number; project?: string; assistant?: string; path?: string; send?: boolean; thread?: string }) => act(async () => {
   (shell.handlers.dashboardAction as (p: typeof event) => void)(event);
 });
 it('opens native Dashboard cards without duplicating web controls and opens project threads', async () => {
@@ -403,6 +455,60 @@ it('opens native Dashboard cards without duplicating web controls and opens proj
   expect(modeCalls().at(-1)).toEqual(['project', { title: 'First', threadSheet: true }]);
   await dashboardAction({ action: 'thread', project: 'p1', thread: 't1' });
   await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('conversation'));
+});
+
+it('dashboard Manager button opens the project manager chat in one tap and Back returns to the dashboard', async () => {
+  const state = vi.fn(async (project?: string) => ({ thread_id: project === 'p1' ? 't1' : null, status: {} }));
+  await renderNew(<MobileApp client={clientWith({ commander: { state, proposals: async () => [] } as never })} />);
+  await screen.findByText('What should we work on today?');
+  await act(async () => { shell.handlers.dashboard(); });
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
+  await dashboardAction({ action: 'manager', project: 'p1' });
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('conversation'));
+  expect(state).toHaveBeenCalledWith('p1');
+  await act(async () => { shell.handlers.navBack(); });
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
+});
+
+it('the manager avatar panel inside the native thread sheet is nested: no second sheet, backdrop or grabber', async () => {
+  const state = vi.fn(async (project?: string) => ({ thread_id: project === 'p1' ? 'mt1' : null, status: {} }));
+  const snapshot = async () => ({ ...structuredClone(data), projects: [...structuredClone(data.projects), { id: 'p1-mgr', name: 'First manager', color: '#777', kind: 'manager', manages: 'p1', canStart: true, resolvedAssistant: 'a', assistants }],
+    threads: [...structuredClone(data.threads), { id: 'mt1', project: 'p1-mgr', title: 'Manager chat', status: 'done', updated: 6, messages: [], canReply: true, queued: 0, error: null }] }) as unknown as CompanionSnapshot;
+  await renderNew(<MobileApp client={clientWith({ snapshot, commander: { state, proposals: async () => [] } as never })} />);
+  await screen.findByText('What should we work on today?');
+  await act(async () => { shell.handlers.dashboard(); });
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
+  await dashboardAction({ action: 'manager', project: 'p1' });
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('commander'));
+  fireEvent.click(await screen.findByRole('button', { name: /manager: open Needs you/ }));
+  const panel = await screen.findByRole('region', { name: 'First manager' });
+  expect(panel.parentElement?.hasAttribute('data-nested')).toBe(true);
+  expect(panel.getAttribute('aria-modal')).toBeNull();
+  expect(screen.queryByRole('button', { name: /Expand sheet|Shrink sheet/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /sheet$/ })).toBeNull();
+  expect(screen.getByRole('tablist', { name: 'First manager sections' })).toBeTruthy();
+});
+
+it('dashboard Manager button for a project without a manager opens the first-run state, and Back returns to the dashboard', async () => {
+  const state = vi.fn(async () => ({ thread_id: null, status: {} }));
+  await renderNew(<MobileApp client={clientWith({ commander: { state, proposals: async () => [] } as never })} />);
+  await screen.findByText('What should we work on today?');
+  await act(async () => { shell.handlers.dashboard(); });
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
+  await dashboardAction({ action: 'manager', project: 'p2' });
+  await waitFor(() => expect(state).toHaveBeenCalledWith('p2'));
+  await waitFor(() => expect(modeCalls().at(-1)).toEqual(['commander', expect.objectContaining({ title: 'Second manager' })]));
+  await act(async () => { shell.handlers.navBack(); });
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
+});
+
+it('an unknown dashboard action never starts a task or crashes', async () => {
+  const client = clientWith();
+  await renderNew(<MobileApp client={client} />);
+  await screen.findByText('What should we work on today?');
+  await act(async () => { shell.handlers.dashboard(); });
+  await dashboardAction({ action: 'from-the-future', project: 'p1' });
+  expect(client.start).not.toHaveBeenCalled();
 });
 
 it('opens a project as a sheet: list, conversation, back, close, with the dashboard retained and no dashboard mode in between', async () => {
@@ -540,7 +646,7 @@ it('send-mode dashboard dictations run concurrently and both deliver', async () 
 
 it('send-mode Commander dictation replies to the Commander thread without opening it', async () => {
   const snap = structuredClone(data);
-  snap.projects.push({ id: 'cmd', name: 'Commander', color: '#777', canStart: true, kind: 'commander' });
+  snap.projects.push({ id: 'cmd', name: 'Master Chief', color: '#777', canStart: true, kind: 'commander' });
   const reply = vi.fn(async () => {});
   const commander = { state: vi.fn(async () => ({ thread_id: 'ct', status: {} })) } as never;
   const client = clientWith({ snapshot: async () => structuredClone(snap), reply, commander, transcribe: vi.fn(async () => ({ text: 'Plan the week', durationMs: 1, model: 'f' })) });
@@ -645,27 +751,29 @@ it.each(['thread', 'home', 'away-and-back'])('keeps newer %s navigation when an 
 
 it('drives the native drawer Projects/Recent mode, the bottom section and paging through the threads payload', async () => {
   localStorage.clear();
-  const many: CompanionSnapshot = { ...data, threads: Array.from({ length: 40 }, (_, i) => ({ id: `n${i}`, project: i % 2 ? 'p1' : 'p2', title: `Thread ${i}`, status: 'done', updated: 100 + i, messages: [], canReply: true, queued: 0, error: null })) };
+  const FIRST_PAGE = COMPANION_RECENT_PAGING.initial;
+  const TOTAL = FIRST_PAGE + 10; // exceeds the first page by less than one step, so one 'more' reaches the end
+  const many: CompanionSnapshot = { ...data, threads: Array.from({ length: TOTAL }, (_, i) => ({ id: `n${i}`, project: i % 2 ? 'p1' : 'p2', title: `Thread ${i}`, status: 'done', updated: 100 + i, messages: [], canReply: true, queued: 0, error: null })) };
   await renderNew(<MobileApp client={clientWith({ snapshot: async () => structuredClone(many) })} />);
   const last = () => (sentThreads as unknown as { mock: { calls: [any][] } }).mock.calls.at(-1)![0];
   const fire = (name: string, payload: unknown) => act(async () => { (shell.handlers[name] as (p: unknown) => void)(payload); });
   await waitFor(() => expect(last().groups.length).toBe(2));
   expect(last().view).toBe('projects');
-  expect(last().recentSection.threads.map((t: { id: string }) => t.id)).toEqual(['n39', 'n38', 'n37', 'n36', 'n35']);
+  expect(last().recentSection.threads.map((t: { id: string }) => t.id)).toEqual([TOTAL - 1, TOTAL - 2, TOTAL - 3, TOTAL - 4, TOTAL - 5].map(i => `n${i}`));
   await fire('recentPage', { action: 'more', section: 'bottom' });
   await waitFor(() => expect(last().recentSection.threads).toHaveLength(15));
-  expect(last().recent.threads).toHaveLength(25);
+  expect(last().recent.threads).toHaveLength(FIRST_PAGE);
   await fire('recentPage', { action: 'less', section: 'bottom' });
   await waitFor(() => expect(last().recentSection.threads).toHaveLength(5));
   await fire('setView', { view: 'recent' });
   await waitFor(() => expect(last().view).toBe('recent'));
   expect(localStorage.getItem('freddai.companion.threadNavView')).toBe('recent');
-  expect(last().recent.threads).toHaveLength(25);
-  expect(last().recent.threads[0]).toMatchObject({ id: 'n39', projectLabel: 'First' });
+  expect(last().recent.threads).toHaveLength(FIRST_PAGE);
+  expect(last().recent.threads[0]).toMatchObject({ id: `n${TOTAL - 1}`, projectLabel: 'First' });
   await fire('recentPage', { action: 'more' });
-  await waitFor(() => expect(last().recent.threads).toHaveLength(40));
+  await waitFor(() => expect(last().recent.threads).toHaveLength(TOTAL));
   await fire('search', { query: 'Thread' });
-  await waitFor(() => expect(last().recent.threads).toHaveLength(25));
+  await waitFor(() => expect(last().recent.threads).toHaveLength(FIRST_PAGE));
   await fire('recentPage', { action: 'more' });
   await fire('recentPage', { action: 'less' });
   await waitFor(() => expect(last().recent.expanded).toBe(false));
@@ -692,7 +800,7 @@ it('does not flash a device backlog while an online message is being submitted',
   await send('Send immediately');
   await waitFor(() => expect(client.start).toHaveBeenCalled());
   expect(screen.queryByText(/queued on this device/)).toBeNull();
-  expect(screen.getByText('Sending…')).toBeTruthy();
+  expect(screen.queryByText('Sending…')).toBeNull();
   expect(JSON.parse(localStorage.getItem('freddai.companion.outbox.v1') || '[]')).toHaveLength(1);
   await act(async () => { finish('new-thread'); });
   await waitFor(() => expect(JSON.parse(localStorage.getItem('freddai.companion.outbox.v1') || '[]')).toEqual([]));
@@ -751,7 +859,7 @@ it('queues recordings into their captured chat without touching a newer composer
     expect.objectContaining({ thread: 't1', prompt: 'Typed first' }), expect.objectContaining({ thread: 't1', prompt: 'second' }),
   ]);
   expect(shell.appendComposerText).not.toHaveBeenCalled();
-  expect(modeCalls().at(-1)?.[0]).toBe('dashboard');
+  expect(modeCalls().at(-1)?.[0]).toBe('new');
 });
 
 it('keeps consecutive new-chat recordings in one thread while the first send is pending', async () => {
@@ -797,6 +905,41 @@ it('queues a transcript for a running chat even before normal reply controls bec
 });
 
 
+type RecordFn = (path: string, duration: number, draft: { text: string; files: unknown[] }) => void;
+
+it('dictating after typing a link and attaching a photo sends typed text, transcript and the attachment as one message', async () => {
+  const client = clientWith({ voice: vi.fn(async () => ({ enabled: true, ready: true })), transcribe: vi.fn(async () => ({ text: 'summarize this for me', durationMs: 1000, model: 'fixture' })) });
+  await renderNew(<MobileApp client={client} />);
+  await screen.findByRole('button', { name: 'Project: First' });
+  const record = shell.handlers.voiceRecorded as unknown as RecordFn;
+  await act(async () => { record('/tmp/freddai-attachments/x/dictation.m4a', 1000, { text: 'https://youtu.be/abc123 ', files: [file] }); });
+  await waitFor(() => expect(client.start).toHaveBeenCalledTimes(1));
+  expect(client.start).toHaveBeenCalledWith(expect.objectContaining({ prompt: 'https://youtu.be/abc123 summarize this for me', options: expect.objectContaining({ attachments: ['att-photo.jpg'] }) }));
+  expect(client.attachPath).toHaveBeenCalledWith(file, expect.any(Function));
+  expect(shell.appendComposerText).not.toHaveBeenCalled();
+});
+
+it('gives the typed text and attachment back to the composer when the transcript is empty', async () => {
+  const client = clientWith({ voice: vi.fn(async () => ({ enabled: true, ready: true })), transcribe: vi.fn(async () => ({ text: '  ', durationMs: 300, model: 'fixture' })) });
+  await renderNew(<MobileApp client={client} />);
+  await screen.findByRole('button', { name: 'Project: First' });
+  const record = shell.handlers.voiceRecorded as unknown as RecordFn;
+  await act(async () => { record('/tmp/freddai-attachments/x/dictation.m4a', 300, { text: 'https://youtu.be/abc123', files: [file] }); });
+  await waitFor(() => expect(shell.setComposerText).toHaveBeenCalledWith('https://youtu.be/abc123', [file]));
+  expect(client.start).not.toHaveBeenCalled();
+});
+
+it('gives the typed text and attachment back to the composer when transcription fails', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const client = clientWith({ voice: vi.fn(async () => ({ enabled: true, ready: true })), transcribe: vi.fn(async () => { throw new Error('model missing'); }) });
+  await renderNew(<MobileApp client={client} />);
+  await screen.findByRole('button', { name: 'Project: First' });
+  const record = shell.handlers.voiceRecorded as unknown as RecordFn;
+  await act(async () => { record('/tmp/freddai-attachments/x/dictation.m4a', 900, { text: 'https://youtu.be/abc123', files: [file] }); });
+  await waitFor(() => expect(shell.setComposerText).toHaveBeenCalledWith('https://youtu.be/abc123', [file]));
+  expect(client.start).not.toHaveBeenCalled();
+});
+
 it('recovers a missing attachment by explicitly sending the queued text without attachments', async () => {
   const client = clientWith({ attachPath: vi.fn(async () => { throw new Error('Attachment is no longer available. Remove it and attach it again.'); }) });
   await renderNew(<MobileApp client={client} />);
@@ -807,6 +950,19 @@ it('recovers a missing attachment by explicitly sending the queued text without 
   fireEvent.click(recover);
   await waitFor(() => expect(client.start).toHaveBeenCalledWith(expect.objectContaining({ prompt: 'Keep this text', options: expect.objectContaining({ attachments: [] }) })));
   expect(client.attachPath).toHaveBeenCalledTimes(1);
+});
+
+it('delivers an independent task while a missing attachment waits for recovery', async () => {
+  const client = clientWith({ attachPath: vi.fn(async () => { throw new Error('Attachment is no longer available.'); }) });
+  await renderNew(<MobileApp client={client} />);
+  await screen.findByRole('button', { name: 'Project: First' });
+  await send('Keep for recovery', [file]);
+  await screen.findByRole('button', { name: 'Send without attachments' });
+  await act(async () => { shell.handlers.newThread(); });
+  await send('Independent task');
+  await waitFor(() => expect(client.start).toHaveBeenCalledWith(expect.objectContaining({ prompt: 'Independent task' })));
+  const stored = JSON.parse(localStorage.getItem('freddai.companion.outbox.v1') || '[]');
+  expect(stored).toEqual([expect.objectContaining({ prompt: 'Keep for recovery', blocked: true })]);
 });
 
 it('can delete a blocked missing-attachment message and unblock the next message', async () => {
@@ -833,12 +989,12 @@ it('starts a companion call, delivers speech through the outbox, and preserves t
   expect(screen.queryByRole('button', { name: 'Start call' })).toBeNull();
   await act(async () => { (shell.handlers.threadAction as (p: { action: string }) => void)({ action: 'call' }); });
   expect(callIo.start).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole('button', { name: 'End call' })).toBeTruthy();
+  await expectInlineCall();
   await act(async () => { callIo.handler({ type: 'segment', text: 'Spoken message' }); });
-  await waitFor(() => expect(client.reply).toHaveBeenCalledWith(expect.objectContaining({ thread: 't1', prompt: 'Spoken message' + VOICE_CALL_SUFFIX })), { timeout: 2500 });
+  await waitFor(() => expect(client.reply).toHaveBeenCalledWith(expect.objectContaining({ thread: 't1', prompt: 'Spoken message' })), { timeout: 2500 });
   expect(JSON.parse(localStorage.getItem('freddai.companion.drafts')!).t1).toBe('Keep my draft');
   expect(shell.setVoice).toHaveBeenCalledWith(false, 'idle');
-  await act(async () => { screen.getByRole('button', { name: 'End call' }).click(); });
+  await endNativeCall();
   expect(callIo.stop).toHaveBeenCalled();
 });
 
@@ -863,7 +1019,7 @@ it('opens organization settings from native navigation with project sorting imme
   await act(async () => { (shell.handlers.threadAction as (p: { action: string }) => void)({ action: 'organization' }); });
   expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Move First down' })).toBeTruthy();
-  expect(modeCalls().at(-1)?.[0]).toBe('other');
+  expect(modeCalls().at(-1)?.[0]).not.toBe('other'); // the web sheet lifts into the native web overlay; it no longer forces native mode 'other'
 });
 
 it('starts a call on a new thread and creates the thread from speech without consuming its draft', async () => {
@@ -875,8 +1031,8 @@ it('starts a call on a new thread and creates the thread from speech without con
   expect(callIo.start).toHaveBeenCalledTimes(1);
   expect(client.start).not.toHaveBeenCalled();
   await act(async () => { callIo.handler({ type: 'segment', text: 'Start from speech' }); });
-  await waitFor(() => expect(client.start).toHaveBeenCalledWith(expect.objectContaining({ project: 'p1', prompt: 'Start from speech' + VOICE_CALL_SUFFIX })), { timeout: 2500 });
-  expect(screen.getByRole('button', { name: 'End call' })).toBeTruthy();
+  await waitFor(() => expect(client.start).toHaveBeenCalledWith(expect.objectContaining({ project: 'p1', prompt: 'Start from speech' })), { timeout: 2500 });
+  await expectInlineCall();
   expect(callIo.stop).not.toHaveBeenCalled();
   expect(JSON.parse(localStorage.getItem('freddai.companion.drafts')!).new).toBe('Keep my new draft');
 });
@@ -894,24 +1050,27 @@ it('queues further speech behind the first call message while thread creation is
   await waitFor(() => expect(JSON.parse(localStorage.getItem('freddai.companion.outbox.v1')!).length).toBe(2), { timeout: 2500 });
   expect(client.start).toHaveBeenCalledTimes(1);
   await act(async () => { finish('created-call-thread'); });
-  await waitFor(() => expect(client.reply).toHaveBeenCalledWith(expect.objectContaining({ thread: 'created-call-thread', prompt: 'Second spoken message' + VOICE_CALL_SUFFIX })));
-  expect(screen.getByRole('button', { name: 'End call' })).toBeTruthy();
+  await waitFor(() => expect(client.reply).toHaveBeenCalledWith(expect.objectContaining({ thread: 'created-call-thread', prompt: 'Second spoken message' })));
+  await expectInlineCall();
   await act(async () => { callIo.handler({ type: 'segment', text: 'Third spoken message' }); });
-  await waitFor(() => expect(client.reply).toHaveBeenCalledWith(expect.objectContaining({ thread: 'created-call-thread', prompt: 'Third spoken message' + VOICE_CALL_SUFFIX })), { timeout: 2500 });
+  await waitFor(() => expect(client.reply).toHaveBeenCalledWith(expect.objectContaining({ thread: 'created-call-thread', prompt: 'Third spoken message' })), { timeout: 2500 });
   expect(client.start).toHaveBeenCalledTimes(1);
 });
 
 
-it('uses the main view for sidebar selection, including selection of the same thread from a sheet', async () => {
+it('opens sidebar and push selection as a sheet over the current screen, including selection of the same thread from a sheet', async () => {
   render(<MobileApp client={clientWith()} />);
   await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
   await act(async () => { (shell.handlers.selectThread as (p: { id: string }) => void)({ id: 't1' }); });
-  await waitFor(() => expect(modeCalls().at(-1)).toEqual(['conversation', expect.objectContaining({ threadSheet: false })]));
-  await act(async () => { shell.handlers.dashboard(); });
+  await waitFor(() => expect(modeCalls().at(-1)).toEqual(['conversation', expect.objectContaining({ threadSheet: true })]));
+  await act(async () => { shell.handlers.navBack(); });
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
   await act(async () => { (shell.handlers.dashboardAction as (p: unknown) => void)({ action: 'thread', project: 'p1', thread: 't1' }); });
   await waitFor(() => expect(modeCalls().at(-1)).toEqual(['conversation', expect.objectContaining({ threadSheet: true })]));
   await act(async () => { (shell.handlers.selectThread as (p: { id: string }) => void)({ id: 't1' }); });
-  await waitFor(() => expect(modeCalls().at(-1)).toEqual(['conversation', expect.objectContaining({ threadSheet: false })]));
+  await waitFor(() => expect(modeCalls().at(-1)).toEqual(['conversation', expect.objectContaining({ threadSheet: true })]));
+  await act(async () => { shell.handlers.navBack(); });
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
   await act(async () => { shell.handlers.newThread(); });
   expect(modeCalls().at(-1)?.[0]).toBe('new');
   expect(modeCalls().at(-1)?.[1]?.threadSheet).not.toBe(true);
@@ -945,13 +1104,31 @@ it('opens a conversation thread link as a sheet and returns to the original conv
   const snapshot = structuredClone(data);
   snapshot.threads[0].messages = [{ id: 'm1', role: 'assistant', text: 'See [Other thread](freddai://thread/t2).' }];
   snapshot.threads.push({ ...snapshot.threads[0], id: 't2', title: 'Linked thread', messages: [] });
-  render(<MobileApp client={clientWith({ snapshot: async () => snapshot })} />);
-  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
-  await act(async () => { (shell.handlers.selectThread as (p: { id: string }) => void)({ id: 't1' }); });
+  render(<MobileApp client={clientWith({ snapshot: async () => snapshot, start: vi.fn(async () => 't1') })} />);
+  await openFullPageConversation();
   fireEvent.click(await screen.findByRole('button', { name: 'Other thread' }));
   await waitFor(() => expect(modeCalls().at(-1)).toEqual(['conversation', expect.objectContaining({ title: 'Linked thread', threadSheet: true })]));
   await act(async () => { shell.handlers.navBack(); });
   await waitFor(() => expect(modeCalls().at(-1)).toEqual(['conversation', expect.objectContaining({ title: 'Old thread', threadSheet: false })]));
+});
+
+it('returns a thread link opened inside a dashboard sheet to the dashboard, not to the first thread', async () => {
+  const snapshot = structuredClone(data);
+  snapshot.threads[0].messages = [{ id: 'm1', role: 'assistant', text: 'See [Other thread](freddai://thread/t2).' }];
+  snapshot.threads.push({ ...snapshot.threads[0], id: 't2', title: 'Linked thread', messages: [] });
+  render(<MobileApp client={clientWith({ snapshot: async () => snapshot })} />);
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
+  const dashboard = document.querySelector('.companion-dashboard-preserved')!;
+  const office = dashboard.firstElementChild;
+  await act(async () => { (shell.handlers.dashboardAction as (p: unknown) => void)({ action: 'thread', project: 'p1', thread: 't1' }); });
+  fireEvent.click(await screen.findByRole('button', { name: 'Other thread' }));
+  await waitFor(() => expect(modeCalls().at(-1)).toEqual(['conversation', expect.objectContaining({ title: 'Linked thread', threadSheet: true })]));
+  expect(dashboard.hasAttribute('hidden')).toBe(true);
+  await act(async () => { shell.handlers.navBack(); });
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
+  expect(document.querySelector('.companion-dashboard-preserved')).toBe(dashboard);
+  expect(dashboard.firstElementChild).toBe(office);
+  expect(dashboard.hasAttribute('hidden')).toBe(false);
 });
 
 
@@ -975,9 +1152,8 @@ it.each(['delete', 'archive'] as const)('returns to dashboard after delete or th
   snapshot.threads[0].messages = [{ id: 'm1', role: 'assistant', text: 'See [Other thread](freddai://thread/t2).' }];
   snapshot.threads.push({ ...snapshot.threads[0], id: 't2', title: 'Linked thread', messages: [] });
   const action = vi.fn(async () => { snapshot.threads = snapshot.threads.filter(t => t.id !== 't2'); });
-  render(<MobileApp client={clientWith({ snapshot: async () => structuredClone(snapshot), action })} />);
-  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
-  await act(async () => { (shell.handlers.selectThread as (p: unknown) => void)({ id: 't1' }); });
+  render(<MobileApp client={clientWith({ snapshot: async () => structuredClone(snapshot), action, start: vi.fn(async () => 't1') })} />);
+  await openFullPageConversation();
   fireEvent.click(await screen.findByRole('button', { name: 'Other thread' }));
   await waitFor(() => expect(modeCalls().at(-1)?.[1]?.threadSheet).toBe(true));
   await act(async () => { (shell.handlers.threadAction as (p: unknown) => void)({ action: operation }); });
@@ -999,75 +1175,21 @@ it('keeps the thread sheet open when deleting fails', async () => {
   expect(modeCalls().at(-1)).toEqual(['conversation', expect.objectContaining({ title: 'Old thread', threadSheet: true })]);
 });
 
-it.each(['button', 'voice', 'retry', 'cancel', 'unready', 'agent'])('turns the iPad dashboard call request into an editable review card before sending: %s', async action => {
+it('tapping call on the dashboard opens the Master Chief thread and starts the call there, speech going to that thread', async () => {
   const snapshot = structuredClone(data);
-  snapshot.projects[0]!.name = 'freddai';
-  if (action === 'unready') snapshot.projects[0]!.canStart = false;
-  snapshot.projects.push({ id: 'chief', name: 'Commander', color: '#777', canStart: true, kind: 'commander' });
-  const client = clientWith({ snapshot: async () => structuredClone(snapshot), transcribe: vi.fn(), reply: vi.fn(), commander: { state: async () => ({ thread_id: null, status: {} }), proposals: async () => [] } as never });
+  snapshot.projects.push({ id: 'chief', name: 'Master Chief', color: '#777', canStart: true, kind: 'commander' });
+  snapshot.threads.push({ id: 'commander-thread', project: 'chief', title: 'Master Chief', status: 'done', updated: 9, messages: [], messagesLoaded: true, canReply: true, queued: 0, error: null } as never);
+  const reply = vi.fn(async () => {});
+  const client = clientWith({ snapshot: async () => structuredClone(snapshot), transcribe: vi.fn(), reply, commander: { state: async () => ({ thread_id: 'commander-thread', status: {} }), proposals: async () => [] } as never });
   render(<MobileApp client={client} />);
   await waitFor(() => expect(shell.setDashboard).toHaveBeenLastCalledWith(expect.objectContaining({ connected: true, commander: expect.objectContaining({ id: 'chief' }) })));
   await act(async () => { (shell.handlers.threadAction as (p: { action: string }) => void)({ action: 'call' }); });
-  expect(callIo.start).toHaveBeenCalledTimes(1);
-  await act(async () => { callIo.handler({ type: 'segment', text: 'Freddy, send a request to say hello to the project Freddy to see if this is working.' }); });
-  const card = await screen.findByRole('region', { name: 'Command review' });
-  const instruction = within(card).getByRole('textbox', { name: 'Instruction' });
-  expect((instruction as HTMLTextAreaElement).value).toContain('say hello');
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('commander'));
+  await waitFor(() => expect(callIo.start).toHaveBeenCalledTimes(1));
+  await expectInlineCall();
+  await act(async () => { callIo.handler({ type: 'segment', text: 'Please investigate search' }); });
+  await waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({ thread: 'commander-thread', prompt: 'Please investigate search' })), { timeout: 2500 });
   expect(client.start).not.toHaveBeenCalled();
-  expect(client.reply).not.toHaveBeenCalled();
-  // Reviewing on native presents the web view in the page sheet; the call state rides along on every set_mode.
-  await waitFor(() => expect(rawModeCalls().at(-1)).toEqual(['callReview', expect.objectContaining({ threadSheet: true, call: expect.objectContaining({ active: true, muted: false, startedAt: expect.any(Number) }) })]));
-  fireEvent.change(instruction, { target: { value: 'Say hello to check this works.' } });
-  if (action === 'agent') { fireEvent.click(within(card).getByRole('button', { name: 'Assistant and difficulty' })); fireEvent.click(screen.getByRole('button', { name: 'Codex · Work' })); fireEvent.click(screen.getByRole('button', { name: 'Normal' })); fireEvent.click(screen.getByRole('button', { name: 'Done' })); }
-  if (action === 'unready') {
-    expect((within(card).getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    await act(async () => { callIo.handler({ type: 'segment', text: 'go' }); });
-    expect(client.start).not.toHaveBeenCalled();
-    expect(within(card).getByRole('alert').textContent).toContain('ready on your Mac');
-    log.mockRestore();
-    fireEvent.click(within(card).getByRole('button', { name: 'Cancel command' }));
-  } else if (action === 'cancel') {
-    await act(async () => { callIo.handler({ type: 'segment', text: 'cancel' }); });
-    expect(client.start).not.toHaveBeenCalled();
-  } else {
-    if (action === 'retry') (client.start as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('Mac disconnected'));
-    await act(async () => {
-      if (action === 'voice') callIo.handler({ type: 'segment', text: 'go' });
-      else within(screen.getByRole('region', { name: 'Command review' })).getByRole('button', { name: 'Send' }).click();
-    });
-    if (action === 'retry') {
-      // Delivery goes through the outbox now: the failure is reported loudly on the dashboard instead of in the card.
-      await waitFor(() => expect(shell.setDashboard).toHaveBeenLastCalledWith(expect.objectContaining({ message: expect.stringContaining("Couldn't send to freddai: Mac disconnected") })));
-    }
-    await waitFor(() => expect(client.start).toHaveBeenCalledWith(expect.objectContaining({ project: 'p1', assistant: action === 'agent' ? 'b' : 'a', prompt: 'Say hello to check this works.' })));
-  }
-  expect(screen.queryByRole('region', { name: 'Command review' })).toBeNull();
-  // The native header owns the call controls: no web pill, hang-up arrives as a threadAction.
-  expect(screen.queryByRole('button', { name: 'End call' })).toBeNull();
-  await waitFor(() => expect(rawModeCalls().at(-1)?.[1]).toMatchObject({ call: { active: true, muted: false, phase: expect.any(String) } }));
-  await act(async () => { (shell.handlers.threadAction as (p: { action: string }) => void)({ action: 'mute' }); });
-  await waitFor(() => expect(rawModeCalls().at(-1)?.[1]).toMatchObject({ call: { active: true, muted: true } }));
-  await act(async () => { (shell.handlers.threadAction as (p: { action: string }) => void)({ action: 'hangup' }); });
-  await waitFor(() => expect(rawModeCalls().at(-1)).toEqual(['dashboard', expect.objectContaining({ call: { active: false, startedAt: null, muted: false, phase: 'idle' } })]));
-});
-
-it('cancels the native call review when the page sheet is swiped away', async () => {
-  const snapshot = structuredClone(data);
-  snapshot.projects[0]!.name = 'freddai';
-  snapshot.projects.push({ id: 'chief', name: 'Commander', color: '#777', canStart: true, kind: 'commander' });
-  const client = clientWith({ snapshot: async () => structuredClone(snapshot), transcribe: vi.fn(), reply: vi.fn(), commander: { state: async () => ({ thread_id: null, status: {} }), proposals: async () => [] } as never });
-  render(<MobileApp client={client} />);
-  await waitFor(() => expect(shell.setDashboard).toHaveBeenLastCalledWith(expect.objectContaining({ connected: true, commander: expect.objectContaining({ id: 'chief' }) })));
-  await act(async () => { (shell.handlers.threadAction as (p: { action: string }) => void)({ action: 'call' }); });
-  await act(async () => { callIo.handler({ type: 'segment', text: 'Freddy, send a request to say hello to the project Freddy to see if this is working.' }); });
-  await screen.findByRole('region', { name: 'Command review' });
-  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('callReview'));
-  await act(async () => { shell.handlers.navBack(); });
-  expect(screen.queryByRole('region', { name: 'Command review' })).toBeNull();
-  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
-  expect(client.start).not.toHaveBeenCalled();
-  await act(async () => { (shell.handlers.threadAction as (p: { action: string }) => void)({ action: 'hangup' }); });
 });
 
 it('project sheet in native mode renders only that project\'s threads, with no web chrome', async () => {
@@ -1098,9 +1220,9 @@ it('Custom for claude lists the concrete models, never asks for a typed ID, and 
   expect(labels.Model).toEqual(['Fable', 'Opus', 'Sonnet', 'Haiku']);
   expect(labels.Model).not.toContain('Enter model ID…');
   expect(labels.Thinking).toEqual(['Default', 'Low', 'Medium', 'High', 'Extra high', 'Max', 'Ultracode (Extra high + workflows)']);
-  expect(modelOptions('claude', []).map(o => o.detail)).toEqual(['Fable', 'Opus', 'Sonnet', undefined]);
+  expect(modelOptions('claude', []).map(o => o.detail)).toEqual(['Fable · Default thinking', 'Opus · Default thinking', 'Sonnet · Default thinking', 'Pick a model and thinking']);
   expect(modelOptions('gemini', []).map(o => o.label)).toEqual(['Smart', 'Normal', 'Fast']);
-  expect(modelOptions('gemini', [])[0].detail).toBe('Provider default');
+  expect(modelOptions('gemini', [])[0].detail).toBe('Provider default · Default thinking');
   expect(modelPillLabel('claude', { model: 'fable', effort: 'high' }, [])).toBe('Fable · High');
   expect(modelPillLabel('claude', { model: 'opus', effort: 'default' }, [])).toBe('Opus · Default');
   expect(modelPillLabel('claude', { model: 'fable', effort: 'high', speed: 'fast' }, [])).toBe('Fable · High · Fast');
@@ -1134,4 +1256,250 @@ it('native picker preserves Ultracode through the selection flow', async () => {
   const replies = ['__custom', 'opus', 'ultracode', 'standard'];
   const result = await chooseSelection(async () => replies.shift() ?? null, 'claude', [], { model: '', effort: 'default' });
   expect(result).toEqual({ model: 'opus', effort: 'ultracode', speed: undefined });
+});
+
+async function refreshVoiceStatus() {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 31_000);
+  try { await act(async () => { document.dispatchEvent(new Event('visibilitychange')); }); }
+  finally { now.mockRestore(); }
+}
+
+it('clears only the availability warning on recovery and preserves microphone failures', async () => {
+  const voice = vi.fn(async () => ({ enabled: true, ready: true }));
+  voice.mockRejectedValueOnce(new Error('Relay unavailable'));
+  await renderNew(<MobileApp client={clientWith({ voice })} />);
+  expect((await screen.findByRole('alert')).textContent).toContain('Couldn’t check dictation availability');
+  await act(async () => { (shell.handlers.voiceError as (m: string) => void)('Microphone access is off'); });
+  await refreshVoiceStatus();
+  expect(voice).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole('alert').textContent).toBe('Microphone access is off');
+  expect(shell.setVoice).toHaveBeenCalledWith(true);
+});
+
+it('does not claim working dictation is unavailable when a background poll fails', async () => {
+  const voice = vi.fn(async () => ({ enabled: true, ready: true }));
+  await renderNew(<MobileApp client={clientWith({ voice })} />);
+  await waitFor(() => expect(shell.setVoice).toHaveBeenCalledWith(true));
+  voice.mockRejectedValueOnce(new Error('Relay unavailable'));
+  await refreshVoiceStatus();
+  expect(voice).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(shell.setVoice).toHaveBeenLastCalledWith(true);
+});
+
+it('clears a failed availability check after successful dictation', async () => {
+  const client = clientWith({ voice: vi.fn(async () => { throw new Error('Relay unavailable'); }),
+    transcribe: vi.fn(async () => ({ text: 'Hello', model: 'base', durationMs: 900 })) });
+  await renderNew(<MobileApp client={client} />);
+  await screen.findByRole('alert');
+  await act(async () => { (shell.handlers.voiceRecorded as (p: string) => void)('/tmp/recording.m4a'); });
+  expect(shell.appendComposerText).toHaveBeenCalledWith('Hello', true);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(shell.setVoice).toHaveBeenLastCalledWith(true, 'idle');
+});
+
+it('ignores a late failed status request after a successful transcription', async () => {
+  let rejectStatus!: (reason: Error) => void;
+  const voice = vi.fn(() => new Promise<{ enabled: boolean; ready: boolean }>((_, reject) => { rejectStatus = reject; }));
+  await renderNew(<MobileApp client={clientWith({ voice,
+    transcribe: vi.fn(async () => ({ text: 'Hello', model: 'base', durationMs: 900 })) })} />);
+  await waitFor(() => expect(voice).toHaveBeenCalled());
+  await act(async () => { (shell.handlers.voiceRecorded as (p: string) => void)('/tmp/recording.m4a'); });
+  await act(async () => { rejectStatus(new Error('Relay unavailable')); });
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(shell.setVoice).toHaveBeenLastCalledWith(true, 'idle');
+});
+
+it('removes an availability warning when the next status check succeeds', async () => {
+  const voice = vi.fn(async () => ({ enabled: true, ready: true }));
+  voice.mockRejectedValueOnce(new Error('Relay unavailable'));
+  await renderNew(<MobileApp client={clientWith({ voice })} />);
+  await screen.findByRole('alert');
+  await refreshVoiceStatus();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(shell.setVoice).toHaveBeenLastCalledWith(true);
+});
+
+it.each([false, true])('clears dashboard availability warnings after dictation (send=%s)', async send => {
+  const client = clientWith({ voice: vi.fn(async () => { throw new Error('Relay unavailable'); }),
+    transcribe: vi.fn(async () => ({ text: 'Hello', model: 'base', durationMs: 900 })) });
+  render(<MobileApp client={client} />);
+  await waitFor(() => expect(shell.setDashboard).toHaveBeenLastCalledWith(expect.objectContaining({ message: expect.stringContaining('Couldn’t check dictation availability') })));
+  await dashboardAction({ action: 'voice', project: 'p2', assistant: 'b', path: '/tmp/recording.m4a', send });
+  await waitFor(() => expect(shell.setDashboard).toHaveBeenLastCalledWith(expect.objectContaining({ message: '' })));
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('opens the thread of a push notification tapped before the app was running, once its listener is attached', async () => {
+  shell.consumePendingNotification.mockResolvedValueOnce('t1');
+  render(<MobileApp client={clientWith()} />);
+  await waitFor(() => expect(modeCalls().at(-1)).toEqual(['conversation', expect.objectContaining({ title: 'Old thread', threadSheet: true })]));
+  expect(shell.consumePendingNotification).toHaveBeenCalledTimes(1);
+  expect(shell.handlers.selectThread).toBeDefined();
+});
+
+it('persists native Hide and Unhide actions and keeps the per-device reveal after leaving the dashboard', async () => {
+  const snapshot = structuredClone(data);
+  const setProjectHidden = vi.fn(async (id: string, hidden: boolean) => { snapshot.projects.find(p => p.id === id)!.dashboard_hidden = hidden; });
+  render(<MobileApp client={clientWith({ snapshot: async () => structuredClone(snapshot), setProjectHidden })} />);
+  const model = () => shell.setDashboard.mock.calls.at(-1)?.[0] as import('./native-dashboard').NativeDashboardModel;
+  await waitFor(() => expect(model()?.projects.length).toBe(2));
+  await dashboardAction({ action: 'hide', project: 'p1' });
+  expect(setProjectHidden).toHaveBeenCalledWith('p1', true);
+  await waitFor(() => expect(model().projects.map(p => p.id)).toEqual(['p2']));
+  await dashboardAction({ action: 'toggle-hidden' });
+  expect(model().projects.map(p => p.id)).toEqual(['p1', 'p2']);
+  await dashboardAction({ action: 'new', project: 'p2' });
+  await act(async () => { shell.handlers.navBack(); });
+  await waitFor(() => expect(model().showHiddenProjects).toBe(true));
+  expect(localStorage.getItem('freddai.mobile.home.showHidden')).toBe('true');
+  await dashboardAction({ action: 'set-threads-per-project', value: 0 });
+  await waitFor(() => expect(model().viewOptions).toEqual({ threadsPerProject: 0, showHidden: true }));
+  expect(localStorage.getItem('freddai.mobile.home.threadsPerProject')).toBe('0');
+  await dashboardAction({ action: 'unhide', project: 'p1' });
+  expect(setProjectHidden).toHaveBeenCalledWith('p1', false);
+  await waitFor(() => expect(model().projects[0].hidden).toBe(false));
+});
+
+it('persists native Pin and Unpin actions and surfaces a host rejection', async () => {
+  const snapshot = structuredClone(data);
+  const setProjectPinned = vi.fn(async (id: string, pinned: boolean) => { snapshot.projects.find(p => p.id === id)!.dashboard_pinned = pinned; });
+  render(<MobileApp client={clientWith({ snapshot: async () => structuredClone(snapshot), setProjectPinned })} />);
+  const model = () => shell.setDashboard.mock.calls.at(-1)?.[0] as import('./native-dashboard').NativeDashboardModel;
+  await waitFor(() => expect(model()?.projects.length).toBe(2));
+  await dashboardAction({ action: 'pin', project: 'p2' });
+  expect(setProjectPinned).toHaveBeenCalledWith('p2', true);
+  await waitFor(() => expect(model().projects.find(p => p.id === 'p2')?.pinned).toBe(true));
+  expect(model().projectGroups[0]).toMatchObject({ id: '__pinned__', projects: ['p2'] });
+  await dashboardAction({ action: 'unpin', project: 'p2' });
+  expect(setProjectPinned).toHaveBeenCalledWith('p2', false);
+  await waitFor(() => expect(model().projects.find(p => p.id === 'p2')?.pinned).toBe(false));
+});
+
+it('shows the host rejection visibly when an old host does not know set_project_pinned, and the project stays put', async () => {
+  const setProjectPinned = vi.fn(async () => { throw new Error('Unknown host command: set_project_pinned'); });
+  render(<MobileApp client={clientWith({ snapshot: async () => structuredClone(data), setProjectPinned })} />);
+  const model = () => shell.setDashboard.mock.calls.at(-1)?.[0] as import('./native-dashboard').NativeDashboardModel;
+  await waitFor(() => expect(model()?.projects.length).toBe(2));
+  const groupsBefore = structuredClone(model().projectGroups);
+  await dashboardAction({ action: 'pin', project: 'p2' });
+  expect(setProjectPinned).toHaveBeenCalledWith('p2', true);
+  await waitFor(() => expect(model().message).toContain('Unknown host command: set_project_pinned'));
+  expect(model().projectGroups).toEqual(groupsBefore);
+  expect(model().projects.find(p => p.id === 'p2')?.pinned).toBe(false);
+});
+
+it('routes a native drawer pin action to its row without selecting a conversation', async () => {
+  const action = vi.fn(async () => {});
+  render(<MobileApp client={clientWith({ action })} />);
+  await waitFor(() => expect(shell.setDashboard).toHaveBeenCalled());
+  await act(async () => { (shell.handlers.threadAction as (p: unknown) => void)({ action: 'unpin', thread: 't1' }); });
+  await waitFor(() => expect(action).toHaveBeenCalledWith({ thread: 't1', action: 'unpin' }));
+  expect(modeCalls().some(([mode]) => mode === 'conversation')).toBe(false);
+});
+
+it('shows the connection scene only on first launch; a network switch keeps the view and shows syncing', async () => {
+  let finish!: (value: CompanionSnapshot) => void;
+  const snapshot = () => new Promise<CompanionSnapshot>(resolve => { finish = resolve; });
+  const { container } = render(<MobileApp client={clientWith({ snapshot })} />);
+  expect(await screen.findByText('Connecting to your Mac…')).toBeTruthy();
+  expect(container.querySelector('.companion-project-skeleton')).toBeTruthy();
+  expect(modeCalls().at(-1)?.[0]).toBe('other');
+  await act(async () => finish({ projects: [], threads: [] }));
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
+  expect(container.querySelector('.companion-project-skeleton')).toBeNull();
+  await act(async () => { window.dispatchEvent(new Event('online')); });
+  expect(screen.queryByText('Connecting to your Mac…')).toBeNull();
+  expect(modeCalls().at(-1)?.[0]).toBe('dashboard');
+  await act(async () => finish({ projects: [], threads: [] }));
+});
+
+// Drives the real grace period: failures begin at launch and the 60 s deadline passes under fake timers.
+async function passGracePeriod() { await act(async () => { await vi.advanceTimersByTimeAsync(61_000); }); }
+
+it('cold launch with the Mac unreachable shows why and a working Try again, never an empty native dashboard', async () => {
+  vi.useFakeTimers();
+  try {
+    let reachable = false;
+    const snapshot = vi.fn(async () => { if (!reachable) throw new Error('Network request failed'); return structuredClone(data); });
+    const { container } = render(<MobileApp client={clientWith({ snapshot })} />);
+    await passGracePeriod();
+    expect(screen.getByText('Waiting for your Mac')).toBeTruthy();
+    expect(container.querySelector('.companion-project-skeleton')).toBeNull();
+    expect(container.querySelector('main')?.getAttribute('data-native-dashboard')).toBeNull();
+    expect(modeCalls().at(-1)?.[0]).toBe('other');
+    expect(screen.getByRole('alert').textContent).toContain("Can't reach your Mac");
+    const tryAgain = screen.getByRole('button', { name: /try again/i });
+    reachable = true;
+    const before = snapshot.mock.calls.length;
+    await act(async () => { fireEvent.click(tryAgain); await vi.advanceTimersByTimeAsync(0); });
+    expect(snapshot.mock.calls.length).toBeGreaterThan(before);
+    expect(modeCalls().at(-1)?.[0]).toBe('dashboard');
+    expect(screen.queryByText('Waiting for your Mac')).toBeNull();
+  } finally { vi.useRealTimers(); }
+});
+
+it('keeps the native dashboard when the Mac goes down after data was loaded', async () => {
+  vi.useFakeTimers();
+  try {
+    let reachable = true;
+    const snapshot = vi.fn(async () => { if (!reachable) throw new Error('Network request failed'); return structuredClone(data); });
+    const { container } = render(<MobileApp client={clientWith({ snapshot })} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(modeCalls().at(-1)?.[0]).toBe('dashboard');
+    reachable = false;
+    await passGracePeriod();
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+    expect(screen.queryByText('Waiting for your Mac')).toBeNull();
+    expect(modeCalls().at(-1)?.[0]).toBe('dashboard');
+    expect(container.querySelector('main')?.getAttribute('data-native-dashboard')).toBe('true');
+  } finally { vi.useRealTimers(); }
+});
+
+it('shows the project, thread title and what the agent is doing on the approval card', async () => {
+  const snapshot = structuredClone(data);
+  Object.assign(snapshot.threads[0], {
+    status: 'waiting', provider: 'claude', title: 'Fix the build',
+    messages: [{ id: 'a1', role: 'assistant', text: 'Fixing the failing build. I need to clear the cache first.' }],
+    pending: { request_id: 'r1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'rm -rf .cache', description: 'Clear the build cache' } } },
+  });
+  render(<MobileApp client={clientWith({ snapshot: async () => structuredClone(snapshot) })} />);
+  await screen.findByRole('button', { name: 'Project: First' }).catch(() => {});
+  await act(async () => { (shell.handlers.selectThread as (p: { id: string }) => void)({ id: 't1' }); });
+  const card = (await screen.findByTestId('approval-project')).closest('.approval-card') as HTMLElement;
+  expect(within(card).getByTestId('approval-project').textContent).toBe('First');
+  expect(within(card).getByText('Fix the build')).toBeTruthy();
+  expect(within(card).getByTestId('approval-doing-now').textContent).toBe('Fixing the failing build.');
+  expect(within(card).getByTestId('approval-why').textContent).toBe('Clear the build cache');
+});
+
+// Master Chief opens as a sheet only from the phone/tablet dashboard; every other entry replaces the main view.
+async function commanderHarness() {
+  const snapshot = structuredClone(data);
+  snapshot.projects.push({ id: 'cmd', name: 'Master Chief', color: '#777', canStart: true, kind: 'commander' });
+  snapshot.threads.push({ id: 'ct', project: 'cmd', title: 'Master Chief chat', status: 'done', updated: 9, messages: [], canReply: true, queued: 0, error: null });
+  const commander = { state: vi.fn(async () => ({ thread_id: 'ct', status: {} })), proposals: async () => [] } as never;
+  const result = await renderNew(<MobileApp client={clientWith({ snapshot: async () => structuredClone(snapshot), commander })} />);
+  await screen.findByRole('button', { name: 'Project: First' });
+  await act(async () => { shell.handlers.dashboard(); });
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
+  return result;
+}
+
+it('dashboard Master Chief action opens a sheet over the retained dashboard, and closing returns to the dashboard', async () => {
+  const { container } = await commanderHarness();
+  const dashboardNode = container.querySelector('.companion-dashboard-preserved')!;
+  await dashboardAction({ action: 'commander' });
+  await waitFor(() => expect(modeCalls().at(-1)).toEqual(['commander', expect.objectContaining({ threadSheet: true })]));
+  expect(container.querySelector('.companion-dashboard-preserved')).toBe(dashboardNode);
+  await act(async () => { shell.handlers.navBack(); });
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
+  expect((dashboardNode as HTMLElement).hidden).toBe(false);
+});
+
+it('Master Chief opened from the thread drawer (commander:open) replaces the main view, not a sheet', async () => {
+  await commanderHarness();
+  await act(async () => { (shell.handlers.selectThread as (p: { id: string }) => void)({ id: 'commander:open' }); });
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('commander'));
+  expect(modeCalls().at(-1)?.[1]).toMatchObject({ threadSheet: false });
 });

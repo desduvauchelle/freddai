@@ -71,7 +71,7 @@ export function CommanderProfile({ onSaved, onDirtyChange }: { onSaved?: () => v
 
     <section aria-labelledby="cp-name">
       <h3 id="cp-name">Name</h3>
-      <p className="commander-muted">What your assistant is called everywhere in Freddai.</p>
+      <p className="commander-muted">The profile name shown in Freddai. In conversation your assistant goes by Freddy.</p>
       <input type="text" aria-label="Assistant name" value={name} onChange={e => { setName(e.target.value); setSaved(""); }} />
       <div className="commander-card-actions">
         <button type="button" className="commander-btn" data-variant="yes" disabled={!!busy || !name.trim() || name.trim() === profile.name} onClick={() => void saveName()}>{busy === "name" ? "Saving…" : "Save name"}</button>
@@ -97,7 +97,7 @@ export function CommanderProfile({ onSaved, onDirtyChange }: { onSaved?: () => v
 
     <section aria-labelledby="cp-user">
       <h3 id="cp-user">About you</h3>
-      <p className="commander-muted">Commander keeps this up to date quietly as it learns how you work. You can edit it too.</p>
+      <p className="commander-muted">{profile.name || "Master Chief"} keeps this up to date quietly as it learns how you work. You can edit it too.</p>
       <textarea aria-label="About you (USER.md)" value={user} spellCheck onChange={e => { setUser(e.target.value); setSaved(""); }} />
       <input type="text" className="commander-reason" aria-label="Reason for change to About you (optional)" placeholder="Reason for this change (optional)" value={userReason} onChange={e => setUserReason(e.target.value)} />
       <div className="commander-card-actions">
@@ -119,7 +119,7 @@ export function CommanderProfile({ onSaved, onDirtyChange }: { onSaved?: () => v
       <ul className="commander-revisions" aria-label="Revisions">
         {profile.revisions.map(r => <li key={`${r.file}-${r.at}`}>
           <strong>{FILE_LABEL[r.file]}</strong><span>{when(r.at)}</span>
-          <span className="commander-chip" data-muted>{r.by === "user" ? "You" : "Commander"}</span>
+          <span className="commander-chip" data-muted>{r.by === "user" ? "You" : profile.name || "Master Chief"}</span>
           {r.reason && <span className="commander-muted">{r.reason}</span>}
           {restoring?.file === r.file && restoring.at === r.at
             ? <span className="commander-card-actions" role="group" aria-label="Confirm restore">
@@ -134,7 +134,7 @@ export function CommanderProfile({ onSaved, onDirtyChange }: { onSaved?: () => v
     </section>
 
     <details className="commander-dev">
-      <summary>What Commander sees (developer)</summary>
+      <summary>What {profile.name || "Master Chief"} sees (developer)</summary>
       <pre aria-label="Prompt preview">{profile.prompt_preview}</pre>
       <button type="button" className="commander-btn" data-variant="ghost" onClick={() => void copy()}><Copy size={12} aria-hidden="true" />{copied ? "Copied" : "Copy"}</button>
       <Err k="copy" />

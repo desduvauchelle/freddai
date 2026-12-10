@@ -1,14 +1,13 @@
 export const shortcuts = [
   { id: "schedules", keys: "⌘ ⇧ S", name: "Schedules", key: "s", shift: true },
-  { id: "scout", keys: "⌘ ⇧ O", name: "Open Scout", key: "o", shift: true },
   { id: "fork", keys: "⌘ ⇧ F", name: "Fork selected conversation", key: "f", shift: true },
   {
     id: "new",
-    keys: "⌘ N / ⌘ K",
+    keys: "⌘ N",
     name: "New thread",
     key: "n",
-    alternate: "k",
   },
+  { id: "global-search", keys: "⌘ K", name: "Search threads and projects", key: "k" },
   { id: "search", keys: "⌘ F", name: "Search threads", key: "f" },
   { id: "settings", keys: "⌘ ,", name: "Settings", key: "," },
   { id: "accounts", keys: "⌘ ⇧ A", name: "Accounts", key: "a", shift: true },
@@ -40,6 +39,10 @@ export const shortcuts = [
   { id: "split", keys: "⌘ \\", name: "Toggle split view", key: "\\" },
   { id: "terminal", keys: "⌃ `", name: "Toggle terminal panel", key: "`" },
   { id: "help", keys: "⌘ /", name: "Keyboard shortcuts", key: "/" },
+  { id: "level-smarter", keys: "⌥ ⌘ ↑", name: "Smarter difficulty", key: "arrowup", alt: true },
+  { id: "level-faster", keys: "⌥ ⌘ ↓", name: "Faster difficulty", key: "arrowdown", alt: true },
+  { id: "assistant-next", keys: "⌥ ⌘ →", name: "Next assistant", key: "arrowright", alt: true },
+  { id: "assistant-previous", keys: "⌥ ⌘ ←", name: "Previous assistant", key: "arrowleft", alt: true },
 ] as const;
 export const navigation = [
   ["↑ / ↓ · Home / End", "Move focus through visible thread rows"],
@@ -52,12 +55,13 @@ export const navigation = [
   ["← / →", "Resize focused pane divider"],
 ];
 export function commandFor(e: KeyboardEvent): string | undefined {
-  if (e.isComposing || e.repeat || e.altKey || !(e.metaKey || e.ctrlKey))
+  if (e.isComposing || e.repeat || !(e.metaKey || e.ctrlKey))
     return;
   return shortcuts.find(
     (s) =>
       (s.key === (e.code === "Period" ? "." : e.key.toLowerCase()) ||
         ("alternate" in s && s.alternate === e.key.toLowerCase())) &&
-      !!("shift" in s && s.shift) === e.shiftKey,
+      !!("shift" in s && s.shift) === e.shiftKey &&
+      !!("alt" in s && s.alt) === e.altKey,
   )?.id;
 }

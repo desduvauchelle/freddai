@@ -1,0 +1,20 @@
+/* The shared inbox filter (InboxFilter.tsx). App CSS variables only; visual style follows the Inflow mode toggle (bordered segmented group, solid fill when on). */
+.scout-inboxbar { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 18px; min-width: 0; border-bottom: 1px solid var(--border); }
+.ibf { display: flex; align-items: center; min-width: 0; max-width: 100%; flex: 1 1 auto; font-size: 12px; }
+.ibf-group { display: inline-flex; max-width: 100%; border: 1px solid var(--border); border-radius: 8px; background: var(--background); overflow: hidden; }
+.ibf-opt { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 28px; padding: 0 10px; border: 0; background: transparent; color: var(--muted-foreground); font: inherit; font-weight: 550; white-space: nowrap; cursor: pointer; }
+.ibf-opt + .ibf-opt { border-left: 1px solid var(--border); }
+.ibf-opt:hover:not(.ibf-on) { background: var(--muted); color: var(--foreground); }
+.ibf-opt:focus-visible { outline: 2px solid var(--ring, var(--foreground)); outline-offset: -2px; }
+.ibf-on { background: var(--foreground); color: var(--background); }
+.ibf-av { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 18px; height: 18px; border-radius: 50%; background: hsl(var(--ibf-hue) 42% 36%); color: #fff; }
+.ibf-on .ibf-av { box-shadow: 0 0 0 2px var(--background); }
+.ibf-name { min-width: 0; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.ibf-n { flex: none; min-width: 16px; height: 16px; padding: 0 5px; border-radius: 8px; background: var(--muted); color: var(--foreground); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+.ibf-on .ibf-n { background: var(--background); color: var(--foreground); }
+.ibf-select { height: 28px; max-width: 100%; min-width: 0; padding: 0 28px 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); color: var(--foreground); font: inherit; font-weight: 550; text-overflow: ellipsis; }
+.ibf-select:focus-visible { outline: 2px solid var(--ring, var(--foreground)); outline-offset: 1px; }
+/* The chip that names a row's inbox under "All inboxes". */
+.ibf-chip { display: inline-block; flex: none; max-width: 160px; padding: 0 7px; border: 1px solid var(--border); border-radius: 9px; background: var(--muted); color: var(--muted-foreground); font-size: 11px; line-height: 17px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.ibf-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 28px 16px; color: var(--muted-foreground); font-size: 13px; text-align: center; }
+.ibf-empty p { margin: 0; }

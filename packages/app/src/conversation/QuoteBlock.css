@@ -1,0 +1,55 @@
+/* Quotes inside a bubble and the chip above the composer. Colours come from the adaptive tokens so light and dark both work. */
+.quote-blocks { display: flex; flex-direction: column; gap: 6px; margin: 0 0 8px; min-width: 0; }
+.quote-block-wrap { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.quote-block, .quote-chip {
+  --quote-accent: var(--adaptive-muted, currentColor);
+}
+.quote-block {
+  display: flex; flex-direction: column; gap: 1px; min-width: 0; width: 100%;
+  padding: 4px 8px 4px 10px; border: 0; border-left: 3px solid var(--quote-accent); border-radius: 4px;
+  background: color-mix(in srgb, var(--adaptive-text, currentColor) 7%, transparent);
+  color: var(--adaptive-muted, inherit); font: inherit; font-size: 12.5px; line-height: 1.4; text-align: left; cursor: pointer;
+  -webkit-touch-callout: none;
+}
+.quote-block:hover { background: color-mix(in srgb, var(--adaptive-text, currentColor) 12%, transparent); }
+.quote-block:focus-visible { outline: 2px solid var(--ring, currentColor); outline-offset: 2px; }
+.quote-block-author { font-weight: 600; font-size: 11.5px; color: var(--adaptive-text, inherit); opacity: .85; }
+.quote-block-excerpt {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
+}
+.quote-block-status { color: var(--adaptive-muted, inherit); font-size: 11.5px; }
+.thread-transcript[data-density="compact"] .quote-block { font-size: 13px; padding: 6px 10px 6px 12px; min-height: 44px; }
+.thread-transcript[data-density="compact"] .quote-block-author { font-size: 12px; }
+.chat-user .quote-block { background: color-mix(in srgb, var(--adaptive-text, currentColor) 9%, transparent); }
+
+.quote-chip {
+  display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0 0 6px;
+  padding: 4px 4px 4px 10px; border-left: 3px solid var(--quote-accent); border-radius: 6px;
+  background: color-mix(in srgb, var(--adaptive-text, currentColor) 7%, transparent);
+  color: var(--adaptive-muted, inherit); font-size: 12.5px; line-height: 1.35;
+}
+.quote-chip-text { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex: 1; }
+.quote-chip-author { flex: none; font-weight: 600; color: var(--adaptive-text, inherit); }
+.quote-chip-excerpt { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.quote-chip-dismiss {
+  display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px;
+  border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer;
+}
+.quote-chip-dismiss:hover { background: color-mix(in srgb, var(--adaptive-text, currentColor) 12%, transparent); }
+.quote-chip-dismiss:focus-visible { outline: 2px solid var(--ring, currentColor); outline-offset: 1px; }
+@media (pointer: coarse) { .quote-chip-dismiss { width: 44px; height: 44px; margin: -8px 0; } }
+/* Inside a rounded composer card: inset like the attachment chips so the accent bar never meets the card's corners. */
+.companion-composer > .quote-chip { margin: 12px 12px 0; }
+.native-workspace .chat-composer > .quote-chip { margin: 10px 16px 0; }
+/* Docked above the native composer on the phone (no card): a standalone strip aligned to the transcript gutter. */
+.companion-compose-area > .quote-chip { margin: 0 4px 8px; }
+
+/* A tint laid over the message's own background (inset shadow) so the bubble never flashes transparent. */
+.message-highlight { animation: message-highlight-pulse 1.6s ease-out; border-radius: 8px; }
+@keyframes message-highlight-pulse {
+  0%, 35% { box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--ring, currentColor) 26%, transparent); }
+  100% { box-shadow: inset 0 0 0 999px transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .message-highlight { animation: none; box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--ring, currentColor) 20%, transparent); }
+}

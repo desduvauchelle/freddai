@@ -18,19 +18,56 @@ beforeEach(() => {
 afterEach(cleanup);
 const mount = (text: string, read: ReturnType<typeof videoReader>) => render(<GeneratedFileContext.Provider value={read}><MessageMarkdown text={text} /></GeneratedFileContext.Provider>);
 
-it('shows a card after a single 64 KiB probe, and downloads only after Play', async () => {
+it('shows a full-width thumbnail with a play overlay (no controls) for a small file, then plays in place', async () => {
   const read = videoReader();
   const { container } = mount('[Clip](/tmp/clip.mp4)', read);
-  const card = await screen.findByRole('button', { name: 'Play video: Clip' });
-  await waitFor(() => expect(card.textContent).toContain('Play · 10.0 MB'));
-  expect(read.mock.calls).toEqual([['/tmp/clip.mp4', 0, 65536]]);
-  expect(container.querySelector('video')).toBeNull();
-  fireEvent.click(card);
+  const play = await screen.findByRole('button', { name: 'Play video: Clip' });
   await waitFor(() => expect(container.querySelector('video')?.getAttribute('src')).toBe('blob:test/1'));
+  expect(read.mock.calls[0]).toEqual(['/tmp/clip.mp4', 0, 65536]);
   expect(read.mock.calls.slice(1)).toEqual([['/tmp/clip.mp4', 0, 4 * MIB], ['/tmp/clip.mp4', 4 * MIB, 4 * MIB], ['/tmp/clip.mp4', 8 * MIB, 4 * MIB]]);
+  const video = container.querySelector('video')!;
+  expect(video.hasAttribute('controls')).toBe(false);
+  expect(container.querySelector('.generated-media-card')).toBeNull();
+  const calls = read.mock.calls.length;
+  fireEvent.click(play);
+  await waitFor(() => expect(container.querySelector('video')?.hasAttribute('controls')).toBe(true));
+  expect(screen.queryByRole('button', { name: 'Play video: Clip' })).toBeNull();
+  expect(read.mock.calls.length).toBe(calls);
   expect(created[0].size).toBe(SIZE);
   expect(created[0].type).toBe('video/mp4');
-  expect(container.querySelector('video')?.hasAttribute('controls')).toBe(true);
+});
+
+it('uses the video real aspect ratio once metadata is known', async () => {
+  const { container } = mount('[Clip](/tmp/clip.mp4)', videoReader());
+  await waitFor(() => expect(container.querySelector('video')).toBeTruthy());
+  const stage = container.querySelector<HTMLElement>('.generated-media-stage')!;
+  expect(parseFloat(stage.style.aspectRatio)).toBeCloseTo(16 / 9);
+  const video = container.querySelector('video')!;
+  Object.defineProperty(video, 'videoWidth', { value: 1080 });
+  Object.defineProperty(video, 'videoHeight', { value: 1920 });
+  fireEvent.loadedMetadata(video);
+  await waitFor(() => expect(parseFloat(stage.style.aspectRatio)).toBeCloseTo(1080 / 1920));
+});
+
+it('big files show a placeholder with a play overlay and download only after the click', async () => {
+  const read = videoReader();
+  read.mockImplementation(async (_h, offset, length) => chunk(offset, length ?? 10, { size: 200 * MIB }));
+  const { container } = mount('[Big](/tmp/big.mov)', read);
+  const card = await screen.findByRole('button', { name: 'Play video: Big' });
+  await waitFor(() => expect(card.textContent).toContain('Large file (200 MB)'));
+  expect(read.mock.calls).toEqual([['/tmp/big.mov', 0, 65536]]);
+  expect(container.querySelector('video')).toBeNull();
+  expect((card as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(card);
+  await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(1));
+});
+
+it('video Download and Share use the loaded file; failures show an alert', async () => {
+  const { container } = mount('[Clip](/tmp/clip.mp4)', videoReader());
+  await waitFor(() => expect(container.querySelector('video')).toBeTruthy());
+  Object.defineProperty(navigator, 'share', { value: undefined, configurable: true });
+  fireEvent.click(screen.getByRole('button', { name: 'Share video: Clip' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('Could not share clip.mp4');
 });
 
 it('shows progress while the file loads', async () => {

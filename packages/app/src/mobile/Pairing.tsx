@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { clearSnapshotCache } from './snapshot-cache';
 import { Button } from '@freddai/ui/components/button';
 import { Input } from '@freddai/ui/components/input';
 export function Pairing({ children, footer, deviceKind = "Phone" }: { footer?: ReactNode; deviceKind?: "Phone" | "Mac"; children: (pairAgain: () => void) => ReactNode }) {
@@ -16,7 +17,7 @@ export function Pairing({ children, footer, deviceKind = "Phone" }: { footer?: R
     if (!waiting) return;
     let active = true; let timer: ReturnType<typeof setTimeout>;
     async function poll() {
-      try { const ready = await invoke<boolean>('companion_pair_claim'); if (!active) return; if (ready) { localStorage.setItem('freddai.companion.outboxScope', crypto.randomUUID()); setWaiting(false); setPaired(true); return; } }
+      try { const ready = await invoke<boolean>('companion_pair_claim'); if (!active) return; if (ready) { clearSnapshotCache(); localStorage.setItem('freddai.companion.outboxScope', crypto.randomUUID()); setWaiting(false); setPaired(true); return; } }
       catch (e) { if (active) { setWaiting(false); setError(String(e)); } return; }
       if (active) timer = setTimeout(poll, 1500);
     }

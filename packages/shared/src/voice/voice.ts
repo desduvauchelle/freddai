@@ -3,13 +3,15 @@
 import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
-export type VoiceShortcut = "AltRight" | "MetaRight" | "ControlRight" | "AltLeft";
+export type VoiceShortcut = "AltRight" | "MetaRight" | "ControlRight" | "AltLeft" | "None";
 export type VoiceModel = {
-  id: string; name: string; description: string; languageLabel: string; sizeBytes: number; recommended: boolean; installed: boolean;
+  id: string; name: string; description: string; languageLabel: string; engine?: string; /** False for Parakeet: the Language setting does not affect it. */ appliesLanguage?: boolean; sizeBytes: number; recommended: boolean; quality: number; speed: number; installed: boolean;
   download: null | { downloadedBytes: number; totalBytes: number; error: string | null };
 };
 export type VoiceStatus = {
   enabled: boolean; activeModel: string | null; shortcut: VoiceShortcut; language: string; removeFillerWords: boolean; ready: boolean; recording: boolean; models: VoiceModel[];
+  /** Set when `activeModel` is a model that is no longer offered; `modelNotice` is the plain message to show. */
+  retiredModel?: string | null; modelNotice?: string | null; leftoverModels?: { id: string; sizeBytes: number }[];
 };
 export type VoiceSettingsPatch = Partial<Pick<VoiceStatus, "enabled" | "activeModel" | "shortcut" | "language" | "removeFillerWords">>;
 export type VoicePhase = "idle" | "recording" | "transcribing" | "error";
@@ -25,6 +27,7 @@ export const SHORTCUT_OPTIONS: { value: VoiceShortcut; label: string }[] = [
   { value: "MetaRight", label: "Right Command" },
   { value: "ControlRight", label: "Right Control" },
   { value: "AltLeft", label: "Left Option" },
+  { value: "None", label: "No shortcut" },
 ];
 export const LANGUAGE_OPTIONS = [
   { value: "auto", label: "Auto-detect" }, { value: "en", label: "English" }, { value: "fr", label: "French" },
@@ -57,6 +60,7 @@ export function focusEnd(el: HTMLTextAreaElement | null | undefined) {
 export type HoldAction = "start" | "stop" | "cancel" | "ignore";
 /** Pure hold-to-talk key logic. `held` is whether the shortcut key is currently down and recording was started by it. */
 export function holdKeyAction(event: { type: "keydown" | "keyup"; code: string; repeat: boolean }, shortcut: string, held: boolean): HoldAction {
+  if (shortcut === "None") return "ignore";
   if (event.type === "keydown") {
     if (event.code === shortcut) return event.repeat || held ? "ignore" : "start";
     return held ? "cancel" : "ignore";

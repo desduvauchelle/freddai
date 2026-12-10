@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
+import { useVisiblePoll } from "../hooks/use-visible-poll";
 import { Button } from "@freddai/ui/components/button";
 import { Badge } from "@freddai/ui/components/badge";
 import { Field, FieldContent, FieldDescription, FieldLabel } from "@freddai/ui/components/field";
 import { Switch } from "@freddai/ui/components/switch";
+import { LocalVoiceSettings } from "./LocalVoiceSettings";
 import { LANGUAGE_OPTIONS, SHORTCUT_OPTIONS, downloadPercent, formatBytes, useVoice, voice, type VoiceModel, type VoiceShortcut } from "./voice";
 
 export function VoiceSettings({ native }: { native: boolean }) {
@@ -11,14 +13,15 @@ export function VoiceSettings({ native }: { native: boolean }) {
   useEffect(() => {
     if (!native) return;
     void voice.refresh();
-    const timer = setInterval(() => void voice.refresh(), downloading ? 500 : 3000);
-    return () => clearInterval(timer);
-  }, [native, downloading]);
+  }, [native]);
+  useVisiblePoll(() => voice.refresh(), downloading ? 500 : 3000, { enabled: native });
   if (!native) return <section aria-labelledby="voice-settings-heading">
     <h2 id="voice-settings-heading" className="sr-only">Voice</h2>
     <p className="capture-help">Voice dictation needs the Mac app.</p>
   </section>;
   const anyInstalled = !!status?.models.some(m => m.installed);
+  const activeModel = status?.models.find(m => m.id === status.activeModel);
+  const languageApplies = activeModel?.appliesLanguage !== false;
   return <section aria-labelledby="voice-settings-heading" className="space-y-6">
     <h2 id="voice-settings-heading" className="sr-only">Voice</h2>
     <Field orientation="horizontal">
@@ -38,9 +41,25 @@ export function VoiceSettings({ native }: { native: boolean }) {
     <div>
       <h3>Speech models</h3>
       {!status && !statusError && <p className="capture-help">Loading…</p>}
+      {status?.modelNotice && <p role="alert" className="inline-error">{status.modelNotice}</p>}
       <ul aria-label="Speech models">
-        {status?.models.map(model => <ModelRow key={model.id} model={model} active={status.activeModel === model.id} />)}
+        {status?.models.map(model => <ModelRow key={model.id} model={model} active={status.activeModel === model.id} choose={!!status.retiredModel && model.recommended} />)}
       </ul>
+      {!!status?.leftoverModels?.length && <div>
+        <h4>Old models on this Mac</h4>
+        <p className="capture-help">These models are no longer offered. Remove them to free the space.</p>
+        <ul aria-label="Old speech models">
+          {status.leftoverModels.map(old => <li key={old.id} className="voice-model">
+            <div className="voice-model-info"><strong>{old.id}</strong> <span className="voice-model-meta">{formatBytes(old.sizeBytes)}</span></div>
+            <div className="voice-model-actions">
+              <Button variant="ghost" size="sm" aria-label={`Remove ${old.id}`} onClick={() => {
+                if (!window.confirm(`Remove ${old.id}? It is no longer offered, so it cannot be downloaded again.`)) return;
+                void voice.deleteModel(old.id);
+              }}>Remove</Button>
+            </div>
+          </li>)}
+        </ul>
+      </div>}
     </div>
     <Field>
       <FieldLabel htmlFor="voice-shortcut">Hold to talk</FieldLabel>
@@ -48,26 +67,41 @@ export function VoiceSettings({ native }: { native: boolean }) {
         onChange={e => void voice.updateSettings({ shortcut: e.target.value as VoiceShortcut })}>
         {SHORTCUT_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
-      <FieldDescription>Works while Freddai is focused. Pressing any other key while holding cancels, so shortcuts that use the key still work.</FieldDescription>
+      <FieldDescription>{status?.shortcut === "None" ? "Hold-to-talk key is off. Use the microphone button in a composer." : "Works while Freddai is focused. Pressing any other key while holding cancels, so shortcuts that use the key still work."}</FieldDescription>
     </Field>
     <Field>
       <FieldLabel htmlFor="voice-language">Language</FieldLabel>
-      <select id="voice-language" className="voice-select" value={status?.language ?? "auto"} disabled={!status}
+      <select id="voice-language" className="voice-select" value={status?.language ?? "auto"} disabled={!status || !languageApplies}
         onChange={e => void voice.updateSettings({ language: e.target.value })}>
         {LANGUAGE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
+      {!languageApplies && activeModel && <FieldDescription>{activeModel.languageLabel === "English only"
+        ? `${activeModel.name} only transcribes English, so there is no language setting.`
+        : `${activeModel.name} detects the language itself, so this setting is not used. It applies to the Whisper models.`}</FieldDescription>}
     </Field>
     {statusError && <p role="alert" className="inline-error">{statusError}</p>}
+    <LocalVoiceSettings />
   </section>;
 }
 
-function ModelRow({ model, active }: { model: VoiceModel; active: boolean }) {
+function Meter({ label, value }: { label: string; value: number }) {
+  return <div className="voice-meter" role="img" aria-label={`${label} ${value} of 5`}>
+    <span className="voice-meter-label" aria-hidden="true">{label}</span>
+    <span className="voice-meter-segments" aria-hidden="true">{[1, 2, 3, 4, 5].map(i => <i key={i} data-filled={i <= value} />)}</span>
+  </div>;
+}
+
+function ModelRow({ model, active, choose }: { model: VoiceModel; active: boolean; choose?: boolean }) {
   const d = model.download, inProgress = !!d && !d.error;
   return <li className="voice-model">
     <div className="voice-model-info">
-      <div><strong>{model.name}</strong> {model.recommended && <Badge variant="secondary">Recommended</Badge>} {active && <Badge>Active</Badge>}</div>
+      <div><strong>{model.name}</strong> {model.recommended && <Badge variant="secondary">{choose ? "Recommended: choose this one" : "Recommended"}</Badge>} {active && <Badge>Active</Badge>}</div>
       <div className="voice-model-meta">{model.description}</div>
       <div className="voice-model-meta">{model.languageLabel} · {formatBytes(model.sizeBytes)}</div>
+      <div className="voice-model-meters">
+        <Meter label="Quality" value={model.quality} />
+        <Meter label="Speed" value={model.speed} />
+      </div>
       {d?.error && <div className="voice-error" role="alert">Download failed: {d.error}</div>}
     </div>
     <div className="voice-model-actions">

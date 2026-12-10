@@ -10,7 +10,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(async () => null) }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ onDragDropEvent: vi.fn(async () => () => {}) }) }));
 vi.mock("./Dormouse", () => ({ Dormouse: () => null }));
 beforeEach(() => {
-  localStorage.clear();
+  localStorage.clear(); localStorage.setItem('freddai.home.layout', 'classic');
   invokeMock.mockReset();
   invokeMock.mockImplementation(async (command: string) => {
     if (command === "snapshot_since") return { ...empty, full: true, revision: 1,
