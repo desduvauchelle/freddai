@@ -116,7 +116,7 @@ describe("CallStage composer variant", () => {
   });
   it("swaps Speak replies for Stop speaking in the same slot while the voice talks", () => {
     const stop = vi.fn();
-    const c = { ...controller(), stopSpeaking: stop } as VoiceCallController;
+    const c = { ...controller(), stopSpeaking: stop } as unknown as VoiceCallController;
     const { rerender } = render(<CallStage call={c} snapshot={snap({ speakable: true, speak: true })} agentBusy={false} onEnd={vi.fn()} onMinimise={vi.fn()} agentName="Claude Code" avatar={null} variant="composer" />);
     const slot = document.querySelector(".call-stage-slot")!;
     expect(slot.querySelectorAll("button").length).toBe(2);
