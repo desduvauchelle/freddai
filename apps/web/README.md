@@ -2,15 +2,19 @@
 
 Next.js App Router, Tailwind CSS 4, and daisyUI 5. Run `pnpm dev` from the workspace root. `pnpm --filter @freddai/web build` prerenders the English landing page; `pnpm --filter @freddai/web start` serves the production build on port 3000.
 
-The website has its own styles. It does not import the native product's shadcn styles or call native APIs. No authentication, analytics, contact form, or public blog is enabled.
+The website has its own styles. It does not import the native product's shadcn styles or call native APIs. The preview includes a published-only blog and opt-in GA4. No tag loads without both a configured measurement ID and a positive browser preference.
 
 ## Recursive Engine foundation
 
 Adapted from the local `@growth-engine/create-client-app` template version 0.1.178: SDK handler, security headers, database fallback helper, theme model, default-language URL rules, and locale proxy. SDK dependencies use the matching versioned GitHub distributions. The full starter's demo pages and unrelated features were intentionally omitted from this existing workspace.
 
-`/api/rs/[...route]` uses the real SDK handler. Without credentials, it reports disabled and returns empty content. `src/lib/content.ts` provides the server-side blog read seam for a future blog. Structural blog links are declared false until the relevant blog components and topic routes actually exist. The client provider has contact conversion tracking disabled.
+## Lucy and publishing
 
-Copy `.env.example` to `.env.local` only when configuring integrations. Do not copy credentials from another business. Brain and Turso variables are server-only. Remote onboarding, database provisioning, and production connection are separate steps requiring authorization. Static content is prerendered, but locale routing and the SDK endpoint require a Next.js server; this is not an `output: export` bundle.
+The existing Vercel project serves https://freddai.ai-juicing.com. The matching Lucy client is [Freddai](https://growth-stack.recursive-solutions.com/portal/ai-juicing-freddy), slug `ai-juicing-freddy`. Keep this existing site attached to its own database. Lucy’s managed-site creator provisions a separate repo and hosting.
+
+Set `BRAIN_API_URL`, `BRAIN_API_KEY`, `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` only on the server. The public API permits GET for SDK status and published blog content. Contact conversions are disabled. The blog, topic pages and sitemap query the database on each request. SEO titles and descriptions come from Lucy. A changed URL path permanently redirects from the original slug. Markdown is sanitized before rendering. Shared keywords generate topic pages once two published articles qualify. Drafts stay in the portal.
+
+Set `GA_MEASUREMENT_ID` only after checking the GA4 stream URL and account. The footer opt-in enables a single tag, a standard page view and an installer_click event with a platform parameter. Use the same hostname for Search Console and submit /sitemap.xml after deployment. Do not deploy from this checkout without explicit go-live approval. Removing the new environment entries before a deployment restores the prior environment. Roll back a deployment by promoting the previous Vercel build.
 
 ## Downloads
 
@@ -30,13 +34,13 @@ Run `pnpm typecheck` and `pnpm --filter @freddai/web build`. With the production
 WEB_TEST_URL=http://127.0.0.1:3000 node --test apps/web/tests/foundation.test.mjs
 ```
 
-Without `WEB_TEST_URL`, only the pure download and theme checks run. Integration checks cover root HTTP 200, canonical redirect, 404, SDK disabled mode, security headers, and cross-origin rejection. The root check guards a NextURL loopback-host normalization issue: proxy URLs retain the actual request Host, and `skipProxyUrlNormalize` prevents the Next.js adapter from normalizing it again.
+Without `WEB_TEST_URL`, only the pure download and theme checks run. Integration checks cover root HTTP 200, canonical redirect, 404, SDK published-only content, security headers, and cross-origin rejection. The root check guards a NextURL loopback-host normalization issue: proxy URLs retain the actual request Host, and `skipProxyUrlNormalize` prevents the Next.js adapter from normalizing it again.
 
 SDK 0.1.178 has an upstream packaging warning for the optional `growth-engine-pull-forms` CLI bin path. Runtime imports build successfully. The form-pulling CLI is not configured or required here.
 
 ## Marketing product views
 
-The landing page leads with switching connected coding agents/accounts and seeing provider usage in one workspace. It also covers the Mac-paired companion, thread grouping/read visibility, Home capture and user-generated daily recaps. Windows is available as an unsigned beta; iPhone/iPad remain pending Apple approval. Published release discovery still controls download availability.
+Seven standalone comparisons follow the founder introduction. The illustrations use sample data and a cropped offline Virtual Office capture. Each comparison plays once on entering view and has its own replay control. Both panels stay visible, side by side on desktop and staggered on compact screens. Agent switching requires an explicit click or key press. Reduced motion keeps the completed comparison and all controls available. The demos never access a microphone, request screen capture, use provider accounts or change app state. Windows is available as an unsigned beta; iPhone/iPad remain pending Apple approval. Published release discovery still controls download availability.
 
 The two product captures use the actual HomeView and MobileApp with illustrative projects and no accounts, credentials or live-provider requests. `packages/app/tests/fixtures/marketing.tsx` is a Vite-only capture surface, excluded from application entry points. Dispatch is disabled; only read-only illustrative daily summaries are supplied. Captions identify the previews as illustrative.
 

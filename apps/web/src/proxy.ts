@@ -123,10 +123,8 @@ export function proxy(request: NextRequest) {
 
 	// Single-language mode: always rewrite to /{defaultLocale}/path
 	if (!isMultiLang) {
-		const url = request.nextUrl.clone()
-		// NextURL normalizes loopback hosts to localhost. Preserve the actual
-		// request host so Next treats this as an internal rewrite in production.
-		url.host = request.headers.get('host') ?? url.host
+		// Internal rewrites must stay on the server origin even behind a preview proxy.
+		const url = new URL(request.url)
 		url.pathname = `/${defaultLocale}${pathname}`
 		const response = NextResponse.rewrite(url)
 		response.headers.set('x-locale', defaultLocale)
@@ -158,10 +156,8 @@ export function proxy(request: NextRequest) {
 	}
 
 	// Default locale: rewrite internally to /{defaultLocale}/path
-	const url = request.nextUrl.clone()
-		// NextURL normalizes loopback hosts to localhost. Preserve the actual
-		// request host so Next treats this as an internal rewrite in production.
-		url.host = request.headers.get('host') ?? url.host
+	// Internal rewrites must stay on the server origin even behind a preview proxy.
+	const url = new URL(request.url)
 	url.pathname = `/${defaultLocale}${pathname}`
 	const response = NextResponse.rewrite(url)
 	response.headers.set('x-locale', defaultLocale)

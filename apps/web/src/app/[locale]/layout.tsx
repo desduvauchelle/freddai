@@ -6,6 +6,7 @@ import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "../globals.css";
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://freddai.ai-juicing.com"),
   title: "Freddai | All your coding agents and accounts in one app",
   description: "Switch coding agents and accounts, see usage limits, organize project threads, and keep working from your phone or iPad with the Freddai companion.",
   icons: { icon: "/brand/icon.svg" },

@@ -9,7 +9,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const guide = findGuide(slug);
   if (!guide) notFound();
-  return { title: `${guide.title} | Freddai documentation`, description: guide.description };
+  return { alternates:{canonical:"/docs/"+slug}, title: `${guide.title} | Freddai documentation`, description: guide.description };
 }
 export default async function GuidePage({ params }: Props) {
   const { locale, slug } = await params;

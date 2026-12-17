@@ -14,14 +14,17 @@
     "@growth-engine/sdk-client": "github:recursive-solutions-ai/growth-engine-sdk-client#v0.1.178",
     "@growth-engine/sdk-server": "github:recursive-solutions-ai/growth-engine-sdk-server#v0.1.178",
     "daisyui": "^5.7.50",
+    "marked": "^18.4.2",
     "next": "^16.4.6",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "sanitize-html": "^2.19.0"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.0.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "@types/sanitize-html": "^2.16.2",
     "postcss": "^8.5.0",
     "tailwindcss": "^4.0.0"
   }

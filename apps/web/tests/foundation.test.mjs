@@ -20,7 +20,13 @@ test('system theme follows OS while an explicit choice wins', () => {
 test('production home serves HTML without a redirect loop', { skip: !base }, async () => {
   const res = await fetch(base, { redirect: 'manual' });
   assert.equal(res.status, 200);
-  assert.match(await res.text(), /Switch agents\. Not your whole workflow\./);
+  const html=await res.text();
+  assert.match(html,/Freddai is free/i);
+  assert.match(html,/Every AI was/);
+  assert.match(html,/So I built it/);
+  assert.match(html,/Claude Code or Codex/);
+  assert.match(html,/Download free/);
+  assert.doesNotMatch(html,/checkout|annual billing|pricing page|\$200/i);
   assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
 });
 test('default locale redirects to canonical home and unknown pages remain 404', { skip: !base }, async () => {
@@ -29,13 +35,29 @@ test('default locale redirects to canonical home and unknown pages remain 404', 
   assert.equal(new URL(res.headers.get('location'), base).pathname, '/');
   assert.equal((await fetch(`${base}/not-a-page`)).status, 404);
 });
-test('unconfigured SDK reports disabled and returns empty blog content', { skip: !base }, async () => {
+test('SDK reports the blog routes and returns published posts only', { skip: !base }, async () => {
   const status = await (await fetch(`${base}/api/rs/sdk-status`)).json();
-  assert.equal(status.disabled, true);
-  assert.equal(status.structuralLinks, false);
-  assert.deepEqual(await (await fetch(`${base}/api/rs/content?type=blog`)).json(), []);
+  assert.ok(status.disabled || status.sdkVersion);
+  assert.equal(status.structuralLinks, true);
+  const posts=await (await fetch(`${base}/api/rs/content?type=blog`)).json();
+  assert.ok(Array.isArray(posts) && posts.every(post=>post.status==="published"));
+  if(status.disabled) assert.deepEqual(posts,[]);
 });
 test('SDK API rejects cross-origin requests', { skip: !base }, async () => {
   const res = await fetch(`${base}/api/rs/sdk-status`, { headers: { origin: 'https://other.example' } });
   assert.equal(res.status, 403);
+});
+
+test('search discovery uses the site origin and published article paths', {skip:!base},async()=>{
+  const origin='https://freddai.ai-juicing.com';
+  const sitemap=await (await fetch(base+'/sitemap.xml')).text();
+  assert.ok(sitemap.includes('<loc>'+origin+'/blog</loc>'));
+  assert.ok((await (await fetch(base+'/robots.txt')).text()).includes(origin+'/sitemap.xml'));
+  assert.equal((await fetch(base+'/api/rs/crm')).status,404);
+  const slug=process.env.WEB_UNPUBLISHED_SLUG;
+  if(slug){
+    assert.equal((await fetch(base+'/blog/'+encodeURIComponent(slug))).status,404);
+    assert.equal(await (await fetch(base+'/api/rs/content?type=blog&slug='+encodeURIComponent(slug))).json(),null);
+    assert.ok(!sitemap.includes('/blog/'+slug+'</loc>'));
+  }
 });

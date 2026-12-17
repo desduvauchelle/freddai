@@ -1,4 +1,4 @@
-export const metadata = { title: "Freddai support", description: "Get help pairing your iPhone or iPad, reconnecting to your Mac, or reporting a problem." };
+export const metadata = { alternates:{canonical:"/support"}, title: "Freddai support", description: "Get help pairing your iPhone or iPad, reconnecting to your Mac, or reporting a problem." };
 
 export default function Support() {
   return <>

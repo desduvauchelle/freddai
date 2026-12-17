@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { guides } from "@/lib/docs";
 import { localizedPath } from "@/lib/i18n-utils";
 
-export const metadata: Metadata = { title: "Documentation | Freddai", description: "Learn to connect agents, start coding threads, and use the Freddai desktop and mobile companion." };
+export const metadata: Metadata = { alternates:{canonical:"/docs"}, title: "Documentation | Freddai", description: "Learn to connect agents, start coding threads, and use the Freddai desktop and mobile companion." };
 
 export default async function Docs({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
