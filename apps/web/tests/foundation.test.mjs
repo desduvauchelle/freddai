@@ -61,3 +61,28 @@ test('search discovery uses the site origin and published article paths', {skip:
     assert.ok(!sitemap.includes('/blog/'+slug+'</loc>'));
   }
 });
+
+test('Lucy article paths retain date segments across list, canonical and sitemap', { skip: !base }, async () => {
+  const posts = await (await fetch(base + '/api/rs/content?type=blog&locale=en')).json();
+  const list = await (await fetch(base + '/blog')).text();
+  const sitemap = await (await fetch(base + '/sitemap.xml')).text();
+  if (process.env.WEB_REQUIRE_DATED_POST) {
+    assert.ok(posts.some(post => /^\d{4}\/\d{2}\//.test(post.urlPath)));
+  }
+  for (const post of posts.slice(0, 3)) {
+    const path = '/blog/' + (post.urlPath || post.slug).split('/').map(encodeURIComponent).join('/');
+    const canonical = 'https://freddai.ai-juicing.com' + path;
+    assert.ok(list.includes('href="' + path + '"'));
+    assert.ok(sitemap.includes('<loc>' + canonical + '</loc>'));
+    const article = await fetch(base + path, { redirect: 'manual' });
+    assert.equal(article.status, 200);
+    const html = await article.text();
+    assert.ok(html.includes('rel="canonical" href="' + canonical + '"'));
+    assert.ok(html.includes('BlogPosting'));
+    if (post.urlPath && post.urlPath !== post.slug) {
+      const alias = await fetch(base + '/blog/' + encodeURIComponent(post.slug), { redirect: 'manual' });
+      assert.equal(alias.status, 308);
+      assert.equal(new URL(alias.headers.get('location'), base).pathname, path);
+    }
+  }
+});

@@ -13,7 +13,7 @@ export const articlePath = (
   locale: string,
 ) =>
   localizedPath(
-    "/blog/" + encodeURIComponent(post.urlPath || post.slug),
+    "/blog/" + (post.urlPath || post.slug).split("/").map(encodeURIComponent).join("/"),
     locale,
   );
 

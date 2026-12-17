@@ -14,10 +14,11 @@ import { getDb } from "@/lib/db";
 import { localePrefix, localizedPath } from "@/lib/i18n-utils";
 
 export const dynamic = "force-dynamic";
-type Props = { params: Promise<{ slug: string; locale: string }> };
+type Props = { params: Promise<{ slug: string[]; locale: string }> };
 
 async function load({ params }: Props) {
-  const { slug, locale } = await params;
+  const { slug: segments, locale } = await params;
+  const slug = segments.join("/");
   const post = await getArticle(slug, locale);
   if (!post || post.status !== "published") notFound();
   const path = articlePath(post, locale);
