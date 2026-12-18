@@ -1,5 +1,6 @@
 import { articlePath, getPosts } from "@/lib/content";
 import { localizedPath } from "@/lib/i18n-utils";
+import { PostRow } from "@/components/PostRow";
 
 export const dynamic = "force-dynamic";
 export const metadata = {
@@ -17,29 +18,36 @@ export default async function Blog({
   const { locale } = await params;
   const posts = await getPosts(locale);
   return (
-    <main className="shell docs-hub" id="content">
-      <p className="eyebrow">Freddai blog</p>
+    <main className="in-wrap blog-index" id="content">
+      <p className="eyebrow in-tagline">
+        <i aria-hidden="true" /> Freddai blog
+      </p>
       <h1>Field notes</h1>
       {!posts.length && (
-        <p className="docs-intro">
-          The first article is in the works. In the meantime,{" "}
-          <a
-            className="underline"
-            href={localizedPath("/docs/use-cases", locale)}
-          >
-            explore the project examples
-          </a>
-          .
-        </p>
+        <div className="in-window in-empty">
+          <div className="in-bar" aria-hidden="true">Field notes</div>
+          <div className="in-empty-body">
+            <img src="/brand/dormouse.svg" width="120" height="120" alt="" />
+            <p className="docs-intro">
+              The first article is in the works. In the meantime,{" "}
+              <a
+                className="underline"
+                href={localizedPath("/docs/use-cases", locale)}
+              >
+                explore the project examples
+              </a>
+              .
+            </p>
+          </div>
+        </div>
       )}
-      {posts.map((post) => (
-        <article key={post.id} className="my-12 max-w-2xl">
-          <h2 className="text-3xl font-semibold">
-            <a href={articlePath(post, locale)}>{post.title} →</a>
-          </h2>
-          <p className="mt-4">{post.seoDesc}</p>
-        </article>
-      ))}
+      {posts.length > 0 && (
+        <div className="post-list">
+          {posts.map((post) => (
+            <PostRow key={post.id} post={post} locale={locale} />
+          ))}
+        </div>
+      )}
     </main>
   );
 }

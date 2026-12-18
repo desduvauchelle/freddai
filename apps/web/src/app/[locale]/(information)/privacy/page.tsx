@@ -14,6 +14,6 @@ export default function Privacy() {
     <p>If you enable push notifications, the relay and Apple process a device token and notification information to deliver alerts. The relay receives the event type and a thread identifier. Notification alerts use preset text.</p>
     <h2>Your choices and privacy requests</h2>
     <p>You can revoke a paired device on your Mac, disable notifications in device settings, and disconnect providers you no longer use. Revoking a device ends its access to the Mac. Copies already held by a provider are subject to that provider’s controls.</p>
-    <p>If you contact support, Denis receives your email address and the details you send to address your request. For questions about access, correction, or deletion of information held by support, email <a className="text-link" href="mailto:desduvauchelle@gmail.com">desduvauchelle@gmail.com</a>. Please leave out passwords, pairing codes, and private conversation logs.</p>
+    <p>If you contact support, Denis receives your email address and the details you send to address your request. For questions about access, correction, or deletion of information held by support, email <a className="in-link" href="mailto:desduvauchelle@gmail.com">desduvauchelle@gmail.com</a>. Please leave out passwords, pairing codes, and private conversation logs.</p>
   </>;
 }

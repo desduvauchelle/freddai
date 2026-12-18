@@ -3,7 +3,8 @@ import { cache } from "react";
 import { notFound } from "next/navigation";
 import { getDb } from "@/lib/db";
 import { localizedPath } from "@/lib/i18n-utils";
-import { articlePath, configured } from "@/lib/content";
+import { PostRow } from "@/components/PostRow";
+import { configured } from "@/lib/content";
 
 export const dynamic = "force-dynamic";
 type Props = { params: Promise<{ locale: string; slug: string }> };
@@ -26,14 +27,14 @@ export default async function Hub({ params }: Props) {
   const { slug, locale } = await params;
   const { topic, posts } = await lookup(slug, locale);
   return (
-    <main className="shell docs-hub" id="content">
-      <a href={localizedPath("/blog", locale)}>← Field notes</a>
+    <main className="in-wrap blog-index" id="content">
+      <a className="text-link" href={localizedPath("/blog", locale)}>← Field notes</a>
       <h1>{topic.label}</h1>
-      {posts.map((post) => (
-        <h2 key={post.id} className="my-8 text-2xl font-semibold">
-          <a href={articlePath(post, locale)}>{post.title} →</a>
-        </h2>
-      ))}
+      <div className="post-list">
+        {posts.map((post) => (
+          <PostRow key={post.id} post={post} locale={locale} />
+        ))}
+      </div>
     </main>
   );
 }

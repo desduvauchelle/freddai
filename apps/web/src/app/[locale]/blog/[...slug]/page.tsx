@@ -10,6 +10,7 @@ import {
   getRelatedPosts,
   getBlogTopicsForPost,
 } from "@growth-engine/sdk-server";
+import { postDate } from "@/components/PostRow";
 import { getDb } from "@/lib/db";
 import { localePrefix, localizedPath } from "@/lib/i18n-utils";
 
@@ -62,6 +63,7 @@ export default async function Article(props: Props) {
     },
     transformTags: { h1: "h2" },
   });
+  const date = postDate(post.publishedAt, locale);
   const ld = {
     "@context": "https://schema.org",
     "@type": "BlogPosting",
@@ -74,12 +76,17 @@ export default async function Article(props: Props) {
     description: post.seoDesc,
   };
   return (
-    <main id="content" className="shell docs-hub">
-      <article className="docs-article mx-auto max-w-3xl">
-        <a href={localizedPath("/blog", locale)}>← Field notes</a>
+    <main id="content" className="in-wrap post-page">
+      <article className="post-article">
+        <a className="text-link" href={localizedPath("/blog", locale)}>← Field notes</a>
+        {date && (
+          <p className="post-date">
+            <time dateTime={date.iso}>{date.label}</time>
+          </p>
+        )}
         <h1>{post.title}</h1>
         {post.heroImageUrl?.startsWith("https://") && (
-          <img alt="" src={post.heroImageUrl} />
+          <img className="post-hero" alt="" src={post.heroImageUrl} />
         )}
         <div className="post-body" dangerouslySetInnerHTML={{ __html: html }} />
         <script

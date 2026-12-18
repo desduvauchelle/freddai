@@ -1,36 +1,15 @@
 import { getDictionary } from "@/i18n";
-import { localizedPath } from "@/lib/i18n-utils";
 import { SiteFooter } from "@/components/SiteFooter";
+import { SiteHeader } from "@/components/SiteHeader";
+import "../inner.css";
 
-export default async function DocsLayout({
-  children,
-  params,
-}: {
-  children: React.ReactNode;
-  params: Promise<{ locale: string }>;
-}) {
+export default async function BlogLayout({ children, params }: { children: React.ReactNode; params: Promise<{ locale: string }> }) {
   const { locale } = await params;
   const dict = await getDictionary(locale);
-  const home = localizedPath("/", locale);
-  return (
-    <>
-      <a className="skip-link btn btn-primary" href="#content">
-        {dict.skip}
-      </a>
-      <header className="shell site-header">
-        <a className="brand-link" href={home}>
-          <img src="/brand/icon.svg" width="44" height="44" alt="" />
-          Freddai
-        </a>
-        <nav className="main-nav" aria-label={dict.navigation}>
-          <a href={localizedPath("/docs", locale)}>Docs</a>
-          <a className="btn btn-sm btn-primary" href={`${home}#download`}>
-            {dict.download}
-          </a>
-        </nav>
-      </header>
-      {children}
-      <SiteFooter locale={locale} dict={dict} />
-    </>
-  );
+  return <div className="inner">
+    <a className="skip-link btn btn-primary" href="#content">{dict.skip}</a>
+    <SiteHeader locale={locale} dict={dict} active="blog" />
+    {children}
+    <SiteFooter locale={locale} dict={dict} />
+  </div>;
 }
