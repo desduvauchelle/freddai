@@ -40,7 +40,7 @@ pub struct Autonomy {
     pub daily_start_cap: u32,
     pub allowed_project_ids: Vec<String>,
     /// `auto`: Master Chief reviews finished delegations itself and only raises what needs the user. `manual`: every
-    /// finished delegation becomes a "Needs you" card.
+    /// finished delegation is raised to the user in the conversation.
     pub review_policy: String,
 }
 impl Default for Autonomy {
@@ -185,6 +185,12 @@ pub struct Completion {
     /// The user's request this thread was started or messaged for (the to-do's trigger when the thread finished).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quote: Option<crate::runtime::Quote>,
+    /// Short request line (the to-do's title), snapshotted when the thread finished.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+    /// The thread's last assistant digest at the moment it finished.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<crate::workspace_store::AssistantDigest>,
 }
 impl Completion {
     pub fn is_attention(&self) -> bool {
@@ -221,7 +227,7 @@ fn with_state<T>(store: &Store, f: impl FnOnce(&mut State) -> T) -> Result<T, St
 
 // ---------------------------------------------------------------- pure decisions
 
-fn parse_ts(s: &str) -> Option<DateTime<Utc>> {
+pub(crate) fn parse_ts(s: &str) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc3339(s)
         .ok()
         .map(|t| t.with_timezone(&Utc))
@@ -364,28 +370,89 @@ pub fn completions_coalesced(s: &State, now: DateTime<Utc>) -> bool {
             now - oldest >= chrono::Duration::minutes(COMPLETION_COALESCE_MINUTES)
         })
 }
-/// Combined notice for all pending completions.
-/// Revalidate notices already in the FIFO before the monitoring policy changed.
-/// User messages and other wake types are left intact; old review batches are
-/// rebuilt from recorded origins, never from a to-do link or a title match.
-pub(crate) fn revalidate_review(
-    message: &mut crate::runtime::QueuedMessage,
-    sessions: &[crate::runtime::Session],
-) -> bool {
-    if !message.id.starts_with("commander-wake-batch-") {
-        return true;
-    }
-    let batch: Vec<Completion> = message
-        .prompt
+/// Result of revalidating one queued notice (see `revalidate_review_report`).
+#[derive(Debug, PartialEq, Default)]
+pub(crate) struct Revalidation {
+    /// False when the whole notice must leave the queue (nothing in it is still relevant).
+    pub keep: bool,
+    /// `(thread, reason)` of every entry removed from the notice.
+    pub dropped: Vec<(String, &'static str)>,
+}
+/// Entries of a wake message: `(thread id, text after "): ")` of each `- <title> (thread <id>): <rest>` line.
+fn wake_entries(prompt: &str) -> Vec<(String, String)> {
+    prompt
         .lines()
         .filter_map(|line| {
             let (_, tail) = line.strip_prefix("- ")?.rsplit_once(" (thread ")?;
             let (id, rest) = tail.split_once("): ")?;
-            let thread = sessions.iter().find(|s| s.id == id)?;
+            Some((id.to_owned(), rest.to_owned()))
+        })
+        .collect()
+}
+/// Threads of the finished (non-attention) entries of a wake message: the ones whose watch ends with its delivery.
+pub(crate) fn finished_threads_of(prompt: &str) -> Vec<String> {
+    wake_entries(prompt)
+        .into_iter()
+        .filter(|(_, rest)| !rest.starts_with(ATTENTION_LEAD))
+        .map(|(id, _)| id)
+        .collect()
+}
+/// Named event for a queued Commander wake (or one of its lines) that left the queue without being dispatched.
+/// Ids and reasons only, never the message text.
+pub(crate) fn log_wake_dropped(wake: &str, prompt: &str, reason: &str) {
+    let threads: Vec<String> = wake_entries(prompt).into_iter().map(|(id, _)| id).collect();
+    eprintln!(
+        "{}",
+        json!({"event":"commander.wake_dropped","wake":wake,"threads":threads,"reason":reason})
+    );
+}
+/// Revalidate notices already in the FIFO before the monitoring policy changed.
+/// User messages and other wake types are left intact; old review batches are
+/// rebuilt from recorded origins, never from a to-do link or a title match.
+/// Every removed entry is a named `commander.wake_dropped` event.
+pub(crate) fn revalidate_review(
+    message: &mut crate::runtime::QueuedMessage,
+    sessions: &[crate::runtime::Session],
+) -> bool {
+    let report = revalidate_review_report(message, sessions);
+    for (thread, reason) in &report.dropped {
+        eprintln!(
+            "{}",
+            json!({"event":"commander.wake_dropped","wake":message.id,"threads":[thread],"scope":"line","reason":reason})
+        );
+    }
+    if !report.keep {
+        eprintln!(
+            "{}",
+            json!({"event":"commander.wake_dropped","wake":message.id,"threads":report.dropped.iter().map(|(t, _)| t).collect::<Vec<_>>(),"scope":"whole","reason":"no_relevant_threads"})
+        );
+    }
+    report.keep
+}
+/// [`revalidate_review`] without the logging: says what was removed. A notice with nothing to remove is untouched.
+pub(crate) fn revalidate_review_report(
+    message: &mut crate::runtime::QueuedMessage,
+    sessions: &[crate::runtime::Session],
+) -> Revalidation {
+    if !message.id.starts_with("commander-wake-batch-") {
+        return Revalidation {
+            keep: true,
+            dropped: vec![],
+        };
+    }
+    let mut dropped: Vec<(String, &'static str)> = Vec::new();
+    let batch: Vec<Completion> = wake_entries(&message.prompt)
+        .into_iter()
+        .filter_map(|(id, rest)| {
+            let Some(thread) = sessions.iter().find(|s| s.id == id) else {
+                dropped.push((id, "thread_missing"));
+                return None;
+            };
             if !crate::commander::completion_is_relevant(
                 thread.origin.as_ref(),
                 thread.commander_watch,
             ) {
+                dropped.push((id, "not_watched_or_delegated"));
                 return None;
             }
             let detail = rest.strip_prefix(ATTENTION_LEAD).map(str::to_owned);
@@ -413,10 +480,68 @@ pub(crate) fn revalidate_review(
         })
         .collect();
     if batch.is_empty() {
-        return false;
+        return Revalidation {
+            keep: false,
+            dropped,
+        };
     }
-    message.prompt = completion_message(&batch);
-    true
+    if !dropped.is_empty() {
+        if let Some(callback) = &mut message.options.callback {
+            callback.targets.retain(|target| batch.iter().any(|c| c.id == target.thread));
+        }
+        // Rebuild only what changed; keep the report-owed lines of the threads that stay.
+        let owed: Vec<(String, String)> = owed_entries(&message.prompt)
+            .into_iter()
+            .filter(|(thread, _)| batch.iter().any(|c| &c.id == thread))
+            .collect();
+        message.prompt = completion_message_with_reports(&batch, "auto", &owed);
+    }
+    Revalidation {
+        keep: true,
+        dropped,
+    }
+}
+/// `(thread, mode)` of the "report owed" lines of a wake message.
+fn owed_entries(prompt: &str) -> Vec<(String, String)> {
+    prompt
+        .lines()
+        .filter_map(|line| {
+            let tail = line.strip_prefix("* ")?;
+            let (_, rest) = tail.rsplit_once(" [thread ")?;
+            let (id, text) = rest.split_once("]: ")?;
+            let mode = if text.contains("status only") {
+                crate::report_back::MODE_STATUS
+            } else {
+                crate::report_back::MODE_RESULT
+            };
+            Some((id.to_owned(), mode.to_owned()))
+        })
+        .collect()
+}
+
+/// A queued wake's text with the "report owed" line of `thread` removed (and the whole owed section when no owed line
+/// is left), for a report that was delivered after the wake was queued. `None` when `thread` has no owed line there.
+/// Used so a wake dispatched later never tells the chief to repeat what the user already has.
+pub(crate) fn without_owed(prompt: &str, thread: &str) -> Option<String> {
+    let marker = format!(" [thread {thread}]: ");
+    let is_owed_line = |l: &str| l.starts_with("* ") && l.contains(" [thread ");
+    if !prompt.lines().any(|l| is_owed_line(l) && l.contains(&marker)) {
+        return None;
+    }
+    let kept: Vec<&str> = prompt
+        .lines()
+        .filter(|l| !(is_owed_line(l) && l.contains(&marker)))
+        .collect();
+    let any_left = kept.iter().any(|l| is_owed_line(l));
+    let lines: Vec<&str> = kept
+        .into_iter()
+        .filter(|l| {
+            any_left
+                || !(l.starts_with("Reports owed to the user")
+                    || *l == crate::report_back::OWED_DELIVERED_HINT)
+        })
+        .collect();
+    Some(lines.join("\n").trim_end().to_owned())
 }
 
 /// Line lead of an attention entry in a wake message: `- <title> (thread <id>): waiting for the user — <detail>`.
@@ -437,11 +562,23 @@ fn reply_quotes_of(batch: &[Completion]) -> Vec<crate::runtime::Quote> {
 }
 /// Tail of a finished-thread line whose thread answers a user request: ` — answers the user's request: "<excerpt>"`.
 const ANSWERS_LEAD: &str = " \u{2014} answers the user's request: ";
+/// How the chief words a report to the user about a finished delegated thread (appended to the wake instruction).
+pub(crate) const REPORT_FORMAT: &str = "When you do post a report to the user about a thread, keep it compact, in this order: `**REQUEST:** ` one short sentence with the goal of the work in plain words (never the user's dictated message verbatim); then 1 to 3 short sentences on what happened, with no file lists and no git state; then `**PROOF:** ` one short phrase saying what was actually exercised (for example \"Checked on phone\" or \"Tested locally, 13 checks pass, not deployed\"), with the thread's screenshot as a markdown image on its own line right after if it made one, and leave PROOF out when nothing was verified and say so in those sentences; then `**DECIDE:** ` or `**YOU CHECK:** ` only when the user must decide or check something, one exact question answerable in a few words, never both and never more than one.";
 pub fn completion_message(batch: &[Completion]) -> String {
     completion_message_for(batch, "auto")
 }
 /// Notice for a batch, worded for the chief's review policy.
 pub fn completion_message_for(batch: &[Completion], review_policy: &str) -> String {
+    completion_message_with_reports(batch, review_policy, &[])
+}
+/// [`completion_message_for`] plus one explicit "report owed" line per `(thread, mode)` in `owed`: those threads
+/// have a durable report-back obligation, so even an accepted result is reported to the user in this conversation.
+/// Threads without one are told to end the turn with no text at all after an accepted result.
+pub fn completion_message_with_reports(
+    batch: &[Completion],
+    review_policy: &str,
+    _owed: &[(String, String)],
+) -> String {
     let finished: Vec<&Completion> = batch.iter().filter(|c| !c.is_attention()).collect();
     let waiting: Vec<&Completion> = batch.iter().filter(|c| c.is_attention()).collect();
     let mut parts = Vec::new();
@@ -469,12 +606,14 @@ pub fn completion_message_for(batch: &[Completion], review_policy: &str) -> Stri
             .collect::<Vec<_>>()
             .join("\n");
         let instruction = if review_policy == "manual" {
-            "Review policy: manual. Do a light review of each: read it with freddai_read_thread, fill verification[] on its to-do via freddai_todo_update, then post one short message to the user in your voice with links."
+            "Review policy: manual. Do a light review of each: read it with freddai_read_thread (thread ID required, 20 messages per page, maximum 50, follow messages.next_offset), fill verification[] on its to-do via freddai_todo_update, then post one short message to the user in your voice with links."
         } else {
-            "Review policy: auto (the user wants set and forget). For each finished thread, read it with freddai_read_thread, compare the result and its proof against the user's original request (the quoted trigger) and the to-do, then call freddai_review_result exactly once per to-do. Use accepted when the work is done and proven (verification[] with a met row per thing asked and its evidence); do NOT post a chat message for an accepted result. Use not_met when something is missing, then send that thread a corrective message with freddai_send_message saying exactly what is missing. Use needs_user only when a human decision is truly required, the thread says NEEDS YOUR CHECK, DECISION NEEDED or BLOCKED, or the result cannot be verified: write ONE short question in user_question and post one short chat message with the thread link. A failed thread is never accepted: use not_met to retry it, or needs_user. Always give outcome_line, one plain sentence."
+            "Review policy: auto (the user wants set and forget). For each finished thread, read it with freddai_read_thread (thread ID required, 20 messages per page, maximum 50, follow messages.next_offset), compare the result and its proof against the user's original request (the quoted trigger) and the to-do, then call freddai_review_result exactly once per to-do. Use accepted when the work is done and proven (verification[] with a met row per thing asked and its evidence). After accepted, end your turn at once with NO text at all: no confirmation, no summary, no note that you are staying silent (the host posts the finished-result card to the user; any text you write is shown on top of it). Use not_met when something is missing, then send that thread a corrective message with freddai_send_message saying exactly what is missing, and post NO text. Use needs_user only when a human decision is truly required, the thread says NEEDS YOUR CHECK, DECISION NEEDED or BLOCKED, or the result cannot be verified: write ONE short question in user_question and post ONE short chat message with the thread link in the report format below. A failed thread is never accepted: use not_met to retry it, or needs_user. A thread you stopped because its work moved to another thread is neither accepted nor a question for the user: use superseded with superseded_by (the successor's thread ID) and post NO text. Always give outcome_line, one plain sentence."
         };
+        // No owed-report override: the host posts the final card after `accepted`, the chief posts nothing after
+        // `accepted` or `not_met`, and one short report after `needs_user`.
         parts.push(format!(
-            "Delegated notice (not a user message): these threads finished. {instruction}\n{list}"
+            "Delegated notice (not a user message): these threads finished. {instruction} {REPORT_FORMAT}\n{list}"
         ));
     }
     if !waiting.is_empty() {
@@ -509,14 +648,60 @@ pub fn reviews_to_expire(todos: &[Todo], now: DateTime<Utc>, immediate: bool) ->
         })
         .collect()
 }
-/// Loud staleness path: a review nobody did goes to the user as a "Needs you" card, never into limbo.
+/// Loud staleness path: a review nobody did is raised to the user in the conversation, never into limbo.
 pub fn expire_reviews(
     store: &Store,
     now: DateTime<Utc>,
     immediate: bool,
     why: &str,
 ) -> Result<usize, String> {
-    let ids = reviews_to_expire(&store.todos()?, now, immediate);
+    expire_reviews_ids(store, now, immediate, why).map(|ids| ids.len())
+}
+/// [`expire_reviews`] returning the to-do ids it moved to `needs_review` (a report owed on one of them is then
+/// posted by the host).
+pub(crate) fn expire_reviews_ids(
+    store: &Store,
+    now: DateTime<Utc>,
+    immediate: bool,
+    why: &str,
+) -> Result<Vec<String>, String> {
+    expire_reviews_ids_with(store, now, immediate, why, &|_| None)
+}
+/// [`expire_reviews_ids`] where `facts` supplies the linked thread's state: a to-do whose thread finished with a DONE or
+/// RESEARCH ONLY card is accepted (done) instead of going to the user. Accepted ids are not returned.
+pub(crate) fn expire_reviews_ids_with(
+    store: &Store,
+    now: DateTime<Utc>,
+    immediate: bool,
+    why: &str,
+    facts: &dyn Fn(&Todo) -> Option<crate::commander::ThreadFacts>,
+) -> Result<Vec<String>, String> {
+    let todos = store.todos()?;
+    let mut ids = reviews_to_expire(&todos, now, immediate);
+    ids.retain(|id| {
+        let accept = todos
+            .iter()
+            .find(|t| &t.id == id)
+            .and_then(|t| facts(t))
+            .is_some_and(|f| crate::commander::timeout_accepts(&f));
+        if !accept {
+            return true;
+        }
+        let note = "Accepted automatically: the thread finished and its final card said it was done";
+        let saved = store.todo_save(&json!({"id":id,"status":"done","review_requested_at":null,"review_sendback_pending":false,"user_question":null,"completion_basis":"verified","auto_accepted":true,"completion_note":note,"note":note}), "commander");
+        eprintln!(
+            "{}",
+            json!({"event":"review_auto_accepted","todo":id,"reason":why,"saved":saved.is_ok()})
+        );
+        // If the save failed the to-do must still reach the user, never sit in review limbo.
+        match saved {
+            Ok(_) => {
+                store.log_action("review_result", &json!({"todo":id,"reason":why}), "review_auto_accepted", true, None);
+                false
+            }
+            Err(_) => true,
+        }
+    });
     for id in &ids {
         store.todo_save(&json!({"id":id,"status":"needs_review","review_requested_at":null,"note":"Master Chief did not review this in time","completion_note":"Master Chief did not review this in time"}), "commander")?;
         eprintln!(
@@ -531,7 +716,7 @@ pub fn expire_reviews(
             Some("Master Chief did not review this in time"),
         );
     }
-    Ok(ids.len())
+    Ok(ids)
 }
 /// Log a skipped/deferred wake once per distinct reason (not every tick).
 fn log_deferred_once(key: &str, event: Value) {
@@ -660,10 +845,10 @@ pub fn heartbeat_message(a: &Autonomy, running: usize, starts_today: usize) -> S
             a.allowed_project_ids.join(", ")
         )
     } else {
-        "Autonomy mode: propose. Every start is held for the user's approval, so propose concrete tasks with freddai_propose / freddai_start_task and let the user decide.".into()
+        "Autonomy mode: propose. Every start is held and asked once, inline, as a Yes / No question, so propose concrete tasks with freddai_propose / freddai_start_task and let the user decide. Never re-propose something already asked (it lapses after 24 hours), and never bulk-propose.".into()
     };
     format!(
-        "Heartbeat (scheduled check-in, not a user message). Review open to-dos, failed or needs-review threads, and threads waiting for the user's approval or answer, among those you started or sent a message to (you cannot approve for the user: relay what is asked, with the thread link). A to-do link alone never grants monitoring. Do not report unrelated thread completions. In propose mode propose concrete next tasks; in budgeted mode start them within budget. If nothing is worth doing, reply with one short line and stop. {budget}"
+        "Heartbeat (scheduled check-in, not a user message). Review open to-dos, failed or needs-review threads, and threads waiting for the user's approval or answer, among those you started or sent a message to (you cannot approve for the user: relay what is asked, with the thread link). A to-do link alone never grants monitoring. Do not report unrelated thread completions. In propose mode propose concrete next tasks; in budgeted mode start them within budget. Post NOTHING in the chat during a heartbeat unless the user must decide something or a thread is truly blocked (then ONE short message with the question and the thread link): never a progress line, a status line, a \"nothing to do\" line or a summary of what you checked. You may still act (propose, start, send) as allowed below; acting needs no chat message. {budget}"
     )
 }
 
@@ -749,7 +934,7 @@ fn is_busy(b: &crate::runtime::SessionBrief) -> bool {
     matches!(b.status.as_str(), "running" | "starting")
 }
 /// Blocker for the Commander thread right now; logs a `commander.wake_deferred` event when it changes.
-fn blocker(
+pub(crate) fn blocker(
     rt: &Runtime,
     target: &crate::runtime::SessionBrief,
     kind: &str,
@@ -772,7 +957,7 @@ fn blocker(
     }
     reason
 }
-fn send(
+pub(crate) fn send(
     rt: &Runtime,
     store: &Store,
     target: &str,
@@ -781,8 +966,14 @@ fn send(
     message: String,
     request_id: String,
     reply_quotes: Vec<crate::runtime::Quote>,
+    targets: Vec<crate::runtime::CompletionTarget>,
 ) -> Result<(), String> {
+    let post_id = request_id.clone();
     let options = crate::runtime::LaunchOptions {
+        callback: (!targets.is_empty()).then(|| crate::runtime::CompletionCallback {
+            id: request_id.clone(),
+            targets,
+        }),
         request_id: Some(request_id),
         host_composed: true,
         reply_quotes,
@@ -790,6 +981,17 @@ fn send(
     };
     match rt.queue_message(target, message, options) {
         Ok(()) => {
+            let kind = match event {
+                "completions" if detail["attention_only"] == true => "attention",
+                "completions" => "wake_batch",
+                other => other,
+            };
+            let first = |one: &str, many: &str| match (&detail[one], detail[many].as_array()) {
+                (Value::Null, Some(list)) if list.len() == 1 => list[0].clone(),
+                (Value::Null, Some(list)) => json!(list),
+                (v, _) => v.clone(),
+            };
+            crate::report_back::chief_post(&post_id, kind, first("thread", "threads"), first("todo", "todos"), event);
             eprintln!(
                 "{}",
                 json!({"event":format!("commander.wake.{event}"),"queued":true,"commander_thread":target,"detail":detail})
@@ -862,12 +1064,21 @@ pub fn tick(rt: &Runtime) {
 }
 /// Wake request id of a chief: Master Chief keeps `commander-<kind>-...`; a manager's carries its project id so
 /// no two chiefs can ever share one.
-fn wake_id(chief: &crate::runtime::Project, kind: &str, tail: &str) -> String {
+pub(crate) fn wake_id(chief: &crate::runtime::Project, kind: &str, tail: &str) -> String {
     if chief.is_manager() {
         format!("{WAKE_ID_PREFIX}{kind}-m{}-{tail}", chief.id)
     } else {
         format!("{WAKE_ID_PREFIX}{kind}-{tail}")
     }
+}
+/// `to-do id -> review_requested_at` of the reviews pending right now (the completion keys a timeout post is filed under).
+fn review_keys_of(store: &Store) -> std::collections::HashMap<String, String> {
+    store
+        .todos()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|t| Some((t.id.clone(), t.review_requested_at.clone()?)))
+        .collect()
 }
 fn tick_inner(
     rt: &Runtime,
@@ -875,43 +1086,101 @@ fn tick_inner(
     chief: &crate::runtime::Project,
     commander_id: Option<&str>,
 ) -> Result<(), String> {
+    tick_inner_at(rt, store, chief, commander_id, Local::now())
+}
+/// One chief's tick at an explicit time (the throttle lives in [`tick`]).
+pub(crate) fn tick_inner_at(
+    rt: &Runtime,
+    store: &Store,
+    chief: &crate::runtime::Project,
+    commander_id: Option<&str>,
+    now_local: DateTime<Local>,
+) -> Result<(), String> {
+    use std::collections::{BTreeMap, HashMap, HashSet};
     // A manager has no heartbeat and no autonomy budget: it never reads Master Chief's settings.
     let settings = if chief.is_manager() {
         Settings::default()
     } else {
         load_settings(store)?
     };
-    let now_local = Local::now();
     let now = now_local.with_timezone(&Utc);
 
     let _g = WAKE_LOCK.lock().unwrap();
-    // Reviews nobody did in time go to the user (older than the timeout).
-    expire_reviews(store, now, false, "timeout")?;
+    // Reviews nobody did in time go to the user (older than the timeout). A report owed on one of them is posted by
+    // the host, so the user is never left waiting on a review that did not happen.
+    let review_keys = review_keys_of(store);
+    let expired = expire_reviews_ids_with(store, now, false, "timeout", &|t| {
+        crate::commander::thread_facts(rt, t.thread.as_deref()?).ok()
+    })?;
     let Some(target) = target_thread(rt, store, &chief.id)? else {
         // No Master Chief thread can ever receive the review notice: do not leave the to-dos waiting for it.
-        expire_reviews(store, now, true, "no_main_thread")?;
+        let expired = expire_reviews_ids(store, now, true, "no_main_thread")?;
+        crate::report_back::on_reviews_expired(rt, store, chief, &expired, &review_keys, "chief_busy", None);
         return Ok(());
     };
+    crate::report_back::on_reviews_expired(rt, store, chief, &expired, &review_keys, "review_timeout", Some(&target.id));
     // Revalidate persisted notices too: older builds also tracked unrelated linked threads.
     let briefs = rt.session_briefs(None);
     let owner = crate::commander::thread_projects(&briefs);
-    let delegated: std::collections::HashSet<String> = briefs
+    let delegated: HashSet<String> = briefs
         .iter()
         .filter(|b| crate::commander::relevant(chief, commander_id, b, &owner))
         .map(|b| b.id.clone())
         .collect();
     // An approval/question notice is stale once the user answered it (the thread is no longer waiting).
-    let waiting: std::collections::HashSet<String> = briefs
+    let waiting: HashSet<String> = briefs
         .iter()
         .filter(|b| b.status == "waiting")
         .map(|b| b.id.clone())
         .collect();
-    let state = with_state(store, |s| {
+    // A report owed makes its thread this chief's business, whatever the origin or watch says.
+    let owed_by_thread: HashMap<String, crate::commander::Todo> = store
+        .todos()?
+        .into_iter()
+        .filter(|t| crate::report_back::owed_of(t).is_some())
+        .filter_map(|t| Some((t.thread.clone()?, t)))
+        .collect();
+    // Host-side report-back upkeep: busy fallbacks and the bounded overdue checks (may record a missed completion).
+    if let Err(error) = crate::report_back::tick_maintenance(
+        rt,
+        store,
+        chief,
+        &target,
+        now,
+        &pending_completions(store),
+    ) {
+        eprintln!(
+            "{}",
+            json!({"event":"commander.report_back.maintenance_failed","chief":chief.id,"error":error})
+        );
+    }
+    let (state, pruned) = with_state(store, |s| {
+        let mut pruned: Vec<(String, &'static str, &'static str)> = Vec::new();
         s.pending_completions.retain(|c| {
-            delegated.contains(&c.id) && (!c.is_attention() || waiting.contains(&c.id))
+            let reason = if !delegated.contains(&c.id) && !owed_by_thread.contains_key(&c.id) {
+                Some("not_delegated")
+            } else if c.is_attention() && !waiting.contains(&c.id) {
+                Some("attention_answered")
+            } else {
+                None
+            };
+            if let Some(reason) = reason {
+                pruned.push((
+                    c.id.clone(),
+                    if c.is_attention() { "attention" } else { "finished" },
+                    reason,
+                ));
+            }
+            reason.is_none()
         });
-        s.clone()
+        (s.clone(), pruned)
     })?;
+    for (thread, kind, reason) in pruned {
+        eprintln!(
+            "{}",
+            json!({"event":"commander.pending_completion_pruned","thread":thread,"kind":kind,"reason":reason,"chief":chief.id})
+        );
+    }
     // Keep standalone user reminders, but do not wake for to-dos linked to others' work.
     let todos: Vec<Todo> = store
         .todos()?
@@ -928,58 +1197,112 @@ fn tick_inner(
                 json!({"event":"commander.wake_deferred","kind":"completions","reason":"coalescing","pending":state.pending_completions.len()}),
             );
         } else {
-            if let Some(reason) = blocker(rt, &target, "completions") {
-                // A paused chat will not take the notice until the user resumes it: do not wait out the timeout.
-                if reason == "paused" {
-                    expire_reviews(store, now, true, "paused")?;
-                }
-                return Ok(());
+            // One batch per target chat: a finished thread with an owed report goes to the chat that asked for it
+            // (when it still exists, is this chief's and is not paused), everything else to the main conversation.
+            let mut groups: BTreeMap<String, Vec<Completion>> = BTreeMap::new();
+            for c in &state.pending_completions {
+                let chat = owed_by_thread
+                    .get(&c.id)
+                    .filter(|_| !c.is_attention())
+                    .and_then(|t| {
+                        crate::report_back::resolve_chat(
+                            rt,
+                            chief,
+                            t.report_back.as_ref()?,
+                            Some(&target.id),
+                            true,
+                            &t.id,
+                        )
+                    })
+                    .unwrap_or_else(|| target.id.clone());
+                groups.entry(chat).or_default().push(c.clone());
             }
-            // A quote can only point at a message of the chat that receives the notice. The trigger was taken from the chat
-            // that delegated, which is not always this one (watchers vs starter): omit it here, loudly.
-            let batch: Vec<Completion> = state.pending_completions.iter().cloned().map(|mut c| {
-                // The trigger can land on the to-do just after a very fast thread was recorded: look it up again now.
-                let from_todo = || store.todo_for_thread(&c.id).ok().flatten().and_then(|t| t.trigger);
-                if let Some(q) = c.quote.take().or_else(from_todo) {
-                    if rt.thread_has_message(&target.id, &q.id) { c.quote = Some(q); } else {
-                        crate::runtime::preferences_log(&rt.root_dir(), &format!("ev=reply_quote_omitted level=warn thread={} wake_target={} reason=quote_not_in_target_chat quote={}", c.id, target.id, q.id));
+            for (chat_id, comps) in groups {
+                let Some(chat) = (if chat_id == target.id {
+                    Some(target.clone())
+                } else {
+                    rt.session_brief(&chat_id)
+                }) else {
+                    continue;
+                };
+                if let Some(reason) = blocker(rt, &chat, "completions") {
+                    // A paused chat will not take the notice until the user resumes it: do not wait out the timeout.
+                    if reason == "paused" {
+                        let review_keys = review_keys_of(store);
+                        let ids = expire_reviews_ids(store, now, true, "paused")?;
+                        crate::report_back::on_reviews_expired(rt, store, chief, &ids, &review_keys, "chief_busy", Some(&target.id));
                     }
+                    continue;
                 }
-                c
-            }).collect();
-            let reply_quotes = reply_quotes_of(&batch);
-            let rid = wake_id(
-                chief,
-                "wake-batch",
-                &batch
+                // A quote can only point at a message of the chat that receives the notice. The trigger was taken from the chat
+                // that delegated, which is not always this one (watchers vs starter): omit it here, loudly.
+                let batch: Vec<Completion> = comps.into_iter().map(|mut c| {
+                    // The trigger can land on the to-do just after a very fast thread was recorded: look it up again now.
+                    let from_todo = || store.todo_for_thread(&c.id).ok().flatten().and_then(|t| t.trigger);
+                    if let Some(q) = c.quote.take().or_else(from_todo) {
+                        if rt.thread_has_message(&chat.id, &q.id) { c.quote = Some(q); } else {
+                            crate::runtime::preferences_log(&rt.root_dir(), &format!("ev=reply_quote_omitted level=warn thread={} wake_target={} reason=quote_not_in_target_chat quote={}", c.id, chat.id, q.id));
+                        }
+                    }
+                    if !c.is_attention() {
+                        // The chief may have renamed the to-do since the thread finished: prefer its current title.
+                        if let Some(subject) = store.todo_for_thread(&c.id).ok().flatten().and_then(|t| crate::commander::todo_subject(&t)) {
+                            c.subject = Some(subject);
+                        }
+                        if c.card.is_none() {
+                            c.card = crate::commander::thread_digest(rt, &c.id);
+                        }
+                    }
+                    c
+                }).collect();
+                let reply_quotes = reply_quotes_of(&batch);
+                let owed: Vec<(String, String)> = batch
                     .iter()
-                    .map(|c| format!("{}:{}", c.id, c.at))
-                    .collect::<Vec<_>>()
-                    .join(","),
-            );
-            send(
-                rt,
-                store,
-                &target.id,
-                "completions",
-                json!({"threads":batch.iter().map(|c| &c.id).collect::<Vec<_>>()}),
-                completion_message_for(&batch, &settings.autonomy.review_policy),
-                rid,
-                reply_quotes,
-            )?;
-            with_state(store, |s| {
-                s.pending_completions
-                    .retain(|p| !batch.iter().any(|b| b.id == p.id && b.at == p.at));
-                s.last_completion_wake = Some(stamp(now));
-                s.last_auto_wake_at = Some(stamp(now));
-            })?;
-            // Delivered: stop watching threads whose Commander message has finished (attention notices keep the watch).
-            let finished: Vec<String> = batch
-                .iter()
-                .filter(|c| !c.is_attention())
-                .map(|c| c.id.clone())
-                .collect();
-            rt.commander_watch_release_for(&finished, Some(&chief.id));
+                    .filter(|c| !c.is_attention())
+                    .filter_map(|c| {
+                        let t = owed_by_thread.get(&c.id)?;
+                        Some((c.id.clone(), t.report_back.as_ref()?.mode.clone()))
+                    })
+                    .collect();
+                let rid = wake_id(
+                    chief,
+                    "wake-batch",
+                    &batch
+                        .iter()
+                        .map(|c| format!("{}:{}", c.id, c.at))
+                        .collect::<Vec<_>>()
+                        .join(","),
+                );
+                send(
+                    rt,
+                    store,
+                    &chat.id,
+                    "completions",
+                    json!({"threads":batch.iter().map(|c| &c.id).collect::<Vec<_>>(),"reports_owed":owed.iter().map(|(t, _)| t).collect::<Vec<_>>(),"attention_only":batch.iter().all(|c| c.is_attention()),"todos":batch.iter().filter_map(|c| store.todo_for_thread(&c.id).ok().flatten().map(|t| t.id)).collect::<Vec<_>>()}),
+                    completion_message_with_reports(&batch, &settings.autonomy.review_policy, &owed),
+                    rid,
+                    reply_quotes,
+                    batch.iter().filter(|c| chief.is_commander() && !c.is_attention()).map(|c| {
+                        crate::runtime::CompletionTarget {
+                            thread: c.id.clone(),
+                            title: c.title.clone(),
+                            state: c.status.clone(),
+                            trigger: c.quote.clone(),
+                            subject: c.subject.clone(),
+                            card: c.card.clone(),
+                        }
+                    }).collect(),
+                )?;
+                // The watch of these threads is NOT released here: the wake can still be dropped or wait in the queue,
+                // and a released watch would then make the next queue pass delete it. It is released when the wake is
+                // dispatched (or removed) in `Runtime::queue_tick`.
+                with_state(store, |s| {
+                    s.pending_completions
+                        .retain(|p| !batch.iter().any(|b| b.id == p.id && b.at == p.at));
+                    s.last_completion_wake = Some(stamp(now));
+                    s.last_auto_wake_at = Some(stamp(now));
+                })?;
+            }
             return Ok(());
         }
     }
@@ -1020,6 +1343,7 @@ fn tick_inner(
             json!({"todos":due.iter().map(|d| &d.todo_id).collect::<Vec<_>>()}),
             message,
             rid,
+            vec![],
             vec![],
         )?;
         with_state(store, |s| {
@@ -1080,9 +1404,24 @@ fn tick_inner(
             message,
             format!("commander-heartbeat-{}", now.timestamp()),
             vec![],
+            vec![],
         )?;
     }
     Ok(())
+}
+
+/// Run every chief's tick body once at `now`, without the 30 second throttle. Errors panic (a test must see them).
+#[cfg(test)]
+pub(crate) fn tick_for_test(rt: &Runtime, now: DateTime<Local>) {
+    let chiefs = rt.chief_projects();
+    let commander_id = chiefs
+        .iter()
+        .find(|c| c.is_commander())
+        .map(|c| c.id.clone());
+    for chief in &chiefs {
+        let store = Store::new(&chief.path);
+        tick_inner_at(rt, &store, chief, commander_id.as_deref(), now).unwrap();
+    }
 }
 
 #[cfg(test)]
@@ -1420,13 +1759,33 @@ mod tests {
             serde_json::from_str(r#"{"autonomy":{"reviewPolicy":"sometimes"}}"#).unwrap();
         assert!(validate(&bad).unwrap_err().contains("reviewPolicy"));
     }
+    const NO_TEXT_AFTER_ACCEPT: &str = "After accepted, end your turn at once with NO text at all: no confirmation, no summary, no note that you are staying silent (the host posts the finished-result card to the user; any text you write is shown on top of it).";
+    #[test]
+    fn heartbeat_posts_nothing_unless_the_owner_must_decide_or_a_thread_is_blocked() {
+        for a in [budget(&["p"]), Autonomy::default()] {
+            let m = heartbeat_message(&a, 0, 0);
+            assert!(
+                m.contains("Post NOTHING in the chat during a heartbeat unless the user must decide something or a thread is truly blocked")
+                    && m.contains("never a progress line, a status line")
+                    && m.contains("You may still act (propose, start, send)")
+                    && !m.contains("reply with one short line"),
+                "{m}"
+            );
+        }
+    }
     #[test]
     fn completion_message_follows_the_review_policy() {
         let batch = vec![quoted("a", "u1", "Fix the footer")];
         let auto = completion_message_for(&batch, "auto");
         assert!(
             auto.contains("freddai_review_result")
-                && auto.contains("do NOT post a chat message")
+                && auto.contains(NO_TEXT_AFTER_ACCEPT)
+                && auto.contains("end your turn at once with NO text at all")
+                && auto.contains("no note that you are staying silent")
+                && auto.contains("any text you write is shown on top of it")
+                && auto.contains("Use not_met when something is missing, then send that thread a corrective message with freddai_send_message saying exactly what is missing, and post NO text.")
+                && auto.contains("post ONE short chat message with the thread link in the report format below")
+                && !auto.contains("do NOT post a chat message")
                 && !auto.contains("light review"),
             "{auto}"
         );
@@ -1441,6 +1800,114 @@ mod tests {
                 && !manual.contains("freddai_review_result"),
             "{manual}"
         );
+    }
+    #[test]
+    fn notice_carries_the_report_format_in_both_policies() {
+        let batch = vec![quoted("a", "u1", "Fix the footer")];
+        for policy in ["auto", "manual"] {
+            let m = completion_message_for(&batch, policy);
+            assert!(
+                m.contains("**REQUEST:**")
+                    && m.contains("**PROOF:**")
+                    && m.contains("**DECIDE:**")
+                    && m.contains("**YOU CHECK:**")
+                    && m.contains("never the user's dictated message verbatim"),
+                "{m}"
+            );
+        }
+        let auto = completion_message_for(&batch, "auto");
+        assert!(auto.contains(NO_TEXT_AFTER_ACCEPT), "silent-after-accepted rule kept");
+    }
+    #[test]
+    fn completion_snapshot_fields_round_trip_and_load_from_legacy_json() {
+        let legacy: Completion =
+            serde_json::from_value(json!({"id":"t","title":"T","status":"done"})).unwrap();
+        assert!(legacy.subject.is_none() && legacy.card.is_none());
+        let wire = serde_json::to_value(&legacy).unwrap();
+        assert!(wire.get("subject").is_none() && wire.get("card").is_none());
+        let c = Completion {
+            subject: Some("Fix the footer".into()),
+            card: Some(crate::workspace_store::AssistantDigest {
+                status: Some("DONE".into()),
+                tldr: Some("Fixed.".into()),
+                proof: Some("Checked on phone".into()),
+                ..Default::default()
+            }),
+            ..legacy
+        };
+        let back: Completion = serde_json::from_value(serde_json::to_value(&c).unwrap()).unwrap();
+        assert_eq!(back, c);
+        let target: crate::runtime::CompletionTarget = serde_json::from_value(
+            json!({"thread":"t","title":"T","state":"done"}),
+        )
+        .unwrap();
+        assert!(target.subject.is_none() && target.card.is_none());
+    }
+    #[test]
+    fn report_back_owed_reports_no_longer_override_the_silent_rule() {
+        let batch = vec![quoted("a", "u1", "Draft the reply"), quoted("b", "u2", "Fix the footer")];
+        let owed = vec![("a".to_string(), "result".to_string()), ("b".to_string(), "status".to_string())];
+        let msg = completion_message_with_reports(&batch, "auto", &owed);
+        // An owed report (either mode) changes nothing in the notice: the host posts the final card after accepted.
+        assert_eq!(msg, completion_message_for(&batch, "auto"));
+        assert!(msg.contains(NO_TEXT_AFTER_ACCEPT), "{msg}");
+        for gone in ["report is owed", "Reports owed", "even if you accept", "delivered:true"] {
+            assert!(!msg.contains(gone), "{gone}: {msg}");
+        }
+        assert!(owed_entries(&msg).is_empty() && wake_entries(&msg).len() == 2);
+        assert_eq!(finished_threads_of(&msg), vec!["a".to_string(), "b".to_string()]);
+    }
+    fn stale_session(id: &str, origin: Value, watch: bool) -> crate::runtime::Session {
+        serde_json::from_value(json!({"id":id,"project":"work","account":"a","title":id,"status":"done","updated":1,"messages":[],"pending":null,"error":null,"origin":origin,"commander_watch":watch})).unwrap()
+    }
+    fn queued(id: &str, prompt: &str) -> crate::runtime::QueuedMessage {
+        crate::runtime::QueuedMessage {
+            id: id.into(),
+            prompt: prompt.into(),
+            options: Default::default(),
+            dispatch: None,
+        }
+    }
+    #[test]
+    fn report_back_revalidation_reports_every_drop_and_leaves_clean_batches_alone() {
+        let sessions = vec![
+            stale_session("watched", json!({"kind":"user"}), true),
+            stale_session("delegated", json!({"kind":"commander"}), false),
+            stale_session("stranger", json!({"kind":"user"}), false),
+        ];
+        // Nothing to drop: the notice (including a manual policy's wording and owed lines) is not rebuilt.
+        let owed = vec![("watched".to_string(), "result".to_string())];
+        let batch = vec![comp("watched", Utc::now()), comp("delegated", Utc::now())];
+        // An older build's notice still carries owed lines: they are kept and parsed.
+        let text = format!(
+            "{}\n* watched [thread watched]: a report is owed: after reviewing, post ONE chat message in this conversation with the answer/draft itself, even if you accept the result",
+            completion_message_with_reports(&batch, "manual", &owed)
+        );
+        let mut clean = queued("commander-wake-batch-x", &text);
+        let report = revalidate_review_report(&mut clean, &sessions);
+        assert_eq!((report.keep, report.dropped.is_empty()), (true, true));
+        assert_eq!(clean.prompt, text);
+        // A watched user-origin thread is relevant (the incident): kept.
+        let mut watched = queued("commander-wake-batch-w", "Delegated notice (not a user message): these threads finished.\n- watched (thread watched): done");
+        assert!(revalidate_review_report(&mut watched, &sessions).keep);
+        // A mixed batch: the stranger line and a vanished thread are dropped with reasons, owed lines of the rest stay.
+        let mixed_text = format!("{text}\n- stranger (thread stranger): done\n- gone (thread gone): done");
+        let mut mixed = queued("commander-wake-batch-m", &mixed_text);
+        let report = revalidate_review_report(&mut mixed, &sessions);
+        assert!(report.keep);
+        assert_eq!(
+            report.dropped,
+            vec![("stranger".to_string(), "not_watched_or_delegated"), ("gone".to_string(), "thread_missing")]
+        );
+        assert!(mixed.prompt.contains("(thread watched)") && !mixed.prompt.contains("(thread stranger)") && !mixed.prompt.contains("report is owed"), "{}", mixed.prompt);
+        // A whole stale batch is removed, and the answer says why.
+        let mut stale = queued("commander-wake-batch-s", "Delegated notice (not a user message): these threads finished.\n- stranger (thread stranger): done");
+        let report = revalidate_review_report(&mut stale, &sessions);
+        assert_eq!((report.keep, report.dropped), (false, vec![("stranger".to_string(), "not_watched_or_delegated")]));
+        assert!(!revalidate_review(&mut stale, &sessions));
+        // Not a review batch: untouched.
+        let mut user = queued("user-1", "hello");
+        assert!(revalidate_review(&mut user, &sessions));
     }
     #[test]
     fn stale_reviews_go_to_the_user_loudly() {
@@ -1507,6 +1974,47 @@ mod tests {
                 .status,
             "needs_review"
         );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn timed_out_review_is_auto_accepted_when_the_card_says_done() {
+        use crate::commander::ThreadFacts;
+        let dir = std::env::temp_dir().join(format!(
+            "freddai-review-accept-{}",
+            Utc::now().timestamp_nanos_opt().unwrap()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::new(&dir);
+        let now = Utc::now();
+        let old = (now - chrono::Duration::minutes(11)).to_rfc3339();
+        let mk = |thread: &str| {
+            store.todo_save(&json!({"title":thread,"owner":"thread","status":"in_progress","thread":thread,"review_requested_at":old}), "commander").unwrap()
+        };
+        let done = mk("t-done");
+        let blocked = mk("t-blocked");
+        let nocard = mk("t-nocard");
+        let failed = mk("t-failed");
+        let facts = |t: &Todo| {
+            let (status, card) = match t.thread.as_deref()? {
+                "t-done" => ("done", Some("DONE")),
+                "t-blocked" => ("done", Some("DECISION NEEDED")),
+                "t-nocard" => ("done", None),
+                _ => ("failed", Some("DONE")),
+            };
+            Some(ThreadFacts { status: status.into(), digest_status: card.map(str::to_owned) })
+        };
+        let moved = expire_reviews_ids_with(&store, now, false, "timeout", &facts).unwrap();
+        assert_eq!(moved.len(), 3);
+        assert!(!moved.contains(&done.id));
+        let todos = store.todos().unwrap();
+        let get = |id: &str| todos.iter().find(|t| t.id == id).unwrap();
+        assert_eq!(get(&done.id).status, "done");
+        assert!(get(&done.id).review_requested_at.is_none());
+        for id in [&blocked.id, &nocard.id, &failed.id] {
+            assert_eq!(get(id).status, "needs_review");
+        }
+        let log = std::fs::read_to_string(dir.join("actions.log")).unwrap();
+        assert!(log.contains("review_auto_accepted"), "{log}");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

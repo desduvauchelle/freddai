@@ -78,6 +78,7 @@ pub fn generate(
         db.accounts.iter().find(|a| a.id == id).ok_or(
             "The project's default agent account no longer exists. Type a message instead.",
         )?;
+    crate::runtime::check_enabled(db, id)?;
     if !["codex", "claude"].contains(&account.provider.as_str()) {
         return Err(format!("The project's default agent ({}) cannot write commit messages (only Codex and Claude can). Type one instead.", account.provider));
     }

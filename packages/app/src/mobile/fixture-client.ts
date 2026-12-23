@@ -1,4 +1,6 @@
-import type { Message } from '../desktop/types';
+import { fixtureCallProbe, installFixtureCallScript, isFixtureCallScenario } from './fixture-call-script';
+import { sampleTokenMaxing } from '../desktop/commander/TokenMaxing.sample';
+import type { Attachment, Message } from '../desktop/types';
 import { navDiagnostics } from './nav-diagnostics';
 import type { Model } from '../desktop/agent-selection';
 import type { CompanionClient, CompanionSnapshot, CompanionThread, CommanderClient } from './companion';
@@ -6,11 +8,17 @@ import type { ActivityEntry, Proposal, Todo, NoteSummary } from '../desktop/comm
 import { normalizeEmailAccounts } from '../desktop/EmailAccountsField';
 import { createMockGoogleHost, mockAccounts, mockTriggers } from '../desktop/google-mocks';
 import { applyRealShape } from './fixture-real-shape';
+import { applyFlickerPopulated } from './fixture-flicker-populated';
 import { createScheduleCommand, fixtureSchedules } from './fixture-schedules';
 import { createBoardsFixture } from '../boards/boards-fixture';
 import { readFixturePdf } from './fixture-pdfs';
 import { showAndTellCleanup, showAndTellDelete } from './native-client';
+import { clearSnapshotCache } from './snapshot-cache';
+import { clearAllViewCaches } from '../cache';
+import { nativeViewCacheInvoke } from './local-data';
 import { createScoutFixture, SCOUT_FIXTURE_WORKSPACES } from './scout/scout-fixture';
+import { stripVoiceCall } from '../conversation/voiceCallMarkup';
+import { silentWake } from '../conversation/chiefFixtures';
 
 /**
  * Offline fake Mac for simulator screenshots and UI work. Never imported by device builds:
@@ -21,13 +29,25 @@ const now = Date.now();
 const min = 60_000, hour = 3_600_000, day = 24 * hour;
 let seq = 0;
 const walks = new Map<string, number>();
+/** no-commander: the fake Mac has no Master Chief project, so the Master Chief tab must snap back to Overview with an alert (iOS UnifiedHeaderUITests). */
+const noCommanderScenario = import.meta.env.VITE_COMPANION_FIXTURE_SCENARIO === 'no-commander';
+if (isFixtureCallScenario(import.meta.env.VITE_COMPANION_FIXTURE_SCENARIO)) installFixtureCallScript();
 const offlineWalkScenario = import.meta.env.VITE_COMPANION_FIXTURE_SCENARIO === 'showandtell-offline';
 const OFFLINE_WALK_START = 'fixture.showandtell.offlineStart', OFFLINE_WALK_HELD = 'fixture.showandtell.held', OFFLINE_WALK_MS = 25_000;
 const msg = (role: string, text: string): Message => ({ id: `fx-${++seq}`, role, text });
 
+/** Simulator layout checks (`VITE_COMPANION_FIXTURE_LONG_MODEL=1`): Master Chief runs on the catalogue-backed provider with long model names (Claude keeps fixed short aliases, so only a catalogue provider can show a long label). */
+/** FAIL_SEND=1: every call-turn submission is rejected with a non-retryable error (the outbox blocks it and the call shows its delivery issue). */
+const FAIL_SEND = import.meta.env.VITE_COMPANION_FIXTURE_FAIL_SEND === '1';
+const failSend = (): never => { fixtureCallProbe.recordSubmitFailed(); throw new Error('Fixture send rejected: invalid request (VITE_COMPANION_FIXTURE_FAIL_SEND)'); };
+const RESPOND_AFTER_MS = Number(import.meta.env.VITE_COMPANION_FIXTURE_RESPOND_AFTER_MS || 0);
+const LONG_MODEL_LABELS = import.meta.env.VITE_COMPANION_FIXTURE_LONG_MODEL === '1';
+const TRANSCRIBE_MS = Number(import.meta.env.VITE_COMPANION_FIXTURE_TRANSCRIBE_MS || 0);
+const TRANSCRIBE_FAIL = import.meta.env.VITE_COMPANION_FIXTURE_TRANSCRIBE_FAIL === '1';
+const TRANSCRIBE_EMPTY = import.meta.env.VITE_COMPANION_FIXTURE_TRANSCRIBE_EMPTY === '1';
 const assistants = [{ id: 'claude-personal', name: 'Personal', provider: 'claude' }, { id: 'codex-work', name: 'Work', provider: 'codex' }];
 const projects: CompanionSnapshot['projects'] = [
-  { id: 'commander', name: 'Master Chief', color: '#d98a3d', canStart: true, provider: 'claude', resolvedAssistant: 'claude-personal', assistants, kind: 'commander', objective: 'Chief of staff: routes work to projects, tracks to-dos and checks results.' },
+  { id: 'commander', name: 'Master Chief', color: '#d98a3d', canStart: true, provider: LONG_MODEL_LABELS ? 'codex' : 'claude', resolvedAssistant: LONG_MODEL_LABELS ? 'codex-work' : 'claude-personal', assistants, kind: 'commander', objective: 'Chief of staff: routes work to projects, tracks to-dos and checks results.' },
   { id: 'freddai', name: 'Freddai', color: '#7c6cf0', canStart: true, provider: 'claude', resolvedAssistant: 'claude-personal', assistants },
   { id: 'lucy-web', name: 'Lucy Web', color: '#2fa37a', canStart: true, provider: 'codex', resolvedAssistant: 'codex-work', assistants },
   { id: 'dormouse-rive', name: 'Dormouse Rive', color: '#e0803c', canStart: true, provider: 'claude', resolvedAssistant: 'claude-personal', assistants },
@@ -98,7 +118,9 @@ const t = (id: string, project: string, title: string, status: string, ago: numb
 });
 
 const threads: CompanionThread[] = [
-  t('cmd1', 'commander', 'Commander chat', 'done', 6 * min, { messages: [msg('user', 'What is blocked today?'), msg('assistant', 'Two things need you: the Lucy Web pricing change and the iOS install. Everything else is moving.')] }),
+  t('cmd1', 'commander', 'Commander chat', 'done', 6 * min, { messages: [msg('user', 'What is blocked today?'), msg('assistant', 'Two things need you: the Lucy Web pricing change and the iOS install. Everything else is moving.'),
+    msg('user', 'Start with the pricing change. What exactly is waiting on me?'), msg('assistant', 'The dark mode pricing page needs a review. The plan cards look right, but contrast on the Pro card is still unchecked.'),
+    msg('user', 'Okay, queue the contrast check and tell me when the iOS install is done.'), msg('assistant', 'Queued. I will say so as soon as the install finishes on your phone.')] }),
   t('mgr1', 'freddai-manager', 'Freddai manager chat', 'done', 9 * min, { messages: [msg('user', 'Give me a status of this project'), msg('assistant', 'Two things are moving and one needs you: the iOS install approval. The read-state fix is running and the dependency audit finished yesterday.')] }),
   t('m1', 'freddai', 'Fix flaky unread badge test', 'running', 2 * min, { origin: { kind: 'commander', thread: 'mgr1' } }),
   // The manager has a thread waiting on the owner: drives the attention dot on the dashboard Manager button (managerWaiting).
@@ -122,20 +144,141 @@ const threads: CompanionThread[] = [
   t('t10', 'dormouse-rive', 'Add confetti on first completed thread', 'done', 3 * day),
   t('t11', 'freddai', 'Queue follow-ups while agent is running', 'running', 8 * min, { queued: 2, queue: [{ id: 'q1', prompt: 'Also update the spec', attachments: 0 }, { id: 'q2', prompt: 'Then run typecheck', attachments: 0 }] }),
   t('t12', 'freddai', 'Refactor settings panel into tabs', 'done', 4 * day),
+  // Its connection was removed from the Mac: the host sends the old account id, no provider, canReply false and canSwitchAgent true.
+  t('gone1', 'freddai', 'Apple app submission issue', 'done', 5 * day, { agent: 'removed-account', provider: undefined, canReply: false, canSwitchAgent: true, options: { model: 'freddai-level:smart', permission_mode: 'bypass' },
+    messages: [msg('user', 'Apple says there is an issue with my submission. Can you check?'), msg('assistant', 'Apple asks for a screen recording captured on a physical device.')] }),
+  // A first turn that failed before the thread ever got a provider session (no assistant message, canReply false).
+  t('fail1', 'freddai', 'Deep research: failed first turn', 'failed', 6 * day, { agent: 'codex-work', provider: 'codex', canReply: false,
+    error: "No available model at this level on this account (it has: gpt-6-luna, gpt-5.6-luna). Pick another level or connection, or choose Custom.",
+    options: { model: 'freddai-level:smart', permission_mode: 'bypass' }, messages: [msg('user', 'Deep research: identify likely buyers')] }),
+  // A later turn failed after earlier ones succeeded.
+  t('fail2', 'freddai', 'Follow-up that failed', 'failed', 6 * day, { agent: 'claude-personal', provider: 'claude', canReply: true, error: 'Agent exited with code 1',
+    messages: [msg('user', 'First question'), msg('assistant', 'First answer'), msg('user', 'Second question')] }),
 ];
 
+// Quote replies (Master Chief): an old long voice-call message, a few exchanges, then a reply that stored BOTH the stale voice-call quote (raw tag in the excerpt)
+// and a relevant later quote of a non-adjacent user message. A second reply quotes an id the thread does not have (missing source). The reply shows ONE quote line.
+{
+  const chief = threads.find(thread => thread.id === 'cmd1')!;
+  const VOICE_TAG = '<voice-call>Live voice call. Use Freddy for any spoken self-reference by name, keep replies short and speakable.</voice-call>';
+  const voiceText = `Tell the iPhone thread I am back on the network and it can try the reinstall again. ${'Also keep the install log short and only report failures, never the full output. '.repeat(5)}\n\n${VOICE_TAG}`;
+  const faqText = 'Please make Lucy follow my existing examples and the verified links instead of inventing a FAQ section. Every demo reply I have is plain, short and has no FAQ at all.';
+  const msgId = (id: string, role: string, text: string, extra: Partial<Message> = {}): Message => ({ id, role, text, ...extra });
+  chief.messages.push(
+    msgId('fx-quote-voice', 'user', voiceText),
+    msgId('fx-quote-a1', 'assistant', 'I will tell the iPhone thread to retry the reinstall.'),
+    msgId('fx-quote-u2', 'user', 'What is the status of the invoice run?'),
+    msgId('fx-quote-a2', 'assistant', 'Checked. The invoice run is fine and nothing needs your attention.'),
+    msgId('fx-quote-faq', 'user', faqText),
+    msgId('fx-quote-a3', 'assistant', 'I will send the correction to LC Agent and save it for future demo requests.'),
+    msgId('fx-quote-u3', 'user', 'Anything else pending on my side?'),
+    msgId('fx-quote-a4', 'assistant', 'Only the pricing review.'),
+    msgId('fx-quote-tool', 'tool', JSON.stringify({ type: 'tool_use', id: 'use-fx-quote-tool', name: 'Bash', input: { command: 'pnpm test --filter lucy' } }, null, 2)),
+    msgId('fx-quote-reply', 'assistant', 'Saved that guidance in LC Agent\u2019s memory and requested a rewrite using your existing examples and verified links.\n\n[Review Latest Lucy Email Reply](freddai://thread/c1)\n\nNothing has been sent.', { quotes: [
+      { id: 'fx-quote-voice', author: 'user', excerpt: `${voiceText.slice(0, 120)} ${VOICE_TAG.slice(0, 60)}…` },
+      { id: 'fx-quote-faq', author: 'user', excerpt: faqText },
+    ] }),
+    msgId('fx-quote-gone-reply', 'assistant', 'Following your earlier rule, I left the FAQ out of the draft.', { quotes: [{ id: 'fx-quote-gone', author: 'user', excerpt: 'Please remember that demo replies must never include a FAQ section.' }] }),
+  );
+}
+
+const threadSheetStackScenario = import.meta.env.VITE_COMPANION_FIXTURE_SCENARIO === 'thread-sheet-stack';
+if (threadSheetStackScenario) {
+  const links = [
+    ['t1', 't5', 'Open linked conversation'],
+    ['t5', 't6', 'Open third conversation'],
+    ['t6', 't7', 'Open fourth conversation'],
+    ['cmd1', 'c1', 'Open Chief task'],
+    ['mgr1', 'm1', 'Open manager task'],
+  ];
+  for (const [from, to, label] of links) {
+    const thread = threads.find(thread => thread.id === from)!;
+    thread.messages = [...thread.messages, msg('assistant', `[${label}](freddai://thread/${to})`)];
+  }
+  // Keep the parent link mid-transcript so the swipe test can measure a real scroll offset.
+  const parent = threads.find(thread => thread.id === 't1')!;
+  parent.pinned = true;
+  parent.messages.push(msg('assistant', Array.from({ length: 22 }, (_, index) => `Review item ${index + 1}`).join('\n\n')));
+  // Master Chief gets enough history after its thread link that the chat must be scrolled up to reach it (RootThreadSheetDismissUITests).
+  const chiefFx = threads.find(thread => thread.id === 'cmd1')!;
+  for (let i = 1; i <= 24; i++) chiefFx.messages.push(msg(i % 2 ? 'user' : 'assistant', `Master Chief history line ${i}. ${'Lorem ipsum dolor sit amet. '.repeat(3)}`));
+}
+
+/**
+ * chief-hidden-burst (the blank Master Chief of 2026-12-21): Master Chief holds 120 lines of real conversation, then three silent wake turns (a hidden host
+ * notice, a hundred tool rows and an empty reply each). The fake Mac behaves like the real one for it: an open thread carries only its newest 40 messages
+ * with a `historyBefore` cursor, and `history` pages the rest 60 at a time. Before the fix the chat opened blank over "Load older messages".
+ */
+const chiefHiddenBurstScenario = import.meta.env.VITE_COMPANION_FIXTURE_SCENARIO === 'chief-hidden-burst';
+const OPEN_WINDOW = 40, HISTORY_PAGE = 60;
+if (chiefHiddenBurstScenario) {
+  const chief = threads.find(thread => thread.id === 'cmd1')!;
+  chief.messages = [];
+  for (let i = 1; i <= 120; i++) chief.messages.push(i % 2 ? { ...msg('user', `Burst history line ${i}, asked by the owner.`), origin: 'user' } : msg('assistant', `Burst history line ${i}. ${'The answer stays in the chat. '.repeat(3)}`));
+  for (const target of ['c1', 't1', 't5']) chief.messages.push(...silentWake(target));
+}
+/** What the Mac sends for an open thread: everything, or (chief-hidden-burst) the newest window plus the cursor older pages start from. */
+const openWindow = (thread: CompanionThread): Pick<CompanionThread, 'messages' | 'historyBefore'> => {
+  if (!chiefHiddenBurstScenario || thread.messages.length <= OPEN_WINDOW) return { messages: [...thread.messages] };
+  const start = thread.messages.length - OPEN_WINDOW;
+  return { messages: thread.messages.slice(start), historyBefore: thread.messages[start].id };
+};
+
+/**
+ * chief-connector-outage (iPhone, 2026-12-21 21:36): an internal Master Chief review turn failed because the connected-services provider
+ * answered HTTP 500 while the turn was being launched. `=raw` keeps the host's old raw error text (the screenshot); the default is what the
+ * host stores since the fix: the turn runs without the services and the chat carries one plain notice.
+ */
+const connectorOutageScenario = (import.meta.env.VITE_COMPANION_FIXTURE_SCENARIO || '').startsWith('chief-connector-outage');
+let outageRetried = false;
+export const RAW_CONNECTOR_ERROR = 'Service connectors (composio) unavailable: composio: GET /connected_accounts -> HTTP 500: {"error":{"message":"Failed to fetch API key information from DB","code":809,"slug":"APIKey_InternalServerError","status":500,"request_id":"93480f4d-07a6-45f5-ba0d-62be20ae6f5a","suggested_fix":"Please retry the request. If the issue persists, contact support."}}';
+if (connectorOutageScenario) {
+  const raw = import.meta.env.VITE_COMPANION_FIXTURE_SCENARIO === 'chief-connector-outage=raw';
+  const chief = threads.find(thread => thread.id === 'cmd1')!;
+  for (let i = 1; i <= 14; i++) chief.messages.push(i % 2 ? { ...msg('user', `Outage history line ${i}, asked by the owner.`), origin: 'user' } : msg('assistant', `Outage history line ${i}. ${'The answer stays in the chat. '.repeat(3)}`));
+  chief.messages.push({ ...msg('user', 'Freddai is showing me a blank screen when I load the master chief'), origin: 'user' }, msg('assistant', 'Investigating now. [Master Chief blank screen fix](freddai://thread/t1)'));
+  const wake = silentWake('c1', 2);
+  if (raw) {
+    // The launch failed before the model ran: only the hidden wake input was stored.
+    chief.messages.push(wake[0]);
+    Object.assign(chief, { status: 'failed', agent: 'codex-work', provider: 'codex', error: RAW_CONNECTOR_ERROR, options: { model: 'freddai-level:fast', permission_mode: 'ask' } });
+  } else {
+    chief.messages.push(...wake, { ...msg('user', 'Game status update please'), origin: 'user' },
+      { id: 'fx-outage-notice', role: 'notice', text: 'Connected services are temporarily unavailable (Composio, HTTP 500). This chat still works. Anything that needs mail, calendar or another connected service will fail until the service recovers.' },
+      msg('assistant', 'Three of four builds have succeeded. Mail and calendar are unreachable right now, so I left the inbox check out.'));
+    Object.assign(chief, { status: 'done', agent: 'codex-work', provider: 'codex', options: { model: 'freddai-level:fast', permission_mode: 'ask' } });
+  }
+}
+
+/**
+ * chief-usage-reserve (iPhone, 2026-12-23 09:04): the owner's message to Master Chief sat in a paused queue ("Waiting for usage: every allowed
+ * agent is below its reserve: LC has 24% left with 20 points held for other work") under a panel that pushed the queued message out of view.
+ * The fake Mac answers like the host since the fix: a message goes out at once and the thread carries one line of advice (`queueNotice`).
+ * A message containing "used up" plays the one case that still waits: every allowed agent at its real limit. Resume then sends it.
+ */
+const usageReserveScenario = import.meta.env.VITE_COMPANION_FIXTURE_SCENARIO === 'chief-usage-reserve';
+export const USAGE_NOTICE = 'Low usage: LC has 24% left with 20 points held for other work. Sent anyway.';
+export const USAGE_EXHAUSTED = "Waiting for usage: LC is used up until it resets in 3h. It is sent automatically once an allowed agent has room. Resume sends it now on this thread's own agent.";
+if (usageReserveScenario) {
+  const chief = threads.find(thread => thread.id === 'cmd1')!;
+  chief.messages.push({ ...msg('user', 'In Freddai, we added a better allocation of usage across agents. How does it decide where a message goes?'), origin: 'user' },
+    msg('assistant', 'It reads each allowed agent\u2019s remaining usage and keeps a reserve for scheduled work. Your own messages to me go out anyway; the reserve only holds back automatic work.'));
+  Object.assign(chief, { status: 'done', agent: 'codex-work', provider: 'codex', options: { model: 'freddai-level:fast', permission_mode: 'ask' }, queueNotice: USAGE_NOTICE });
+}
+
+const longName = (m: Model, name: string, levels: Model['callLevels']): Model => LONG_MODEL_LABELS ? { ...m, displayName: name, callLevels: levels } : m;
 const models: Model[] = [
-  { model: 'claude-opus-4-7', displayName: 'Opus', isDefault: true, supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh'].map(reasoningEffort => ({ reasoningEffort })) },
-  { model: 'claude-sonnet-5-5', displayName: 'Sonnet', supportedReasoningEfforts: ['low', 'medium', 'high'].map(reasoningEffort => ({ reasoningEffort })) },
-  { model: 'claude-haiku-4-5', displayName: 'Haiku', supportedReasoningEfforts: [{ reasoningEffort: 'low' }] },
+  longName({ model: 'claude-opus-4-7', displayName: 'Opus', isDefault: true, supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh'].map(reasoningEffort => ({ reasoningEffort })) }, 'Claude Opus 5.5 (extended thinking, 1M context)', { normal: 'opus' }),
+  longName({ model: 'claude-sonnet-5-5', displayName: 'Sonnet', supportedReasoningEfforts: ['low', 'medium', 'high'].map(reasoningEffort => ({ reasoningEffort })) }, 'Claude Sonnet 5.5 (extended thinking, fast)', { fast: 'sonnet' }),
+  longName({ model: 'claude-haiku-4-5', displayName: 'Haiku', supportedReasoningEfforts: [{ reasoningEffort: 'low' }] }, 'Claude Haiku 4.5 (extended thinking, fast)', {}),
 ];
 
 /** Screenshot aid only (`VITE_COMPANION_FIXTURE_MANY=1`): older finished threads that exercise the 25-row Recent view. */
 const manyThreads = (): CompanionThread[] => Array.from({ length: 30 }, (_, i) => t(`many${i}`, i % 3 === 0 ? 'lucy-web' : 'freddai', `Archive task ${String(i + 1).padStart(2, '0')}`, 'done', (3 + i) * hour));
 
 const codexModels: Model[] = [
-  { model: 'gpt-5.5', displayName: 'GPT-5.5', isDefault: true, supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh'].map(reasoningEffort => ({ reasoningEffort })) },
-  { model: 'gpt-5.5-mini', displayName: 'GPT-5.5 Mini', supportedReasoningEfforts: ['low', 'medium'].map(reasoningEffort => ({ reasoningEffort })) },
+  longName({ model: 'gpt-5.5', displayName: 'GPT-5.5', isDefault: true, supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh'].map(reasoningEffort => ({ reasoningEffort })) }, 'Claude Opus 5.5 (extended thinking, 1M context)', { normal: 'sol' }),
+  longName({ model: 'gpt-5.5-mini', displayName: 'GPT-5.5 Mini', supportedReasoningEfforts: ['low', 'medium'].map(reasoningEffort => ({ reasoningEffort })) }, 'Claude Haiku 4.5 (extended thinking, fast)', {}),
 ];
 
 const iso = (ago: number) => new Date(now - ago).toISOString();
@@ -145,7 +288,7 @@ const baseTodo = (id: string, title: string, project: string | null, owner: Todo
 });
 type ChiefStore = { proposals: Proposal[]; todos: Todo[]; notes: (NoteSummary & { body: string })[]; activity: ActivityEntry[] };
 const entry = (ago: number, tool: string, args_summary: string, decision: ActivityEntry['decision'], ok = true, error: string | null = null): ActivityEntry => ({ at: iso(ago), tool, args_summary, decision, ok, error });
-function createCommanderFixture(getThreads: () => CompanionThread[], getProjects: () => CompanionSnapshot['projects']): CommanderClient & { stores: Map<string, ChiefStore> } {
+function createCommanderFixture(getThreads: () => CompanionThread[], getProjects: () => CompanionSnapshot['projects'], chiefProposals?: Proposal[]): CommanderClient & { stores: Map<string, ChiefStore> } {
   // One store per chief, keyed by the MANAGED project id ('' is Master Chief).
   const stores = new Map<string, ChiefStore>();
   stores.set('', {
@@ -190,6 +333,7 @@ function createCommanderFixture(getThreads: () => CompanionThread[], getProjects
       entry(day + 2 * hour, 'wake', 'Heartbeat: nothing needed attention', 'auto_allowed'),
     ],
   });
+  if (chiefProposals) stores.get('')!.proposals = chiefProposals.map(p => ({ ...p }));
   const scopeKey = (project?: string | null) => project || '';
   const storeFor = (project?: string | null) => {
     const store = stores.get(scopeKey(project));
@@ -202,7 +346,7 @@ function createCommanderFixture(getThreads: () => CompanionThread[], getProjects
     const store = stores.get(scopeKey(project))!;
     const owner = threadOf(project);
     return {
-      needs_you: store.proposals.filter(p => p.status === 'pending').length + store.todos.filter(x => x.status === 'needs_review').length,
+      needs_you: 0, // the host keeps the key but no longer aggregates anything into it
       running: getThreads().filter(x => x.origin?.kind === 'commander' && x.origin.thread === owner && x.status === 'running').length || (project ? 0 : 1),
       done_today: project ? 1 : 2,
     };
@@ -225,9 +369,9 @@ function createCommanderFixture(getThreads: () => CompanionThread[], getProjects
     },
     activity: async (input = {}) => storeFor(input.project).activity.slice(0, input.limit ?? 200).map(x => ({ ...x })),
     proposals: async project => !project || stores.has(project) ? storeFor(project).proposals.map(p => ({ ...p })) : [],
-    respond: async ({ id, approve, prompt, project }) => {
+    respond: async ({ id, approve, prompt, permission_mode, project }) => {
       const p = storeFor(project).proposals.find(x => x.id === id); if (!p) throw new Error('Proposal not found');
-      Object.assign(p, approve ? { status: 'approved', result: `Started a task${prompt ? ' (edited)' : ''}.`, thread: project ? 'm1' : 't8' } : { status: 'declined' }, { decided_at: new Date().toISOString() });
+      Object.assign(p, approve ? { status: 'approved', result: `Started a task${prompt ? ' (edited)' : ''}${permission_mode === 'ask' ? ' with Ask for approval' : ''}.`, thread: project ? 'm1' : 't8' } : { status: 'declined' }, { decided_at: new Date().toISOString() });
       return { ...p };
     },
     todos: async project => !project || stores.has(project) ? storeFor(project).todos.map(x => ({ ...x })) : [],
@@ -242,8 +386,15 @@ function createCommanderFixture(getThreads: () => CompanionThread[], getProjects
     deleteNote: async (name, project) => { const store = storeFor(project); const i = store.notes.findIndex(x => x.name === name); if (i < 0) throw new Error(`Note "${name}" not found`); store.notes.splice(i, 1); return { name, deleted: true }; },
     readNote: async (name, project) => ({ name, body: storeFor(project).notes.find(n => n.name === name)?.body ?? '' }),
     writeNote: async (name, body, project) => { const n = storeFor(project).notes.find(x => x.name === name); if (n) n.body = body; return { name, title: name, updated_at: new Date().toISOString(), preview: body.slice(0, 80) }; },
+    getTokenMaxing: async () => sampleTokenMaxing(tokenMaxing.settings),
+    saveTokenMaxing: async settings => { tokenMaxing.settings = settings; return sampleTokenMaxing(settings); },
   };
 }
+/** In-memory Token Maxing settings (fixtures only): off, dry run, until the fixture changes them. */
+const tokenMaxing: { settings: Parameters<typeof sampleTokenMaxing>[0] } = { settings: {} };
+
+/** In-memory stand-in for the Mac's Call debug preference (fixtures only). */
+const fixtureDebug = { on: false, session: '' };
 
 /** Names the fixture's methods like the real Mac's composer operations so the loop detector counts them the same way. */
 const FIXTURE_OPERATIONS: Record<string, string> = { 'commander.state': 'commander_state', 'commander.proposals': 'commander_proposals', 'commander.todos': 'commander_todos', 'commander.notes': 'commander_notes', 'commander.ensureManager': 'manager_ensure', 'summaries.get': 'day_summary', stats: 'vanity_stats', snapshot: 'snapshot' };
@@ -267,15 +418,51 @@ export function withLatency<T extends object>(client: T, [min, max]: readonly [n
   return wrapped as T;
 }
 
-export function createFixtureClient(options: { many?: boolean; stallReplies?: boolean; handoff?: boolean; latencyMs?: readonly [number, number]; realShape?: boolean } = {}): CompanionClient {
+export function createFixtureClient(options: { many?: boolean; stallReplies?: boolean; handoff?: boolean; latencyMs?: readonly [number, number]; realShape?: boolean; /** Replaces Master Chief's proposals (tests and previews). */ commanderProposals?: Proposal[] } = {}): CompanionClient {
   const own = createFixtureClientNow(options);
   // `realShape`: a heavy real account's data shape (fixture-real-shape.ts), for the manager first-run freeze investigation.
-  const client = options.realShape ? applyRealShape(own) : own;
-  return options.latencyMs ? withLatency(client, options.latencyMs) : client;
+  // VITE_COMPANION_FIXTURE_SCENARIO=flicker-populated: REAL_SHAPE plus lazily fetched transcripts, Master Chief / manager state (fixture-flicker-populated.ts).
+  const shaped = import.meta.env.VITE_COMPANION_FIXTURE_SCENARIO === 'flicker-populated' ? applyFlickerPopulated(own) : options.realShape ? applyRealShape(own) : own;
+  const client = options.latencyMs ? withLatency(shaped, options.latencyMs) : shaped;
+  return withOfflineKnobs(import.meta.env.VITE_COMPANION_FIXTURE_SCENARIO === 'offline-cycle' ? offlineCycle(client) : client);
 }
-function createFixtureClientNow(options: { many?: boolean; stallReplies?: boolean; handoff?: boolean } = {}): CompanionClient {
+/**
+ * VITE_COMPANION_FIXTURE_OFFLINE=1: every snapshot call rejects like an unreachable Mac. VITE_COMPANION_FIXTURE_OFFLINE_AFTER=<n>: the first n snapshot calls succeed,
+ * later ones reject. Offline states (cached content with the connection down, a never-loaded thread) can then be exercised on the simulator.
+ */
+function withOfflineKnobs(client: CompanionClient): CompanionClient {
+  const always = import.meta.env.VITE_COMPANION_FIXTURE_OFFLINE === '1';
+  const afterRaw = import.meta.env.VITE_COMPANION_FIXTURE_OFFLINE_AFTER;
+  const after = afterRaw !== undefined && afterRaw !== '' ? Number(afterRaw) : null;
+  if (!always && (after === null || !Number.isFinite(after))) return client;
+  let calls = 0;
+  const inner = client.snapshot.bind(client);
+  return { ...client, snapshot: (...args) => {
+    calls++;
+    if (always || (after !== null && calls > after)) return Promise.reject(new Error('Your Mac did not respond (fixture offline)'));
+    return inner(...args);
+  } };
+}
+/**
+ * offline-cycle (native empty-state screenshots): launch 1 is a normal online run that fills the snapshot cache; launch 2 and later cannot reach the
+ * fake Mac (every snapshot fails like a timeout, so the connection goes down after the 60 s grace); launch 3 and later also start with the cache
+ * wiped, i.e. "offline with nothing cached". The launch counter lives in localStorage, so `simctl uninstall` resets it.
+ */
+function offlineCycle(client: CompanionClient): CompanionClient {
+  const COUNT = 'fixture.offlineCycle.launch';
+  const launch = Number(localStorage.getItem(COUNT) || 0) + 1;
+  localStorage.setItem(COUNT, String(launch));
+  if (launch >= 3) { clearSnapshotCache(); void clearAllViewCaches(nativeViewCacheInvoke); }
+  console.info(`[fixture-scenario] offline-cycle launch=${launch} ${launch === 1 ? 'online' : launch === 2 ? 'offline, cache kept' : 'offline, cache wiped'}`);
+  return launch === 1 ? client : { ...client, snapshot: async () => { throw new Error('Your Mac did not respond (fixture offline-cycle)'); } };
+}
+function createFixtureClientNow(options: { many?: boolean; stallReplies?: boolean; handoff?: boolean; commanderProposals?: Proposal[] } = {}): CompanionClient {
   let handoffs = options.handoff ? [{ id: 'fx-handoff-1', thread: threads[0]?.id ?? '', reason: 'captcha' as const, url: 'https://accounts.example.com/login', created_at: Date.now() - 2 * 60_000, state: 'waiting' as const, note: 'The login page is showing a CAPTCHA I cannot solve.' }] : [];
-  const state: CompanionSnapshot = { canReorderProjects: true, threadList: { projectOrder: projects.map(p => p.id) }, projects: projects.map(p => ({ ...p })), threads: [...threads, ...(options.many ? manyThreads() : [])].map(x => ({ ...x, messages: [...x.messages] })) };
+  // The fake Mac's host-wide thread to-do card setting. Persisted under a fixture-only key so a relaunch keeps it like the real Mac would (the real value lives on the Mac, never in this app's own storage).
+  const syncHost = { hostId: 'fixture-host', revision: 0, key: '', history: new Map<number, Map<string, { meta: string; messages: string }>>() };
+  const state: CompanionSnapshot = { canReorderProjects: true, threadList: { projectOrder: projects.map(p => p.id) }, projects: projects.filter(p => !(noCommanderScenario && p.kind === 'commander')).map(p => ({ ...p })), threads: [...threads, ...(options.many ? manyThreads() : [])].map(x => ({ ...x, messages: [...x.messages] })) };
+  /** Files the fake Mac "received" through `attachPath`, by id, so a reply that names them can show them in the thread. */
+  const uploadedFiles = new Map<string, Attachment>();
   const touch = (id: string, fn: (th: CompanionThread) => void) => {
     const th = state.threads.find(x => x.id === id); if (!th) return;
     fn(th); th.updated = Date.now(); th.last_user_message_at = th.updated;
@@ -283,7 +470,7 @@ function createFixtureClientNow(options: { many?: boolean; stallReplies?: boolea
   const schedules = fixtureSchedules();
   const folders = new Map<string, string[]>([['/Users/alex', ['Documents', 'Downloads', 'Projects', 'Sites']], ['/Users/alex/Projects', ['api-gateway', 'mobile-app', 'notes']]]);
   const scoutFixture = createScoutFixture();
-  const commander = createCommanderFixture(() => state.threads, () => state.projects);
+  const commander = createCommanderFixture(() => state.threads, () => state.projects, options.commanderProposals);
   const google = createMockGoogleHost({ accounts: mockAccounts, followups: [{ account: 'alex@example.com', projects: ['freddai'], last_checked_at: '2026-12-07T09:00:00Z', last_suggested_at: null, pending: 3, last_error: 'Email follow-ups need a connected Claude account to review new mail safely (Codex is not used for this because its tools cannot be switched off).' }], triggers: mockTriggers.map(t => ({ ...t, project: 'freddai', account: 'claude-personal' })) });
   return {
     commander,
@@ -324,14 +511,47 @@ function createFixtureClientNow(options: { many?: boolean; stallReplies?: boolea
       generate: async () => { throw new Error('Summary generation is disabled in the offline layout fixture.'); },
     },
     scout: <T,>(operation: import('./scout/types').ScoutOperation, input?: unknown) => scoutFixture.call(operation, input) as Promise<T>,
-    snapshot: async () => ({ schedules: schedules.map(x => ({ ...x, runs: [...x.runs] })), hostCapabilities: { scout: true, boards: true, quotes: true }, workspaces: SCOUT_FIXTURE_WORKSPACES, vault_handoffs: handoffs, canReorderProjects: true, threadList: state.threadList, projects: state.projects, threads: state.threads.map(x => ({ ...x, messages: [...x.messages] })) }),
+    // Without `sync`: the full snapshot, as ever. With `sync`: the same `sync` envelope the Mac sends. The fixture is its own tiny host
+    // (one boot id, a revision that moves whenever the payload does), so an unchanged poll answers `unchanged` like the real Mac.
+    snapshot: async (_signal, activeThread, sync?: import('./companion-sync').SnapshotSyncRequest) => {
+      // thread-sheet-stack: only the threads the phone says are open carry messages (like the real Mac); every other scenario ships every transcript.
+      const open = new Set(sync?.openThreads ?? (activeThread ? [activeThread] : []));
+      const shaped = (thread: CompanionThread): CompanionThread => threadSheetStackScenario && !open.has(thread.id) ? { ...thread, messages: [], messagesLoaded: false, canReply: false } : { ...thread, ...openWindow(thread), messagesLoaded: true };
+      const ambient = () => ({ schedules: schedules.map(x => ({ ...x, runs: [...x.runs] })), hostCapabilities: { scout: true, boards: true, quotes: true, retry_failed: true }, workspaces: SCOUT_FIXTURE_WORKSPACES, vault_handoffs: handoffs, canReorderProjects: true, threadList: state.threadList, projects: state.projects });
+      const payload = { ...ambient(), threads: state.threads.map(shaped) };
+      if (!sync) return payload;
+      // The fixture is its own tiny host: one boot id, a revision that moves whenever the payload (or the open set) does, and a short history of per-thread digests
+      // so a phone on an older revision gets a real delta (only the threads that changed, or that it is newly asked to carry) instead of everything.
+      const digests = new Map(state.threads.map(t => [t.id, { meta: JSON.stringify({ ...t, messages: t.messages.length }), messages: JSON.stringify(t.messages) }] as const));
+      const key = JSON.stringify([payload, [...open]]);
+      if (key !== syncHost.key) { syncHost.key = key; syncHost.revision++; syncHost.history.set(syncHost.revision, digests); for (const rev of syncHost.history.keys()) if (rev < syncHost.revision - 24) syncHost.history.delete(rev); }
+      const envelope = { kind: 'full' as const, revision: syncHost.revision, hostId: syncHost.hostId, accountsKey: 'fixture' };
+      const sameHost = sync.hostId === syncHost.hostId;
+      if (sameHost && sync.revision === syncHost.revision) return { sync: { ...envelope, kind: 'unchanged' as const } } as unknown as CompanionSnapshot;
+      const base = sameHost ? syncHost.history.get(sync.revision) : undefined;
+      if (!base || !threadSheetStackScenario) return { ...payload, threadIds: payload.threads.map(t => t.id), sync: envelope };
+      const held = new Set(sync.loadedThreads ?? []);
+      const changed = state.threads.filter(t => {
+        const before = base.get(t.id), now = digests.get(t.id)!;
+        return !before || before.meta !== now.meta || (open.has(t.id) && (!held.has(t.id) || before.messages !== now.messages));
+      });
+      return { ...ambient(), threads: changed.map(shaped), threadIds: state.threads.map(t => t.id), sync: { ...envelope, kind: 'delta' as const } } as unknown as CompanionSnapshot;
+    },
+    // Older pages, like the Mac's `thread_history`: the 60 messages before the cursor. Only the scenario that windows transcripts has anything to page.
+    ...(chiefHiddenBurstScenario ? { history: async (id: string, before: string) => {
+      const all = state.threads.find(x => x.id === id)?.messages ?? [], end = all.findIndex(m => m.id === before);
+      if (end < 0) throw new Error('History cursor is no longer available. Reopen the thread.');
+      const start = Math.max(0, end - HISTORY_PAGE);
+      console.info(`[fixture-scenario] history page before=${before} messages=${end - start}`);
+      return { messages: all.slice(start, end), before: start > 0 ? all[start].id : null };
+    } } : {}),
     models: async target => {
       const a = assistants.find(x => x.id === target.assistant);
       const provider = a?.provider ?? (target.thread ? state.threads.find(x => x.id === target.thread)?.provider : projects.find(p => p.id === target.project)?.provider);
       return provider === 'codex' ? codexModels : models;
     },
     // Pretend the Mac accepted the upload; the file never leaves the simulator.
-    attachPath: async file => ({ id: `fx-att-${++seq}`, name: file.name, bytes: 0, mime: file.mime, sha256: '' }),
+    attachPath: async file => { const uploaded: Attachment = { id: `fx-att-${++seq}`, name: file.name, bytes: (file as { bytes?: number }).bytes ?? 0, mime: file.mime, sha256: '' }; uploadedFiles.set(uploaded.id, uploaded); return uploaded; },
     showAndTellSend: async (video, _device, _opts, onProgress, resume) => {
       // Scenario showandtell-offline: the "Mac" is unreachable for the first 25 s after the first send (clock kept in localStorage, so it survives a relaunch).
       // The first attempt reports an upload id and half the bytes before failing with a transport error the outbox classifies as retryable.
@@ -370,24 +590,93 @@ function createFixtureClientNow(options: { many?: boolean; stallReplies?: boolea
       return age >= 3000 ? { id, phase: 'done', sessions: [state.threads[0]?.id ?? ''] } : { id, phase: phases[Math.min(3, Math.floor(age / 750))] };
     },
     voice: async () => ({ enabled: true, ready: true }),
+    // Fixtures have no Mac: the Debug preference lives in memory and every change is logged (`fixture.call_debug_set`). `fail` in the query string (?debugFail=1) makes the op reject, to exercise the failure path.
+    callPrewarm: async () => ({ debug: fixtureDebug.on, debugSession: fixtureDebug.on ? fixtureDebug.session : null }),
+    callDebugSet: async (enabled, thread) => {
+      console.info(`fixture.call_debug_set ${JSON.stringify({ enabled, thread: thread ?? null })}`);
+      if (typeof location !== 'undefined' && /[?&]debugFail=1/.test(location.search)) throw new Error('call_debug_set could not save the Debug preference: fixture failure');
+      fixtureDebug.on = enabled;
+      if (enabled) fixtureDebug.session = `fixture-${Date.now()}`;
+      return { debug: enabled, debugSession: enabled ? fixtureDebug.session : null };
+    },
+    callDebugEvents: async (_session, events, final) => { console.info(`fixture.call_debug_events ${JSON.stringify({ count: events.length, final })}`); return { accepted: events.length, active: fixtureDebug.on }; },
     // Fixtures have no Mac voice: calls fall back to the device voice, with a visible notice.
     localSpeech: async operation => {
       if (operation === 'status') return { available: false, reason: 'not_set_up', voice: null };
-      if (operation === 'synthesize') throw new Error('local_voice:not_set_up: local voice is not set up (fixture)');
+      if (operation === 'voices') return { enabled: false, setup: 'not_set_up', voice: null, voices: [] };
+      if (operation === 'synthesize') { fixtureCallProbe.recordTts(); throw new Error('local_voice:not_set_up: local voice is not set up (fixture)'); }
       return {};
     },
-    transcribe: async () => ({ text: 'This is a dictated fixture sentence.', durationMs: 2000, model: 'fixture' }),
+    transcribe: async ({ path }: { path: string }) => {
+      // Dictation E2E knobs (build-time): TRANSCRIBE_MS delays the answer, TRANSCRIBE_FAIL=1 rejects, TRANSCRIBE_EMPTY=1 returns no text.
+      console.info('[voice]', 'fixture.transcribe.begin', { path, delayMs: TRANSCRIBE_MS, fail: TRANSCRIBE_FAIL, empty: TRANSCRIBE_EMPTY });
+      if (TRANSCRIBE_MS > 0) await new Promise(resolve => setTimeout(resolve, TRANSCRIBE_MS));
+      if (TRANSCRIBE_FAIL) throw new Error('Fixture transcription failed (VITE_COMPANION_FIXTURE_TRANSCRIBE_FAIL)');
+      return { text: TRANSCRIBE_EMPTY ? '' : 'This is a dictated fixture sentence.', durationMs: 2000, model: 'fixture' };
+    },
     start: async ({ project, prompt, assistant, options }) => {
+      if (FAIL_SEND) failSend();
+      fixtureCallProbe.recordSubmit(prompt, options?.model); fixtureCallProbe.recordDelegated(); fixtureCallProbe.recordReplyStart();
       const id = `fx-new-${++seq}`;
       state.threads.unshift({ id, project, title: prompt.slice(0, 60), status: 'running', updated: Date.now(), last_user_message_at: Date.now(), messages: [msg('user', prompt), msg('assistant', 'On it. (Fixture mode: no agent is running.)')], canReply: true, queued: 0, error: null, provider: assistants.find(a => a.id === assistant)?.provider ?? state.projects.find(p => p.id === project)?.provider, options: options && { model: options.model, effort: options.effort, speed: options.speed, permission_mode: options.permission_mode } });
       return id;
     },
-    reply: async ({ thread, prompt }) => options.stallReplies ? new Promise<never>(() => {}) /* screenshot aid: keeps the message in the on-device queue strip */ : touch(thread, th => { th.messages.push(msg('user', prompt), msg('assistant', 'Got it. (Fixture mode: no agent is running.)')); }),
+    reply: async ({ thread, prompt, requestId, options: sent }) => {
+      // Mirrors the host: a reply naming another connection hands the thread over; a thread whose connection is gone refuses anything else.
+      const target = state.threads.find(x => x.id === thread), replacement = assistants.find(a => a.id === sent?.agent);
+      if (sent?.retry_failed) {
+        // Mirrors the host's in-place retry: no second user message, the thread keeps its id, and a different connection takes it over.
+        if (!target || target.status !== 'failed') throw new Error('Only a failed turn can be retried in place.');
+        fixtureCallProbe.recordRetry();
+        if (connectorOutageScenario && thread === 'cmd1' && !outageRetried) { outageRetried = true; return touch(thread, th => { th.error = RAW_CONNECTOR_ERROR.replace('93480f4d-07a6-45f5-ba0d-62be20ae6f5a', '7a747672-b3f0-4938-ad2d-ecf595938aaa'); }); }
+        return touch(thread, th => {
+          th.status = 'done'; th.error = null; th.canReply = true;
+          if (replacement) { th.agent = replacement.id; th.provider = replacement.provider; }
+          th.options = { ...th.options, model: sent.model ?? undefined };
+          th.messages.push(msg('assistant', 'Retried in place. (Fixture mode: no agent is running.)'));
+        });
+      }
+      if (target && target.agent && !assistants.some(a => a.id === target.agent)) {
+        if (!replacement) throw new Error('Account not found');
+        target.agent = replacement.id; target.provider = replacement.provider; target.canReply = true; target.options = { ...target.options, model: sent?.model ?? undefined };
+      }
+      const carried = (sent?.attachments ?? []).map(id => uploadedFiles.get(id)).filter((a): a is Attachment => !!a);
+      if (FAIL_SEND) failSend();
+      fixtureCallProbe.recordSubmit(prompt, sent?.model, carried.map(a => a.name));
+      // Layout checks (`VITE_COMPANION_FIXTURE_RESPOND_AFTER_MS=12000`): the message is accepted and the thread stays running (the call shows "Thinking…"), then assistant text starts streaming after the delay and never finishes (the call shows "Responding…").
+      if (RESPOND_AFTER_MS > 0) {
+        touch(thread, th => { th.status = 'running'; th.messages.push({ ...msg('user', prompt), ...(carried.length ? { attachments: carried } : {}) }); });
+        setTimeout(() => touch(thread, th => { fixtureCallProbe.recordReplyStart(); th.messages.push(msg('assistant', 'Looking at the pricing page now. First')); }), RESPOND_AFTER_MS);
+        return Promise.resolve();
+      }
+      if (usageReserveScenario && thread === 'cmd1') {
+        if (/used up/i.test(prompt)) return touch(thread, th => {
+          th.queue = [...(th.queue ?? []), { id: `phone:${requestId}`, prompt, attachments: 0 }]; th.queued = th.queue.length;
+          Object.assign(th, { queuePaused: true, queuePauseReason: 'usage_wait', queueError: USAGE_EXHAUSTED, queueNotice: null });
+        });
+        return touch(thread, th => { th.messages.push({ ...msg('user', prompt), origin: 'user' }, msg('assistant', 'Sent on LC. (Fixture mode: no agent is running.)')); th.queueNotice = USAGE_NOTICE; });
+      }
+      return options.stallReplies ? new Promise<never>(() => {}) /* screenshot aid: keeps the message in the on-device queue strip */ : touch(thread, th => { fixtureCallProbe.recordReplyStart(); th.messages.push({ ...msg('user', prompt), ...(carried.length ? { attachments: carried } : {}) }, msg('assistant', 'Got it. (Fixture mode: no agent is running.)')); }); },
     respond: async ({ thread, allow }) => touch(thread, th => { th.pending = null; th.status = 'running'; th.messages.push(msg('assistant', allow ? 'Allowed. Continuing.' : 'Declined. Skipping that step.')); }),
     generatedFile: async (_thread, href, offset, length) => readFixturePdf(href, offset, length),
+    message: async (thread, id) => {
+      const found = state.threads.find(x => x.id === thread)?.messages?.find(m => m.id === id);
+      return found ? { found: true as const, id: found.id, role: found.role, author: found.role, text: stripVoiceCall(found.text).text, at: found.at } : { found: false as const };
+    },
     setPermissionMode: async () => undefined,
-    action: async ({ thread, action }) => { if (action === 'clear_status') touch(thread, th => { th.status = 'idle'; }); else if (action === 'stop') touch(thread, th => { th.status = 'done'; }); else state.threads = state.threads.filter(x => x.id !== thread); },
-    queue: async () => {},
+    action: async ({ thread, action, title }) => { if (action === 'rename') { const next = (title ?? '').trim(); if (!next) throw new Error('Rename failed: title cannot be empty'); touch(thread, th => { th.title = next; }); } else if (action === 'pin' || action === 'unpin') touch(thread, th => { th.pinned = action === 'pin'; }); else if (action === 'clear_status') touch(thread, th => { th.status = 'idle'; }); else if (action === 'stop') touch(thread, th => { th.status = 'done'; }); else state.threads = state.threads.filter(x => x.id !== thread); },
+    queue: async ({ thread, action, message }) => {
+      if (!usageReserveScenario) return;
+      touch(thread, th => {
+        const held = th.queue ?? [];
+        // Resume: the host sends the held messages on the thread's own agent, in order, once.
+        if (action === 'resume') { for (const m of held) th.messages.push({ ...msg('user', m.prompt ?? ''), origin: 'user' }); th.messages.push(msg('assistant', 'Sent after Resume. (Fixture mode: no agent is running.)')); th.queue = []; }
+        else if (action === 'delete') th.queue = held.filter(m => m.id !== message);
+        else return;
+        th.queued = th.queue.length;
+        if (!th.queue.length) Object.assign(th, { queuePaused: false, queuePauseReason: null, queueError: null });
+      });
+    },
     handoffResolve: async ({ id }) => { handoffs = handoffs.filter(h => h.id !== id); },
   };
 }

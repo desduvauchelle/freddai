@@ -40,3 +40,9 @@ it('names the last failure and the next attempt in the queued status', () => {
   expect(queuedStatus({ deliveryError: 'Relay unavailable', retryAt: 1 }, true, 5_000)).toContain('retrying now');
   expect(queuedStatus({ deliveryError: 'Relay unavailable', retryAt: 8_000 }, false, 0)).toContain('waiting for connection');
 });
+
+it('never writes queued prompts for a private thread to storage', () => {
+  saveOutbox([{ id: 'normal', prompt: 'ok' }, { id: 'starts', prompt: 'secret', options: { private: true } }, { id: 'reply', prompt: 'secret too', private: true }] as never);
+  expect(readOutbox().map(item => item.id)).toEqual(['normal']);
+  expect(JSON.stringify(Object.entries(localStorage))).not.toContain('secret');
+});

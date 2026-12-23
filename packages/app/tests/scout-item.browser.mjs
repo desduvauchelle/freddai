@@ -6,7 +6,7 @@ const out = process.env.SCOUT_ITEM_SCREENSHOTS || fileURLToPath(new URL('../../.
 mkdirSync(out, { recursive: true });
 const base = process.env.FREDDAI_PREVIEW_URL || 'http://127.0.0.1:1420';
 const fixture = fileURLToPath(new URL('./fixtures/scout-item.html', import.meta.url));
-const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' });
+const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
 const logs = [];
 const cases = [{ item: 'email', mode: 'inflow' }, { item: 'event', mode: 'plain' }];
 const sizes = [[1200, 900], [820, 760]];

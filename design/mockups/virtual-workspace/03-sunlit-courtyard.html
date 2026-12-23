@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="./playground.css" />
+</head>
+<body>
+<script src="./playground.js"></script>
+<script>
+  initPlayground({
+    title: "03 · Sunlit Studio Courtyard",
+    img: "./renders/03-sunlit-courtyard.png",
+    bg: "#f4efe4",
+    hotspots: [
+      { x: 41, y: 16, w: 18, h: 22, name: "Master Chief", color: "#D4A843", status: "Working · 68%", detail: "Morning inbox triage & Q1 roadmap brief", sub: "Coordinating 2 cross-project runs · 4m active" },
+      { x: 26, y: 32, w: 17, h: 22, name: "Freddai", color: "#4E80EE", status: "1 Working · 1 Review", detail: "iOS companion push reconnect (66%)", sub: "#1 Board sandbox CSP audit in courtyard" },
+      { x: 56, y: 30, w: 17, h: 24, name: "LiveCase", color: "#2EA87E", status: "1 Working · 1 Blocked !", kind: "failed", detail: "CRM deal webhook retry bug — HTTP 422 halted", sub: "Cohort facilitator scoring running (82%)" },
+      { x: 13, y: 39, w: 15, h: 25, name: "Growthinator", color: "#D96B43", status: "1 Done · #2 Waiting", detail: "Landing page hero copy refresh done", sub: "#2 Outbound LinkedIn v3 in courtyard" },
+      { x: 71, y: 39, w: 16, h: 25, name: "Ops & Mail", color: "#9466E8", status: "1 Working · 1 Review", detail: "Q4 SaaS invoice reconciliation (45%)", sub: "Legal NDA redline — Acme ready for review" },
+      { x: 26, y: 54, w: 16, h: 22, name: "Design Lab", color: "#E05288", status: "1 Working", detail: "iPad split-view gesture spec (58%)", sub: "Prototyping spring physics · 9m active" },
+      { x: 59, y: 55, w: 16, h: 22, name: "Personal", color: "#3B9FB8", status: "Settled", kind: "idle", detail: "Chamonix ski trip flights", sub: "Quiet since yesterday" },
+      { x: 43, y: 44, w: 14, h: 20, name: "Olive Courtyard #1 & #2", color: "#F5A623", status: "2 Waiting", kind: "needs", detail: "#1 Approve widening frame-src? · #2 Pick tone A or B?", sub: "Freddai (14m) & Growthinator (5m)" },
+      { x: 40, y: 66, w: 22, h: 18, name: "Reception & Clock", color: "#4E80EE", status: "2 Review · 1 Queued", kind: "review", detail: "Virtual Office v8 · Acme NDA · Safari timer queued", sub: "Next scheduled run: 10:00 LiveCase digest" },
+    ],
+  });
+</script>
+</body>
+</html>

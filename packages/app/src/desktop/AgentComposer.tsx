@@ -50,15 +50,15 @@ export function useAgentChoice(db: AgentDb | null, defaults: { account?: string;
  * The thread composer, reusable: MessageComposer + project chip + agent picker + dictation + send/stop, styled by the same
  * `.chat-composer` / `.new-conversation-options` / `.chat-composer-tools` rules as DesktopApp's new-thread composer.
  */
-export function AgentComposer({ db, choice, native, lockChoices = false, input, onSend, busy = false, onStop, sendDisabled = false, onDictate, beforeInput, className, dropActive, hideProject = false }: {
+export function AgentComposer({ db, choice, native, lockChoices = false, input, onSend, busy = false, onStop, sendDisabled = false, onDictate, beforeInput, className, dropActive, dropCount, hideProject = false }: {
   db: AgentDb | null; choice: ReturnType<typeof useAgentChoice>; native: boolean; lockChoices?: boolean;
   input: MessageComposerProps["input"]; onSend: () => void; busy?: boolean; onStop?: () => void; sendDisabled?: boolean;
-  onDictate: (text: string) => void; beforeInput?: ReactNode; className?: string; dropActive?: boolean;
+  onDictate: (text: string) => void; beforeInput?: ReactNode; className?: string; dropActive?: boolean; dropCount?: number;
   /** Omit the project chip (Scout threads have no project). Default false keeps the chip. */
   hideProject?: boolean;
 }) {
   const accounts = db?.accounts ?? [];
-  return <MessageComposer onSend={onSend} className={className} dropActive={dropActive} beforeInput={beforeInput} input={input}
+  return <MessageComposer onSend={onSend} className={className} dropActive={dropActive} dropCount={dropCount} beforeInput={beforeInput} input={input}
     afterInput={<ComposerOptions
       chip={hideProject ? undefined : <ComposerProjectChip projects={db?.projects ?? []} threads={db?.sessions ?? []} value={choice.projectId} onChange={choice.setProject} disabled={lockChoices} />}
       picker={<ComposerAgentPicker options={accounts.map(a => ({ id: a.id, label: agentDisplayName(a), account: a }))} agent={choice.accountId} onAgentChange={choice.selectAgent} account={choice.selectedAccount} native={native}

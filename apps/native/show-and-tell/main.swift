@@ -94,6 +94,8 @@ struct PickWindow {
 @MainActor final class WindowPicker {
     var windows: [PickWindow] = []
     var loaded = false
+    /// `select --mode screen`: `windows` holds one entry per display (id = display id), drawn with a centered label.
+    var screenMode = false
     var hovered: PickWindow?
     var views: [OverlayView] = []
     func hover(at global: CGPoint) {
@@ -182,6 +184,10 @@ final class OverlayView: NSView {
             ctx?.compositingOperation = .sourceOver
             NSColor.systemBlue.setStroke()
             let border = NSBezierPath(rect: r.insetBy(dx: 1, dy: 1)); border.lineWidth = 2; border.stroke()
+            if picker.screenMode {
+                drawLabel(w.title, for: CGRect(x: r.midX - 90, y: r.midY, width: 0, height: 0), inside: true)
+                return
+            }
             drawLabel(w.title.isEmpty ? w.app : "\(w.app) — \(w.title)", for: r.intersection(bounds), inside: true)
             return
         }
@@ -231,12 +237,13 @@ final class OverlayView: NSView {
     }
 }
 
-/// `select [--mode region|window]`. Prints one JSON object with `kind`: region fields stay at the top level as before;
+/// `select [--mode region|window|screen]`. Prints one JSON object with `kind`: region fields stay at the top level as before;
+/// screen mode prints `kind: screen` for the clicked display (x/y = 0, width/height = full display size in points);
 /// window mode adds `window_id`, `bundle_id`, `app_name`, `title` (x/y are display-local, may be negative when the window
 /// starts on another display).
 @MainActor func runSelect(_ a: [String: String]) -> Never {
     let mode = a["mode"] ?? "region"
-    guard mode == "region" || mode == "window" else { fail("bad-arguments", "--mode must be region or window", exit: 64) }
+    guard ["region", "window", "screen"].contains(mode) else { fail("bad-arguments", "--mode must be region, window or screen", exit: 64) }
     ensurePermissions()
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
@@ -250,13 +257,26 @@ final class OverlayView: NSView {
     let pick: (NSScreen, PickWindow) -> Void = { screen, w in
         let id = screenDisplayID(screen)
         let origin = CGDisplayBounds(id).origin
+        if mode == "screen" {
+            let b = CGDisplayBounds(id)
+            emit(["kind": "screen", "display_id": id, "global_x": origin.x.rounded(), "global_y": origin.y.rounded(), "x": 0, "y": 0,
+                  "width": b.width.rounded(), "height": b.height.rounded(), "scale": screen.backingScaleFactor])
+            exit(0)
+        }
         emit(["kind": "window", "window_id": w.id, "bundle_id": w.bundleID, "app_name": w.app, "title": w.title, "display_id": id,
               "global_x": w.frame.minX.rounded(), "global_y": w.frame.minY.rounded(), "x": (w.frame.minX - origin.x).rounded(), "y": (w.frame.minY - origin.y).rounded(),
               "width": w.frame.width.rounded(), "height": w.frame.height.rounded(), "scale": screen.backingScaleFactor])
         exit(0)
     }
     let cancel: () -> Void = { exit(2) }
-    let picker: WindowPicker? = mode == "window" ? WindowPicker() : nil
+    let picker: WindowPicker? = mode == "region" ? nil : WindowPicker()
+    if mode == "screen", let picker {
+        picker.screenMode = true; picker.loaded = true
+        picker.windows = NSScreen.screens.map { s in
+            let id = screenDisplayID(s)
+            return PickWindow(id: id, frame: CGDisplayBounds(id), app: "", bundleID: "", title: "Click to record this screen")
+        }
+    }
     for screen in NSScreen.screens {
         let w = OverlayWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
         w.level = .screenSaver
@@ -274,7 +294,8 @@ final class OverlayView: NSView {
     let mouse = NSEvent.mouseLocation
     if let w = windows.first(where: { $0.frame.contains(mouse) }) ?? windows.first { w.makeKey() }
     app.activate(ignoringOtherApps: true) // overlay must receive keys; unavoidable for Esc
-    if let picker { Task { @MainActor in await picker.load() } }
+    if let picker, !picker.screenMode { Task { @MainActor in await picker.load() } }
+    if let picker, picker.screenMode, let v = windows.first(where: { $0.frame.contains(mouse) })?.contentView as? OverlayView { v.hoverAtMouse() }
     app.run()
     exit(0)
 }
@@ -1026,7 +1047,7 @@ func runStopSelfTest(_ path: String) async -> Never {
 
 let usage = """
 showandtell-helper \(helperVersion)
-  select [--mode region|window]
+  select [--mode region|window|screen]   screen: click a display to record all of it
   record --display-id N --x X --y Y --width W --height H --out DIR
   record --window-id N [--display-id N] --out DIR
   frames --video PATH --out DIR --times 1.5,2.0 [--max-width 2560]

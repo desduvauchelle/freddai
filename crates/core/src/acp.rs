@@ -10,8 +10,9 @@ use std::{
 /// wire-only text block, after the user's text and attachments.
 pub(crate) fn conversation_prompt(session: &str, mut content: Vec<Value>) -> Value {
     let text = format!(
-        "<freddai-conversation>{}</freddai-conversation>",
-        crate::protocol::CONVERSATIONAL_IDENTITY
+        "<freddai-conversation>{}\n\n{}</freddai-conversation>",
+        crate::protocol::CONVERSATIONAL_IDENTITY,
+        crate::commander::STATUS_CARD_INSTRUCTION
     );
     content.push(json!({"type":"text","text":text}));
     json!({"sessionId":session,"prompt":content})

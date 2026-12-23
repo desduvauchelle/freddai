@@ -24,8 +24,6 @@ button.commander-circle-button:disabled { opacity: .5; cursor: not-allowed; }
 .commander-circle .composer-mic[data-state="recording"] { background: color-mix(in oklab, var(--destructive, #e5484d) 22%, var(--card)); color: var(--destructive, #e5484d); }
 .commander-name { margin: 0; font-size: 13px; font-weight: 600; }
 .commander-pill { display: inline-flex; gap: 10px; align-items: center; min-height: 28px; padding: 3px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--muted-foreground); font-size: 11px; cursor: pointer; }
-.commander-pill[data-needs="true"] { border-color: color-mix(in oklab, var(--primary) 60%, var(--border)); }
-.commander-pill[data-needs="true"] [data-kind="needs"] { color: var(--foreground); font-weight: 600; }
 .commander-note { margin: 0; display: inline-flex; gap: 5px; align-items: center; justify-content: center; height: 16px; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; line-height: 16px; color: var(--muted-foreground); }
 .commander-error { margin: 0; display: flex; gap: 6px; align-items: flex-start; font-size: 12px; color: var(--destructive, #e5484d); }
 .commander-card-prompt, .commander-editor textarea, .project-objective textarea {
@@ -51,19 +49,17 @@ button.commander-circle-button:disabled { opacity: .5; cursor: not-allowed; }
 /* Conversation column: the header, banners and chat live here so the mascot centres over the chat, not over the docked panel. */
 .commander-main { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .commander-header { position: absolute; z-index: 10; inset: 0 0 auto 0; height: var(--commander-header-h); display: flex; align-items: flex-start; justify-content: center; gap: 8px; padding: 10px 14px 0; pointer-events: none; }
-/* One continuous surface: the header only fades the page's own background over scrolled content (no tint, no blur edge). */
-.commander-header::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(to bottom, var(--commander-bg) 0, var(--commander-bg) 86%, transparent 100%); }
+/* No full-width band: the avatar floats on the chat surface and text scrolls up behind the header area. The container passes clicks through; only the controls take them. Title pill and header buttons are individually frosted so they stay legible over text. */
 .commander-header > * { pointer-events: auto; }
 .commander-header-center { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
-.commander-header-avatar { width: 64px; height: 64px; min-width: 64px; flex: none; border-radius: 50%; padding: 1px; border: 1px solid var(--border); background: var(--card); cursor: pointer; display: grid; place-items: center; overflow: hidden; box-shadow: none; }
+.commander-header-avatar { width: 64px; height: 64px; min-width: 64px; flex: none; border-radius: 50%; padding: 1px; border: 1px solid var(--border); background: var(--card); cursor: pointer; display: grid; place-items: center; overflow: hidden; box-shadow: 0 1px 3px rgb(0 0 0 / .12); }
 .commander-header-avatar { position: relative; }
 .commander-header-art { display: grid; place-items: center; pointer-events: none; }
-.commander-header-avatar[data-needs="true"] { box-shadow: 0 0 0 2px color-mix(in oklab, var(--primary) 55%, transparent); }
-.commander-header-pill { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; line-height: 1.25; text-align: center; }
+.commander-header-pill { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; line-height: 1.25; text-align: center; padding: 4px 14px; border-radius: 12px; border: 1px solid color-mix(in oklab, var(--foreground) 8%, transparent); background: color-mix(in oklab, var(--commander-bg) 86%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.5); backdrop-filter: blur(20px) saturate(1.5); box-shadow: 0 1px 2px rgb(0 0 0 / .06); }
 .commander-title { font-size: 13px; font-weight: 700; line-height: 1.2; }
-.commander-status { font-size: 11px; overflow: hidden; text-overflow: ellipsis; color: var(--muted-foreground); }
 .commander-header-actions { position: absolute; top: 10px; right: 14px; display: flex; gap: 6px; }
-.commander-header-btn { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--border); background: color-mix(in oklab, var(--card) 70%, transparent); color: var(--foreground); font-size: 12px; cursor: pointer; }
+.commander-header-btn { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 0 10px; border-radius: 9px; border: 1px solid color-mix(in oklab, var(--foreground) 8%, transparent); background: color-mix(in oklab, var(--commander-bg) 86%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.5); backdrop-filter: blur(20px) saturate(1.5); box-shadow: 0 1px 2px rgb(0 0 0 / .06); color: var(--foreground); font-size: 12px; cursor: pointer; }
+@media (prefers-reduced-transparency: reduce) { .commander-header-pill, .commander-header-btn { background: var(--commander-bg); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 .commander-header-btn:disabled { opacity: .55; cursor: not-allowed; }
 .commander-banner { position: absolute; z-index: 9; top: var(--commander-header-h); left: 12px; right: 12px; padding: 6px 10px; border-radius: 8px; background: color-mix(in oklab, var(--destructive, #e5484d) 14%, var(--background)); }
 .commander-surface { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; --commander-composer-h: 24px; }
@@ -73,8 +69,8 @@ button.commander-circle-button:disabled { opacity: .5; cursor: not-allowed; }
 .commander-conversation .chat-transcript { padding-top: var(--commander-header-h); }
 .commander-empty-chat { flex: 1; display: grid; place-items: center; padding: var(--commander-header-h) 24px 24px; color: var(--muted-foreground); text-align: center; }
 /* Proposals flow inline in the transcript column, after the latest messages. */
-.commander-approvals { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.commander-conversation .commander-approvals, .commander-empty-chat .commander-approvals { width: 100%; max-width: 800px; margin-inline: auto; }
+.proposal-questions { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.commander-conversation .proposal-questions, .commander-empty-chat .proposal-questions { width: 100%; max-width: 800px; margin-inline: auto; }
 
 .commander-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 14px; border: 1px solid var(--border); background: var(--popover, var(--card)); box-shadow: none; }
 .commander-card[data-status="failed"] { border-color: var(--destructive, #e5484d); }
@@ -87,11 +83,14 @@ button.commander-circle-button:disabled { opacity: .5; cursor: not-allowed; }
 .commander-chip { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); font-size: 11px; background: color-mix(in oklab, var(--card) 80%, transparent); }
 .commander-chip i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
 .commander-chip[data-muted] { color: var(--muted-foreground); }
+/* The level a proposed thread starts at; Full access reuses the amber outline of the Full access badge on triggers. */
+.commander-chip[data-level="bypass"] { border-color: color-mix(in oklab, var(--color-amber-500) 60%, transparent); color: var(--color-amber-700); }
+.dark .commander-chip[data-level="bypass"] { color: var(--color-amber-400); }
+.commander-wlevel { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
 .commander-away { box-sizing: border-box; width: var(--commander-col); max-height: 40px; margin: var(--commander-header-h) auto 0; padding: 4px 6px 4px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); display: flex; align-items: center; gap: 8px; font-size: 12px; overflow: hidden; white-space: nowrap; }
 .commander-away-gap { color: var(--muted-foreground); }
 .commander-away-card { display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--background); color: var(--foreground); cursor: pointer; font-size: 12px; }
-.commander-away-card[data-kind="waiting"] { border-color: color-mix(in oklab, var(--primary) 60%, var(--border)); }
 .commander-away-dismiss { margin-left: auto; width: 28px; height: 28px; min-width: 28px; }
 /* Everything shares one centered column: welcome card, transcript, proposals, queue and composer. */
 .commander-view .commander-conversation :is(.chat-composer, .message-queue, .conversation-usage), .commander-view .commander-view .commander-conversation :is(.chat-surface, .thread-detail, .chat-transcript-viewport) { background: transparent; }
@@ -236,7 +235,7 @@ button.commander-circle-button:disabled { opacity: .5; cursor: not-allowed; }
 
 .show-and-tell-button[data-recording="true"], .commander-circle .show-and-tell-button[data-recording="true"]:hover { background: color-mix(in oklab, var(--destructive, #e5484d) 22%, var(--card)); color: var(--destructive, #e5484d); }
 
-/* Waiting on you: one explanatory card per item (label + one sentence per row). */
+/* Waiting card: one explanatory card per item (label + one sentence per row). */
 .commander-wintro { margin: 0; font-size: 13px; font-weight: 600; }
 .commander-wcard { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--card); }
 .commander-wcard[data-tone="bad"] { border-color: color-mix(in oklab, var(--destructive, #e5484d) 55%, var(--border)); }
@@ -383,23 +382,40 @@ button.chief-act-row:focus-visible { outline: 2px solid color-mix(in oklab, var(
 .chief-objective-empty { color: var(--muted-foreground); opacity: .7; }
 .chief-objective-set { text-decoration: underline; flex: none; }
 .chief-objective-pop { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 30; width: min(420px, 90vw); padding: 10px; border-radius: 12px; border: 1px solid var(--border); background: var(--card); box-shadow: 0 8px 24px rgb(0 0 0 / 18%); white-space: normal; text-align: left; font-size: 13px; }
-.commander-tools-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 5px; border-radius: 8px; background: var(--warning, #e0a43c); color: #1c1a22; font-size: 10px; font-weight: 700; }
 
 /* Dark theme: the global --destructive (oklch .577) is only ~3.6:1 on the dark surface; lighten it inside the commander panel. */
 .dark .commander-view, .dark .commander-tools { --destructive: oklch(0.704 0.191 22.216); }
 
-/* Studio header: centred avatar, bold name, plain muted status line; the whole block is one button. */
-.commander-header-cluster { padding: 10px 0 6px; }
-.commander-header-open { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 14px; border: 0; border-radius: 12px; background: transparent; color: inherit; cursor: pointer; font: inherit; }
-.commander-header-open:hover { background: var(--accent, var(--muted)); }
-/* The call button is a sibling above the open overlay, centred vertically on the avatar art (avatar 58px, header-open padding-top 6px) and to its right, so the avatar/name/status stay centred. */
-.commander-header-call { position: absolute; z-index: 2; top: 21px; left: calc(50% + 29px + 8px); width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; padding: 0; border: 1px solid var(--border); background: var(--card); color: var(--foreground); cursor: pointer; }
-.commander-header-call:hover { background: var(--accent, var(--muted)); }
+/* Studio header: transparent, no card. Avatar with no outer ring (the halo wrapper is invisible and only positions the call button) at about 4 o'clock, name below; the whole block opens Master Chief's work. */
+.commander-header-cluster { padding: 10px 0 6px; background: transparent; border: 0; box-shadow: none; }
+.commander-header-open { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 6px 14px; border: 0; border-radius: 14px; background: transparent; color: inherit; cursor: pointer; font: inherit; }
+.commander-header-open:hover .commander-avatar-art { opacity: .85; }
+.commander-header-halo { position: relative; flex: none; width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; }
+/* The call button is a child of the halo (so it docks on the ring, not via page-centre maths) and sits above the open overlay. 30px visible, 44px hit area via ::before. */
+.commander-header-call { position: absolute; z-index: 2; left: 63.4px; top: 48px; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; padding: 0; border: 1px solid color-mix(in oklab, var(--foreground) 18%, transparent); background: var(--background); box-shadow: 0 0 0 3px var(--background); color: var(--foreground); cursor: pointer; transition: border-color .15s ease; }
+.commander-header-call::before { content: ""; position: absolute; inset: -7px; border-radius: 50%; }
+.commander-header-call:hover { border-color: color-mix(in oklab, var(--foreground) 40%, transparent); }
 .commander-header-call[data-active] { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
+.commander-header-call[data-active]::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--primary); pointer-events: none; animation: commander-call-pulse 2s ease-out infinite; }
+@keyframes commander-call-pulse { 0% { transform: scale(1); opacity: .5; } 100% { transform: scale(1.7); opacity: 0; } }
 .commander-header-call:focus-visible { outline: 2px solid var(--ring, var(--primary)); outline-offset: 2px; }
-.commander-header-hit { position: absolute; inset: 0; border: 0; border-radius: 12px; background: transparent; cursor: pointer; }
+.commander-header-hit { position: absolute; inset: 0; border: 0; border-radius: 14px; background: transparent; cursor: pointer; }
 .commander-header-open:has(.commander-header-hit:focus-visible) { outline: 2px solid var(--ring, var(--primary)); outline-offset: 2px; }
-.commander-header-open .commander-name { font-size: 15px; font-weight: 700; }
-.commander-status-line { font-size: 12px; color: var(--muted-foreground); }
-.commander-status-line[data-needs="true"] { color: var(--foreground); }
+.commander-header-open .commander-name { font-size: 15px; font-weight: 600; color: var(--foreground); }
+@media (prefers-reduced-motion: reduce) { .commander-header-call[data-active]::after { animation: none !important; } }
 .chief-work-tools[data-docked] { position: static; width: auto; margin: 0; flex: 1; min-height: 0; border: 0; box-shadow: none; border-radius: 0; background: transparent; animation: none; }
+/* Token Maxing settings */
+.token-maxing-now dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; font-size: 13px; }
+.token-maxing-now dt { color: var(--muted-foreground); font-size: 12px; }
+.token-maxing-now dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.token-maxing-row { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.token-maxing-row > .commander-muted { margin: 0 0 4px 24px; overflow-wrap: anywhere; }
+.token-maxing-row > .commander-muted[data-eligible="true"] { color: var(--foreground); }
+.token-maxing-todo { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.token-maxing-todo > label { min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; }
+.token-maxing-rank { flex: none; min-width: 18px; padding: 0 4px; border-radius: 9px; background: var(--muted); color: var(--muted-foreground); font-size: 11px; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+.token-maxing-order { display: inline-flex; gap: 2px; flex: none; }
+.token-maxing-order .commander-btn { min-height: 28px; padding: 0 6px; }
+.token-maxing-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 12px; }
+.token-maxing-log time { color: var(--muted-foreground); margin-right: 6px; }
+@media (max-width: 640px) { .token-maxing-order .commander-btn { min-height: 44px; min-width: 44px; } }

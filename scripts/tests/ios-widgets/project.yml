@@ -1,0 +1,17 @@
+name: WidgetTourTests
+options:
+  deploymentTarget:
+    iOS: '17.0'
+targets:
+  WidgetTourUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-widgets/WidgetTourUITests.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.freddai.widget-tour-ui-tests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGNING_ALLOWED: NO
+    scheme:
+      testTargets: [WidgetTourUITests]

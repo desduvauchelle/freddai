@@ -103,6 +103,9 @@ impl Setup {
             candidates: self
                 .candidates
                 .iter()
+                .filter(|c| {
+                    !crate::scout_auto::one_inbox::multi_source_blocked("classify", &c.id, &c.source_ids)
+                })
                 .filter(|c| c.allows_source(source_id))
                 .cloned()
                 .collect(),
@@ -1035,8 +1038,9 @@ mod tests {
                 .map(|c| c.id.clone())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(ids("A"), vec!["a_only", "both"]);
-        assert_eq!(ids("B"), vec!["b_only", "both"]);
+        // "both" lists two inboxes, which is invalid (one inbox per bucket): never a candidate, whatever the source.
+        assert_eq!(ids("A"), vec!["a_only"]);
+        assert_eq!(ids("B"), vec!["b_only"]);
         assert!(ids("C").is_empty());
         assert!(
             ids("").is_empty(),
@@ -1048,7 +1052,7 @@ mod tests {
             .into_iter()
             .map(|(k, _)| k)
             .collect();
-        assert_eq!(keys, vec!["b0", "b3", "other"]);
+        assert_eq!(keys, vec!["b0", "other"]);
     }
 
     #[test]

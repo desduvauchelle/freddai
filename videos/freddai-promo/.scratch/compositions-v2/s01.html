@@ -1,0 +1,68 @@
+<template>
+  <style>
+    @font-face{font-family:"Space";src:url("assets/fonts/space-grotesk-latin-wght-normal.woff2") format("woff2");font-weight:300 700;font-display:block}
+    #root{position:absolute;inset:0}
+    #s01-ground{position:absolute;inset:0;background:#faf8f0}
+    #s01-text{position:absolute;inset:0}
+    .s01-h{position:absolute;left:120px;top:290px;margin:0;font:700 150px/0.98 "Space";letter-spacing:-0.07em;color:#191922;white-space:nowrap}
+    #s01-h2,#s01-h3{opacity:0}
+    .s01-logo{position:absolute;left:0;top:0;height:96px;width:auto;display:block;transform-origin:0 0}
+    .s01-u{position:relative;display:inline-block}
+    .s01-u svg{position:absolute;left:0;bottom:-26px;width:100%;height:40px;overflow:visible}
+    #s01-cards{position:absolute;inset:0}
+    .s01-card{position:absolute;left:0;top:0;padding:34px 52px;background:#fffefa;border:3px solid #c8c3bb;border-radius:28px;font:500 44px/1.2 "Space";color:#27252d;white-space:nowrap;box-shadow:0 8px 0 #d9d4cb}
+  </style>
+  <div id="root" data-composition-id="s01" data-width="1920" data-height="1080">
+    <div id="s01-ground" class="clip" data-start="0" data-duration="6.8"></div>
+    <div id="s01-cards" class="clip" data-start="0" data-duration="6.8">
+      <div class="s01-card" id="s01-c1">Is it done?</div>
+      <div class="s01-card" id="s01-c2">Where did that task go?</div>
+      <div class="s01-card" id="s01-c3">Show me proof.</div>
+      <div class="s01-card" id="s01-c4">That preview link is dead.</div>
+    </div>
+    <div id="s01-logos" class="clip" data-start="0" data-duration="6.8">
+      <img class="s01-logo" id="s01-lg-claude" src="assets/brand/third-party/claude-logo-slate.svg" alt="Claude">
+      <img class="s01-logo" id="s01-lg-gpt" style="height:140px" src="assets/brand/third-party/chatgpt-lockup-black.svg" alt="ChatGPT">
+    </div>
+    <div id="s01-text" class="clip" data-start="0" data-duration="6.8">
+      <h1 class="s01-h" id="s01-h1">I pay for<br>Claude.</h1>
+      <h1 class="s01-h" id="s01-h2">I pay for<br>ChatGPT.</h1>
+      <h1 class="s01-h" id="s01-h3">Somehow, I<br>became<br><span class="s01-u" id="s01-u">their assistant.<svg viewBox="0 0 400 26" preserveAspectRatio="none" aria-hidden="true"><path id="s01-ink" d="M6 21 Q184 -3 394 12 Q239 9 134 23" fill="none" stroke="#ff663b" stroke-width="6" stroke-linecap="round" pathLength="720" stroke-dasharray="720 864" stroke-dashoffset="792"/></svg></span></h1>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    // end state: x,y = top-left of card, r = rotation (shared with s02)
+    const P = {
+      "#s01-c1": { x: 1010, y: 200, r: -3, d: 3.9, from: { x: 900, y: 40, r: 16 } },
+      "#s01-c2": { x: 1130, y: 380, r: 4, d: 4.25, from: { x: 800, y: 0, r: -14 } },
+      "#s01-c3": { x: 1190, y: 570, r: -2, d: 4.6, from: { x: 0, y: 700, r: 12 } },
+      "#s01-c4": { x: 1140, y: 760, r: 3, d: 4.95, from: { x: 800, y: 500, r: 14 } }
+    };
+    Object.keys(P).forEach((id, i) => {
+      const c = P[id];
+      tl.fromTo(id, { x: c.x + c.from.x, y: c.y + c.from.y, rotation: c.from.r }, { x: c.x, y: c.y, rotation: c.r, duration: 0.42, ease: "power3.out" }, c.d);
+      // jitter 1-2deg, back to the exact base before the end
+      let t = c.d + 0.5 + i * 0.05, s = 1, prev = c.r;
+      while (t < 6.4) {
+        const nxt = c.r + s * (1.1 + (i % 2) * 0.8);
+        tl.fromTo(id, { rotation: prev }, { rotation: nxt, duration: 0.18, ease: "sine.inOut", immediateRender: false }, t);
+        prev = nxt; t += 0.2; s = -s;
+      }
+      tl.fromTo(id, { rotation: prev }, { rotation: c.r, duration: 0.2, ease: "power2.out", immediateRender: false }, 6.5);
+    });
+    // logos: Claude on the right half from frame 0; ChatGPT joins beside it at 1.75; both glide up to a small row at 3.9
+    tl.fromTo("#s01-lg-claude", { x: 880, y: 432, scale: 1 }, { x: 880, y: 432, scale: 1, duration: 0.01 }, 0);
+    tl.fromTo("#s01-lg-gpt", { x: 1390, y: 410, scale: 1, opacity: 0 }, { x: 1350, y: 410, scale: 1, opacity: 1, duration: 0.4, ease: "power3.out", immediateRender: true }, 1.75);
+    tl.fromTo("#s01-lg-claude", { x: 880, y: 432, scale: 1 }, { x: 1147, y: 60, scale: 0.6667, duration: 0.55, ease: "power2.inOut", immediateRender: false }, 3.9);
+    tl.fromTo("#s01-lg-gpt", { x: 1350, y: 410, scale: 1 }, { x: 1496, y: 46, scale: 0.6667, duration: 0.55, ease: "power2.inOut", immediateRender: false }, 3.9);
+    // hard cuts of the headline
+    tl.set("#s01-h1", { opacity: 0 }, 1.75);
+    tl.set("#s01-h2", { opacity: 1 }, 1.75);
+    tl.set("#s01-h2", { opacity: 0 }, 3.9);
+    tl.set("#s01-h3", { opacity: 1 }, 3.9);
+    tl.fromTo("#s01-ink", { opacity: 0 }, { opacity: 1, duration: 0.02, immediateRender: true }, 5.4);
+    tl.fromTo("#s01-ink", { strokeDashoffset: 792 }, { strokeDashoffset: 0, duration: 0.4, ease: "power2.out", immediateRender: false }, 5.4);
+    window.__timelines["s01"] = tl;
+  </script>
+</template>

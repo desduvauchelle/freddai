@@ -1,0 +1,60 @@
+{"src":"mac","t_ms":1765000000000,"event":"call_start","transport":"lan","device":"Denis iPhone","thread":"thread-demo-1","app_version":"0.9.12","build":"412"}
+{"src":"phone","t_ms":1764999998700,"mac_rx_ms":1765000001030,"seq":1,"event":"phone_speech_start"}
+{"src":"phone","t_ms":1765000000900,"mac_rx_ms":1765000003200,"seq":2,"event":"phone_end_of_turn","msSinceVoiced":2200,"reason":"smart_turn"}
+{"src":"mac","t_ms":1765000003260,"event":"segment_received","id":"seg-001","source":"phone","file":"user-001.m4a","bytes":48210,"audio_ms":2400}
+{"src":"mac","t_ms":1765000003700,"event":"transcript_ready","id":"seg-001","source":"phone","text":"What is on my calendar tomorrow","empty":false,"gate_result":"ok","turn_score":0.93,"audio_ms":2400,"decode_ms":180,"silero_ms":25,"parakeet_ms":210,"smart_turn_ms":25,"total_ms":440}
+{"src":"mac","t_ms":1765000003720,"event":"turn_received","thread":"thread-demo-1","request_id":"req-1","text":"What is on my calendar tomorrow"}
+{"src":"mac","t_ms":1765000003722,"event":"call_turn_note","note":"model","model":"gpt-5.1-codex"}
+{"src":"mac","t_ms":1765000003725,"event":"call_turn_phase","thread":"thread-demo-1","phase":"launch.state_locked","delta_ms":0,"total_ms":5}
+{"src":"mac","t_ms":1765000003728,"event":"call_turn_phase","thread":"thread-demo-1","phase":"launch.state_committed","delta_ms":0,"total_ms":8}
+{"src":"mac","t_ms":1765000003732,"event":"call_turn_phase","thread":"thread-demo-1","phase":"launch.worker_spawning","delta_ms":0,"total_ms":12}
+{"src":"phone","t_ms":1765000001510,"mac_rx_ms":1765000003850,"seq":3,"event":"voice_send","submissionId":"sub-1","text":"What is on my calendar tomorrow","chars":31,"segments":1,"sinceEndOfVoiceMs":610,"reason":"turn_complete","delivery":"sent"}
+{"src":"mac","t_ms":1765000003870,"event":"call_turn_phase","thread":"thread-demo-1","phase":"worker.started","delta_ms":0,"total_ms":150}
+{"src":"mac","t_ms":1765000003890,"event":"call_turn_phase","thread":"thread-demo-1","phase":"worker.shared_synced","delta_ms":0,"total_ms":170}
+{"src":"mac","t_ms":1765000003910,"event":"call_turn_phase","thread":"thread-demo-1","phase":"worker.prompt_prepared","delta_ms":0,"total_ms":190}
+{"src":"mac","t_ms":1765000003920,"event":"call_turn_phase","thread":"thread-demo-1","phase":"run_turn.auth_checked","delta_ms":0,"total_ms":200}
+{"src":"mac","t_ms":1765000003925,"event":"call_turn_phase","thread":"thread-demo-1","phase":"run_turn.model_resolved","delta_ms":0,"total_ms":205}
+{"src":"mac","t_ms":1765000003935,"event":"call_turn_phase","thread":"thread-demo-1","phase":"run_turn.command_ready","delta_ms":0,"total_ms":215}
+{"src":"mac","t_ms":1765000003940,"event":"call_turn_phase","thread":"thread-demo-1","phase":"protocol.attachments_ready","delta_ms":0,"total_ms":220}
+{"src":"mac","t_ms":1765000003980,"event":"call_turn_phase","thread":"thread-demo-1","phase":"protocol.process_spawned","delta_ms":0,"total_ms":260}
+{"src":"mac","t_ms":1765000004020,"event":"call_turn_phase","thread":"thread-demo-1","phase":"protocol.initialize_sent","delta_ms":0,"total_ms":300}
+{"src":"mac","t_ms":1765000004060,"event":"call_turn_phase","thread":"thread-demo-1","phase":"codex.turn_start_sent","delta_ms":0,"total_ms":340}
+{"src":"mac","t_ms":1765000004960,"event":"call_turn_phase","thread":"thread-demo-1","phase":"first_delta","delta_ms":0,"total_ms":1240}
+{"src":"mac","t_ms":1765000005220,"event":"call_turn_phase","thread":"thread-demo-1","phase":"first_spoken_text","delta_ms":0,"total_ms":1500}
+{"src":"mac","t_ms":1765000005640,"event":"tts_synth","reply":0,"seq":0,"text":"You have two meetings tomorrow.","queue_wait_ms":20,"gen_ms":380,"audio_ms":1500,"bytes":72044,"file":"reply-0-000.wav","mac_done_ms":1765000005640}
+{"src":"phone","t_ms":1765000003455,"mac_rx_ms":1765000005790,"seq":4,"event":"voice_listening","on":false,"reason":"speaking","speaking":true,"muted":false}
+{"src":"phone","t_ms":1765000003460,"mac_rx_ms":1765000005795,"seq":5,"event":"voice_playback_started","chunk_seq":0}
+{"src":"mac","t_ms":1765000006900,"event":"call_turn_reply","thread":"thread-demo-1","text":"You have two meetings tomorrow. Standup at nine and a design review at two.","spoken":"You have two meetings tomorrow. Standup at nine and a design review at two.","chars":75}
+{"src":"mac","t_ms":1765000007100,"event":"tts_synth","reply":0,"seq":1,"text":"Standup at nine and a design review at two.","queue_wait_ms":15,"gen_ms":420,"audio_ms":2600,"bytes":124800,"file":"reply-0-001.wav","mac_done_ms":1765000007100}
+{"src":"phone","t_ms":1765000005000,"mac_rx_ms":1765000007340,"seq":6,"event":"voice_playback_started","chunk_seq":1}
+{"src":"phone","t_ms":1765000006800,"mac_rx_ms":1765000009138,"seq":7,"event":"voice_playback_finished","reason":"tts_end","engine":"listening","wantListening":false,"muted":false,"speaking":true}
+{"src":"phone","t_ms":1765000007200,"mac_rx_ms":1765000009533,"seq":8,"event":"voice_listening","on":true,"reason":"tts_end_delayed","speaking":false,"muted":false}
+{"src":"phone","t_ms":1765000009700,"mac_rx_ms":1765000012030,"seq":9,"event":"phone_speech_start"}
+{"src":"phone","t_ms":1765000012200,"mac_rx_ms":1765000014542,"seq":10,"event":"phone_end_of_turn","msSinceVoiced":2500,"reason":"smart_turn"}
+{"src":"mac","t_ms":1765000014570,"event":"segment_received","id":"seg-002","source":"phone","file":"user-002.m4a","bytes":52320,"audio_ms":2600}
+{"src":"mac","t_ms":1765000015030,"event":"transcript_ready","id":"seg-002","source":"phone","text":"Move the design review to three","empty":false,"gate_result":"ok","turn_score":0.88,"audio_ms":2600,"decode_ms":190,"silero_ms":28,"parakeet_ms":215,"smart_turn_ms":27,"total_ms":460}
+{"src":"mac","t_ms":1765000015060,"event":"turn_received","thread":"thread-demo-1","request_id":"req-2","text":"Move the design review to three"}
+{"src":"mac","t_ms":1765000015062,"event":"call_turn_note","note":"model","model":"gpt-5.1-codex"}
+{"src":"mac","t_ms":1765000015064,"event":"call_turn_phase","thread":"thread-demo-1","phase":"launch.state_locked","delta_ms":0,"total_ms":4}
+{"src":"mac","t_ms":1765000015067,"event":"call_turn_phase","thread":"thread-demo-1","phase":"launch.state_committed","delta_ms":0,"total_ms":7}
+{"src":"mac","t_ms":1765000015070,"event":"call_turn_phase","thread":"thread-demo-1","phase":"launch.worker_spawning","delta_ms":0,"total_ms":10}
+{"src":"phone","t_ms":1765000012820,"mac_rx_ms":1765000015156,"seq":11,"event":"voice_send","submissionId":"sub-2","text":"Move the design review to three","chars":31,"segments":1,"sinceEndOfVoiceMs":620,"reason":"turn_complete","delivery":"sent"}
+{"src":"mac","t_ms":1765000015180,"event":"call_turn_phase","thread":"thread-demo-1","phase":"worker.started","delta_ms":0,"total_ms":120}
+{"src":"mac","t_ms":1765000015200,"event":"call_turn_phase","thread":"thread-demo-1","phase":"worker.shared_synced","delta_ms":0,"total_ms":140}
+{"src":"mac","t_ms":1765000015220,"event":"call_turn_phase","thread":"thread-demo-1","phase":"worker.prompt_prepared","delta_ms":0,"total_ms":160}
+{"src":"mac","t_ms":1765000015230,"event":"call_turn_phase","thread":"thread-demo-1","phase":"run_turn.auth_checked","delta_ms":0,"total_ms":170}
+{"src":"mac","t_ms":1765000015235,"event":"call_turn_phase","thread":"thread-demo-1","phase":"run_turn.model_resolved","delta_ms":0,"total_ms":175}
+{"src":"mac","t_ms":1765000015245,"event":"call_turn_phase","thread":"thread-demo-1","phase":"run_turn.command_ready","delta_ms":0,"total_ms":185}
+{"src":"mac","t_ms":1765000015250,"event":"call_turn_phase","thread":"thread-demo-1","phase":"protocol.attachments_ready","delta_ms":0,"total_ms":190}
+{"src":"mac","t_ms":1765000015290,"event":"call_turn_phase","thread":"thread-demo-1","phase":"protocol.process_spawned","delta_ms":0,"total_ms":230}
+{"src":"mac","t_ms":1765000015330,"event":"call_turn_phase","thread":"thread-demo-1","phase":"protocol.initialize_sent","delta_ms":0,"total_ms":270}
+{"src":"mac","t_ms":1765000015370,"event":"call_turn_phase","thread":"thread-demo-1","phase":"codex.turn_start_sent","delta_ms":0,"total_ms":310}
+{"src":"mac","t_ms":1765000016160,"event":"call_turn_phase","thread":"thread-demo-1","phase":"first_delta","delta_ms":0,"total_ms":1100}
+{"src":"mac","t_ms":1765000016460,"event":"call_turn_phase","thread":"thread-demo-1","phase":"first_spoken_text","delta_ms":0,"total_ms":1400}
+{"src":"mac","t_ms":1765000016900,"event":"tts_synth","reply":1,"seq":0,"text":"Done, the design review is now at three.","queue_wait_ms":10,"gen_ms":430,"audio_ms":2790,"bytes":133920,"file":"reply-1-000.wav","mac_done_ms":1765000016900}
+{"src":"mac","t_ms":1765000017200,"event":"call_turn_reply","thread":"thread-demo-1","text":"Done, the design review is now at three.","spoken":"Done, the design review is now at three.","chars":40}
+{"src":"phone","t_ms":1765000017490,"mac_rx_ms":1765000019822,"seq":12,"event":"voice_satellite_chunk","utterance":"u-2","chunk_seq":0,"chars":40,"requestMs":460,"genMs":430,"audioMs":2790,"gapBeforeMs":0,"plannedGapMs":0,"textToPlayMs":1600,"playStart":1765000014700,"playEnd":1765000017490}
+{"src":"phone","t_ms":1765000017500,"mac_rx_ms":1765000019841,"seq":13,"event":"voice_playback_finished","reason":"tts_end","speaking":true}
+{"src":"phone","t_ms":1765000017850,"mac_rx_ms":1765000020187,"seq":14,"event":"phone_recorder_state","state":"resume","reason":"tts_end"}
+{"src":"mac","t_ms":1765000022000,"event":"call_stop","reason":"user_hangup"}
+{"src":"phone","t_ms":1765000019710,"mac_rx_ms":1765000022040,"seq":15,"event":"call_debug_end"}

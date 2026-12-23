@@ -19,9 +19,9 @@ class FakeAudio {
 }
 
 const wav = (label: string) => btoa(label);
-type Deferred = { op: LocalSpeechOperation; text?: string; resolve: (v: unknown) => void; reject: (e: unknown) => void };
+type Deferred = { op: LocalSpeechOperation; text?: string; reply?: string; seq?: number; resolve: (v: unknown) => void; reject: (e: unknown) => void };
 
-function setup(opts: { auto?: boolean; status?: unknown; joinGaps?: boolean } = {}) {
+function setup(opts: { auto?: boolean; status?: unknown; synthFail?: string; joinGaps?: boolean; playCallAudio?: (data: string) => Promise<void> } = {}) {
   FakeAudio.instances = [];
   const requests: Deferred[] = [];
   const events: SpeechEvent[] = [];
@@ -32,15 +32,16 @@ function setup(opts: { auto?: boolean; status?: unknown; joinGaps?: boolean } = 
     speak: vi.fn(async (text: string) => { if (device.fail) throw device.fail; spoken.push(text); }),
     stop: vi.fn(),
   };
-  const request = vi.fn((op: LocalSpeechOperation, input?: { text?: string }) => {
+  const request = vi.fn((op: LocalSpeechOperation, input?: { text?: string; reply?: string; seq?: number }) => {
+    if (op === "synthesize" && opts.synthFail) return Promise.reject(new Error(`local_voice:${opts.synthFail}: nope`));
     if (op === "status" && opts.status !== undefined) return Promise.resolve(opts.status);
     if (op === "status") return Promise.resolve({ available: true, reason: null, voice: { id: "v", name: "V", attribution: "" } });
     if (op === "synthesize" && opts.auto) return Promise.resolve({ audio: wav(input!.text!), mime: "audio/wav" });
     if (op === "warm" || op === "release") return Promise.resolve({});
-    return new Promise((resolve, reject) => requests.push({ op, text: input?.text, resolve, reject }));
+    return new Promise((resolve, reject) => requests.push({ op, text: input?.text, reply: input?.reply, seq: input?.seq, resolve, reject }));
   });
-  const out = createSatelliteSpeech({ request, deviceVoice: device, gapMs: opts.joinGaps ? undefined : 150, createAudio: () => new FakeAudio() as unknown as HTMLAudioElement });
-  out.subscribe(e => events.push(e));
+  const out = createSatelliteSpeech({ request, deviceVoice: device, playCallAudio: opts.playCallAudio, gapMs: opts.joinGaps ? undefined : 150, createAudio: () => new FakeAudio() as unknown as HTMLAudioElement });
+  out.subscribe(e => { if (e.type !== "progress") events.push(e); }); // synthesis progress is covered in desktop/voiceCall.holdRelease.test.ts
   const synth = () => requests.filter(r => r.op === "synthesize");
   const flush = async (ms = 0) => { await vi.advanceTimersByTimeAsync(ms); };
   return { out, request, requests, synth, events, spoken, device, flush, audio: () => FakeAudio.instances[0] };
@@ -51,6 +52,19 @@ const notices = (events: SpeechEvent[]) => events.filter(e => e.type === "notice
 describe("createSatelliteSpeech", () => {
   beforeEach(() => { vi.useFakeTimers(); vi.spyOn(console, "warn").mockImplementation(() => {}); vi.spyOn(console, "error").mockImplementation(() => {}); });
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  it("plays host call audio natively and does not replay an interrupted chunk through another voice", async () => {
+    const play = vi.fn(async (_data: string) => { throw new Error("call_audio_interrupted"); });
+    const t = setup({ auto: true, playCallAudio: play });
+    await t.out.speak("call-1-1", 0, "A first chunk.");
+    await t.out.speak("call-1-1", 1, "A second chunk.");
+    await t.out.finish("call-1-1");
+    await t.flush(600);
+    expect(play).toHaveBeenCalledExactlyOnceWith(wav("A first chunk."));
+    expect(t.audio()).toBeUndefined();
+    expect(t.device.speak).not.toHaveBeenCalled();
+    expect(t.events.at(-1)).toEqual({ type: "end", utterance: "call-1-1", interrupted: true });
+  });
 
   it("plays sentences strictly in order with a gap, prefetching at most two ahead, and emits loading/start/end once", async () => {
     const t = setup();
@@ -128,14 +142,14 @@ describe("createSatelliteSpeech", () => {
     ["disabled", "local voice is off on your Mac"],
     ["not_set_up", "local voice isn't set up on your Mac"],
     ["no_voice", "local voice isn't set up on your Mac"],
-  ])("status unavailable (%s) speaks everything with the device voice and emits exactly one device_voice notice", async (reason, text) => {
-    const t = setup({ status: { available: false, reason, voice: null } });
+  ])("host voice unavailable (%s) speaks everything with the device voice and emits exactly one device_voice notice", async (reason, text) => {
+    const t = setup({ synthFail: reason });
     await t.out.speak("u1", 0, "One.");
     await t.out.speak("u1", 1, "Two.");
     await t.out.finish("u1");
     await t.flush();
     expect(t.spoken).toEqual(["One.", "Two."]);
-    expect(t.request).not.toHaveBeenCalledWith("synthesize", expect.anything());
+    expect(t.request).not.toHaveBeenCalledWith("status");
     expect(notices(t.events)).toEqual([{ type: "notice", level: "info", code: "device_voice", message: `Using device voice: ${text}` }]);
     expect(types(t.events)).toEqual(["loading", "notice", "start", "end"]);
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('"code":"device_voice"'));
@@ -181,7 +195,7 @@ describe("createSatelliteSpeech", () => {
   });
 
   it("if the device voice also fails the user gets an error notice and the utterance ends", async () => {
-    const t = setup({ status: { available: false, reason: "disabled", voice: null } });
+    const t = setup({ synthFail: "disabled" });
     t.device.fail = new Error("no voices installed");
     await t.out.speak("u1", 0, "One.");
     await t.out.finish("u1");
@@ -191,10 +205,65 @@ describe("createSatelliteSpeech", () => {
     expect(t.events.filter(e => e.type === "end")).toEqual([{ type: "end", utterance: "u1", interrupted: false }]);
   });
 
-  it("caches an available status for the session but re-checks after a failure", async () => {
+  it("a failed host synthesis is loud: warn log, voice_satellite_fallback event and a visible notice", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const t = setup({ synthFail: "synth_failed" });
+    await t.out.speak("u1", 0, "One.");
+    await t.out.finish("u1");
+    await t.flush();
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('"code":"synthesize_failed"'));
+    expect(info.mock.calls.some(c => String(c[0]).startsWith("voice_satellite_fallback"))).toBe(true);
+    expect(notices(t.events)).toHaveLength(1);
+    expect(t.spoken).toEqual(["One."]);
+  });
+
+  it("never asks the host for its status on the reply path", async () => {
     const t = setup({ auto: true });
     for (const id of ["a", "b"]) { await t.out.speak(id, 0, "Hi."); await t.out.finish(id); await t.flush(); t.audio().finish(); await t.flush(); }
-    expect(t.request.mock.calls.filter(c => c[0] === "status")).toHaveLength(1);
+    expect(t.request.mock.calls.filter(c => c[0] === "status")).toHaveLength(0);
+    expect(t.request).toHaveBeenCalledWith("synthesize", { text: "Hi.", reply: "a", seq: 0 });
+  });
+
+  it("requests chunk 0 first and sends the reply id and seq, even when chunk 1 comes back first", async () => {
+    const t = setup();
+    await t.out.speak("u1", 0, "Hi.");
+    await t.out.speak("u1", 1, "A much longer second chunk of the reply.");
+    await t.flush();
+    expect(t.synth().map(r => [r.reply, r.seq])).toEqual([["u1", 0], ["u1", 1]]);
+    t.synth()[1].resolve({ audio: wav("one"), mime: "audio/wav" });
+    await t.flush(500);
+    expect(t.audio()?.playCalls ?? []).toEqual([]);
+    t.synth()[0].resolve({ audio: wav("zero"), mime: "audio/wav" });
+    await t.flush();
+    expect(t.audio().playCalls).toHaveLength(1);
+  });
+
+  describe("holdPlayback", () => {
+    it("starts synthesis at once but plays only after the hold is released", async () => {
+      const t = setup({ auto: true });
+      let release!: (go: boolean) => void;
+      t.out.holdPlayback!("u1", new Promise<boolean>(r => { release = r; }));
+      await t.out.speak("u1", 0, "Hi there.");
+      await t.flush();
+      expect(t.request).toHaveBeenCalledWith("synthesize", { text: "Hi there.", reply: "u1", seq: 0 });
+      expect(t.audio()?.playCalls ?? []).toEqual([]);
+      expect(types(t.events)).toEqual(["loading"]);
+      release(true);
+      await t.flush();
+      expect(t.audio().playCalls).toHaveLength(1);
+    });
+    it("drops the utterance when the hold resolves false, and when it rejects", async () => {
+      for (const settle of [(r: (g: boolean) => void) => r(false), null]) {
+        const t = setup({ auto: true });
+        let ok!: (go: boolean) => void; let bad!: (e: unknown) => void;
+        t.out.holdPlayback!("u1", new Promise<boolean>((r, j) => { ok = r; bad = j; }));
+        await t.out.speak("u1", 0, "Hi there.");
+        if (settle) settle(ok); else bad(new Error("mic failed"));
+        await t.flush();
+        expect(t.audio()?.playCalls ?? []).toEqual([]);
+        expect(t.events.filter(e => e.type === "end")).toEqual([{ type: "end", utterance: "u1", interrupted: true }]);
+      }
+    });
   });
 
   it("warm and release call the host; warm failure with an unavailable host is a visible notice, never a throw", async () => {
@@ -209,6 +278,16 @@ describe("createSatelliteSpeech", () => {
   });
 
   describe("pause between chunks by join kind", () => {
+    it("counts time already spent waiting for the next chunk toward the natural pause", async () => {
+      const t = setup({ auto: true, joinGaps: true });
+      await t.out.speak("u1", 0, "First chunk here.");
+      await t.flush();
+      t.audio().finish();
+      await t.flush(450);
+      await t.out.speak("u1", 1, "Second chunk arrived late.");
+      await t.flush();
+      expect(t.audio().playCalls).toHaveLength(2);
+    });
     it("uses 75 / 300 / 450 / 500 ms, defaulting to 300", () => {
       expect(JOIN_GAP_MS).toEqual({ clause: 75, sentence: 300, item: 450, paragraph: 500 });
     });

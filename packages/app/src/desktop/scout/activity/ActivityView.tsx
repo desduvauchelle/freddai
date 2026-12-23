@@ -4,6 +4,7 @@ import type { NotePass, Proposal, ScoutAutoApi } from "../auto-api";
 import type { SyncUi } from "../inflow/sync";
 import type { ScoutState } from "../types";
 import { activitySummary, buildActivity, filterActivity, NO_FILTER, type ActivityFilter, type ActivityRow } from "./activity-model";
+import { STEP_WAITS_READ } from "../rules/run-log-model";
 import { InboxChip, InboxEmpty, useInboxScope } from "../InboxFilter";
 import "../overview/overview.css";
 import "./activity.css";
@@ -69,7 +70,7 @@ function Row({ row, onOpenBucket }: { row: ActivityRow; onOpenBucket: (id: strin
       <div className="sov-muted">{row.how}</div>
       {row.steps.length > 0 && (
         <ul className="act-steps" aria-label="Steps">
-          {row.steps.map(s => <li key={s.id} className="act-step" data-state={s.state}>{s.label}: {s.state === "running" && s.note ? s.note : s.state}{s.state !== "running" && s.note ? ` (${s.note})` : ""}{s.summary ? ` · ${s.summary}` : ""}</li>)}
+          {row.steps.map(s => <li key={s.id} className="act-step" data-state={s.state}>{s.label}: {s.state === "waiting_read" ? STEP_WAITS_READ : s.state === "running" && s.note ? s.note : s.state}{s.state !== "running" && s.note ? ` (${s.note})` : ""}{s.summary ? ` · ${s.summary}` : ""}</li>)}
         </ul>
       )}
       {row.errors.length > 0 && <ErrorBlock errors={row.errors} />}

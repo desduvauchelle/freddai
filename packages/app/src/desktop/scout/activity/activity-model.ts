@@ -1,13 +1,14 @@
 import type { NotePass, Proposal } from "../auto-api";
 import { syncErrorText, type SyncUi } from "../inflow/sync";
 import { ACTION_LABEL, isNoteProposal, noteProposalContent, stepSummary } from "../proposals/proposals-model";
-import { evid, howRan, notePassView, resultOutcome, stepKindOf, WAITING } from "../rules/run-log-model";
+import { evid, howRan, notRunReason, notePassView, resultOutcome, stepKindOf, waitingForOwner, waitingForRead, WAITING, WAITING_READ } from "../rules/run-log-model";
 import { sourceDisplayName } from "../source-display";
 import { inboxMatchesSource } from "../inbox-filter";
+import { proposalBelongsToBucketInbox } from "../model";
 import type { Bucket, Item, Source } from "../types";
 
 /** One step of what Scout did, with where it stands. */
-export type StepState = "pending" | "approved" | "running" | "done" | "failed" | "skipped" | "undone";
+export type StepState = "pending" | "approved" | "running" | "waiting_read" | "done" | "failed" | "skipped" | "undone";
 export interface ActivityStep { id: string; label: string; state: StepState; /** Non-error detail (an unsubscribe that was not possible). */ note?: string; /** One human line of what the step did or will do ("Snoozed until Mon, Dec 14, 9:00 AM"). */ summary?: string }
 
 export type ActivityKind = "proposal" | "note" | "sync";
@@ -50,13 +51,17 @@ const NOTE_PASS_HOW = "Note pass";
 const labelOf = (kind: string) => ACTION_LABEL[kind] ?? kind;
 
 function howOf(p: Proposal): string {
-  if (WAITING.has(p.state) || p.held_reason) return "Waiting for your OK";
+  // held_reason is only the explanation while waiting: the host leaves it on executed proposals.
+  if (waitingForRead(p)) return WAITING_READ; // parked until the mail is read: nothing for the owner to approve
+  const notRun = notRunReason(p); // the deferral ended without running: say why, never "needs approval"
+  if (notRun) return notRun;
+  if (WAITING.has(p.state)) return "Waiting for your OK";
   return howRan(p).replace("Baby monitor · approved", "Baby monitor, approved");
 }
 
 /** Steps and errors of one proposal; the per-result rules are shared with the per-bucket RunLog (rules/run-log-model.ts). */
 function proposalSteps(p: Proposal): { steps: ActivityStep[]; errors: string[] } {
-  if (WAITING.has(p.state) || p.results.length === 0) {
+  if ((WAITING.has(p.state) && !waitingForRead(p) && !waitingForOwner(p)) || p.results.length === 0) {
     const state: StepState = p.state === "executing" ? "running" : p.state === "approved" ? "approved" : WAITING.has(p.state) ? "pending" : "skipped";
     const steps = p.actions.map(a => ({ id: a.step_id, label: labelOf(a.kind), state, ...(stepSummary(a) ? { summary: stepSummary(a) } : {}) }));
     const errors = p.state === "failed" ? [p.stop_reason ?? p.held_reason ?? "The run failed and the host gave no reason."] : [];
@@ -107,6 +112,8 @@ export function buildActivity(input: ActivityInput): ActivityRow[] {
     const it = items.find(i => i.id === p.item_id);
     // The inbox comes from the item, never from the bucket alone (a bucket can cover several inboxes); with no item only a one-inbox bucket is unambiguous.
     const sourceId = it ? it.sourceId : soleInbox(p.bucket_id);
+    const owner = buckets.find(b => b.id === p.bucket_id);
+    if (owner && !proposalBelongsToBucketInbox(owner, p, it)) continue; // one inbox per bucket: never show another account's mail under it
     if (!inboxMatchesSource(inbox, sourceId)) continue;
     const src = sourceId ? sources.find(s => s.id === sourceId) : undefined;
     const { steps, errors } = proposalSteps(p);
@@ -115,7 +122,7 @@ export function buildActivity(input: ActivityInput): ActivityRow[] {
       ...(isNoteProposal(p)
         ? { sender: "Note update", subject: `Proposed note update${noteProposalContent(p).summary ? `: ${noteProposalContent(p).summary}` : ""}` }
         : { sender: it ? (it.from?.name ?? it.from?.email ?? "Unknown sender") : (evid(p, "From") ?? "Unknown sender"), subject: it?.title ?? evid(p, "Subject") ?? p.item_id }),
-      how: howOf(p), steps, errors, waiting: WAITING.has(p.state) || !!p.held_reason,
+      how: howOf(p), steps, errors, waiting: WAITING.has(p.state),
     });
   }
   for (const n of input.passes) {

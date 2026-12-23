@@ -6,7 +6,7 @@ Usage: computer-use-background-input.py <helper> [--allow-human-motion] [--allow
   --allow-activate: also launch an ACTIVE fixture (it becomes frontmost, taking focus from the person) and assert
   type/key/scroll/click-fallback are refused; the previous app is re-activated afterwards. Default off: prints SKIP.
 Requires /tmp/freddai-focus-state and /tmp/freddai-fixture (see scripts/tests/computer-use-*.swift)."""
-import json, subprocess, sys, threading, time
+import json, subprocess, sys, threading, time, atexit
 helper=sys.argv[1]
 human='--allow-human-motion' in sys.argv
 TITLE='Freddai Computer Test Fixture'
@@ -22,7 +22,16 @@ def call(name, **args):
 def data(r):
  assert not r.get('isError'),r
  return json.loads(r['content'][0]['text'])
-def desktop(): return json.loads(subprocess.check_output(['/tmp/freddai-focus-state'],text=True))
+_focus=None; _focus_lock=threading.Lock()
+def desktop():
+ # One long-lived sampler: spawning it per sample exhausts the system tccd's file descriptors and the helper then reports Screen Recording as missing.
+ global _focus
+ with _focus_lock:
+  if _focus is None or _focus.poll() is not None:
+   _focus=subprocess.Popen(['/tmp/freddai-focus-state','--serve'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True); atexit.register(_focus.kill)
+  _focus.stdin.write('\n'); _focus.stdin.flush(); line=_focus.stdout.readline()
+  if not line: raise RuntimeError('freddai-focus-state --serve closed stdout (rebuild it from scripts/tests/computer-use-focus-state.swift)')
+  return json.loads(line)
 def err(r): return r['content'][0]['text'] if r.get('isError') else None
 results=[]
 def check(name,ok,detail=''):
@@ -62,9 +71,15 @@ try:
  r=act('type',observation=o['observation'],action='type',element=field['id'],text='bg typed ✓'); o2=data(r)
  check('type: text_verified true',o2.get('text_verified') is True,o2.get('text_verified'))
  check('type: field value changed','bg typed ✓' in values(o2))
+ check('type: reports type_path (accessibility_insert or key_events)',o2.get('type_path') in ('accessibility_insert','key_events'),o2.get('type_path'))
+ field2=next(e for e in o2['elements'] if e.get('AXRole')=='AXTextField')
+ check('type: plain NSTextField value contains the text exactly once (no duplication)',field2.get('value','').count('bg typed ✓')==1,field2.get('value'))
+ print('INFO type_path =',o2.get('type_path'),'| accessibility_insert_note =',o2.get('accessibility_insert_note'))
  # key return -> fixture label "Submitted: ..."
  o=obs(); o2=data(act('key return',observation=o['observation'],action='key',key='return'))
  check('key return: action observed',any(v.startswith('Submitted: bg typed') for v in values(o2)),values(o2)[:4])
+ check('key return: reports key_path',o2.get('key_path') in ('accessibility_confirm','key_events'),o2.get('key_path'))
+ print('INFO key_path =',o2.get('key_path'),'| accessibility_note =',o2.get('accessibility_note'))
  # scroll direction: negative delta = toward the end of the content (offset grows); positive = back toward the top
  o=obs(); area=next(e for e in o['elements'] if e.get('AXRole')=='AXScrollArea'); x,y=center(area); off0=offset(o)
  o2=data(act('scroll -300',observation=o['observation'],action='scroll',x=x,y=y,delta=-300)); off1=offset(o2)

@@ -80,3 +80,25 @@ it('a failing drain is reported to the user, not swallowed', async () => {
   expect(error).toHaveBeenCalled();
   error.mockRestore();
 });
+
+it('board links reach onBoard once, in order with threads, after ready', async () => {
+  bridge.queue.push({ kind: 'board', id: 'board_0123456789ab' }, { kind: 'thread', id: ID });
+  const onThread = vi.fn(), onRejected = vi.fn(), onBoard = vi.fn();
+  const view = renderHook(props => useDeepLinks({ enabled: true, ...props, onThread, onBoard, onRejected }), { initialProps: { ready: false } });
+  await flushPromises();
+  expect(onBoard).not.toHaveBeenCalled();
+  view.rerender({ ready: true });
+  expect(onBoard).toHaveBeenCalledExactlyOnceWith('board_0123456789ab');
+  expect(onThread).toHaveBeenCalledExactlyOnceWith(ID);
+  expect(onRejected).not.toHaveBeenCalled();
+});
+
+it('a board link with no onBoard handler is refused loudly, never dropped', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  bridge.queue.push({ kind: 'board', id: 'board_0123456789ab' });
+  const { onRejected } = setup({ ready: true });
+  await flushPromises();
+  expect(onRejected).toHaveBeenCalledExactlyOnceWith('board_unsupported');
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining('deep_link.board_unhandled'));
+  warn.mockRestore();
+});

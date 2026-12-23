@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { empty, type Database } from './types';
 import { DesktopApp } from './DesktopApp';
 import { makeBoard, NOW } from '../boards/boards-test-utils';
+import { homeThreadButton } from './home-test-helpers';
 
 const bridge = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true, invoke: bridge.invoke }));
@@ -49,7 +50,7 @@ const boards = [
 const shift = (list: typeof boards) => list.map(p => ({ ...p, updatedAt: p.updatedAt + (Date.now() - NOW) }));
 let listed = boards;
 beforeEach(() => {
-  localStorage.clear(); localStorage.setItem('freddai.home.layout', 'classic');
+  localStorage.clear();
   listed = shift(boards);
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -73,18 +74,19 @@ it('places global boards between the office and the project list, with an All bo
   expect(names).toEqual(['Open board Global broken, refresh failed', 'Open board Global overview, updated 20 minutes ago', 'All boards']);
   expect(within(strip).queryByText('Global archived')).toBeNull();
   expect(within(strip).getByText('Refresh failed')).toBeTruthy();
-  const projects = within(view).getByRole('region', { name: 'Projects' });
+  const projects = view.querySelector('.studio-grid')!;
   expect(before(strip, projects)).toBe(true);
-  expect(before(view.querySelector('.office, [data-office], .home-status')!, strip)).toBe(true);
+  expect(before(view.querySelector('.studio-office')!, strip)).toBe(true);
 });
 
 it('shows the workspace boards under the workspace heading and above its project cards', async () => {
   render(<DesktopApp />);
   const view = await home();
+  fireEvent.click(await within(view).findByRole('radio', { name: 'By project' }));
   const group = await within(view).findByRole('region', { name: 'Work' });
   const chips = await within(group).findByRole('group', { name: 'Boards in Work' });
   expect(within(chips).getAllByRole('button').map(b => b.getAttribute('aria-label'))).toEqual(['Open board Workspace pipeline, updated 20 minutes ago']);
-  expect(before(group.querySelector('.home-workspace-heading')!, chips)).toBe(true);
+  expect(before(group.querySelector('.studio-group-head')!, chips)).toBe(true);
   expect(before(chips, within(group).getByRole('article', { name: 'Project Unit project' }))).toBe(true);
 });
 
@@ -138,12 +140,12 @@ it('renders nothing for boards when there are none, and only the All boards link
   const view = await home();
   await waitFor(() => expect(bridge.invoke).toHaveBeenCalledWith('boards_list', expect.anything()));
   expect(within(view).queryByRole('group', { name: /boards/i })).toBeNull();
-  expect(view.querySelector('.home-boards')!.childElementCount).toBe(0);
+  expect(view.querySelector('.home-boards')).toBeNull();
   unmount();
   listed = shift([project(1)]);
   render(<DesktopApp />);
   const strip = await screen.findByRole('group', { name: 'Global boards' });
-  expect(within(strip).getAllByRole('button').map(b => b.textContent)).toEqual(['All boards']);
+  expect(within(strip).getAllByRole('button').map(b => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['All boards']);
 });
 
 it('keeps threads started by a board refresh out of the thread list unless they need you', async () => {
@@ -157,11 +159,11 @@ it('keeps threads started by a board refresh out of the thread list unless they 
     return null;
   });
   render(<DesktopApp />);
-  const list = await screen.findByLabelText('Thread list');
-  await within(list).findByText('Existing conversation');
-  await waitFor(() => expect(within(list).queryByText('Run ok')).toBeNull());
-  expect(within(list).getByText('Run stuck')).toBeTruthy();
-  expect(within(list).getByText('Run broke')).toBeTruthy();
+  const view = await home();
+  await homeThreadButton('Existing conversation');
+  await waitFor(() => expect(within(view).queryByText('Run ok')).toBeNull());
+  expect(await homeThreadButton('Run stuck')).toBeTruthy();
+  expect(await homeThreadButton('Run broke')).toBeTruthy();
 });
 
 const NOTICE = 'Boards are unavailable until Freddai finishes updating. Restart Freddai on your Mac to see them.';

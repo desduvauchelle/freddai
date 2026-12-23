@@ -41,6 +41,8 @@ struct Ctx {
     user_home: PathBuf,
     project: Option<PathBuf>,
     backups: PathBuf,
+    /// Freddai data root: holds the Freddai-wide `mcp_servers.json`.
+    root: PathBuf,
 }
 
 /// Entry point used by the native shell. `root` is Freddai's app-data directory.
@@ -76,12 +78,20 @@ pub fn handle_with_home(root: &Path, user_home: Option<PathBuf>, req: Request) -
         user_home,
         project,
         backups: root.join("agent-config-backups"),
+        root: root.to_path_buf(),
     };
     match req.op.as_str() {
         "mcp_list" => mcp_list(&ctx),
-        "mcp_save" => mcp_save(&ctx, &req),
-        "mcp_delete" => mcp_delete(&ctx, &req),
-        "mcp_set_enabled" => mcp_set_enabled(&ctx, &req),
+        "mcp_save" | "mcp_delete" | "mcp_set_enabled" => {
+            // Serialize read/check/write across settings windows, including satellite requests.
+            static MCP_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            let _guard = MCP_WRITE.lock().map_err(|_| "MCP config lock poisoned")?;
+            match req.op.as_str() {
+                "mcp_delete" => mcp_delete(&ctx, &req),
+                "mcp_set_enabled" => mcp_set_enabled(&ctx, &req),
+                _ => mcp_save(&ctx, &req),
+            }
+        }
         "hooks_list" => hooks_list(&ctx),
         "hooks_save" => hooks_save(&ctx, &req),
         "hooks_delete" => hooks_delete(&ctx, &req),
@@ -246,6 +256,7 @@ pub(crate) fn edit_json_file(
         user_home: PathBuf::new(),
         project: None,
         backups: backups.to_path_buf(),
+        root: PathBuf::new(),
     };
     edit_json(&ctx, path, f)
 }
@@ -261,6 +272,7 @@ pub(crate) fn edit_toml_file(
         user_home: PathBuf::new(),
         project: None,
         backups: backups.to_path_buf(),
+        root: PathBuf::new(),
     };
     edit_toml(&ctx, path, f)
 }
@@ -273,6 +285,7 @@ pub(crate) fn write_text_file(backups: &Path, path: &Path, content: &str) -> Res
         user_home: PathBuf::new(),
         project: None,
         backups: backups.to_path_buf(),
+        root: PathBuf::new(),
     };
     write_text(&ctx, path, content)
 }
@@ -623,7 +636,74 @@ fn mcp_list(ctx: &Ctx) -> Res<Value> {
             }
         }
     }
+    let path = crate::agent_mcp::freddai_servers_path(&ctx.root);
+    scopes.push(json!({"id": FREDDAI_SCOPE, "label": "All agents (Freddai)", "path": path.display().to_string()}));
+    if let Some(m) = crate::agent_mcp::read_freddai_file(&ctx.root)?
+        .get("mcpServers")
+        .and_then(|v| v.as_object())
+    {
+        for (n, v) in m {
+            let on = v.get("enabled") != Some(&json!(false));
+            servers.push(json_to_view(n, v, FREDDAI_SCOPE, &path, Some(on)));
+        }
+    }
+    notes.push("Servers in \"All agents (Freddai)\" are added to every agent run, for every provider and profile. Read-only, guarded and project-manager runs do not get them.");
     Ok(json!({"servers": servers, "scopes": scopes, "notes": notes}))
+}
+
+const FREDDAI_SCOPE: &str = "freddai";
+
+/// Edit the Freddai-wide server map (unknown keys preserved, atomic 0600 write).
+fn edit_freddai_servers(ctx: &Ctx, f: impl FnOnce(&mut Map<String, Value>) -> Res<()>) -> Res<()> {
+    let mut doc = crate::agent_mcp::read_freddai_file(&ctx.root)?;
+    let before = doc.clone();
+    let servers = doc
+        .entry("mcpServers")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .ok_or("mcpServers: must be an object")?;
+    f(servers)?;
+    if doc == before {
+        return Ok(());
+    }
+    crate::agent_mcp::write_freddai_file(&ctx.root, &doc)
+}
+fn save_freddai_server(
+    ctx: &Ctx,
+    form: &Form,
+    original: Option<&str>,
+    enabled: Option<bool>,
+) -> Res<()> {
+    if form.kind == "sse" {
+        return Err("server.type: sse is not supported for Freddai-wide servers, use http".into());
+    }
+    edit_freddai_servers(ctx, |servers| {
+        if original != Some(form.name.as_str()) && servers.contains_key(&form.name) {
+            return Err(format!("server.name: \"{}\" already exists", form.name));
+        }
+        let mut obj = original
+            .and_then(|o| servers.get(o))
+            .and_then(|v| v.as_object())
+            .cloned()
+            .unwrap_or_default();
+        if let Some(o) = original {
+            servers.shift_remove(o);
+        }
+        apply_json_form(&mut obj, form);
+        match enabled {
+            Some(true) => {
+                obj.remove("enabled");
+            }
+            Some(false) => {
+                obj.insert("enabled".into(), json!(false));
+            }
+            None => {}
+        }
+        let entry = Value::Object(obj);
+        crate::agent_mcp::validate_freddai_entry(&form.name, &entry)?;
+        servers.insert(form.name.clone(), entry);
+        Ok(())
+    })
 }
 
 fn mcp_save(ctx: &Ctx, req: &Request) -> Res<Value> {
@@ -633,8 +713,36 @@ fn mcp_save(ctx: &Ctx, req: &Request) -> Res<Value> {
     )?;
     let scope = req.scope.clone().unwrap_or_else(|| "user".into());
     let original = req.original_name.clone().filter(|n| !n.is_empty());
+    // Catalog adds are create-only. Recheck both visible scopes against disk in case
+    // another window edited the profile after the catalog was opened.
+    if req.server.as_ref().is_some_and(|s| s["catalog"] == true) {
+        if original.is_some() || form.kind != "http" {
+            return Err("server: catalog entries must be new HTTP servers".into());
+        }
+        let endpoint = |raw: &str| {
+            reqwest::Url::parse(raw.trim()).ok().map(|mut url| {
+                url.set_fragment(None);
+                url.to_string().trim_end_matches('/').to_owned()
+            })
+        };
+        let target = endpoint(&form.url).ok_or("server.url: invalid catalog URL")?;
+        let current = mcp_list(ctx)?;
+        for existing in current["servers"]
+            .as_array()
+            .ok_or("Missing MCP server list")?
+        {
+            let name = existing["name"].as_str().unwrap_or_default();
+            if name.eq_ignore_ascii_case(&form.name)
+                || existing["url"].as_str().and_then(endpoint).as_ref() == Some(&target)
+            {
+                return Err(format!("server: {name} already uses this name or endpoint. Check your configured servers."));
+            }
+        }
+    }
     let enabled = req.enabled;
-    if ctx.provider == "codex" {
+    if scope == FREDDAI_SCOPE {
+        save_freddai_server(ctx, &form, original.as_deref(), enabled)?;
+    } else if ctx.provider == "codex" {
         if scope != "user" {
             return Err(
                 "scope: Codex servers are stored in the profile config.toml (user scope)".into(),
@@ -708,7 +816,13 @@ fn mcp_save(ctx: &Ctx, req: &Request) -> Res<Value> {
 fn mcp_delete(ctx: &Ctx, req: &Request) -> Res<Value> {
     let name = s(&req.name, "name")?;
     let scope = req.scope.clone().unwrap_or_else(|| "user".into());
-    if ctx.provider == "codex" {
+    if scope == FREDDAI_SCOPE {
+        edit_freddai_servers(ctx, |m| {
+            m.shift_remove(&name)
+                .map(|_| ())
+                .ok_or_else(|| format!("name: \"{name}\" not found"))
+        })?;
+    } else if ctx.provider == "codex" {
         edit_toml(ctx, &codex_toml(ctx), |doc| {
             let t = doc
                 .get_mut("mcp_servers")
@@ -741,7 +855,20 @@ fn mcp_set_enabled(ctx: &Ctx, req: &Request) -> Res<Value> {
     let name = s(&req.name, "name")?;
     let enabled = req.enabled.ok_or("enabled: required")?;
     let scope = req.scope.clone().unwrap_or_else(|| "user".into());
-    if ctx.provider == "codex" {
+    if scope == FREDDAI_SCOPE {
+        edit_freddai_servers(ctx, |m| {
+            let entry = m
+                .get_mut(&name)
+                .and_then(|v| v.as_object_mut())
+                .ok_or_else(|| format!("name: \"{name}\" not found"))?;
+            if enabled {
+                entry.remove("enabled");
+            } else {
+                entry.insert("enabled".into(), json!(false));
+            }
+            Ok(())
+        })?;
+    } else if ctx.provider == "codex" {
         edit_toml(ctx, &codex_toml(ctx), |doc| {
             let t = doc
                 .get_mut("mcp_servers")
@@ -1207,6 +1334,42 @@ mod tests {
     }
 
     #[test]
+    fn catalog_does_not_replace_servers_or_duplicate_aliases_across_scopes() {
+        for provider in ["claude", "codex"] {
+            let e = Env::new(provider);
+            let add = |name: &str, url: &str, scope: &str| {
+                e.call(provider, |r| {
+                    r.op = "mcp_save".into();
+                    r.scope = Some(scope.into());
+                    r.server = Some(json!({"name":name,"url":url,"type":"http","catalog":true}));
+                })
+            };
+            let first = add("alias", "https://EXAMPLE.test/mcp/", "user").unwrap();
+            let scope = if provider == "claude" {
+                "project"
+            } else {
+                "user"
+            };
+            assert!(add("other", "https://example.test/mcp", scope)
+                .unwrap_err()
+                .contains("already"));
+            assert!(add("ALIAS", "https://example.test/other", scope)
+                .unwrap_err()
+                .contains("already"));
+            assert_eq!(
+                first,
+                e.call(provider, |r| r.op = "mcp_list".into()).unwrap()
+            );
+            let next = add("other", "https://example.test/other", scope).unwrap();
+            assert_eq!(next["servers"].as_array().unwrap().len(), 2);
+            assert!(next["servers"]
+                .as_array()
+                .unwrap()
+                .contains(&first["servers"][0]));
+        }
+    }
+
+    #[test]
     fn claude_mcp_round_trip_preserves_unknown_keys_and_backs_up() {
         let e = Env::new("claude");
         let file = e.home.join(".claude.json");
@@ -1438,5 +1601,80 @@ mod tests {
                 r.memory = Some("../etc".into());
             })
             .is_err());
+    }
+    #[test]
+    fn freddai_scope_round_trip_preserves_unknown_keys_and_is_private() {
+        for provider in ["claude", "codex"] {
+            let e = Env::new(provider);
+            let file = e.root.join("mcp_servers.json");
+            fs::write(
+                &file,
+                r#"{"note":"keep","mcpServers":{"old":{"command":"/bin/old","extra":1}}}"#,
+            )
+            .unwrap();
+            let call = |f: &dyn Fn(&mut Request)| e.call(provider, |r| f(r));
+            let list = call(&|r| r.op = "mcp_list".into()).unwrap();
+            let ids: Vec<_> = list["scopes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s["id"].as_str().unwrap().to_owned())
+                .collect();
+            assert!(ids.contains(&"freddai".to_string()), "{ids:?}");
+            assert_eq!(list["servers"][0]["scope"], "freddai");
+            assert_eq!(list["servers"][0]["enabled"], true);
+            let out = call(&|r| {
+                r.op = "mcp_save".into();
+                r.scope = Some("freddai".into());
+                r.server = Some(json!({"name":"lc","type":"http","url":"https://lc.example/mcp","headers":{"Authorization":"Bearer x"}}));
+            }).unwrap();
+            assert_eq!(out["servers"].as_array().unwrap().len(), 1 + 1);
+            let out = call(&|r| {
+                r.op = "mcp_set_enabled".into();
+                r.scope = Some("freddai".into());
+                r.name = Some("old".into());
+                r.enabled = Some(false);
+            })
+            .unwrap();
+            let old = out["servers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|s| s["name"] == "old")
+                .unwrap();
+            assert_eq!(old["enabled"], false);
+            let raw: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+            assert_eq!(raw["note"], "keep");
+            assert_eq!(raw["mcpServers"]["old"]["enabled"], false);
+            assert_eq!(raw["mcpServers"]["old"]["extra"], 1);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                assert_eq!(
+                    fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+                    0o600
+                );
+            }
+            // The loader used at launch sees only the enabled server.
+            let live = crate::agent_mcp::freddai_servers(&e.root).unwrap();
+            assert_eq!(live.len(), 1);
+            assert_eq!(live[0]["name"], "lc");
+            let err = call(&|r| {
+                r.op = "mcp_save".into();
+                r.scope = Some("freddai".into());
+                r.server = Some(json!({"name":"services","command":"x"}));
+            })
+            .unwrap_err();
+            assert!(err.contains("reserved name"), "{err}");
+            let out = call(&|r| {
+                r.op = "mcp_delete".into();
+                r.scope = Some("freddai".into());
+                r.name = Some("lc".into());
+            })
+            .unwrap();
+            assert_eq!(out["servers"].as_array().unwrap().len(), 1);
+            let raw: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+            assert_eq!(raw["note"], "keep");
+        }
     }
 }

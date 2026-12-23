@@ -1,0 +1,2129 @@
+<!DOCTYPE html>
+<html lang="en" data-mood="day">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Freddyville — Responsive Dimensional Virtual Office Exploration</title>
+  <style>
+    :root {
+      --page-bg: #f4efe6;
+      --panel: #fffdf8;
+      --ink: #22201d;
+      --muted: #686259;
+      --border: #dfd7c9;
+      --accent: #3b6ef6;
+      --chip-bg: #f1ebe0;
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    html[data-mood="night"] {
+      --page-bg: #111522;
+      --panel: #191f31;
+      --ink: #eef1f8;
+      --muted: #98a2ba;
+      --border: #2c354f;
+      --chip-bg: #222a40;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: var(--font);
+      background: var(--page-bg);
+      color: var(--ink);
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Exploration chrome (outside the simulated Freddai canvas frame) */
+    .chrome {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 12px;
+      padding: 10px 14px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+    .chrome-group {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      max-width: 100%;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 800;
+      font-size: 14px;
+      letter-spacing: -0.01em;
+      margin-right: 4px;
+    }
+    .brand-tag {
+      font: 700 10px/1 var(--mono);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      padding: 3px 7px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--accent) 14%, transparent);
+      color: var(--accent);
+    }
+    .seg {
+      display: inline-flex;
+      flex-wrap: wrap;
+      padding: 2px;
+      gap: 2px;
+      border-radius: 9px;
+      background: var(--chip-bg);
+      border: 1px solid var(--border);
+      max-width: 100%;
+    }
+    .seg button, .pill-link, .act-btn {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font: 600 11.5px/1 var(--font);
+      padding: 6px 9px;
+      border-radius: 7px;
+      cursor: pointer;
+      text-decoration: none;
+      white-space: nowrap;
+      transition: background 140ms ease, color 140ms ease;
+    }
+    .seg button:hover, .act-btn:hover, .pill-link:hover { color: var(--ink); }
+    .seg button[aria-pressed="true"] {
+      background: var(--panel);
+      color: var(--ink);
+      box-shadow: 0 1px 3px rgba(0,0,0,0.12);
+    }
+    .pill-link, .act-btn {
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--ink);
+    }
+
+    /* Workspace showcase area holding the simulated Freddai canvas frame */
+    .showcase {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      padding: 18px 18px 28px;
+      gap: 12px;
+    }
+    .frame-meta {
+      width: 100%;
+      max-width: 1240px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .frame-meta strong { color: var(--ink); }
+    .metric-chips {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      font: 600 11px/1 var(--mono);
+    }
+    .metric-chip {
+      padding: 4px 8px;
+      border-radius: 6px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--ink);
+    }
+
+    /* Simulated Freddai Virtual Office slot (exact resizable container contract) */
+    .freddai-slot {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      width: 760px;
+      height: 420px;
+      max-width: 100%;
+      min-width: 320px;
+      min-height: 200px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      box-shadow: 0 14px 40px rgba(24, 24, 34, 0.12);
+      overflow: hidden;
+      transition: width 220ms ease, height 220ms ease;
+    }
+    .freddai-slot.resizing {
+      transition: none;
+    }
+    .fv-stage {
+      position: relative;
+      flex: 1 1 0;
+      min-height: 0;
+      width: 100%;
+      overflow: hidden;
+      touch-action: none;
+      user-select: none;
+      cursor: grab;
+    }
+    .fv-stage.dragging { cursor: grabbing; }
+    .fv-stage canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* In-canvas floating HUD — lightweight, unobtrusive, keyboard accessible */
+    .fv-hud-top {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      right: 10px;
+      z-index: 4;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .fv-hud-left, .fv-hud-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      pointer-events: auto;
+    }
+    .fv-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(30, 34, 46, 0.14);
+      background: rgba(255, 253, 248, 0.86);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      color: #1f222a;
+      font: 600 11.5px/1 var(--font);
+      box-shadow: 0 3px 12px rgba(0, 0, 0, 0.08);
+    }
+    html[data-mood="night"] .fv-pill,
+    html[data-mood="night"] .fv-icon-btn,
+    html[data-mood="night"] .fv-jump-btn,
+    html[data-mood="night"] .fv-inspector,
+    html[data-mood="night"] .fv-tip {
+      background: rgba(20, 25, 42, 0.88);
+      border-color: rgba(180, 198, 255, 0.18);
+      color: #eef2ff;
+    }
+    .fv-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #22c55e;
+      box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.22);
+    }
+    .fv-pill.has-alert .fv-dot {
+      background: #f59e0b;
+      box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.28);
+    }
+    .fv-icon-btn {
+      display: inline-grid;
+      place-items: center;
+      min-width: 28px;
+      height: 28px;
+      padding: 0 8px;
+      border-radius: 8px;
+      border: 1px solid rgba(30, 34, 46, 0.14);
+      background: rgba(255, 253, 248, 0.86);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      color: #1f222a;
+      font: 700 12px/1 var(--font);
+      cursor: pointer;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.08);
+    }
+    .fv-icon-btn:hover { transform: translateY(-1px); }
+    .fv-icon-btn:focus-visible, .fv-jump-btn:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+
+    /* Quick-jump district / alert bar (bottom-left) — shines on narrow/tight viewports */
+    .fv-dock {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      bottom: 10px;
+      z-index: 4;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      pointer-events: none;
+    }
+    .fv-jumps {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      pointer-events: auto;
+      max-width: calc(100% - 108px);
+      padding: 2px 0;
+    }
+    .fv-jumps::-webkit-scrollbar { display: none; }
+    .fv-jump-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 26px;
+      padding: 0 9px;
+      border-radius: 999px;
+      border: 1px solid rgba(30, 34, 46, 0.14);
+      background: rgba(255, 253, 248, 0.88);
+      backdrop-filter: blur(10px);
+      color: #1f222a;
+      font: 600 11px/1 var(--font);
+      cursor: pointer;
+      flex: none;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+    }
+    .fv-jump-btn[data-active="true"] {
+      border-color: var(--ws, #3b6ef6);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--ws, #3b6ef6) 28%, transparent);
+    }
+    .fv-jump-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ws, #3b6ef6);
+      flex: none;
+    }
+    .fv-jump-alert {
+      font: 800 9.5px/1 var(--mono);
+      padding: 2px 4px;
+      border-radius: 999px;
+      background: #f59e0b;
+      color: #2b1800;
+    }
+    .fv-jump-alert.failed {
+      background: #ef4444;
+      color: #ffffff;
+    }
+    .fv-zoom-cluster {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      pointer-events: auto;
+      flex: none;
+    }
+
+    /* Floor / Agent inspector drawer inside the slot */
+    .fv-inspector {
+      position: absolute;
+      right: 10px;
+      bottom: 44px;
+      z-index: 6;
+      width: min(300px, calc(100% - 20px));
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid rgba(30, 34, 46, 0.16);
+      background: rgba(255, 253, 248, 0.94);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.2);
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 12px;
+    }
+    .fv-inspector.open { display: flex; }
+    .fv-ins-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .fv-ins-title {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-weight: 700;
+      min-width: 0;
+    }
+    .fv-ins-title span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .fv-ins-sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .fv-ins-agents {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-height: 112px;
+      overflow-y: auto;
+    }
+    .fv-ins-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 5px 8px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: color-mix(in srgb, var(--panel) 70%, transparent);
+      color: inherit;
+      font: 500 11.5px/1.2 var(--font);
+      text-align: left;
+      cursor: pointer;
+    }
+    .fv-ins-row:hover { border-color: var(--accent); }
+    .fv-ins-badge {
+      font: 700 10px/1 var(--mono);
+      padding: 2px 6px;
+      border-radius: 999px;
+      flex: none;
+    }
+    .fv-ins-order {
+      display: flex;
+      gap: 6px;
+    }
+    .fv-ins-order input {
+      flex: 1;
+      min-width: 0;
+      height: 28px;
+      padding: 0 8px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: inherit;
+      font: 11.5px var(--font);
+    }
+    .fv-ins-order button {
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 7px;
+      border: 0;
+      background: var(--accent);
+      color: #fff;
+      font: 600 11.5px/1 var(--font);
+      cursor: pointer;
+    }
+
+    /* Floating hover tooltip */
+    .fv-tip {
+      position: absolute;
+      z-index: 8;
+      pointer-events: none;
+      transform: translate(-50%, calc(-100% - 12px));
+      padding: 6px 10px;
+      border-radius: 9px;
+      border: 1px solid rgba(30, 34, 46, 0.16);
+      background: rgba(255, 253, 248, 0.94);
+      backdrop-filter: blur(10px);
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.18);
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+      max-width: 240px;
+      font-size: 11.5px;
+    }
+    .fv-tip.show { display: flex; }
+    .fv-tip b { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .fv-tip span { font-size: 11px; opacity: 0.78; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* Free-resize drag handle in bottom-right corner of the simulated slot */
+    .resize-handle {
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      width: 18px;
+      height: 18px;
+      z-index: 9;
+      cursor: nwse-resize;
+      background: linear-gradient(135deg, transparent 50%, color-mix(in srgb, var(--muted) 45%, transparent) 50%);
+      border-bottom-right-radius: 13px;
+    }
+
+    /* Screen-reader accessible mirror of all workspaces, projects, and agents */
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      padding: 0;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    /* Responsive notes card below the prototype */
+    .notes {
+      width: 100%;
+      max-width: 1240px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 10px;
+    }
+    .note-card {
+      padding: 11px 13px;
+      border-radius: 11px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--muted);
+    }
+    .note-card strong {
+      display: block;
+      margin-bottom: 3px;
+      color: var(--ink);
+      font-size: 12.5px;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%) translateY(10px);
+      z-index: 40;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: #1f222a;
+      color: #fff;
+      font: 600 12px/1 var(--font);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.25);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 180ms ease;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  </style>
+</head>
+<body>
+  <header class="chrome">
+    <div class="chrome-group">
+      <a class="pill-link" href="./index.html">← All concepts</a>
+      <span class="brand">Freddyville <span class="brand-tag">Exploration</span></span>
+      <div class="seg" role="group" aria-label="Viewport frame preset">
+        <button type="button" data-vp="studio" aria-pressed="true">Studio 760×420</button>
+        <button type="button" data-vp="short" aria-pressed="false">Short 760×220</button>
+        <button type="button" data-vp="full" aria-pressed="false">Fullscreen 1220×640</button>
+        <button type="button" data-vp="ipad" aria-pressed="false">iPad 680×420</button>
+        <button type="button" data-vp="iphone" aria-pressed="false">iPhone 375×340</button>
+      </div>
+    </div>
+    <div class="chrome-group">
+      <div class="seg" role="group" aria-label="Workspace dataset">
+        <button type="button" data-set="real" aria-pressed="true">Real (4 ws · 10 proj)</button>
+        <button type="button" data-set="heavy" aria-pressed="false">Heavy (6 ws · 20 proj)</button>
+        <button type="button" data-set="small" aria-pressed="false">Small (2 ws · 3 proj)</button>
+      </div>
+      <div class="seg" role="group" aria-label="Time of day">
+        <button type="button" data-mood-btn="day" aria-pressed="true">Day</button>
+        <button type="button" data-mood-btn="golden" aria-pressed="false">Golden</button>
+        <button type="button" data-mood-btn="night" aria-pressed="false">Night</button>
+      </div>
+      <button type="button" class="act-btn" id="alertBtn">Trigger Alert</button>
+    </div>
+  </header>
+
+  <main class="showcase">
+    <div class="frame-meta">
+      <div><strong>Simulated Freddai Virtual Office Canvas</strong> — click any building roof to focus, any floor to inspect/order, any creature to open its thread, or drag the bottom-right corner to resize freely.</div>
+      <div class="metric-chips">
+        <span class="metric-chip" id="mSize">760×420</span>
+        <span class="metric-chip" id="mMode">landscape · 4×1 · 3F</span>
+        <span class="metric-chip" id="mScale">S=12.4</span>
+      </div>
+    </div>
+
+    <section class="freddai-slot" id="slot" aria-label="Freddyville Virtual Office">
+      <div class="fv-stage" id="stage">
+        <canvas id="cv" aria-label="Freddyville interactive campus canvas"></canvas>
+
+        <div class="fv-hud-top">
+          <div class="fv-hud-left">
+            <span class="fv-pill" id="statusPill" role="status"><span class="fv-dot"></span><span id="statusText">5 working · 2 needs you</span></span>
+          </div>
+          <div class="fv-hud-right">
+            <button type="button" class="fv-icon-btn" id="pauseBtn" aria-label="Pause motion" title="Pause motion">⏸</button>
+            <button type="button" class="fv-icon-btn" id="fitBtn" aria-label="Fit whole town" title="Fit town (0)">Fit</button>
+          </div>
+        </div>
+
+        <div class="fv-dock">
+          <div class="fv-jumps" id="jumps" role="navigation" aria-label="Jump to workspace building"></div>
+          <div class="fv-zoom-cluster">
+            <button type="button" class="fv-icon-btn" id="zoomOutBtn" aria-label="Zoom out" title="Zoom out (-)">−</button>
+            <button type="button" class="fv-icon-btn" id="zoomInBtn" aria-label="Zoom in" title="Zoom in (+)">+</button>
+          </div>
+        </div>
+
+        <aside class="fv-inspector" id="inspector" aria-label="Floor inspector">
+          <div class="fv-ins-head">
+            <div class="fv-ins-title"><span id="insDot" style="width:9px;height:9px;border-radius:3px;flex:none;background:#8b5cf6"></span><span id="insName">Freddai</span></div>
+            <button type="button" class="fv-icon-btn" id="insClose" aria-label="Close floor inspector" style="min-width:24px;height:24px;padding:0">×</button>
+          </div>
+          <div class="fv-ins-sub" id="insSub">AI Juicing · Floor 1</div>
+          <div class="fv-ins-agents" id="insAgents"></div>
+          <form class="fv-ins-order" id="insForm">
+            <input type="text" id="insInput" placeholder="Give an order to this project…" />
+            <button type="submit">Send</button>
+          </form>
+        </aside>
+
+        <div class="fv-tip" id="tip" role="tooltip"><b id="tipTitle"></b><span id="tipSub"></span><span id="tipMeta"></span></div>
+      </div>
+
+      <div class="resize-handle" id="resizeHandle" title="Drag to resize canvas"></div>
+      <div class="sr-only" id="srTree" aria-label="Freddyville workspaces and agents"></div>
+    </section>
+
+    <section class="notes" aria-label="Responsive adaptation details">
+      <div class="note-card">
+        <strong>1. Workspace Buildings + Cutaway Floors</strong>
+        Each workspace has its own 3/4 architectural style (gabled loft, glass atrium, art-deco tower, timber pavilion), rooftop beacon, and animated exterior glass elevator. Projects live as open-front cutaway studio floors inside.
+      </div>
+      <div class="note-card">
+        <strong>2. Adaptive Stories &amp; Multi-Wing Expansion</strong>
+        No fixed columns or skinny 10-story needles: tall workspaces auto-expand into side-by-side wings under one roof, and short wide canvases (like Studio at 220px) shift to 2-story pavilions so every floor stays legible.
+      </div>
+      <div class="note-card">
+        <strong>3. Narrow Mobile &amp; Tight Space Focus</strong>
+        On iPhone/narrow widths, Freddyville switches to portrait street blocks, trims excess park margin, and provides one-tap building pills + smooth camera zoom (`2.1×`) to inspect any floor and send tasks without tiny hit targets.
+      </div>
+      <div class="note-card">
+        <strong>4. Campus-Grade Status Clarity</strong>
+        Faithful Freddai pocket creatures bob at glowing desks, wave with bouncing amber <b>!</b> bubbles when needing you, carry storm clouds when failed, and stroll Town Square around Master Chief’s Town Hall &amp; Clock Tower when idle.
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    /* =========================================================================
+       FREDDYVILLE — Responsive 3/4 Dimensional City/Campus Prototype
+       ========================================================================= */
+
+    const DATASETS = {
+      real: {
+        label: "Real Shape (4 workspaces · 10 projects)",
+        commander: { name: "Master Chief", working: true },
+        schedules: [{ name: "Nightly Log Triage", due: "11:00 PM" }, { name: "Weekly Format Watch", due: "Mon 9:00 AM" }],
+        workspaces: [
+          {
+            id: "ws-lc", name: "LiveCase", color: "#3b82f6", arch: 2,
+            projects: [
+              { id: "lc-srv", name: "LiveCasePlus-Server", color: "#3b82f6", agents: [
+                { id: "a1", title: "Fix GitHub Actions CI failures", state: "working", variant: 0 },
+                { id: "a2", title: "Approve HeyGen avatar sync", state: "needs-you", variant: 1, tag: 1 },
+              ]},
+              { id: "lc-ag", name: "LC - Agent", color: "#0ea5e9", agents: [
+                { id: "a3", title: "Daily author discovery run", state: "review", variant: 2 },
+              ]},
+              { id: "lc-sk", name: "LiveCase-Skill-Co", color: "#6366f1", agents: [] },
+            ],
+          },
+          {
+            id: "ws-ai", name: "AI Juicing", color: "#8b5cf6", arch: 1,
+            projects: [
+              { id: "ai-fr", name: "Freddai", color: "#8b5cf6", agents: [
+                { id: "a4", title: "Freddyville responsive layout", state: "working", variant: 3 },
+                { id: "a5", title: "Studio dashboard polish", state: "working", variant: 0 },
+                { id: "a6", title: "Voice call endpointer check", state: "done", variant: 1 },
+              ]},
+              { id: "ai-ts", name: "Tally-Studio", color: "#ec4899", agents: [
+                { id: "a7", title: "iPhone agent composer", state: "working", variant: 2 },
+              ]},
+              { id: "ai-sk", name: "AI-Juicing-Skills", color: "#f97316", agents: [] },
+            ],
+          },
+          {
+            id: "ws-lu", name: "Lucy", color: "#10b981", arch: 0,
+            projects: [
+              { id: "lu-re", name: "Recursive-Engine", color: "#10b981", agents: [
+                { id: "a8", title: "My Little Paris 404 triage", state: "working", variant: 1 },
+                { id: "a9", title: "Google OAuth token refresh", state: "failed", variant: 3 },
+              ]},
+              { id: "lu-rs", name: "Recursive-Sales", color: "#14b8a6", agents: [
+                { id: "a10", title: "Approve LinkedIn outreach copy", state: "needs-you", variant: 0, tag: 2 },
+              ]},
+            ],
+          },
+          {
+            id: "ws-yt", name: "YouTube", color: "#f43f5e", arch: 3,
+            projects: [
+              { id: "yt-ai", name: "AI Juicing Channel", color: "#f43f5e", agents: [] },
+              { id: "yt-pf", name: "Past Father, Future", color: "#fb7185", agents: [
+                { id: "a11", title: "Episode 14 rough cut notes", state: "done", variant: 2 },
+              ]},
+            ],
+          },
+        ],
+      },
+      heavy: {
+        label: "Heavy Scale (6 workspaces · 20 projects)",
+        commander: { name: "Master Chief", working: true },
+        schedules: [{ name: "Morning Digest", due: "8:00 AM" }],
+        workspaces: [
+          {
+            id: "h-lc", name: "LiveCase", color: "#3b82f6", arch: 2,
+            projects: [
+              { id: "h1", name: "LiveCasePlus-Server", color: "#3b82f6", agents: [{ id: "ha1", title: "Migrate Postgres pool", state: "working", variant: 0 }, { id: "ha2", title: "Approve prod push", state: "needs-you", variant: 1, tag: 1 }] },
+              { id: "h2", name: "LC - Agent", color: "#0ea5e9", agents: [{ id: "ha3", title: "Author enrichment", state: "working", variant: 2 }] },
+              { id: "h3", name: "LC - Web", color: "#2563eb", agents: [{ id: "ha4", title: "Catalog schema SEO", state: "review", variant: 3 }] },
+              { id: "h4", name: "LC - Meet", color: "#6366f1", agents: [{ id: "ha5", title: "WebRTC reconnect bug", state: "failed", variant: 0 }] },
+              { id: "h5", name: "LC - Mobile", color: "#38bdf8", agents: [] },
+              { id: "h6", name: "LC - Skills", color: "#818cf8", agents: [{ id: "ha6", title: "Skill audit", state: "done", variant: 1 }] },
+            ],
+          },
+          {
+            id: "h-ai", name: "AI Juicing", color: "#8b5cf6", arch: 1,
+            projects: [
+              { id: "h7", name: "Freddai", color: "#8b5cf6", agents: [{ id: "ha7", title: "Freddyville layout", state: "working", variant: 2 }, { id: "ha8", title: "iOS companion sync", state: "working", variant: 3 }] },
+              { id: "h8", name: "Tally-Studio", color: "#ec4899", agents: [{ id: "ha9", title: "Video export pipeline", state: "working", variant: 0 }] },
+              { id: "h9", name: "Skills-Repo", color: "#f97316", agents: [] },
+              { id: "h10", name: "Voice-Lab", color: "#a855f7", agents: [{ id: "ha10", title: "Barge-in tuning", state: "done", variant: 1 }] },
+            ],
+          },
+          {
+            id: "h-lu", name: "Lucy", color: "#10b981", arch: 0,
+            projects: [
+              { id: "h11", name: "Recursive-Engine", color: "#10b981", agents: [{ id: "ha11", title: "Crawl queue repair", state: "working", variant: 2 }] },
+              { id: "h12", name: "Recursive-Sales", color: "#14b8a6", agents: [{ id: "ha12", title: "Confirm lead list", state: "needs-you", variant: 3, tag: 2 }] },
+              { id: "h13", name: "Growthinator", color: "#059669", agents: [] },
+            ],
+          },
+          {
+            id: "h-yt", name: "YouTube", color: "#f43f5e", arch: 3,
+            projects: [
+              { id: "h14", name: "AI Juicing", color: "#f43f5e", agents: [{ id: "ha13", title: "Script beat review", state: "review", variant: 0 }] },
+              { id: "h15", name: "Past Father", color: "#fb7185", agents: [] },
+              { id: "h16", name: "Shorts Factory", color: "#e11d48", agents: [{ id: "ha14", title: "Render 3 clips", state: "working", variant: 1 }] },
+            ],
+          },
+          {
+            id: "h-ops", name: "Ops & Infra", color: "#d97706", arch: 2,
+            projects: [
+              { id: "h17", name: "Build-Farm", color: "#d97706", agents: [{ id: "ha15", title: "Cache sweep", state: "done", variant: 2 }] },
+              { id: "h18", name: "Billing-Bot", color: "#f59e0b", agents: [] },
+            ],
+          },
+          {
+            id: "h-per", name: "Personal", color: "#06b6d4", arch: 0,
+            projects: [
+              { id: "h19", name: "Home-Auto", color: "#06b6d4", agents: [] },
+              { id: "h20", name: "Travel-2027", color: "#0891b2", agents: [{ id: "ha16", title: "Flight fare watch", state: "working", variant: 3 }] },
+            ],
+          },
+        ],
+      },
+      small: {
+        label: "Small (2 workspaces · 3 projects)",
+        commander: { name: "Master Chief", working: false },
+        schedules: [{ name: "Daily Backup", due: "2:00 AM" }],
+        workspaces: [
+          {
+            id: "s-ai", name: "AI Juicing", color: "#8b5cf6", arch: 1,
+            projects: [
+              { id: "s1", name: "Freddai", color: "#8b5cf6", agents: [{ id: "sa1", title: "Freddyville diorama", state: "working", variant: 0 }, { id: "sa2", title: "Review layout metrics", state: "needs-you", variant: 2, tag: 1 }] },
+              { id: "s2", name: "Tally-Studio", color: "#ec4899", agents: [{ id: "sa3", title: "Polish mobile drawer", state: "done", variant: 1 }] },
+            ],
+          },
+          {
+            id: "s-lc", name: "LiveCase", color: "#3b82f6", arch: 0,
+            projects: [
+              { id: "s3", name: "LiveCasePlus-Server", color: "#3b82f6", agents: [{ id: "sa4", title: "API latency trace", state: "working", variant: 3 }] },
+            ],
+          },
+        ],
+      },
+    };
+
+    const PRESETS = {
+      studio: { w: 760, h: 420 },
+      short:  { w: 760, h: 220 },
+      full:   { w: 1220, h: 640 },
+      ipad:   { w: 680, h: 420 },
+      iphone: { w: 375, h: 340 },
+    };
+
+    const STATE_META = {
+      "needs-you": { label: "Needs you", color: "#f59e0b", bg: "rgba(245,158,11,0.18)" },
+      failed:      { label: "Failed",    color: "#ef4444", bg: "rgba(239,68,68,0.18)" },
+      working:     { label: "Working",   color: "#22c55e", bg: "rgba(34,197,94,0.18)" },
+      review:      { label: "Review",    color: "#3b82f6", bg: "rgba(59,130,246,0.18)" },
+      done:        { label: "Done",      color: "#10b981", bg: "rgba(16,185,129,0.18)" },
+    };
+
+    const PALETTES = {
+      day: {
+        skyTop: "#bfe6f8", skyMid: "#dff2fc", skyBot: "#f6f5ea",
+        grass0: "#a4dc6c", grass1: "#8ecf58", grass2: "#79be49",
+        cliffS: "#8b6742", cliffE: "#6d4f32",
+        road: "#ece2c8", roadEdge: "#cfc2a2",
+        wallFront: "#fbf6eb", wallEast: "#e4dac6", wallInt: "#fff9ec", wallIntDim: "#e9e2d4",
+        floorWood: "#d9ba8f", floorWoodDim: "#c3b29b",
+        slab: "#cfc3ad", glass: "rgba(195,232,250,0.45)",
+        tree0: "#5cae46", tree1: "#428b35", treeHi: "#80cf61",
+        shadow: "rgba(32,54,28,0.18)", ink: "#1f2430",
+        lampGlow: 0, winGlow: 0.18, stars: 0,
+      },
+      golden: {
+        skyTop: "#7aa7d9", skyMid: "#f0be96", skyBot: "#fce0b8",
+        grass0: "#a2c962", grass1: "#8ab54e", grass2: "#749f41",
+        cliffS: "#7c5739", cliffE: "#5e4028",
+        road: "#eedcc0", roadEdge: "#cbb594",
+        wallFront: "#fdf1dd", wallEast: "#dfc8aa", wallInt: "#fff2d4", wallIntDim: "#dfd2be",
+        floorWood: "#d6ad7c", floorWoodDim: "#b8a084",
+        slab: "#c7b296", glass: "rgba(255,220,170,0.42)",
+        tree0: "#5c9e42", tree1: "#3f7a2e", treeHi: "#9ec85a",
+        shadow: "rgba(54,36,24,0.22)", ink: "#241d19",
+        lampGlow: 0.45, winGlow: 0.55, stars: 0.15,
+      },
+      night: {
+        skyTop: "#0c1328", skyMid: "#172242", skyBot: "#262b4a",
+        grass0: "#2e5446", grass1: "#25453b", grass2: "#1d3730",
+        cliffS: "#332a28", cliffE: "#221c1c",
+        road: "#43495c", roadEdge: "#2d3242",
+        wallFront: "#2c344c", wallEast: "#1e2438", wallInt: "#403e4f", wallIntDim: "#23293c",
+        floorWood: "#6c5947", floorWoodDim: "#363b4b",
+        slab: "#3d4661", glass: "rgba(120,180,255,0.22)",
+        tree0: "#275343", tree1: "#1b3d33", treeHi: "#37725c",
+        shadow: "rgba(5,8,18,0.36)", ink: "#eef2ff",
+        lampGlow: 1, winGlow: 0.92, stars: 0.85,
+      },
+    };
+
+    const FONT = `-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif`;
+
+    /* --- Color helpers --- */
+    function hexToRgb(hex) {
+      const m = /^#?([0-9a-f]{6})$/i.exec((hex || "#6366f1").trim());
+      if (!m) return [99, 102, 241];
+      const s = m[1];
+      return [parseInt(s.slice(0,2),16), parseInt(s.slice(2,4),16), parseInt(s.slice(4,6),16)];
+    }
+    const mixRgb = (a, b, t) => [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t];
+    const mulRgb = (a, k) => [Math.min(255, a[0]*k), Math.min(255, a[1]*k), Math.min(255, a[2]*k)];
+    const rgba = (c, a=1) => `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${a})`;
+    const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
+    const hash01 = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+
+    /* --- 3/4 Isometric-Yaw Projection (gentle yaw so multi-story towers stand crisp) --- */
+    const GK = 0.68;
+    const HK = 0.86;
+    function proj(v, x, y, z = 0) {
+      const c = Math.cos(v.yaw), s = Math.sin(v.yaw);
+      const rx = x * c - y * s;
+      const ry = x * s + y * c;
+      return [rx * v.S + v.ox, ry * v.S * GK - z * v.S * HK + v.oy];
+    }
+
+    /* =========================================================================
+       RESPONSIVE CITY LAYOUT ENGINE (Zero Fixed-Width Columns)
+       ========================================================================= */
+    const BAY_W = 8.4;       // World width of one project bay inside a building
+    const BLDG_D = 5.4;      // World depth of a building footprint
+    const FLOOR_H = 2.85;    // World height of one cutaway project floor
+    const ROOF_H = 1.35;     // Rooftop crown + signboard height
+    const PLINTH_H = 0.72;   // Ground lobby plinth height
+    const GAP_X = 2.6;       // Street gap between buildings horizontally
+    const GAP_Y = 3.8;       // Avenue gap between building rows vertically
+    const MARGIN = 2.0;
+
+    function pickMaxFloors(w, h, wsCount, maxProjInWs) {
+      const aspect = w / Math.max(1, h);
+      if (h <= 255 || aspect >= 2.55) return 2;          // Short Studio strip -> wide 2-story studio lofts
+      if (aspect < 0.95) return Math.min(3, Math.max(2, maxProjInWs)); // Portrait iPhone -> cozy 2-3 story
+      if (maxProjInWs >= 5 && h >= 480) return 3;        // Heavy workspace -> 3 stories × 2 wings
+      return 3;                                          // Balanced 3-story architectural silhouette
+    }
+
+    function buildCityCandidate(workspaces, cols, orientation, maxFloors, compactPlaza, sidePlaza) {
+      const count = workspaces.length;
+      const rows = Math.max(1, Math.ceil(count / cols));
+      // Size every building based on its real project count and maxFloors
+      const specs = workspaces.map((ws, i) => {
+        const n = Math.max(1, ws.projects.length);
+        const stories = Math.min(maxFloors, n);
+        const bays = Math.ceil(n / stories);
+        const w = bays * BAY_W + 1.1; // +1.1 for exterior glass elevator shaft
+        const h = PLINTH_H + stories * FLOOR_H + ROOF_H;
+        return { ws, index: i, stories, bays, w, d: BLDG_D, h };
+      });
+
+      // Row-by-row horizontal packing (centered per row so partial last rows feel like a real village)
+      const rowItems = Array.from({ length: rows }, () => []);
+      specs.forEach((sp, i) => rowItems[Math.floor(i / cols)].push(sp));
+
+      const rowWidths = rowItems.map(arr =>
+        arr.reduce((s, b) => s + b.w, 0) + Math.max(0, arr.length - 1) * GAP_X
+      );
+      const gridW = Math.max(18, ...rowWidths);
+
+      // Compute vertical Y bands per row, ensuring tall front buildings never hide back-row ground floors
+      const buildings = [];
+      const avenueYs = [];
+      let curY = 1.8;
+      for (let r = 0; r < rows; r++) {
+        const arr = rowItems[r];
+        const rw = rowWidths[r];
+        let curX = sidePlaza ? 0.6 : (gridW - rw) / 2;
+        const maxH = Math.max(...arr.map(b => b.h));
+        if (r > 0) {
+          curY += Math.max(GAP_Y + 2.2, maxH * 0.94);
+        }
+        const rowY0 = curY;
+        const rowY1 = rowY0 + BLDG_D;
+        for (const sp of arr) {
+          // Place projects into (bay, floorIdx) from top floor down so first project sits high & prominent
+          const slots = sp.ws.projects.map((proj, pi) => {
+            const bay = Math.floor(pi / sp.stories);
+            const floorFromTop = pi % sp.stories;
+            const floor = sp.stories - 1 - floorFromTop; // 0 = ground floor, stories-1 = top floor
+            const fx0 = curX + 0.35 + bay * BAY_W;
+            const fx1 = fx0 + BAY_W - 0.35;
+            const z0 = PLINTH_H + floor * FLOOR_H;
+            const z1 = z0 + FLOOR_H;
+            return { proj, bay, floor, x0: fx0, x1: fx1, y0: rowY0, y1: rowY1, z0, z1 };
+          });
+          buildings.push({
+            ...sp,
+            x0: curX, x1: curX + sp.w,
+            y0: rowY0, y1: rowY1,
+            elevX0: curX + sp.w - 1.05, elevX1: curX + sp.w - 0.15,
+            slots,
+          });
+          curX += sp.w + GAP_X;
+        }
+        avenueYs.push(rowY1 + 1.55);
+        curY = rowY1 + 3.1;
+      }
+
+      // Town Square & Civic Zone (Master Chief's Town Hall + Clock Tower + Park)
+      // On short-wide canvases (e.g. Studio 760×220), tuck Town Hall + Clock Tower on the right end of the boulevard
+      // so the island stays panoramic and buildings render ~2x larger!
+      const cx = gridW / 2;
+      let townHall, clockTower, park, bounds;
+      if (sidePlaza) {
+        const civicX0 = Math.max(...buildings.map(b => b.x1)) + 2.6;
+        const firstY0 = buildings[0]?.y0 ?? 1.8;
+        const hallW = 7.4, hallD = 4.4, hallH = 2.8;
+        townHall = { x0: civicX0, x1: civicX0 + hallW, y0: firstY0 + 0.8, y1: firstY0 + 0.8 + hallD, h: hallH };
+        clockTower = { cx: townHall.x1 + 2.4, cy: townHall.y0 + hallD * 0.52, r: 1.4, h: 4.5 };
+        park = { x0: 0, x1: 0, y0: 0, y1: 0 };
+        bounds = {
+          x0: -1.4,
+          y0: -1.1,
+          x1: clockTower.cx + 2.5,
+          y1: Math.max(curY, townHall.y1 + 2.2),
+        };
+      } else {
+        const plazaY0 = curY + (compactPlaza ? 1.5 : 2.3);
+        const hallW = compactPlaza ? 7.6 : 9.2;
+        const hallD = compactPlaza ? 3.5 : 4.2;
+        const hallH = compactPlaza ? 2.5 : 3.0;
+        const plazaH = compactPlaza ? 4.4 : 6.4;
+
+        townHall = {
+          x0: cx - hallW / 2 - (compactPlaza ? 1.8 : 0),
+          x1: cx + hallW / 2 - (compactPlaza ? 1.8 : 0),
+          y0: plazaY0,
+          y1: plazaY0 + hallD,
+          h: hallH,
+        };
+        clockTower = {
+          cx: compactPlaza ? townHall.x1 + 2.9 : cx + hallW / 2 + 4.4,
+          cy: plazaY0 + hallD * 0.55,
+          r: 1.55,
+          h: compactPlaza ? 4.2 : 5.2,
+        };
+        park = {
+          x0: 0.6,
+          x1: Math.max(4.5, townHall.x0 - 2.4),
+          y0: plazaY0 + 0.3,
+          y1: plazaY0 + plazaH - 0.4,
+        };
+        bounds = {
+          x0: -MARGIN,
+          y0: -1.4,
+          x1: Math.max(gridW, clockTower.cx + 2.8) + MARGIN,
+          y1: plazaY0 + plazaH + 1.1,
+        };
+      }
+
+      const yaw = sidePlaza ? 0.11 : orientation === "portrait" ? 0.08 : 0.15;
+
+      // Deterministic trees outside keep-out rectangles
+      const keep = [
+        ...buildings.map(b => ({ x0: b.x0 - 0.8, x1: b.x1 + 1.6, y0: b.y0 - 1.0, y1: b.y1 + 1.4 })),
+        ...avenueYs.map(y => ({ x0: -1, x1: bounds.x1, y0: y - 1.25, y1: y + 1.25 })),
+        { x0: townHall.x0 - 1.0, x1: townHall.x1 + 1.6, y0: townHall.y0 - 0.8, y1: townHall.y1 + 1.4 },
+        { x0: clockTower.cx - 2.4, x1: clockTower.cx + 2.4, y0: clockTower.cy - 2.2, y1: clockTower.cy + 2.2 },
+      ];
+      const inR = (x, y, r) => x > r.x0 && x < r.x1 && y > r.y0 && y < r.y1;
+      const trees = [];
+      let ti = 0;
+      for (let gy = bounds.y0 + 0.8; gy < bounds.y1 - 0.6; gy += 2.3) {
+        for (let gx = bounds.x0 + 0.8; gx < bounds.x1 - 0.8; gx += 2.3, ti++) {
+          const x = gx + (hash01(ti * 3.1 + 1) - 0.5) * 1.2;
+          const y = gy + (hash01(ti * 5.7 + 2) - 0.5) * 1.2;
+          if (keep.some(k => inR(x, y, k))) continue;
+          const rim = x < bounds.x0 + 2.2 || x > bounds.x1 - 2.2 || y < bounds.y0 + 2.0 || y > bounds.y1 - 2.0;
+          if (hash01(ti * 9.3 + 4) > (rim ? 0.78 : 0.34)) continue;
+          const r = 0.55 + hash01(ti * 13.7) * 0.42;
+          if (trees.some(t => Math.hypot(t.x - x, t.y - y) < (t.r + r) * 1.15 + 0.4)) continue;
+          trees.push({ x, y, r, seed: ti + 1 });
+        }
+      }
+
+      return {
+        orientation, yaw, cols, rows, maxFloors, compactPlaza, sidePlaza,
+        buildings, avenueYs, townHall, clockTower, park, trees, bounds, gridW: sidePlaza ? clockTower.cx + 1.6 : gridW,
+      };
+    }
+
+    function projectedBounds(layout) {
+      const id = { S: 1, ox: 0, oy: 0, yaw: layout.yaw };
+      const b = layout.bounds;
+      const pts = [];
+      for (const [x, y] of [[b.x0,b.y0],[b.x1,b.y0],[b.x0,b.y1],[b.x1,b.y1]]) {
+        pts.push(proj(id, x, y, 0), proj(id, x, y, -0.7));
+      }
+      for (const bl of layout.buildings) {
+        pts.push(
+          proj(id, bl.x0, bl.y0, bl.h + 1.8),
+          proj(id, bl.x1, bl.y0, bl.h + 1.8),
+          proj(id, bl.x1, bl.y1, bl.h + 0.6),
+        );
+      }
+      pts.push(proj(id, layout.clockTower.cx, layout.clockTower.cy, layout.clockTower.h + 1.0));
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const [x, y] of pts) {
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+        y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      }
+      return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 };
+    }
+
+    function fitScale(layout, w, h, padX = 14, padTop = 36, padBot = 36) {
+      const pb = projectedBounds(layout);
+      const availW = Math.max(80, w - padX * 2);
+      const availH = Math.max(80, h - padTop - padBot);
+      return Math.max(2, Math.min(availW / pb.w, availH / pb.h));
+    }
+
+    function chooseCityLayout(workspaces, w, h) {
+      const n = Math.max(1, workspaces.length);
+      const aspect = w / Math.max(1, h);
+      const orientation = aspect < 1.02 ? "portrait" : "landscape";
+      const sidePlaza = h <= 255 || aspect >= 2.55;
+      const compactPlaza = sidePlaza || h <= 290 || w <= 430;
+      const maxProj = Math.max(1, ...workspaces.map(ws => ws.projects.length));
+      const baseMaxFloors = pickMaxFloors(w, h, n, maxProj);
+      const floorOptions = [...new Set([baseMaxFloors, Math.max(2, baseMaxFloors - 1), Math.min(4, baseMaxFloors + 1)])];
+
+      let best = null;
+      const padX = w <= 420 ? 8 : 14;
+      const padTop = sidePlaza ? 30 : 36;
+      const padBot = sidePlaza ? 34 : 38;
+      for (const mf of floorOptions) {
+        for (let cols = 1; cols <= Math.min(n, 6); cols++) {
+          const cand = buildCityCandidate(workspaces, cols, orientation, mf, compactPlaza, sidePlaza);
+          const S = fitScale(cand, w, h, padX, padTop, padBot);
+          const empty = cand.cols * cand.rows - n;
+          const score = S * (1 - empty * 0.025);
+          if (!best || score > best.score) best = { layout: cand, S, score };
+        }
+      }
+      return best;
+    }
+
+    function fitView(layout, w, h) {
+      const pb = projectedBounds(layout);
+      const padX = w <= 420 ? 8 : 14;
+      const padTop = layout.sidePlaza ? 30 : 36;
+      const padBot = layout.sidePlaza ? 34 : 38;
+      const S = fitScale(layout, w, h, padX, padTop, padBot);
+      return {
+        S,
+        yaw: layout.yaw,
+        ox: w / 2 - ((pb.x0 + pb.x1) / 2) * S,
+        oy: padTop + (h - padTop - padBot) / 2 - ((pb.y0 + pb.y1) / 2) * S,
+      };
+    }
+
+    /* =========================================================================
+       DRAWING PRIMITIVES + FREDDAI POCKET CREATURE SPRITES
+       ========================================================================= */
+    function pathPts(c, pts) {
+      c.beginPath();
+      pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+      c.closePath();
+    }
+    function fillPoly(c, pts, fill, stroke, lw = 1) {
+      pathPts(c, pts);
+      c.fillStyle = fill;
+      c.fill();
+      if (stroke) { c.strokeStyle = stroke; c.lineWidth = lw; c.stroke(); }
+    }
+    function linGrad(c, a, b, stops) {
+      const g = c.createLinearGradient(a[0], a[1], b[0], b[1]);
+      for (const [o, col] of stops) g.addColorStop(o, col);
+      return g;
+    }
+    function drawBox(c, v, b, top, front, east) {
+      const P = (x, y, z) => proj(v, x, y, z);
+      if (east)  fillPoly(c, [P(b.x1,b.y1,b.z0), P(b.x1,b.y0,b.z0), P(b.x1,b.y0,b.z1), P(b.x1,b.y1,b.z1)], east);
+      if (front) fillPoly(c, [P(b.x0,b.y1,b.z0), P(b.x1,b.y1,b.z0), P(b.x1,b.y1,b.z1), P(b.x0,b.y1,b.z1)], front);
+      if (top)   fillPoly(c, [P(b.x0,b.y0,b.z1), P(b.x1,b.y0,b.z1), P(b.x1,b.y1,b.z1), P(b.x0,b.y1,b.z1)], top);
+    }
+
+    /** Faithful Freddai pocket creature (voxel facets, bare expressive eyes, botanical/mineral crowns). */
+    function drawCreature(c, px, py, H, tint, o) {
+      const color = shade => `rgb(${tint.map(v => Math.round(shade > 1 ? v + (255 - v) * (shade - 1) : v * shade)).join(",")})`;
+      const walk = o.walking ? Math.sin(o.t * 9 + o.phase) : 0;
+      const bob = o.typing ? Math.abs(Math.sin(o.t * 6.5 + o.phase)) * 0.04 : Math.abs(walk) * 0.055;
+      c.save();
+      c.translate(px, py);
+      c.scale(H, H);
+      c.fillStyle = "rgba(18,32,22,0.22)";
+      c.beginPath(); c.ellipse(0, 0, 0.34, 0.075, 0, 0, Math.PI * 2); c.fill();
+      c.translate(walk * 0.025, -bob - (o.jump || 0));
+      const poly = (pts, fill) => {
+        c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath(); c.fillStyle = fill; c.fill();
+      };
+      const kind = ((o.variant % 4) + 4) % 4;
+      for (const side of [-1, 1]) {
+        const lift = Math.max(0, walk * side) * 0.07;
+        c.fillStyle = color(0.62); c.fillRect(side * 0.15 - 0.075, -0.095 - lift, 0.15, 0.1);
+        c.save(); c.translate(side * 0.31, -0.37);
+        const typeSwing = o.typing ? Math.sin(o.t * 14 + o.phase + side) * 0.25 : 0;
+        c.rotate(side > 0 && o.wave ? -2.45 + Math.sin(o.t * 9 + o.phase) * 0.35 : -side * 0.25 + walk * side * 0.2 + typeSwing);
+        c.fillStyle = color(0.8); c.fillRect(-0.055, -0.045, 0.11, 0.23); c.restore();
+      }
+      poly([[-0.3,-0.66],[-0.22,-0.79],[0.22,-0.79],[0.32,-0.67],[0.32,-0.18],[0.2,-0.08],[-0.22,-0.08],[-0.3,-0.18]], color(1));
+      poly([[-0.3,-0.66],[-0.22,-0.79],[0.22,-0.79],[0.32,-0.67],[0.2,-0.61],[-0.2,-0.61]], color(1.38));
+      poly([[0.2,-0.61],[0.32,-0.67],[0.32,-0.18],[0.2,-0.08]], color(0.72));
+      if (kind === 0) {
+        poly([[0,-0.77],[-0.19,-0.86],[-0.22,-1],[-0.05,-0.94],[0.04,-0.8]], color(0.68));
+        poly([[0,-0.78],[0.04,-0.95],[0.22,-0.98],[0.17,-0.83]], color(1.5));
+      } else if (kind === 1) {
+        poly([[-0.2,-0.77],[-0.2,-0.94],[-0.12,-1.02],[-0.04,-0.93],[-0.04,-0.77]], color(1.5));
+        poly([[0.06,-0.77],[0.08,-0.9],[0.15,-0.96],[0.22,-0.86],[0.2,-0.77]], color(0.8));
+      } else if (kind === 2) {
+        poly([[-0.29,-0.58],[-0.45,-0.76],[-0.45,-0.91],[-0.24,-0.77]], color(1.35));
+        poly([[0.28,-0.58],[0.44,-0.76],[0.44,-0.91],[0.22,-0.77]], color(0.8));
+      } else {
+        c.fillStyle = color(0.7); c.fillRect(-0.16,-0.94,0.1,0.18); c.fillRect(0.09,-0.87,0.1,0.1);
+        c.fillStyle = color(1.45); c.fillRect(-0.2,-1,0.18,0.1); c.fillRect(0.06,-0.94,0.16,0.09);
+      }
+      const face = (o.face || 0) * 0.025;
+      const two = kind === 1 || kind === 2;
+      for (const ex of two ? [-0.12, 0.10] : [-0.015]) {
+        const r = two ? 0.105 : 0.17;
+        const x = ex + face, y = -0.48;
+        c.fillStyle = "#fffdf4"; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+        c.fillStyle = "#253d48"; c.beginPath(); c.arc(x + face, y + 0.008, r * 0.53, 0, Math.PI * 2); c.fill();
+        c.fillStyle = "#ffffff"; c.beginPath(); c.arc(x + face - r * 0.16, y - r * 0.19, r * 0.18, 0, Math.PI * 2); c.fill();
+      }
+      c.strokeStyle = "#26353e"; c.lineWidth = 0.025; c.lineCap = "round";
+      c.beginPath(); c.moveTo(-0.085 + face, -0.245); c.quadraticCurveTo(face, -0.17, 0.085 + face, -0.245); c.stroke();
+      c.fillStyle = color(1.48); c.fillRect(-0.22,-0.29,0.065,0.035); c.fillRect(0.135,-0.29,0.065,0.035);
+      c.restore();
+    }
+
+    function drawStatusBubble(c, kind, x, headY, H, t, phase, paused, tag) {
+      if (kind === "working") {
+        // Compact luminous working pulse right above the creature (never towers into rooftop signs)
+        const r = clamp(H * 0.22, 3.6, 5.5);
+        const hop = paused ? 0 : Math.sin(t * 5 + phase) * 1.8;
+        const y = headY - r - 2 - hop;
+        c.save();
+        c.shadowColor = "rgba(34,197,94,0.7)"; c.shadowBlur = 6;
+        c.fillStyle = "#22c55e";
+        c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+        c.lineWidth = 1.4; c.strokeStyle = "#ffffff"; c.stroke();
+        c.restore();
+        return;
+      }
+      if (kind === "failed") {
+        const s = clamp(H * 0.42, 7.5, 11.5), y = headY - s * 0.72 - 1;
+        c.save(); c.translate(x, y);
+        c.fillStyle = "#4b5563";
+        for (const [dx, dy, r] of [[-0.55,0.12,0.48],[0,-0.1,0.58],[0.55,0.12,0.48],[0,0.22,0.54]]) {
+          c.beginPath(); c.arc(dx*s, dy*s, r*s, 0, Math.PI*2); c.fill();
+        }
+        c.fillStyle = "#ffd23f";
+        c.beginPath();
+        c.moveTo(-s*0.05, s*0.32); c.lineTo(s*0.28, s*0.32); c.lineTo(s*0.04, s*0.76);
+        c.lineTo(s*0.3, s*0.76); c.lineTo(-s*0.18, s*1.32); c.lineTo(-s*0.04, s*0.88); c.lineTo(-s*0.28, s*0.88);
+        c.closePath(); c.fill();
+        c.restore();
+        return;
+      }
+      const attn = kind === "needs-you";
+      const r = clamp(H * (attn ? 0.38 : 0.29), attn ? 8.2 : 6.5, attn ? 11.5 : 9);
+      const hop = paused || kind === "done" ? 0 : Math.abs(Math.sin(t * (attn ? 5 : 3) + phase)) * (attn ? 4 : 2);
+      const y = headY - r - 1.5 - hop;
+      const [c0, c1, fg, glyph] =
+        attn ? ["#ffe066", "#f59e0b", "#451a03", tag ? `!${tag}` : "!"] :
+        kind === "review" ? ["#bfdbfe", "#3b82f6", "#0f172a", "R"] :
+        ["#bbf7d0", "#10b981", "#064e3b", "✓"];
+      c.save();
+      if (attn) { c.shadowColor = "rgba(245,158,11,0.75)"; c.shadowBlur = 10; }
+      c.beginPath(); c.moveTo(x - r*0.34, y + r*0.84); c.lineTo(x, y + r*1.36); c.lineTo(x + r*0.34, y + r*0.84); c.closePath(); c.fillStyle = c1; c.fill();
+      c.beginPath(); c.arc(x, y, r, 0, Math.PI*2);
+      const g = c.createRadialGradient(x - r*0.3, y - r*0.35, r*0.1, x, y, r);
+      g.addColorStop(0, c0); g.addColorStop(1, c1); c.fillStyle = g; c.fill();
+      c.restore();
+      c.lineWidth = 1.8; c.strokeStyle = "#ffffff"; c.beginPath(); c.arc(x, y, r, 0, Math.PI*2); c.stroke();
+      c.fillStyle = fg; c.font = `800 ${Math.round(r * (glyph.length > 1 ? 0.98 : 1.24))}px ${FONT}`;
+      c.textAlign = "center"; c.textBaseline = "middle";
+      c.fillText(glyph, x, y + 0.5);
+    }
+
+    function clipText(c, text, maxW) {
+      if (c.measureText(text).width <= maxW) return text;
+      let lo = 1, hi = text.length;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (c.measureText(text.slice(0, mid) + "…").width <= maxW) lo = mid; else hi = mid - 1;
+      }
+      return text.slice(0, lo).trimEnd() + "…";
+    }
+
+    /* =========================================================================
+       FREDDYVILLE SCENE RENDERER
+       ========================================================================= */
+    function drawFreddyville(c, state) {
+      const { w, h, view: v, layout: l, data, mood, t, paused, selectedFloor, focusedWs, hovered } = state;
+      const pal = PALETTES[mood];
+      const P = (x, y, z = 0) => proj(v, x, y, z);
+      const S = v.S;
+      const hits = { agents: [], floors: [], buildings: [], hall: null };
+      const topBubbles = [];
+      const floorSigns = [];
+      const roofSigns = [];
+
+      // 1. Sky backdrop + gentle drifting clouds / night stars
+      const sky = c.createLinearGradient(0, 0, 0, h);
+      sky.addColorStop(0, pal.skyTop); sky.addColorStop(0.58, pal.skyMid); sky.addColorStop(1, pal.skyBot);
+      c.fillStyle = sky; c.fillRect(0, 0, w, h);
+
+      if (pal.stars > 0) {
+        for (let i = 0; i < 24; i++) {
+          const sx = hash01(i * 17.3) * w;
+          const sy = hash01(i * 29.1) * h * 0.55;
+          const tw = 0.35 + 0.65 * Math.abs(Math.sin((paused ? 0 : t) * (0.9 + (i % 4) * 0.3) + i));
+          c.fillStyle = `rgba(232,240,255,${(pal.stars * tw).toFixed(2)})`;
+          c.beginPath(); c.arc(sx, sy, 1.1 + (i % 2) * 0.6, 0, Math.PI * 2); c.fill();
+        }
+      } else {
+        // Soft sunlit clouds
+        for (let i = 0; i < 4; i++) {
+          const drift = paused ? 0 : (t * (5 + i * 2) + i * 240) % (w + 260) - 130;
+          const cy = 22 + i * 22;
+          c.fillStyle = "rgba(255,255,255,0.48)";
+          c.beginPath(); c.roundRect(drift, cy, 78 + (i % 2) * 36, 15, 9); c.fill();
+        }
+      }
+
+      // 2. Floating Town Island Slab with beveled earthen sides
+      const b = l.bounds, depth = 0.72;
+      fillPoly(c, [P(b.x1,b.y1,0), P(b.x1,b.y0,0), P(b.x1,b.y0,-depth), P(b.x1,b.y1,-depth)], pal.cliffE);
+      fillPoly(c, [P(b.x0,b.y1,0), P(b.x1,b.y1,0), P(b.x1,b.y1,-depth), P(b.x0,b.y1,-depth)], pal.cliffS);
+      fillPoly(c, [P(b.x0,b.y0), P(b.x1,b.y0), P(b.x1,b.y1), P(b.x0,b.y1)],
+        linGrad(c, P(b.x0,b.y0), P(b.x1,b.y1), [[0, pal.grass0], [0.55, pal.grass1], [1, pal.grass2]]));
+
+      // 3. Cobblestone Boulevards & Plazas
+      const drawRoad = (x0, y0, x1, y1) => {
+        fillPoly(c, [P(x0-0.16,y0-0.16), P(x1+0.16,y0-0.16), P(x1+0.16,y1+0.16), P(x0-0.16,y1+0.16)], pal.roadEdge);
+        fillPoly(c, [P(x0,y0), P(x1,y0), P(x1,y1), P(x0,y1)], pal.road);
+      };
+      for (const ay of l.avenueYs) drawRoad(0.1, ay - 0.75, l.gridW - 0.1, ay + 0.75);
+      // Central north-south spine avenue connecting rows to Town Square (when plaza sits below)
+      if (!l.sidePlaza) {
+        const topAy = l.avenueYs[0] ?? 4;
+        const plazaMidY = l.townHall.y1 + 0.55;
+        drawRoad(l.gridW / 2 - 0.65, topAy - 0.6, l.gridW / 2 + 0.65, plazaMidY + 0.6);
+      }
+      // Town Square paved courtyard around Town Hall & Clock Tower
+      drawRoad(
+        Math.min(l.townHall.x0 - 1.1, l.clockTower.cx - 2.0),
+        l.townHall.y0 - 0.4,
+        Math.max(l.townHall.x1 + 1.1, l.clockTower.cx + 2.0),
+        l.townHall.y1 + 1.15
+      );
+
+      // Little electric town tram / shuttle cruising along the main avenue
+      if (l.avenueYs.length > 0) {
+        const aveY = l.avenueYs[l.avenueYs.length - 1];
+        const frac = paused ? 0.35 : ((t * 0.085) % 1);
+        const shuttleX = 0.6 + frac * Math.max(2, l.gridW - 1.8);
+        const sh = { x0: shuttleX - 0.65, x1: shuttleX + 0.65, y0: aveY - 0.28, y1: aveY + 0.28, z0: 0.06, z1: 0.62 };
+        drawBox(c, v, sh, "#f59e0b", "#d97706", "#b45309");
+        // Headlight glow at golden/night
+        if (pal.lampGlow > 0) {
+          const [hx, hy] = P(sh.x1 + 0.2, aveY, 0.25);
+          c.fillStyle = `rgba(255,240,170,${(0.45 * pal.lampGlow).toFixed(2)})`;
+          c.beginPath(); c.arc(hx, hy, Math.max(4, S * 0.5), 0, Math.PI * 2); c.fill();
+        }
+      }
+
+      // 4. Depth-sorted world entities (trees, buildings, Town Hall, Clock Tower, strolling park creatures)
+      const entities = [];
+
+      // Scenery trees
+      for (const tr of l.trees) {
+        entities.push({
+          key: tr.y + tr.x * 0.01,
+          draw: () => {
+            const [tx, ty] = P(tr.x, tr.y, 0);
+            const r = tr.r * S;
+            c.fillStyle = pal.shadow;
+            c.beginPath(); c.ellipse(tx + r * 0.22, ty + r * 0.1, r * 0.78, r * 0.4, 0, 0, Math.PI * 2); c.fill();
+            c.fillStyle = "#7a5337";
+            c.fillRect(tx - r * 0.13, ty - r * 0.75, r * 0.26, r * 0.78);
+            const cy = ty - r * 1.1;
+            c.fillStyle = pal.tree1; c.beginPath(); c.arc(tx + r * 0.16, cy + r * 0.14, r * 0.72, 0, Math.PI * 2); c.fill();
+            c.fillStyle = pal.tree0; c.beginPath(); c.arc(tx, cy, r * 0.78, 0, Math.PI * 2); c.fill();
+            c.fillStyle = pal.treeHi; c.beginPath(); c.arc(tx - r * 0.2, cy - r * 0.22, r * 0.36, 0, Math.PI * 2); c.fill();
+          },
+        });
+      }
+
+      // Park benches & strolling idle creatures if park has room
+      if (!l.compactPlaza && l.park.x1 - l.park.x0 > 4) {
+        const px = (l.park.x0 + l.park.x1) / 2;
+        const py = (l.park.y0 + l.park.y1) / 2;
+        entities.push({
+          key: py,
+          draw: () => {
+            // Miniature town pond
+            const [cx, cy] = P(px, py, 0);
+            c.fillStyle = mood === "night" ? "#1d3e5e" : "#7cc6e8";
+            c.beginPath(); c.ellipse(cx, cy, S * 1.35, S * 0.62, -0.1, 0, Math.PI * 2); c.fill();
+            c.strokeStyle = "rgba(255,255,255,0.45)"; c.lineWidth = 1.2;
+            const rip = paused ? 0.5 : (t * 0.5) % 1;
+            c.beginPath(); c.ellipse(cx, cy, S * (0.4 + rip * 0.7), S * (0.2 + rip * 0.3), -0.1, 0, Math.PI * 2); c.stroke();
+          },
+        });
+        // 2 idle park visitors enjoying Freddyville
+        for (let k = 0; k < 2; k++) {
+          const ang = (paused ? 0.8 : t * 0.35) + k * 3.1;
+          const vx = px + Math.cos(ang) * 1.9;
+          const vy = py + Math.sin(ang) * 1.1;
+          entities.push({
+            key: vy + 0.1,
+            draw: () => {
+              const [cx, cy] = P(vx, vy, 0.05);
+              drawCreature(c, cx, cy, clamp(S * 1.2, 13, 28), k === 0 ? [96,165,250] : [167,139,250], {
+                t: paused ? 0 : t, phase: k * 2.1, walking: !paused, variant: k + 1,
+              });
+            },
+          });
+        }
+      }
+
+      // Master Chief's Town Hall
+      entities.push({
+        key: l.townHall.y1 + 0.05,
+        draw: () => {
+          const th = l.townHall;
+          const hallC = [76, 98, 162];
+          const goldC = [234, 186, 78];
+          // Contact shadow
+          fillPoly(c, [P(th.x0+0.3,th.y0+0.2), P(th.x1+0.9,th.y0+0.2), P(th.x1+0.9,th.y1+0.45), P(th.x0+0.3,th.y1+0.45)], pal.shadow);
+          // Open civic hall base + walls
+          drawBox(c, v, { x0: th.x0, x1: th.x1, y0: th.y0, y1: th.y1, z0: 0, z1: 0.4 },
+            pal.floorWood, rgba(mulRgb(hallC, 0.82)), rgba(mulRgb(hallC, 0.65)));
+          // Back wall + east wall
+          drawBox(c, v, { x0: th.x0, x1: th.x1, y0: th.y0, y1: th.y0 + 0.4, z0: 0.4, z1: th.h },
+            rgba(goldC), rgba(hallC), rgba(mulRgb(hallC, 0.72)));
+          drawBox(c, v, { x0: th.x1 - 0.35, x1: th.x1, y0: th.y0, y1: th.y1, z0: 0.4, z1: th.h },
+            rgba(goldC), rgba(mulRgb(hallC, 0.8)), rgba(mulRgb(hallC, 0.68)));
+          // Low front wall
+          drawBox(c, v, { x0: th.x0, x1: th.x1, y0: th.y1 - 0.25, y1: th.y1, z0: 0.4, z1: 0.95 },
+            rgba(goldC), rgba(hallC), rgba(mulRgb(hallC, 0.72)));
+          // Master Chief desk + Master Chief creature
+          const mcx = (th.x0 + th.x1) / 2, mcy = (th.y0 + th.y1) / 2 + 0.1;
+          drawBox(c, v, { x0: mcx - 1.3, x1: mcx + 1.3, y0: mcy - 0.35, y1: mcy + 0.5, z0: 0.4, z1: 1.05 },
+            "#b9824e", "#8f5f35", "#734b29");
+          const [chX, chY] = P(mcx, mcy - 0.55, 0.42);
+          drawCreature(c, chX, chY, clamp(S * 1.45, 16, 34), [226, 178, 72], {
+            t: paused ? 0 : t, phase: 0.4, typing: data.commander.working && !paused, variant: 1,
+          });
+          // Town Hall front lintel badge (mounted cleanly on the front wall so it never collides with buildings behind!)
+          const [hx, hy] = P(mcx, th.y1 + 0.06, 0.55);
+          floorSigns.push(() => {
+            const label = data.commander.working ? "TOWN HALL · CHIEF" : "TOWN HALL";
+            const fs = clamp(S * 0.72, 8, 10.5);
+            c.font = `800 ${fs}px ${FONT}`;
+            const tw = c.measureText(label).width + 12;
+            c.fillStyle = "#1f2436";
+            c.beginPath(); c.roundRect(hx - tw / 2, hy - fs * 0.7, tw, fs * 1.4, 4); c.fill();
+            c.strokeStyle = "#eab308"; c.lineWidth = 1.3; c.stroke();
+            c.fillStyle = "#fde68a"; c.textAlign = "center"; c.textBaseline = "middle";
+            c.fillText(label, hx, hy + 0.3);
+          });
+          const p0 = P(th.x0, th.y0, th.h), p1 = P(th.x1, th.y1, 0);
+          hits.hall = { x0: Math.min(p0[0], p1[0]), y0: Math.min(p0[1], p1[1]), x1: Math.max(p0[0], p1[0]), y1: Math.max(p0[1], p1[1]) };
+        },
+      });
+
+      // Freddyville Clock Tower (Schedule Shrine)
+      entities.push({
+        key: l.clockTower.cy + 0.1,
+        draw: () => {
+          const ct = l.clockTower;
+          const r = 1.1;
+          fillPoly(c, [P(ct.cx-r,ct.cy-r), P(ct.cx+r+0.8,ct.cy-r), P(ct.cx+r+0.8,ct.cy+r+0.4), P(ct.cx-r,ct.cy+r+0.4)], pal.shadow);
+          drawBox(c, v, { x0: ct.cx - r, x1: ct.cx + r, y0: ct.cy - r, y1: ct.cy + r, z0: 0, z1: ct.h * 0.72 },
+            "#e5dcc8", "#d6cbb5", "#b8ac96");
+          // Spire cap
+          const apex = P(ct.cx, ct.cy, ct.h);
+          fillPoly(c, [P(ct.cx-r,ct.cy+r,ct.h*0.72), P(ct.cx+r,ct.cy+r,ct.h*0.72), apex], "#d97706");
+          fillPoly(c, [P(ct.cx+r,ct.cy+r,ct.h*0.72), P(ct.cx+r,ct.cy-r,ct.h*0.72), apex], "#b45309");
+          // Live ticking clock face on front facade
+          const [fx, fy] = P(ct.cx, ct.cy + r + 0.02, ct.h * 0.5);
+          const cr = clamp(S * 0.66, 6, 15);
+          c.fillStyle = "#fffdf5"; c.beginPath(); c.arc(fx, fy, cr, 0, Math.PI * 2); c.fill();
+          c.strokeStyle = "#334155"; c.lineWidth = 1.6; c.stroke();
+          const now = new Date();
+          const minA = (now.getMinutes() / 60) * Math.PI * 2 - Math.PI / 2;
+          const hrA = ((now.getHours() % 12 + now.getMinutes() / 60) / 12) * Math.PI * 2 - Math.PI / 2;
+          c.strokeStyle = "#1e293b"; c.lineCap = "round";
+          c.lineWidth = 1.5; c.beginPath(); c.moveTo(fx, fy); c.lineTo(fx + Math.cos(hrA) * cr * 0.5, fy + Math.sin(hrA) * cr * 0.5); c.stroke();
+          c.lineWidth = 1.1; c.beginPath(); c.moveTo(fx, fy); c.lineTo(fx + Math.cos(minA) * cr * 0.72, fy + Math.sin(minA) * cr * 0.72); c.stroke();
+        },
+      });
+
+      // 5. Workspace Buildings (each a distinct multi-story cutaway landmark!)
+      for (const bl of l.buildings) {
+        entities.push({
+          key: bl.y1 + bl.x0 * 0.008,
+          draw: () => {
+            const ws = bl.ws;
+            const wsRgb = hexToRgb(ws.color);
+            const wsDark = mulRgb(wsRgb, 0.72);
+            const wsTint = mixRgb(wsRgb, [255, 252, 245], 0.8);
+            const wsAgents = ws.projects.flatMap(p => p.agents);
+            const wsWorking = wsAgents.some(a => a.state === "working");
+            const wsNeeds = wsAgents.some(a => a.state === "needs-you");
+            const wsFailed = wsAgents.some(a => a.state === "failed");
+            const isFocused = focusedWs === ws.id;
+
+            // Ground contact shadow
+            fillPoly(c, [
+              P(bl.x0 + 0.4, bl.y0 + 0.3),
+              P(bl.x1 + 1.4, bl.y0 + 0.3),
+              P(bl.x1 + 1.4, bl.y1 + 0.55),
+              P(bl.x0 + 0.4, bl.y1 + 0.55),
+            ], pal.shadow);
+
+            // Ground-floor architectural lobby plinth with entrance awning
+            drawBox(c, v, { x0: bl.x0, x1: bl.x1, y0: bl.y0, y1: bl.y1, z0: 0, z1: PLINTH_H },
+              pal.slab, rgba(mulRgb(wsRgb, mood === "night" ? 0.55 : 0.78)), rgba(mulRgb(wsRgb, mood === "night" ? 0.38 : 0.58)));
+            // Entrance door on front plinth
+            const dcx = (bl.x0 + bl.x1 - 1.0) / 2;
+            fillPoly(c, [
+              P(dcx - 0.75, bl.y1 + 0.01, 0), P(dcx + 0.75, bl.y1 + 0.01, 0),
+              P(dcx + 0.75, bl.y1 + 0.01, PLINTH_H * 0.86), P(dcx - 0.75, bl.y1 + 0.01, PLINTH_H * 0.86),
+            ], mood === "night" ? "#fde68a" : "#fff7dc");
+
+            // Draw cutaway floors from bottom (floor 0) up to top story (painter's order!)
+            for (let fl = 0; fl < bl.stories; fl++) {
+              const z0 = PLINTH_H + fl * FLOOR_H;
+              const z1 = z0 + FLOOR_H;
+              const floorSlots = bl.slots.filter(s => s.floor === fl);
+
+              // Outer side piers & east shaded wall for this story
+              fillPoly(c, [
+                P(bl.x1, bl.y1, z0), P(bl.x1, bl.y0, z0),
+                P(bl.x1, bl.y0, z1), P(bl.x1, bl.y1, z1),
+              ], pal.wallEast);
+
+              // Draw each bay (project space) on this floor
+              for (const sl of floorSlots) {
+                const proj = sl.proj;
+                const pRgb = hexToRgb(proj.color);
+                const active = proj.agents.some(a => a.state === "working" || a.state === "needs-you" || a.state === "failed" || a.state === "review");
+                const isSel = selectedFloor === proj.id;
+                const isHov = hovered && hovered.kind === "floor" && hovered.id === proj.id;
+
+                // Floor parquet slab
+                const floorCol = active ? pal.floorWood : pal.floorWoodDim;
+                fillPoly(c, [
+                  P(sl.x0, sl.y0 + 0.25, z0 + 0.04), P(sl.x1, sl.y0 + 0.25, z0 + 0.04),
+                  P(sl.x1, sl.y1 - 0.2, z0 + 0.04), P(sl.x0, sl.y1 - 0.2, z0 + 0.04),
+                ], floorCol);
+
+                // Warm interior back wall tinted gently with project color
+                const backCol = active
+                  ? rgba(mixRgb(pRgb, hexToRgb(pal.wallInt), mood === "night" ? 0.62 : 0.84))
+                  : pal.wallIntDim;
+                fillPoly(c, [
+                  P(sl.x0, sl.y0 + 0.25, z0 + 0.04), P(sl.x1, sl.y0 + 0.25, z0 + 0.04),
+                  P(sl.x1, sl.y0 + 0.25, z1 - 0.14), P(sl.x0, sl.y0 + 0.25, z1 - 0.14),
+                ], backCol);
+
+                // Project color accent frieze along back wall top
+                fillPoly(c, [
+                  P(sl.x0, sl.y0 + 0.26, z1 - 0.42), P(sl.x1, sl.y0 + 0.26, z1 - 0.42),
+                  P(sl.x1, sl.y0 + 0.26, z1 - 0.14), P(sl.x0, sl.y0 + 0.26, z1 - 0.14),
+                ], rgba(pRgb, active ? 0.9 : 0.55));
+
+                // Interior furnishings: whiteboard on back wall + potted plant + desks with monitors
+                const wbX0 = sl.x0 + 0.6, wbX1 = sl.x0 + 2.4;
+                fillPoly(c, [
+                  P(wbX0, sl.y0 + 0.28, z0 + 1.0), P(wbX1, sl.y0 + 0.28, z0 + 1.0),
+                  P(wbX1, sl.y0 + 0.28, z0 + 1.85), P(wbX0, sl.y0 + 0.28, z0 + 1.85),
+                ], mood === "night" ? "#334155" : "#ffffff", rgba(pRgb, 0.45), 1);
+
+                // Desks + Creatures inside this project space
+                const deskN = Math.min(3, Math.max(2, proj.agents.length));
+                const baySpan = sl.x1 - sl.x0;
+                const deskStep = (baySpan - 1.2) / deskN;
+                for (let di = 0; di < deskN; di++) {
+                  const dx = sl.x0 + 0.6 + deskStep * (di + 0.5);
+                  const dy = sl.y0 + BLDG_D * 0.58;
+                  const ag = proj.agents[di];
+                  // Creature standing/sitting behind desk (drawn before desk top for 3/4 depth)
+                  if (ag) {
+                    const isNeeds = ag.state === "needs-you";
+                    const cxW = dx;
+                    const cyW = isNeeds ? sl.y1 - 0.72 : dy - 0.45;
+                    const [ax, ay] = P(cxW, cyW, z0 + 0.08);
+                    const Hc = clamp(S * 1.25, 13, 30);
+                    const tint = mixRgb(pRgb, [245, 245, 255], 0.18);
+                    drawCreature(c, ax, ay, Hc, tint, {
+                      t: paused ? 0 : t,
+                      phase: di * 1.7 + fl * 0.9,
+                      typing: ag.state === "working" && !paused,
+                      wave: isNeeds && !paused,
+                      variant: ag.variant,
+                    });
+                    hits.agents.push({ x: ax, y: ay - Hc * 0.5, r: Math.max(11, Hc * 0.56), agent: ag, proj, ws });
+                    // Queue floating status bubble on top pass so upper floor slabs never clip it!
+                    topBubbles.push(() => drawStatusBubble(c, ag.state, ax, ay - Hc, Hc, paused ? 0 : t, di * 1.4, paused, ag.tag));
+                  }
+                  // Desk box
+                  drawBox(c, v, { x0: dx - 0.72, x1: dx + 0.72, y0: dy - 0.32, y1: dy + 0.36, z0: z0 + 0.06, z1: z0 + 0.64 },
+                    "#c99b6a", "#a67848", "#875e34");
+                  // Glowing monitor on desk
+                  const monGlow = ag && ag.state === "working" ? "#4ade80" : ag && ag.state === "needs-you" ? "#fbbf24" : ag && ag.state === "failed" ? "#f87171" : (mood === "night" ? "#334155" : "#64748b");
+                  drawBox(c, v, { x0: dx - 0.34, x1: dx + 0.34, y0: dy - 0.1, y1: dy + 0.08, z0: z0 + 0.64, z1: z0 + 1.05 },
+                    "#1e293b", monGlow, "#0f172a");
+                }
+
+                // Cozy corner plant in each floor
+                const [plx, ply] = P(sl.x1 - 0.48, sl.y0 + 0.85, z0 + 0.08);
+                c.fillStyle = "#b45309"; c.fillRect(plx - S*0.18, ply - S*0.28, S*0.36, S*0.28);
+                c.fillStyle = pal.tree0; c.beginPath(); c.arc(plx, ply - S*0.44, S*0.28, 0, Math.PI*2); c.fill();
+
+                // Open dollhouse front balcony glass rail + floor fascia slab
+                fillPoly(c, [
+                  P(sl.x0, sl.y1, z0), P(sl.x1, sl.y1, z0),
+                  P(sl.x1, sl.y1, z0 + 0.56), P(sl.x0, sl.y1, z0 + 0.56),
+                ], isSel || isHov ? rgba(pRgb, 0.36) : pal.glass, isSel ? proj.color : rgba(pRgb, 0.45), isSel ? 2.2 : 1);
+
+                // Floor slab edge beneath this floor (architectural horizontal ribbon)
+                fillPoly(c, [
+                  P(sl.x0 - 0.08, sl.y1 + 0.06, z0 - 0.14), P(sl.x1 + 0.08, sl.y1 + 0.06, z0 - 0.14),
+                  P(sl.x1 + 0.08, sl.y1 + 0.06, z0 + 0.08), P(sl.x0 - 0.08, sl.y1 + 0.06, z0 + 0.08),
+                ], pal.slab);
+
+                // Selection highlight frame
+                if (isSel || isHov) {
+                  fillPoly(c, [
+                    P(sl.x0, sl.y1 + 0.04, z0), P(sl.x1, sl.y1 + 0.04, z0),
+                    P(sl.x1, sl.y1 + 0.04, z1 - 0.08), P(sl.x0, sl.y1 + 0.04, z1 - 0.08),
+                  ], "rgba(255,255,255,0.06)", proj.color, isSel ? 2.4 : 1.5);
+                }
+
+                // Project title sign tucked cleanly on the floor's bottom slab fascia (clean project name ONLY — zero counters!)
+                const [sx0, sy0] = P(sl.x0 + 0.22, sl.y1 + 0.08, z0 - 0.02);
+                const [sx1, sy1] = P(sl.x1 - 0.22, sl.y1 + 0.08, z0 - 0.02);
+                const signW = Math.max(44, Math.hypot(sx1 - sx0, sy1 - sy0));
+                const smx = (sx0 + sx1) / 2, smy = (sy0 + sy1) / 2;
+                const ang = Math.atan2(sy1 - sy0, sx1 - sx0);
+                floorSigns.push(() => {
+                  const fs = clamp(S * 0.74, 8.2, 11.8);
+                  c.save();
+                  c.translate(smx, smy);
+                  c.rotate(ang);
+                  c.font = `700 ${fs}px ${FONT}`;
+                  const label = clipText(c, proj.name, signW - 16);
+                  const pillW = Math.min(signW, c.measureText(label).width + 16);
+                  const pillH = fs + 4.5;
+                  c.fillStyle = mood === "night" ? "rgba(18,22,36,0.92)" : "rgba(255,253,248,0.94)";
+                  c.beginPath(); c.roundRect(-pillW / 2, -pillH / 2, pillW, pillH, 4); c.fill();
+                  c.strokeStyle = isSel ? proj.color : (mood === "night" ? "rgba(255,255,255,0.18)" : "rgba(31,36,48,0.18)");
+                  c.lineWidth = isSel ? 1.8 : 1;
+                  c.stroke();
+                  c.fillStyle = proj.color;
+                  c.beginPath(); c.arc(-pillW / 2 + 6, 0, 2.8, 0, Math.PI * 2); c.fill();
+                  c.fillStyle = mood === "night" ? "#eef2ff" : "#1f2430";
+                  c.textAlign = "left"; c.textBaseline = "middle";
+                  c.fillText(label, -pillW / 2 + 11.5, 0.5);
+                  c.restore();
+                });
+
+                // Record floor hit rectangle
+                const fPts = [P(sl.x0, sl.y1, z0), P(sl.x1, sl.y1, z0), P(sl.x1, sl.y0, z1), P(sl.x0, sl.y0, z1)];
+                const xs = fPts.map(q => q[0]), ys = fPts.map(q => q[1]);
+                hits.floors.push({
+                  x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys),
+                  proj, ws, floorNum: fl + 1,
+                });
+              }
+
+              // Vertical structural piers between bays
+              for (let bi = 0; bi <= bl.bays; bi++) {
+                const px = bl.x0 + 0.12 + bi * BAY_W;
+                if (px > bl.elevX0 - 0.1) continue;
+                drawBox(c, v, { x0: px - 0.16, x1: px + 0.16, y0: bl.y1 - 0.25, y1: bl.y1 + 0.04, z0, z1 },
+                  pal.slab, pal.wallFront, pal.wallEast);
+              }
+            }
+
+            // Exterior animated glass elevator shaft along the right wing of the building!
+            const shaftZ0 = PLINTH_H;
+            const shaftZ1 = PLINTH_H + bl.stories * FLOOR_H;
+            fillPoly(c, [
+              P(bl.elevX0, bl.y1 + 0.04, shaftZ0), P(bl.elevX1, bl.y1 + 0.04, shaftZ0),
+              P(bl.elevX1, bl.y1 + 0.04, shaftZ1), P(bl.elevX0, bl.y1 + 0.04, shaftZ1),
+            ], mood === "night" ? "rgba(100,150,255,0.12)" : "rgba(40,60,90,0.09)", rgba(wsRgb, 0.4), 1);
+            // Animated elevator car gliding between floors
+            const elevSpan = Math.max(0.1, (bl.stories - 1) * FLOOR_H);
+            const elevPos = wsWorking || wsNeeds ? (0.5 - 0.5 * Math.cos((paused ? 0.6 : t * 0.85) + bl.index * 1.4)) : 0;
+            const carZ0 = shaftZ0 + 0.2 + elevPos * elevSpan;
+            drawBox(c, v, { x0: bl.elevX0 + 0.08, x1: bl.elevX1 - 0.08, y0: bl.y1 - 0.35, y1: bl.y1 + 0.06, z0: carZ0, z1: carZ0 + 1.25 },
+              rgba(mixRgb(wsRgb, [255,255,255], 0.35)), rgba(wsRgb), rgba(wsDark));
+
+            // Architectural Rooftop (4 distinct roof silhouettes across Freddyville!)
+            const roofZ = shaftZ1;
+            const arch = ws.arch % 4;
+            // Base roof deck
+            drawBox(c, v, { x0: bl.x0 - 0.18, x1: bl.x1 + 0.18, y0: bl.y0 - 0.18, y1: bl.y1 + 0.18, z0: roofZ, z1: roofZ + 0.36 },
+              rgba(mixRgb(wsRgb, [255,255,255], mood === "night" ? 0.08 : 0.35)),
+              rgba(wsRgb), rgba(wsDark));
+
+            if (arch === 0) {
+              // Gabled Studio Loft (pitched terracotta/colored roof)
+              const midY = (bl.y0 + bl.y1) / 2;
+              const peakZ = roofZ + 1.35;
+              fillPoly(c, [P(bl.x0-0.1,bl.y1+0.1,roofZ+0.36), P(bl.x1+0.1,bl.y1+0.1,roofZ+0.36), P(bl.x1-0.2,midY,peakZ), P(bl.x0+0.2,midY,peakZ)], rgba(mulRgb(wsRgb, 0.92)));
+              fillPoly(c, [P(bl.x1+0.1,bl.y1+0.1,roofZ+0.36), P(bl.x1+0.1,bl.y0-0.1,roofZ+0.36), P(bl.x1-0.2,midY,peakZ)], rgba(wsDark));
+            } else if (arch === 1) {
+              // Modern Glass Atrium (rooftop garden penthouse + skylight)
+              drawBox(c, v, { x0: bl.x0 + 0.9, x1: bl.x1 - 1.3, y0: bl.y0 + 0.7, y1: bl.y1 - 0.9, z0: roofZ + 0.36, z1: roofZ + 1.15 },
+                "#7dd3fc", "rgba(186,230,253,0.75)", rgba(wsDark));
+            } else if (arch === 2) {
+              // Art-Deco Corner Tower (stepped brass parapet)
+              drawBox(c, v, { x0: bl.x0 + 0.6, x1: bl.x1 - 0.6, y0: bl.y0 + 0.5, y1: bl.y1 - 0.5, z0: roofZ + 0.36, z1: roofZ + 0.98 },
+                "#f3e3b8", rgba(mulRgb(wsRgb, 0.85)), rgba(wsDark));
+            } else {
+              // Timber Pavilion (angled shed roof with skylight slats)
+              fillPoly(c, [
+                P(bl.x0-0.15, bl.y1+0.15, roofZ+0.36), P(bl.x1+0.15, bl.y1+0.15, roofZ+0.36),
+                P(bl.x1+0.15, bl.y0-0.15, roofZ+1.25), P(bl.x0-0.15, bl.y0-0.15, roofZ+1.25),
+              ], rgba(mixRgb(wsRgb, [255,244,225], 0.28)));
+            }
+
+            // Rooftop status beacon mast
+            const [bx, by] = P(bl.x1 - 0.65, bl.y0 + 0.8, roofZ + 0.36);
+            const [btX, btY] = P(bl.x1 - 0.65, bl.y0 + 0.8, roofZ + 1.85);
+            c.strokeStyle = mood === "night" ? "#94a3b8" : "#334155"; c.lineWidth = 1.6;
+            c.beginPath(); c.moveTo(bx, by); c.lineTo(btX, btY); c.stroke();
+            const beaconCol = wsFailed ? "#ef4444" : wsNeeds ? "#f59e0b" : wsWorking ? "#22c55e" : "#94a3b8";
+            const pulse = paused || beaconCol === "#94a3b8" ? 1 : 0.78 + 0.34 * Math.sin(t * 4 + bl.index);
+            c.save();
+            if (beaconCol !== "#94a3b8") { c.shadowColor = beaconCol; c.shadowBlur = 10; }
+            c.fillStyle = beaconCol;
+            c.beginPath(); c.arc(btX, btY, Math.max(3.2, S * 0.28) * pulse, 0, Math.PI * 2); c.fill();
+            c.restore();
+
+            // Bold, high-contrast Workspace Rooftop Signboard (mounted proudly on the upper roof crest, clear of all bubbles!)
+            const [rBaseX, rBaseY] = P((bl.x0 + bl.x1) / 2, bl.y0 + BLDG_D * 0.42, roofZ + 0.9);
+            const [rsx, rsy] = P((bl.x0 + bl.x1) / 2, bl.y0 + BLDG_D * 0.42, roofZ + 1.72);
+            roofSigns.push(() => {
+              const fs = clamp(S * 0.88, 9, 13);
+              c.font = `800 ${fs}px ${FONT}`;
+              const label = ws.name.toUpperCase();
+              const pad = 9;
+              const bw = c.measureText(label).width + pad * 2 + 10;
+              const bh = fs + 7;
+              c.save();
+              // Subtle sign stanchion connecting board to roof
+              c.strokeStyle = mood === "night" ? "rgba(200,215,245,0.4)" : "rgba(30,36,48,0.38)";
+              c.lineWidth = 1.6;
+              c.beginPath(); c.moveTo(rsx - bw * 0.24, rsy + bh / 2); c.lineTo(rBaseX - bw * 0.24, rBaseY); c.stroke();
+              c.beginPath(); c.moveTo(rsx + bw * 0.24, rsy + bh / 2); c.lineTo(rBaseX + bw * 0.24, rBaseY); c.stroke();
+              c.shadowColor = "rgba(0,0,0,0.22)"; c.shadowBlur = 8;
+              c.fillStyle = isFocused ? ws.color : "#1d2230";
+              c.beginPath(); c.roundRect(rsx - bw / 2, rsy - bh / 2, bw, bh, 6); c.fill();
+              c.shadowBlur = 0;
+              c.strokeStyle = ws.color; c.lineWidth = isFocused ? 2.2 : 1.8; c.stroke();
+              c.fillStyle = isFocused ? "#ffffff" : ws.color;
+              c.beginPath(); c.arc(rsx - bw / 2 + 8.5, rsy, 3.2, 0, Math.PI * 2); c.fill();
+              c.fillStyle = "#f8fafc";
+              c.textAlign = "left"; c.textBaseline = "middle";
+              c.fillText(label, rsx - bw / 2 + 15, rsy + 0.5);
+              c.restore();
+            });
+
+            // Building rooftop hit box (click roof to zoom-focus onto this workspace!)
+            hits.buildings.push({
+              x0: rsx - 64, y0: rsy - 16, x1: rsx + 64, y1: rsy + 16,
+              bl, ws,
+            });
+          },
+        });
+      }
+
+      // Painter's top layers: world geometry -> floor nameplates -> alert bubbles -> unobstructed rooftop workspace signs!
+      entities.sort((a, b) => a.key - b.key);
+      for (const e of entities) e.draw();
+      for (const drawSign of floorSigns) drawSign();
+      for (const drawBub of topBubbles) drawBub();
+      for (const drawRoof of roofSigns) drawRoof();
+
+      return hits;
+    }
+
+    /* =========================================================================
+       INTERACTIVE APP CONTROLLER (Zoom, Pan, Smooth Focus, A11y, Presets)
+       ========================================================================= */
+    const slot = document.getElementById("slot");
+    const stage = document.getElementById("stage");
+    const cv = document.getElementById("cv");
+    const ctx = cv.getContext("2d");
+
+    let currentSet = "real";
+    let data = structuredClone(DATASETS[currentSet]);
+    let mood = "day";
+    let paused = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches || false;
+    let selectedFloor = null;
+    let focusedWs = null;
+    let hovered = null;
+    let layoutInfo = null;
+    let hits = { agents: [], floors: [], buildings: [], hall: null };
+
+    // Smooth interpolated camera (zoom + pan)
+    let cam = { zoom: 1, panX: 0, panY: 0 };
+    let targetCam = { zoom: 1, panX: 0, panY: 0 };
+    let stageW = 760, stageH = 420;
+    let t0 = performance.now();
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.remove("show"), 2400);
+    }
+
+    function applyCamera(base, c, w, h) {
+      const S = base.S * c.zoom;
+      return {
+        S, yaw: base.yaw,
+        ox: w / 2 - (w / 2 - base.ox) * c.zoom + c.panX,
+        oy: h / 2 - (h / 2 - base.oy) * c.zoom + c.panY,
+      };
+    }
+
+    function rebuildLayout() {
+      const r = stage.getBoundingClientRect();
+      stageW = Math.max(240, Math.round(r.width));
+      stageH = Math.max(180, Math.round(r.height));
+      layoutInfo = chooseCityLayout(data.workspaces, stageW, stageH);
+      document.getElementById("mSize").textContent = `${stageW}×${stageH}`;
+      document.getElementById("mMode").textContent = `${layoutInfo.layout.orientation} · ${layoutInfo.layout.cols}×${layoutInfo.layout.rows} · ≤${layoutInfo.layout.maxFloors}F${layoutInfo.layout.compactPlaza ? " · compact" : ""}`;
+      document.getElementById("mScale").textContent = `S=${layoutInfo.S.toFixed(1)}`;
+      updateStatusAndJumps();
+    }
+
+    function updateStatusAndJumps() {
+      const allAgents = data.workspaces.flatMap(ws => ws.projects.flatMap(p => p.agents));
+      const working = allAgents.filter(a => a.state === "working").length;
+      const needs = allAgents.filter(a => a.state === "needs-you").length;
+      const failed = allAgents.filter(a => a.state === "failed").length;
+      const parts = [
+        working && `${working} working`,
+        needs && `${needs} needs you`,
+        failed && `${failed} failed`,
+      ].filter(Boolean);
+      document.getElementById("statusText").textContent = parts.join(" · ") || "Freddyville is quiet";
+      document.getElementById("statusPill").classList.toggle("has-alert", needs > 0 || failed > 0);
+
+      // Workspace quick-jump pills (huge win on iPhone / short canvases!)
+      const jumps = document.getElementById("jumps");
+      jumps.innerHTML = data.workspaces.map(ws => {
+        const ag = ws.projects.flatMap(p => p.agents);
+        const n = ag.filter(a => a.state === "needs-you").length;
+        const f = ag.filter(a => a.state === "failed").length;
+        const badge = f ? `<span class="fv-jump-alert failed">!${f}</span>` : n ? `<span class="fv-jump-alert">?${n}</span>` : "";
+        return `<button type="button" class="fv-jump-btn" data-ws-jump="${ws.id}" data-active="${focusedWs === ws.id}" style="--ws:${ws.color}"><span class="fv-jump-dot"></span><span>${ws.name}</span>${badge}</button>`;
+      }).join("");
+
+      jumps.querySelectorAll("[data-ws-jump]").forEach(btn => {
+        btn.onclick = () => {
+          const id = btn.dataset.wsJump;
+          if (focusedWs === id) { resetCamera(); } else { focusWorkspace(id); }
+        };
+      });
+
+      // Screen-reader accessible mirror tree
+      const sr = document.getElementById("srTree");
+      sr.innerHTML = data.workspaces.map(ws => `
+        <section aria-label="${ws.name}">
+          <h3>${ws.name}</h3>
+          <ul>
+            ${ws.projects.map(p => `<li>
+              <button type="button" data-sr-proj="${p.id}">${p.name} (${p.agents.length} active)</button>
+              ${p.agents.map(a => `<button type="button" data-sr-agent="${a.id}">${a.title} — ${STATE_META[a.state]?.label || a.state}</button>`).join("")}
+            </li>`).join("")}
+          </ul>
+        </section>`).join("");
+      sr.querySelectorAll("[data-sr-proj]").forEach(b => b.onclick = () => openFloorById(b.dataset.srProj));
+      sr.querySelectorAll("[data-sr-agent]").forEach(b => b.onclick = () => showToast(`Opened thread: ${b.textContent}`));
+    }
+
+    function focusWorkspace(wsId) {
+      const bl = layoutInfo.layout.buildings.find(b => b.ws.id === wsId);
+      if (!bl) return;
+      focusedWs = wsId;
+      const base = fitView(layoutInfo.layout, stageW, stageH);
+      const [cx, cy] = proj(base, (bl.x0 + bl.x1) / 2, (bl.y0 + bl.y1) / 2, bl.h * 0.45);
+      const targetZoom = clamp(stageW < 450 ? 2.25 : 1.85, 1.35, 3.0);
+      targetCam = {
+        zoom: targetZoom,
+        panX: (stageW / 2 - cx) * targetZoom,
+        panY: (stageH / 2 - cy) * targetZoom,
+      };
+      updateStatusAndJumps();
+    }
+
+    function resetCamera() {
+      focusedWs = null;
+      targetCam = { zoom: 1, panX: 0, panY: 0 };
+      updateStatusAndJumps();
+    }
+
+    function openFloorInspector(proj, ws, floorNum) {
+      selectedFloor = proj.id;
+      const ins = document.getElementById("inspector");
+      document.getElementById("insDot").style.background = proj.color;
+      document.getElementById("insName").textContent = proj.name;
+      document.getElementById("insSub").textContent = `${ws.name} · Floor ${floorNum}`;
+      const list = document.getElementById("insAgents");
+      list.innerHTML = proj.agents.length
+        ? proj.agents.map(a => {
+            const m = STATE_META[a.state] || STATE_META.done;
+            return `<button type="button" class="fv-ins-row" data-open-ag="${a.id}"><span>${a.title}</span><span class="fv-ins-badge" style="color:${m.color};background:${m.bg}">${m.label}</span></button>`;
+          }).join("")
+        : `<div class="fv-ins-sub">Floor is quiet — send a task below to spin up an agent.</div>`;
+      list.querySelectorAll("[data-open-ag]").forEach(btn => {
+        btn.onclick = () => {
+          const ag = proj.agents.find(x => x.id === btn.dataset.openAg);
+          if (ag) showToast(`Opened thread: "${ag.title}" in ${proj.name}`);
+        };
+      });
+      ins.classList.add("open");
+    }
+
+    function openFloorById(projId) {
+      for (const bl of layoutInfo.layout.buildings) {
+        const sl = bl.slots.find(s => s.proj.id === projId);
+        if (sl) { openFloorInspector(sl.proj, bl.ws, sl.floor + 1); return; }
+      }
+    }
+
+    document.getElementById("insClose").onclick = () => {
+      selectedFloor = null;
+      document.getElementById("inspector").classList.remove("open");
+    };
+
+    document.getElementById("insForm").onsubmit = e => {
+      e.preventDefault();
+      const input = document.getElementById("insInput");
+      const text = input.value.trim();
+      if (!text || !selectedFloor) return;
+      for (const ws of data.workspaces) {
+        const p = ws.projects.find(x => x.id === selectedFloor);
+        if (p) {
+          p.agents.unshift({ id: `u-${Date.now()}`, title: text, state: "working", variant: p.agents.length % 4 });
+          input.value = "";
+          updateStatusAndJumps();
+          openFloorById(p.id);
+          showToast(`New agent started on ${p.name}: "${text}"`);
+          break;
+        }
+      }
+    };
+
+    // Hit-testing helper
+    function hitTest(mx, my) {
+      for (let i = hits.agents.length - 1; i >= 0; i--) {
+        const a = hits.agents[i];
+        if (Math.hypot(mx - a.x, my - a.y) <= a.r) return { kind: "agent", data: a };
+      }
+      for (let i = hits.buildings.length - 1; i >= 0; i--) {
+        const b = hits.buildings[i];
+        if (mx >= b.x0 && mx <= b.x1 && my >= b.y0 && my <= b.y1) return { kind: "building", data: b };
+      }
+      for (let i = hits.floors.length - 1; i >= 0; i--) {
+        const f = hits.floors[i];
+        if (mx >= f.x0 && mx <= f.x1 && my >= f.y0 && my <= f.y1) return { kind: "floor", data: f, id: f.proj.id };
+      }
+      if (hits.hall && mx >= hits.hall.x0 && mx <= hits.hall.x1 && my >= hits.hall.y0 && my <= hits.hall.y1) {
+        return { kind: "hall" };
+      }
+      return null;
+    }
+
+    // Pointer interaction (drag pan + click hit + hover tooltip)
+    let drag = null;
+    const tipEl = document.getElementById("tip");
+    stage.addEventListener("pointerdown", e => {
+      if (e.target !== cv) return;
+      drag = { x: e.clientX, y: e.clientY, px: targetCam.panX, py: targetCam.panY, moved: false };
+      stage.setPointerCapture(e.pointerId);
+    });
+    stage.addEventListener("pointermove", e => {
+      const r = cv.getBoundingClientRect();
+      const mx = e.clientX - r.left, my = e.clientY - r.top;
+      if (drag) {
+        const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+        if (Math.hypot(dx, dy) > 5) drag.moved = true;
+        if (drag.moved && targetCam.zoom > 1.02) {
+          stage.classList.add("dragging");
+          targetCam.panX = drag.px + dx;
+          targetCam.panY = drag.py + dy;
+          cam.panX = targetCam.panX;
+          cam.panY = targetCam.panY;
+        }
+        return;
+      }
+      const h = hitTest(mx, my);
+      hovered = h;
+      stage.style.cursor = h ? "pointer" : (targetCam.zoom > 1.02 ? "grab" : "default");
+      if (!h) { tipEl.classList.remove("show"); return; }
+      tipEl.style.left = `${clamp(mx, 90, stageW - 90)}px`;
+      tipEl.style.top = `${clamp(my, 54, stageH - 12)}px`;
+      if (h.kind === "agent") {
+        const ag = h.data.agent;
+        document.getElementById("tipTitle").textContent = ag.title;
+        document.getElementById("tipSub").textContent = `${h.data.ws.name} · ${h.data.proj.name}`;
+        document.getElementById("tipMeta").textContent = STATE_META[ag.state]?.label || ag.state;
+      } else if (h.kind === "building") {
+        document.getElementById("tipTitle").textContent = `${h.data.ws.name} Building`;
+        document.getElementById("tipSub").textContent = `${h.data.ws.projects.length} project floor${h.data.ws.projects.length === 1 ? "" : "s"}`;
+        document.getElementById("tipMeta").textContent = focusedWs === h.data.ws.id ? "Click to zoom out" : "Click to focus building";
+      } else if (h.kind === "floor") {
+        const p = h.data.proj;
+        document.getElementById("tipTitle").textContent = p.name;
+        document.getElementById("tipSub").textContent = `${h.data.ws.name} · Floor ${h.data.floorNum}`;
+        document.getElementById("tipMeta").textContent = p.agents.length ? `${p.agents.length} active agent${p.agents.length === 1 ? "" : "s"} · click to inspect` : "Quiet · click to send a task";
+      } else {
+        document.getElementById("tipTitle").textContent = data.commander.name;
+        document.getElementById("tipSub").textContent = "Freddyville Town Hall";
+        document.getElementById("tipMeta").textContent = data.commander.working ? "Working · click to open" : "Ready for orders";
+      }
+      tipEl.classList.add("show");
+    });
+    stage.addEventListener("pointerup", e => {
+      if (!drag) return;
+      const wasMoved = drag.moved;
+      drag = null;
+      stage.classList.remove("dragging");
+      if (wasMoved) return;
+      const r = cv.getBoundingClientRect();
+      const h = hitTest(e.clientX - r.left, e.clientY - r.top);
+      if (!h) {
+        selectedFloor = null;
+        document.getElementById("inspector").classList.remove("open");
+        return;
+      }
+      if (h.kind === "agent") {
+        showToast(`Opened thread: "${h.data.agent.title}" (${h.data.proj.name})`);
+      } else if (h.kind === "building") {
+        if (focusedWs === h.data.ws.id) resetCamera(); else focusWorkspace(h.data.ws.id);
+      } else if (h.kind === "floor") {
+        openFloorInspector(h.data.proj, h.data.ws, h.data.floorNum);
+      } else if (h.kind === "hall") {
+        showToast("Opened Master Chief · Freddyville Town Hall");
+      }
+    });
+    stage.addEventListener("pointerleave", () => { tipEl.classList.remove("show"); hovered = null; });
+
+    // Wheel zoom
+    stage.addEventListener("wheel", e => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.15 : 0.87;
+      targetCam.zoom = clamp(targetCam.zoom * factor, 1, 3.2);
+      if (targetCam.zoom <= 1.02) { targetCam.panX = 0; targetCam.panY = 0; focusedWs = null; updateStatusAndJumps(); }
+    }, { passive: false });
+
+    // Buttons & shortcuts
+    document.getElementById("zoomInBtn").onclick = () => { targetCam.zoom = clamp(targetCam.zoom * 1.3, 1, 3.2); };
+    document.getElementById("zoomOutBtn").onclick = () => {
+      targetCam.zoom = clamp(targetCam.zoom / 1.3, 1, 3.2);
+      if (targetCam.zoom <= 1.02) resetCamera();
+    };
+    document.getElementById("fitBtn").onclick = resetCamera;
+    document.getElementById("pauseBtn").onclick = e => {
+      paused = !paused;
+      e.currentTarget.textContent = paused ? "▶" : "⏸";
+      e.currentTarget.setAttribute("aria-label", paused ? "Resume motion" : "Pause motion");
+    };
+    document.getElementById("alertBtn").onclick = () => {
+      const ws = data.workspaces[data.workspaces.length - 1];
+      const proj = ws.projects[0];
+      proj.agents.unshift({ id: `al-${Date.now()}`, title: "Confirm deployment approval", state: "needs-you", variant: 1, tag: 3 });
+      updateStatusAndJumps();
+      showToast(`Alert triggered on ${ws.name} · ${proj.name}`);
+    };
+
+    window.addEventListener("keydown", e => {
+      if (e.target.tagName === "INPUT") return;
+      if (e.key === "0") resetCamera();
+      if (e.key === "+" || e.key === "=") targetCam.zoom = clamp(targetCam.zoom * 1.25, 1, 3.2);
+      if (e.key === "-") { targetCam.zoom = clamp(targetCam.zoom / 1.25, 1, 3.2); if (targetCam.zoom <= 1.02) resetCamera(); }
+      if (e.key === "Escape") { selectedFloor = null; document.getElementById("inspector").classList.remove("open"); }
+    });
+
+    // Viewport frame presets
+    document.querySelectorAll("[data-vp]").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll("[data-vp]").forEach(b => b.setAttribute("aria-pressed", String(b === btn)));
+        const p = PRESETS[btn.dataset.vp];
+        slot.style.width = `${p.w}px`;
+        slot.style.height = `${p.h}px`;
+        resetCamera();
+        setTimeout(rebuildLayout, 230);
+      };
+    });
+
+    // Dataset switcher
+    document.querySelectorAll("[data-set]").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll("[data-set]").forEach(b => b.setAttribute("aria-pressed", String(b === btn)));
+        currentSet = btn.dataset.set;
+        data = structuredClone(DATASETS[currentSet]);
+        selectedFloor = null;
+        document.getElementById("inspector").classList.remove("open");
+        resetCamera();
+        rebuildLayout();
+      };
+    });
+
+    // Mood switcher (Day / Golden / Night)
+    document.querySelectorAll("[data-mood-btn]").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll("[data-mood-btn]").forEach(b => b.setAttribute("aria-pressed", String(b === btn)));
+        mood = btn.dataset.moodBtn;
+        document.documentElement.dataset.mood = mood;
+      };
+    });
+
+    // Free corner resize drag handle
+    const handle = document.getElementById("resizeHandle");
+    let rDrag = null;
+    handle.addEventListener("pointerdown", e => {
+      e.stopPropagation();
+      rDrag = { x: e.clientX, y: e.clientY, w: slot.offsetWidth, h: slot.offsetHeight };
+      slot.classList.add("resizing");
+      handle.setPointerCapture(e.pointerId);
+    });
+    handle.addEventListener("pointermove", e => {
+      if (!rDrag) return;
+      slot.style.width = `${clamp(rDrag.w + (e.clientX - rDrag.x), 320, 1280)}px`;
+      slot.style.height = `${clamp(rDrag.h + (e.clientY - rDrag.y), 200, 760)}px`;
+      rebuildLayout();
+    });
+    handle.addEventListener("pointerup", () => {
+      if (!rDrag) return;
+      rDrag = null;
+      slot.classList.remove("resizing");
+      rebuildLayout();
+    });
+
+    // URL query support for deterministic visual capture (?vp=studio|short|full|ipad|iphone&set=real|heavy|small&mood=day|golden|night&focus=ws-ai)
+    const qs = new URLSearchParams(location.search);
+    if (qs.get("set") && DATASETS[qs.get("set")]) {
+      currentSet = qs.get("set");
+      data = structuredClone(DATASETS[currentSet]);
+      document.querySelectorAll("[data-set]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.set === currentSet)));
+    }
+    if (qs.get("mood") && PALETTES[qs.get("mood")]) {
+      mood = qs.get("mood");
+      document.documentElement.dataset.mood = mood;
+      document.querySelectorAll("[data-mood-btn]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.moodBtn === mood)));
+    }
+    if (qs.get("vp") && PRESETS[qs.get("vp")]) {
+      const p = PRESETS[qs.get("vp")];
+      slot.style.transition = "none";
+      slot.style.width = `${p.w}px`;
+      slot.style.height = `${p.h}px`;
+      document.querySelectorAll("[data-vp]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.vp === qs.get("vp"))));
+    }
+
+    const ro = new ResizeObserver(rebuildLayout);
+    ro.observe(stage);
+    rebuildLayout();
+
+    if (qs.get("focus")) {
+      focusWorkspace(qs.get("focus"));
+      cam = { ...targetCam };
+    }
+    if (qs.get("inspect")) {
+      openFloorById(qs.get("inspect"));
+    }
+
+    // Main render loop (~30fps cap, smooth camera easing)
+    let lastFrame = 0;
+    function tick(now) {
+      if (now - lastFrame >= 32) {
+        lastFrame = now;
+        const ease = 0.22;
+        cam.zoom += (targetCam.zoom - cam.zoom) * ease;
+        cam.panX += (targetCam.panX - cam.panX) * ease;
+        cam.panY += (targetCam.panY - cam.panY) * ease;
+
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        const px = Math.round(stageW * dpr), py = Math.round(stageH * dpr);
+        if (cv.width !== px || cv.height !== py) { cv.width = px; cv.height = py; }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const base = fitView(layoutInfo.layout, stageW, stageH);
+        const view = applyCamera(base, cam, stageW, stageH);
+        hits = drawFreddyville(ctx, {
+          w: stageW, h: stageH, view, layout: layoutInfo.layout, data, mood,
+          t: (now - t0) / 1000, paused, selectedFloor, focusedWs, hovered,
+        });
+      }
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>

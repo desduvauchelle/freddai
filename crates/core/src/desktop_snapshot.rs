@@ -5,9 +5,179 @@ use sha2::{Digest, Sha256};
 
 pub const INLINE_TOOL_BYTES: usize = 4096;
 pub const TOOL_PAGE_BYTES: usize = 64 * 1024;
+/// Newest messages of an open thread sent in a desktop snapshot. Older ones are paged with `thread_history`.
+pub const OPEN_WINDOW: usize = 40;
 
 pub fn text_hash(text: &str) -> String {
     format!("{:x}", Sha256::digest(text.as_bytes()))
+}
+
+// Old stored previews predate page metadata. Read only the provider envelope,
+// never match a tool name or pagination fields inside returned message text.
+fn legacy_page(value: &Value) -> Option<Value> {
+    let (prefix, _) = value["preview_head"]
+        .as_str()?
+        .split_once("\n  \"result\": {")?;
+    let mut call: Value = serde_json::from_str(&format!("{}\"result\":null}}", prefix)).ok()?;
+    static END: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"\n        "total": (\d+),\n        "next_offset": (\d+|null)\s*\}\s*\},\s*"_meta": null\s*\},\s*"error": null,"#).unwrap()
+    });
+    let fields = END.captures(value["preview_tail"].as_str()?)?;
+    call["result"] = json!({"structuredContent":{"messages":{
+        "total":fields[1].parse::<u64>().ok()?, "next_offset":fields[2].parse::<u64>().ok()
+    }}});
+    Some(call)
+}
+
+// Old wording is kept: stored historical messages still contain it.
+fn is_page_limit_message(s: &str) -> bool {
+    s.contains("limit is out of range")
+        || ["limit", "max_results"].iter().any(|f| {
+            s.contains(&format!("{f} must be between"))
+                || s.contains(&format!("{f} must be an integer between"))
+        })
+}
+
+fn tool_outcome(value: &Value, metadata: &mut serde_json::Map<String, Value>) {
+    for key in [
+        "is_error",
+        "isError",
+        "ok",
+        "fallback",
+        "partial",
+        "requires_action",
+        "needs_approval",
+        "requires_approval",
+        "action_required",
+        "held",
+        "fallback_used",
+        "partial_result",
+        "readOnlyHint",
+    ] {
+        if let Some(flag) = value[key].as_bool() {
+            metadata.insert(key.into(), json!(flag));
+        }
+    }
+    if value["type"] != "mcpToolCall" {
+        return;
+    }
+    let legacy = if value["tool"].is_null() {
+        legacy_page(value)
+    } else {
+        None
+    };
+    let v = legacy.as_ref().unwrap_or(value);
+    for key in ["server", "tool"] {
+        if let Some(name) = v[key].as_str().filter(|s| s.len() <= 256) {
+            metadata.insert(key.into(), json!(name));
+        }
+    }
+    let data = &v["result"]["structuredContent"];
+    if v["result"]["isError"] == true || data["ok"] == false {
+        metadata.insert("isError".into(), json!(true));
+    }
+    for key in [
+        "fallback",
+        "fallback_used",
+        "partial",
+        "partial_result",
+        "requires_action",
+        "action_required",
+        "needs_approval",
+        "requires_approval",
+        "held",
+    ] {
+        if [v, &v["result"], data].iter().any(|source| {
+            source[key] == true || source[key].as_str().is_some_and(|s| !s.is_empty())
+        }) {
+            metadata.insert(key.into(), json!(true));
+        }
+    }
+    if v["tool"] != "freddai_read_thread" {
+        return;
+    }
+    // History pages compact even small failures. Keep a classification,
+    // never the provider's diagnostic text or the returned conversation.
+    if v["status"] == "failed"
+        && (v["pageLimitError"] == true
+            || v["error"]["message"]
+                .as_str()
+                .is_some_and(is_page_limit_message))
+    {
+        metadata.insert("pageLimitError".into(), json!(true));
+    }
+    let args = &v["arguments"];
+    if let Some(thread) = args["thread"].as_str().filter(|s| s.len() <= 256) {
+        metadata.insert(
+            "arguments".into(),
+            json!({"thread":thread,
+            "offset":args["offset"].as_u64(), "limit":args["limit"].as_u64()}),
+        );
+    }
+    let page = &data["messages"];
+    if let Some(total) = page["total"].as_u64() {
+        metadata.insert("page".into(), json!({"total":total,
+            "next_offset":page["next_offset"].as_u64(), "count":page["items"].as_array().map(Vec::len)}));
+    } else if let Some(page) = v.get("page") {
+        metadata.insert(
+            "page".into(),
+            json!({"total":page["total"].as_u64(),
+            "next_offset":page["next_offset"].as_u64(), "count":page["count"].as_u64()}),
+        );
+    }
+}
+
+/// The verdict fields of a `freddai_review_result` call that survive compaction, so the client can read the review
+/// outcome of a record that is over `INLINE_TOOL_BYTES` (a Codex `mcpToolCall` with its result is ~4.6 KB).
+const REVIEW_TOOL: &str = "freddai_review_result";
+const REVIEW_KEYS: [&str; 4] = ["id", "outcome", "outcome_line", "user_question"];
+const REVIEW_FIELD_CHARS: usize = 500;
+fn clip_chars(s: &str) -> String {
+    s.chars().take(REVIEW_FIELD_CHARS).collect()
+}
+/// `{id, outcome, outcome_line, user_question}` of a review call, any tool prefix (`mcp__freddai__freddai_review_result`).
+/// Reads Claude `tool_use` (`input`), Codex `mcpToolCall` (`arguments`) and the Codex stored form whose pretty-printed
+/// `preview_head` holds the arguments (top-level keys of the arguments sit at four spaces of indent). None for other tools.
+fn review_arguments(value: &Value) -> Option<Value> {
+    let from_head = value["preview_head"].as_str().and_then(|head| {
+        static TOOL: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+            regex::Regex::new(r#"\n  "tool": "([^"\\]*)""#).unwrap()
+        });
+        TOOL.captures(head).map(|m| m[1].to_owned())
+    });
+    let tool = value["tool"]
+        .as_str()
+        .or_else(|| value["name"].as_str())
+        .map(str::to_owned)
+        .or(from_head)?;
+    if !tool.ends_with(REVIEW_TOOL) {
+        return None;
+    }
+    let mut out = serde_json::Map::new();
+    let object = [&value["arguments"], &value["input"]]
+        .into_iter()
+        .find(|v| v.is_object());
+    if let Some(args) = object {
+        for key in REVIEW_KEYS {
+            if let Some(s) = args[key].as_str() {
+                out.insert(key.into(), json!(clip_chars(s)));
+            }
+        }
+    } else if let Some(head) = value["preview_head"].as_str() {
+        for key in REVIEW_KEYS {
+            let pattern = format!(r#"\n    "{key}": ("(?:[^"\\]|\\.)*")"#);
+            let Some(m) = regex::Regex::new(&pattern)
+                .ok()
+                .and_then(|re| re.captures(head))
+            else {
+                continue;
+            };
+            if let Ok(Value::String(s)) = serde_json::from_str::<Value>(&m[1]) {
+                out.insert(key.into(), json!(clip_chars(&s)));
+            }
+        }
+    }
+    (!out.is_empty()).then(|| Value::Object(out))
 }
 
 pub(crate) fn preview(text: &str) -> String {
@@ -17,12 +187,20 @@ pub(crate) fn preview(text: &str) -> String {
         return String::new();
     };
     let mut metadata = serde_json::Map::new();
-    for key in ["type", "id", "name", "status"] {
+    for key in ["type", "id", "name", "status", "tool_use_id"] {
         if let Some(v) = value
             .get(key)
             .filter(|v| v.as_str().is_some_and(|s| s.len() <= 256))
         {
             metadata.insert(key.into(), v.clone());
+        }
+    }
+    tool_outcome(&value, &mut metadata);
+    if let Some(args) = review_arguments(&value) {
+        metadata.insert("arguments".into(), args);
+        if value["tool"].is_null() && value["name"].is_null() {
+            // The stored Codex form keeps the call only in `preview_head`: name the tool so the client can recognise it.
+            metadata.insert("tool".into(), json!(REVIEW_TOOL));
         }
     }
     if value["type"] == "tool_use"
@@ -355,6 +533,91 @@ mod tests {
         assert!(text_chunk(&text, text.len() + 1, None).is_err());
         assert!(text_chunk(&text, 0, Some("stale")).is_err());
     }
+    #[test]
+    fn page_limit_message_matches_old_and_new_wording() {
+        for msg in [
+            "Mcp error: -32602: limit is out of range",
+            "limit must be between 1 and 50, got 0",
+            "limit must be an integer between 1 and 50, got -1",
+            "max_results must be between 1 and 50, got 0",
+        ] {
+            let failed = json!({"type":"mcpToolCall","server":"freddai","tool":"freddai_read_thread",
+                "arguments":{"thread":"t","limit":0},"status":"failed","error":{"message":msg}});
+            let p: Value = serde_json::from_str(&preview(&failed.to_string())).unwrap();
+            assert_eq!(p["pageLimitError"], true, "{msg}");
+        }
+        let other = json!({"type":"mcpToolCall","server":"freddai","tool":"freddai_read_thread",
+            "arguments":{"thread":"t"},"status":"failed","error":{"message":"thread not found"}});
+        let p: Value = serde_json::from_str(&preview(&other.to_string())).unwrap();
+        assert!(p.get("pageLimitError").is_none());
+    }
+    #[test]
+    fn thread_page_contract_preview() {
+        let failed = json!({"type":"mcpToolCall","server":"freddai","tool":"freddai_read_thread",
+            "arguments":{"thread":"t","limit":70,"offset":371},"status":"failed",
+            "error":{"message":"Mcp error: -32602: limit is out of range"}});
+        let p: Value = serde_json::from_str(&preview(&failed.to_string())).unwrap();
+        assert_eq!(p["pageLimitError"], true);
+        assert_eq!(p["arguments"], failed["arguments"]);
+        assert!(p.get("error").is_none());
+        let call = json!({"type":"mcpToolCall","server":"freddai","tool":"freddai_read_thread",
+            "arguments":{"thread":"t","limit":20,"offset":421},"status":"completed",
+            "result":{"structuredContent":{"messages":{"total":441,"next_offset":null,"items":["secret"]}}}});
+        let stored = crate::workspace_store::tool_preview(&call.to_string());
+        let p: Value = serde_json::from_str(&preview(&stored)).unwrap();
+        assert_eq!(p["arguments"], call["arguments"]);
+        assert_eq!(p["page"]["count"], 1);
+        assert!(!p.to_string().contains("secret"));
+        let old = json!({"type":"mcpToolCall","status":"completed",
+            "preview_head":"{\n  \"tool\": \"freddai_read_thread\",\n  \"arguments\": {\"thread\":\"t\"},\n  \"result\": {",
+            "preview_tail":"\n        \"total\": 441,\n        \"next_offset\": 421\n      }\n    },\n    \"_meta\": null\n  },\n  \"error\": null,"});
+        let p: Value = serde_json::from_str(&preview(&old.to_string())).unwrap();
+        assert_eq!(p["page"]["next_offset"], 421);
+        assert_eq!(p["arguments"]["thread"], "t");
+    }
+
+    #[test]
+    fn review_result_keeps_a_small_arguments_object_in_both_shapes_over_and_under_the_limit() {
+        let long = "w".repeat(900);
+        let args = json!({"id":"todo-1","outcome":"needs_user","outcome_line":long,"user_question":"Ship it?",
+            "verification":[{"requirement":"r","status":"met","evidence":"e"}]});
+        // Claude tool_use, prefixed tool name, small and large.
+        for pad in [0usize, 10_000] {
+            let raw = json!({"type":"tool_use","id":"u1","name":"mcp__freddai__freddai_review_result","input":args,"result":"x".repeat(pad)}).to_string();
+            let p: Value = serde_json::from_str(&preview(&raw)).unwrap();
+            assert_eq!(p["arguments"]["id"], "todo-1");
+            assert_eq!(p["arguments"]["outcome"], "needs_user");
+            assert_eq!(p["arguments"]["user_question"], "Ship it?");
+            assert_eq!(p["arguments"]["outcome_line"].as_str().unwrap().chars().count(), 500);
+            assert!(p["arguments"].get("verification").is_none());
+            assert!(p.get("result").is_none());
+        }
+        // Codex mcpToolCall with a real arguments object.
+        let call = json!({"type":"mcpToolCall","id":"c1","server":"freddai","tool":"freddai_review_result","status":"completed",
+            "arguments":args,"result":{"content":[{"type":"text","text":"y".repeat(6000)}]}});
+        let p: Value = serde_json::from_str(&preview(&call.to_string())).unwrap();
+        assert_eq!((p["tool"].as_str(), p["arguments"]["outcome"].as_str()), (Some("freddai_review_result"), Some("needs_user")));
+        // Codex stored form: only the pretty-printed preview_head carries the arguments.
+        let head = "{\n  \"type\": \"mcpToolCall\",\n  \"tool\": \"freddai_review_result\",\n  \"arguments\": {\n    \"id\": \"t9\",\n    \"outcome\": \"accepted\",\n    \"outcome_line\": \"Fixed \\\"the\\\" footer.\",\n    \"verification\": [\n      {\n        \"requirement\": \"deep\"";
+        let stored = json!({"type":"mcpToolCall","id":"c2","status":"completed","preview_head":head,"preview_tail":"}"}).to_string();
+        assert!(stored.len() < INLINE_TOOL_BYTES);
+        let p: Value = serde_json::from_str(&preview(&stored)).unwrap();
+        assert_eq!(p["arguments"], json!({"id":"t9","outcome":"accepted","outcome_line":"Fixed \"the\" footer."}));
+        assert_eq!(p["tool"], "freddai_review_result");
+        // Other tools never get arguments (except the read_thread page ones, unchanged).
+        let other = json!({"type":"tool_use","id":"u2","name":"Bash","input":{"outcome":"accepted"}}).to_string();
+        assert!(serde_json::from_str::<Value>(&preview(&other)).unwrap().get("arguments").is_none());
+        // Through the snapshot compaction: an over-limit record keeps the verdict.
+        let big = json!({"type":"mcpToolCall","id":"c3","server":"freddai","tool":"freddai_review_result","status":"completed",
+            "arguments":{"id":"t1","outcome":"not_met","outcome_line":"Missing mobile."},"result":"z".repeat(5000)}).to_string();
+        assert!(big.len() > INLINE_TOOL_BYTES);
+        let session: Session = serde_json::from_value(json!({"id":"t","project":"p","account":"a","title":"T","status":"done","updated":1,"pending":null,"error":null,
+            "messages":[{"id":"m1","role":"tool","text":big}]})).unwrap();
+        let v = session_value(session, true);
+        let kept: Value = serde_json::from_str(v["messages"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(kept["arguments"]["outcome"], "not_met");
+    }
+
     #[test]
     fn compact_preview_preserves_task_metadata_without_mcp_output() {
         let raw = json!({"type":"tool_use","id":"agent","name":"Agent","input":{"prompt":"x".repeat(10000)},"result":"x".repeat(10000)}).to_string();

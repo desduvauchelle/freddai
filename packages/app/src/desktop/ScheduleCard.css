@@ -12,7 +12,7 @@
 .sched-name { min-width: 0; font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sched-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--muted-foreground); opacity: .6; }
 .sched-dot[data-health="active"] { background: #30a46c; opacity: 1; }
-.sched-dot[data-health="failed"] { background: var(--destructive, #e5484d); opacity: 1; }
+.sched-dot[data-health="needs_fixing"], .sched-dot[data-health="failed"] { background: var(--destructive, #e5484d); opacity: 1; }
 .sched-card p { margin: 0; }
 .sched-when { font-size: 12px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sched-card[data-compact] .sched-when { white-space: normal; }
@@ -35,3 +35,9 @@
 
 /* Wide-layout extras (visible only inside the companion on tablets, see mobile.css). */
 .sched-run-label, .sched-edit { display: none; }
+
+/* Primary agent or model no longer exists. */
+.sched-card[data-health="needs_fixing"] .sched-name { color: var(--destructive, #e5484d); }
+.sched-problem-title { color: var(--destructive, #e5484d); }
+.sched-problem-message, .sched-problem-hint { color: var(--muted-foreground); }
+.sched-problem-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; padding: 8px 12px; border: 1px solid color-mix(in oklab, var(--destructive, #e5484d) 40%, var(--border)); border-radius: 8px; font-size: 13px; color: var(--destructive, #e5484d); }

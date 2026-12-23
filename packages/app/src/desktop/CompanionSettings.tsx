@@ -7,7 +7,8 @@ import { Badge } from '@freddai/ui/components/badge';
 import { Field, FieldLabel, FieldDescription } from '@freddai/ui/components/field';
 import { Smartphone, Globe, ShieldCheck } from 'lucide-react';
 import { useSatelliteMode } from './satellite';
-type Devices = { setup?: string | null; code: string | null; expires: number | null; pending: { id: string; name: string } | null; devices: { id: string; name: string; pairedAt: number }[]; relay: string | null };
+import { clearLocalViewState } from './launch-cache';
+type Devices = { setup?: string | null; code: string | null; expires: number | null; pending: { id: string; name: string } | null; devices: { id: string; name: string; pairedAt: number }[]; relay: string | null; tailscale?: boolean };
 export function CompanionSettings({ native }: { native: boolean }) {
   const satellite = useSatelliteMode();
   const [state, setState] = useState<Devices>(), [error, setError] = useState(''), [busy, setBusy] = useState(false);
@@ -33,14 +34,14 @@ export function CompanionSettings({ native }: { native: boolean }) {
       <h2>Use this Mac as a satellite</h2>
       <p>Connect to Freddai on another Mac. Its projects, accounts, and coding agents stay there. The host Mac must remain awake and online. This Mac’s existing local work is preserved; background agents keep running.</p>
       <p>The app restarts into satellite setup. Pair using the host Mac’s Devices & satellite settings. You can return to local mode from the satellite Settings.</p>
-      <Button disabled={busy} onClick={async () => { setBusy(true); setError(''); try { await invoke('satellite_set_mode', { enabled: true }); } catch (e) { setError(String(e)); setBusy(false); } }}>Set up Mac satellite (restarts app)</Button>
+      <Button disabled={busy} onClick={async () => { setBusy(true); setError(''); try { await clearLocalViewState(invoke); await invoke('satellite_set_mode', { enabled: true }); } catch (e) { setError(String(e)); setBusy(false); } }}>Set up Mac satellite (restarts app)</Button>
     </section>}
     {native && satellite === true && <section className="rounded-xl border p-5 space-y-3" aria-label="Mac satellite">
       <h2>This Mac is a satellite</h2>
       <p>This Mac is a satellite. Work runs on your original Mac.</p>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" disabled={busy} onClick={() => window.dispatchEvent(new Event('freddai:satellite-pair'))}>Connect to another Mac</Button>
-        <Button variant="outline" disabled={busy} onClick={async () => { setBusy(true); setError(''); try { await invoke('satellite_set_mode', { enabled: false }); } catch (e) { setError(String(e)); setBusy(false); } }}>Use this Mac locally (restarts app)</Button>
+        <Button variant="outline" disabled={busy} onClick={async () => { setBusy(true); setError(''); try { await clearLocalViewState(invoke); await invoke('satellite_set_mode', { enabled: false }); } catch (e) { setError(String(e)); setBusy(false); } }}>Use this Mac locally (restarts app)</Button>
       </div>
     </section>}
     {!native && <p className="rounded-lg border bg-muted/40 p-4 text-sm text-muted-foreground">Phone pairing is available in the Mac app.</p>}
@@ -83,6 +84,7 @@ export function CompanionSettings({ native }: { native: boolean }) {
         <Field><FieldLabel htmlFor="companion-relay">Internet relay address</FieldLabel><Input id="companion-relay" aria-describedby="companion-relay-help" type="url" placeholder="https://relay.example.com" value={relay} onChange={e => setRelay(e.target.value)} disabled={!native || busy} /><FieldDescription id="companion-relay-help">Messages are encrypted between your devices. Your Mac must remain awake and online.</FieldDescription></Field>
         <div className="flex flex-wrap items-center gap-3"><Button variant="outline" disabled={!native || busy} type="submit">Save relay</Button><p className="max-w-md text-xs leading-relaxed text-muted-foreground">After changing the address, connect your paired device locally once to save it.</p></div>
       </form>
+      <div className="flex items-start gap-3 border-t p-5"><input id="companion-tailscale" type="checkbox" className="mt-1 size-4" checked={!!state?.tailscale} disabled={!native || busy || !state} onChange={e => void action('tailscale', e.target.checked ? 'on' : 'off')} aria-describedby="companion-tailscale-help" /><div className="space-y-1"><label htmlFor="companion-tailscale" className="text-sm font-medium">Reach this Mac over Tailscale</label><p id="companion-tailscale-help" className="text-xs leading-relaxed text-muted-foreground">Paired phones connect straight to this Mac over your tailnet when away from home, before falling back to the relay. Needs Tailscale on this Mac and the phone. Takes up to a minute to apply; connect your phone locally once to save it.</p></div></div>
     </section>
     {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{error}</p>}
   </section>;

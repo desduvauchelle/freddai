@@ -5,7 +5,7 @@ import { mkdirSync } from 'node:fs';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const out = process.env.FREDDAI_LAYOUT_SCREENSHOTS || '/tmp/show-and-tell-shots';
 mkdirSync(out, { recursive: true });
-const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' });
+const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
 const base = process.env.FREDDAI_PREVIEW_URL || 'http://127.0.0.1:1420';
 const fx = n => fileURLToPath(new URL(`./fixtures/${n}.html`, import.meta.url));
 try {

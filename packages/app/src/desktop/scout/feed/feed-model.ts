@@ -4,6 +4,14 @@ export interface FeedEntry {
   id: string; itemId: string; account: string; threadId: string; messageId: string;
   bucketId: string; bucketName: string; fromName: string; fromEmail: string; subject: string;
   summary: string; highlights: string[];
+  /** One line stating the key fact. Absent on older posts: the subject leads instead. */
+  headline?: string;
+  /** The most useful link in the email, shown as a small link button. */
+  link?: { label: string; url: string };
+  /** Structured order / shipping facts, when the email is an order, shipment or delivery notice. */
+  order?: FeedOrder;
+  /** True once the reader opened the post or marked it read. Absent = unread. */
+  read?: boolean;
   /** ISO timestamps. */
   receivedAt: string; createdAt: string;
   /** Set when the summary failed; the post still shows. */
@@ -11,7 +19,16 @@ export interface FeedEntry {
   /** The model that wrote the summary, when the host recorded it. */
   model?: string;
 }
-export interface FeedPage { entries: FeedEntry[]; nextBefore?: string }
+export interface FeedOrderItem { name: string; qty?: number; price?: number }
+export type FeedOrderStatus = "ordered" | "shipped" | "out_for_delivery" | "delivered" | "cancelled" | "returned" | "other";
+export interface FeedOrder {
+  status: FeedOrderStatus; items: FeedOrderItem[];
+  total?: number; currency?: string; orderNumber?: string;
+  /** `YYYY-MM-DD`: expected arrival, or the delivery date once delivered. */
+  arrival?: string;
+}
+/** `unread` = every unread post for the asked account, independent of paging. */
+export interface FeedPage { entries: FeedEntry[]; nextBefore?: string; unread?: number }
 
 const MIN = 60_000, HOUR = 3_600_000, DAY = 86_400_000;
 const ms = (iso: string) => { const t = Date.parse(iso); return Number.isNaN(t) ? 0 : t; };
@@ -79,3 +96,49 @@ export function feedInitials(name: string, email: string): string {
 /** Deterministic avatar hue from the sender address. */
 export const feedHue = (email: string): number => [...email.toLowerCase()].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 7);
 export const feedDomain = (email: string): string => email.includes("@") ? email.split("@").pop()!.toLowerCase() : email;
+
+export const FEED_MAX_CHIPS = 2;
+const CHIP_MAX_CHARS = 40;
+const RESTATING = /^(company|project|repo|repository|org|organization|sender|from|run link|link|url)\s*:/i;
+/** The few short facts worth a chip: at most two, no URLs, no "Company: ..." restatements (older posts carry those). */
+export function feedChips(entry: Pick<FeedEntry, "highlights">): string[] {
+  return entry.highlights.map(h => h.trim()).filter(h => h && !/https?:\/\//i.test(h) && !RESTATING.test(h))
+    .map(h => (h.length > CHIP_MAX_CHARS ? `${h.slice(0, CHIP_MAX_CHARS - 1).trimEnd()}…` : h)).slice(0, FEED_MAX_CHIPS);
+}
+
+/** What the card leads with: the model's headline, else the subject. */
+export const feedHeadline = (e: Pick<FeedEntry, "headline" | "subject">): string => e.headline?.trim() || e.subject.trim() || "(no subject)";
+
+/** The summary, unless it only repeats the headline. */
+export function feedSummary(e: Pick<FeedEntry, "headline" | "subject" | "summary">): string {
+  const s = e.summary.trim();
+  return s.toLowerCase() === feedHeadline(e).toLowerCase() ? "" : s;
+}
+
+/** "$29.99", "29.99 EUR". A missing, zero or negative amount is "not stated" and returns undefined: never print "0.00 USD". */
+export function feedMoney(amount: number | undefined, currency?: string): string | undefined {
+  if (amount === undefined || !Number.isFinite(amount) || amount <= 0) return undefined;
+  try { return new Intl.NumberFormat("en-US", { style: "currency", currency: currency || "USD" }).format(amount); }
+  catch { return `${amount.toFixed(2)}${currency ? ` ${currency}` : ""}`; }
+}
+
+export const FEED_ORDER_LABEL: Record<FeedOrderStatus, string> = { ordered: "Ordered", shipped: "Shipped", out_for_delivery: "Out for delivery", delivered: "Delivered", cancelled: "Cancelled", returned: "Returned", other: "Order" };
+
+/** "Ordered 1 item: Personal Care" -> status, count and category. Amazon subjects name a category, not the product. */
+export function feedOrderFromSubject(subject: string): { status: FeedOrderStatus; count: number; category: string } | undefined {
+  const m = /^(ordered|shipped|delivered|out for delivery|cancelled|canceled)\s+(\d+)\s+items?\s*:\s*(.+)$/i.exec(subject.trim());
+  if (!m) return undefined;
+  const k = m[1]!.toLowerCase().replace(/ /g, "_");
+  return { status: (k === "canceled" ? "cancelled" : k) as FeedOrderStatus, count: Number(m[2]), category: m[3]!.trim() };
+}
+
+/** Date-only `YYYY-MM-DD` as "Dec 11" without a timezone shift. */
+export function feedDate(ymd: string | undefined): string | undefined {
+  const m = ymd && /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd);
+  if (!m) return undefined;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+export const feedUnreadCount = (entries: FeedEntry[]): number => entries.reduce((n, e) => n + (e.read ? 0 : 1), 0);
+/** Marks `ids` read (or every entry when `ids` is undefined). */
+export const markEntriesRead = (entries: FeedEntry[], ids?: ReadonlySet<string>): FeedEntry[] => entries.map(e => (e.read || (ids && !ids.has(e.id)) ? e : { ...e, read: true }));

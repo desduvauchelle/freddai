@@ -36,6 +36,70 @@ fn next_serial() -> u64 {
     static S: AtomicU64 = AtomicU64::new(1);
     S.fetch_add(1, Ordering::Relaxed)
 }
+/// Where the open preview came from on the Mac: the thread and the origin exactly as requested (scheme://host:port).
+struct Origin {
+    thread: String,
+    origin: String,
+}
+fn origin() -> &'static Mutex<Option<Origin>> {
+    static O: OnceLock<Mutex<Option<Origin>>> = OnceLock::new();
+    O.get_or_init(Default::default)
+}
+/// The Mac URL (thread, url) for the open preview's current page. `current` is the web view's
+/// `path?query#fragment`; the host and port are the ones originally requested, never the loopback tunnel's.
+pub(crate) fn external_target(current: &str) -> Result<(String, String), String> {
+    let o = origin().lock().unwrap_or_else(|e| e.into_inner());
+    let o = o.as_ref().ok_or("preview_not_open")?;
+    if !current.starts_with('/') || current.starts_with("//") {
+        return Err("external_open_invalid_url".into());
+    }
+    Ok((o.thread.clone(), format!("{}{current}", o.origin)))
+}
+/// Registers (once) the native "open in Mac's default browser" callback. `run` gets the thread and Mac URL.
+pub(crate) fn listen_external<F>(app: &tauri::AppHandle, run: F) -> Result<(), String>
+where
+    F: Fn(&tauri::AppHandle, Result<(String, String), String>) + Send + Sync + 'static,
+{
+    static REGISTERED: OnceLock<()> = OnceLock::new();
+    if REGISTERED.get().is_some() {
+        return Ok(());
+    }
+    native_listen_external(app, run)?;
+    let _ = REGISTERED.set(());
+    Ok(())
+}
+#[cfg(any(target_os = "ios", target_os = "android"))]
+fn native_listen_external<F>(app: &tauri::AppHandle, run: F) -> Result<(), String>
+where
+    F: Fn(&tauri::AppHandle, Result<(String, String), String>) + Send + Sync + 'static,
+{
+    let handle = app.clone();
+    tauri_plugin_native_shell::on_preview_open_external(app, move |path| {
+        run(&handle, external_target(&path))
+    })
+}
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+fn native_listen_external<F>(_app: &tauri::AppHandle, _run: F) -> Result<(), String>
+where
+    F: Fn(&tauri::AppHandle, Result<(String, String), String>) + Send + Sync + 'static,
+{
+    Ok(())
+}
+/// Shows the result of an external-open in the native preview (banner).
+pub(crate) fn external_feedback(app: &tauri::AppHandle, message: &str, error: bool) {
+    if let Err(e) = native_status(app, message, error) {
+        eprintln!("preview_status_failed detail={e:?}");
+    }
+}
+/// Clears the banner only if it still shows `expected` (see `external_feedback`).
+pub(crate) fn external_feedback_clear(app: &tauri::AppHandle, expected: &str) {
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    if let Err(e) = tauri_plugin_native_shell::preview_status_clear(app, expected) {
+        eprintln!("preview_status_failed detail={e:?}");
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    let _ = (app, expected);
+}
 fn open_lock() -> &'static tokio::sync::Mutex<()> {
     static L: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
     L.get_or_init(Default::default)
@@ -45,6 +109,7 @@ fn open_lock() -> &'static tokio::sync::Mutex<()> {
 fn close_active(reason: &str) {
     let taken = active().lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Some(a) = taken {
+        *origin().lock().unwrap_or_else(|e| e.into_inner()) = None;
         eprintln!("preview_tunnel_closed reason={reason}");
         a.proxy.shutdown();
     }
@@ -139,6 +204,9 @@ where
     F: FnOnce(Value) -> Fut,
     Fut: Future<Output = Result<Value, String>>,
 {
+    let origin_str = reqwest::Url::parse(url.trim())
+        .ok()
+        .and_then(|u| Some(format!("{}://{}:{}", u.scheme(), u.host_str()?, u.port()?)));
     let (port, path) = match parse_url(url) {
         Ok(p) => p,
         Err(e) => {
@@ -149,6 +217,10 @@ where
     eprintln!("preview_open_requested thread={thread_id} port={port}");
     close_active("replaced");
     native_listen_dismissed(app)?;
+    *origin().lock().unwrap_or_else(|e| e.into_inner()) = origin_str.map(|origin| Origin {
+        thread: thread_id.to_owned(),
+        origin,
+    });
     let reply = rpc(json!({"threadId": thread_id, "port": port, "path": path})).await?;
     let session = reply["session"]
         .as_str()

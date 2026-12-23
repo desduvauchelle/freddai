@@ -6,7 +6,7 @@ const out = process.env.FREDDAI_LAYOUT_SCREENSHOTS || 'output/handoff-ui';
 mkdirSync(out, { recursive: true });
 const base = process.env.FREDDAI_PREVIEW_URL || 'http://127.0.0.1:1420';
 const fixture = fileURLToPath(new URL('./fixtures/handoff.html', import.meta.url));
-const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' });
+const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
 const logs = [];
 try {
   for (const view of ['desktop', 'mobile']) for (const theme of ['light', 'dark']) {

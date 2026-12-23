@@ -36,10 +36,10 @@ it("lists managed first with matrix statuses and budget", async () => {
   expect(mocked).toHaveBeenCalledWith("skills", { request: expect.objectContaining({ action: "list", project: null }) });
 });
 
-it("Move to Freddy calls adopt then relists", async () => {
+it("Move to Master Chief calls adopt then relists", async () => {
   render(<SkillsSettings native projects={projects} />);
   await userEvent.click(await screen.findByRole("button", { name: "found-skill locations" }));
-  await userEvent.click((await screen.findAllByRole("button", { name: "Move to Freddy" }))[0]);
+  await userEvent.click((await screen.findAllByRole("button", { name: "Move to Master Chief" }))[0]);
   await waitFor(() => expect(mocked).toHaveBeenCalledWith("skills", { request: expect.objectContaining({ action: "adopt", id: "ext1" }) }));
   await waitFor(() => expect(mocked.mock.calls.filter(c => (c[1] as { request: { action: string } }).request.action === "list").length).toBe(2));
 });
@@ -57,7 +57,7 @@ it("shows backend error strings verbatim", async () => {
   handler = r => { if (r.action === "list") return list; throw "skill_exists: found-skill"; };
   render(<SkillsSettings native projects={projects} />);
   await userEvent.click(await screen.findByRole("button", { name: "found-skill locations" }));
-  await userEvent.click((await screen.findAllByRole("button", { name: "Move to Freddy" }))[0]);
+  await userEvent.click((await screen.findAllByRole("button", { name: "Move to Master Chief" }))[0]);
   expect((await screen.findByRole("alert")).textContent).toBe("skill_exists: found-skill");
 });
 
@@ -141,13 +141,27 @@ it("hides the broken-link panel when there are no problems", async () => {
   expect(screen.queryByRole("group", { name: "Broken links" })).toBeNull();
 });
 
-it("labels managed skills Freddy and external ones On agent with the agent names", async () => {
+it("uses the configured assistant name instead of a hardcoded one", async () => {
+  render(<SkillsSettings native projects={projects} assistantName="Freddie" />);
+  await screen.findByText("my-skill");
+  const rows = screen.getAllByRole("row").slice(1);
+  expect(rows[0].querySelector('[data-testid="installed-in"]')?.textContent).toBe("Freddie library");
+  expect(screen.getByRole("button", { name: "Freddie library" })).toBeTruthy();
+  await userEvent.click(await screen.findByRole("button", { name: "found-skill locations" }));
+  expect(screen.getAllByRole("button", { name: "Move to Freddie" }).length).toBeGreaterThan(0);
+  expect(document.body.textContent).not.toMatch(/Freddy|Master Chief/);
+});
+
+it("shows one Installed in label per skill and location filters", async () => {
   render(<SkillsSettings native projects={projects} />);
   await screen.findByText("my-skill");
   const rows = screen.getAllByRole("row").slice(1);
-  expect(rows[0].textContent).toContain("Freddy"); expect(rows[0].textContent).not.toContain("On agent");
-  expect(rows[1].textContent).toContain("On agent · Claude, Shared agents folder");
-  expect(screen.getByRole("button", { name: "In Freddy" })).toBeTruthy(); expect(screen.getByRole("button", { name: "On agent" })).toBeTruthy();
+  expect(rows[0].querySelector('[data-testid="installed-in"]')?.textContent).toBe("Master Chief library");
+  expect(rows[1].querySelector('[data-testid="installed-in"]')?.textContent).toBe("Shared folder + Claude copy");
+  for (const n of ["Master Chief library", "Shared folder", "Single agent", "Problems"]) expect(screen.getByRole("button", { name: n })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Single agent" })); expect(screen.getAllByRole("row").slice(1)).toHaveLength(1);
+  await userEvent.click(screen.getByRole("button", { name: "All" })); await userEvent.selectOptions(screen.getByLabelText("Filter by agent"), "codex");
+  expect(screen.getAllByRole("row").slice(1).length).toBeGreaterThan(0);
   expect(screen.getAllByTitle(/has no per-skill setting/).length).toBeGreaterThan(0);
 });
 
@@ -162,7 +176,7 @@ it("master switch on an external skill confirms, adopts, then turns it off", asy
   handler = r => r.action === "list" ? solo : r.action === "adopt" ? { id: "global:found-skill" } : {};
   render(<SkillsSettings native projects={projects} />);
   await userEvent.click(await screen.findByRole("switch", { name: "Turn found-skill on/off for all agents" }));
-  expect(confirm.mock.calls[0][0]).toContain("Move to Freddy and turn off?");
+  expect(confirm.mock.calls[0][0]).toContain("Move to Master Chief and turn off?");
   await waitFor(() => expect(calls("setAllEnabled")).toEqual([expect.objectContaining({ id: "global:found-skill", enabled: false })]));
   expect(calls("adopt")).toEqual([expect.objectContaining({ id: "ext1" })]);
   confirm.mockRestore();
@@ -185,7 +199,7 @@ it("Delete confirms with every path then calls deleteExternal", async () => {
   render(<SkillsSettings native projects={projects} />);
   await userEvent.click(await screen.findByRole("button", { name: "Delete from agent folders" }));
   const text = confirm.mock.calls[0][0] as string;
-  expect(text).toContain("/h/.claude/skills/found-skill"); expect(text).toContain("Folders are moved to Freddy's trash folder and can be restored from there:");
+  expect(text).toContain("/h/.claude/skills/found-skill"); expect(text).toContain("Folders are moved to Master Chief's trash folder and can be restored from there:");
   await waitFor(() => expect(calls("deleteExternal")).toEqual([expect.objectContaining({ id: "ext1", paths: ["/h/.claude/skills/found-skill"] })]));
   confirm.mockRestore();
 });
@@ -198,12 +212,12 @@ it("Delete does nothing when the confirmation is declined", async () => {
   expect(calls("deleteExternal")).toHaveLength(0); confirm.mockRestore();
 });
 
-it("Move to Freddy is disabled with a reason when the name is already in the library", async () => {
+it("Move to Master Chief is disabled with a reason when the name is already in the library", async () => {
   const dup = { ...list, skills: [list.skills[0], { ...list.skills[2], name: "found-skill" }] };
   handler = r => r.action === "list" ? dup : {};
   render(<SkillsSettings native projects={projects} />);
   await screen.findByRole("switch", { name: "Turn found-skill on/off for all agents" });
   const btn = screen.getByRole("button", { name: "found-skill locations" }); await userEvent.click(btn);
-  const move = screen.getAllByRole("button", { name: "Move to Freddy" })[0] as HTMLButtonElement;
-  expect(move.disabled).toBe(true); expect(move.title).toContain("already exists in Freddy's library");
+  const move = screen.getAllByRole("button", { name: "Move to Master Chief" })[0] as HTMLButtonElement;
+  expect(move.disabled).toBe(true); expect(move.title).toContain("already exists in Master Chief's library");
 });

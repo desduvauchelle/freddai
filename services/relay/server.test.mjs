@@ -297,6 +297,19 @@ test('push requires the admin token; mailbox tokens never authorize it', async (
   } finally { await env.stop(); }
 });
 
+test('push can report a routine failure before it has a thread', async () => {
+  const env = await pushEnv();
+  try {
+    const response = await env.push(pushBody({ kind: 'threadFailed', thread: null }));
+    assert.equal(response.status, 200);
+    const [request] = env.sent;
+    assert.equal(request.headers['apns-collapse-id'], undefined);
+    assert.equal(request.payload.aps['thread-id'], undefined);
+    assert.equal(request.payload.aps.alert.body, 'A task failed');
+    assert.equal(request.payload.freddai.thread, null);
+  } finally { await env.stop(); }
+});
+
 test('push validation names the field', async () => {
   const env = await pushEnv();
   try {

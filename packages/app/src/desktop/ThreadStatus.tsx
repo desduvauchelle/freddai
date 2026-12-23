@@ -8,7 +8,7 @@ export function labelStatus(s: string) {
       {
         done: "Completed",
         unread: "Unread reply",
-        waiting: "Needs you",
+        waiting: "Waiting for answer",
         failed: "Failed",
         interrupted: "Interrupted",
         running: "Running",
@@ -22,13 +22,14 @@ export function labelStatus(s: string) {
 export function Dot({ status, celebrate = false }: { status: string; celebrate?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => { if (celebrate && ref.current) burstSparklesAt(ref.current); }, [celebrate]);
+  const tone = dotClass(status);
+  const quiet = tone === "Done" || tone === "Quiet";
+  // Quiet dots stay as an invisible spacer so titles align, and are hidden from assistive tech.
   return (
     <span
       ref={ref}
-      role="img"
-      aria-label={labelStatus(status)}
-      title={labelStatus(status)}
-      className={`state-dot state-${dotClass(status === "sending" ? "starting" : status)}${celebrate ? " state-dot-celebrate" : ""}`}
+      {...(quiet && !celebrate ? { "aria-hidden": true } : { role: "img", "aria-label": labelStatus(status), title: labelStatus(status) })}
+      className={`state-dot state-${tone}${celebrate ? " state-dot-celebrate" : ""}`}
     />
   );
 }

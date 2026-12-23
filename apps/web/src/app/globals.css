@@ -116,5 +116,6 @@ details p { margin-top:1rem; font-size:.9rem; line-height:1.8; opacity:.75; }
 .footer-guides { display:flex; flex-wrap:wrap; gap:1rem 2rem; padding-block:2rem; font-size:.9rem; }
 .footer-guides a:hover,.docs-sidebar a:hover { text-decoration:underline; text-underline-offset:4px; }
 .footer-bottom { border-top:1px solid var(--color-base-300); padding-top:1.5rem; }
+.trademark-note { margin-top:1.25rem; max-width:48rem; font-size:.8125rem; line-height:1.5; color:color-mix(in oklab,var(--color-base-content) 78%,transparent); }
 @media(max-width:767px) { .docs-footer .footer-controls { flex-wrap:wrap; } }
 @media(prefers-reduced-motion:reduce){*,*::after,*::before{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

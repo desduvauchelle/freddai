@@ -1,7 +1,7 @@
 import { isLevel, levelChoices, levelMapping, levelValue, selectionLevel, type Level, type ModelConfiguration } from "./model-levels";
 export type AgentSelection = { model: string; effort: string; speed?: string; agent?: string };
 export type ServiceTier = { id: string; name: string; description?: string };
-export type Model = { model: string; displayName: string; isDefault?: boolean; supportedReasoningEfforts: { reasoningEffort: string }[]; serviceTiers?: ServiceTier[] };
+export type Model = { resolvedFamilies?: string[]; callLevels?: Partial<Record<Level, string>>; model: string; displayName: string; isDefault?: boolean; supportedReasoningEfforts: { reasoningEffort: string }[]; serviceTiers?: ServiceTier[] };
 /** Providers that run the Claude binary; only these can stop one sub-agent (mirrors crates/core provider_capabilities). */
 export const supportsSubagentStop = (provider?: string) => provider === "claude" || provider === "ollama" || provider === "openrouter";
 export const defaultSelection: AgentSelection = { model: "", effort: "default" };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CompanionClient } from '../companion';
-import { StaleBucketError, STALE_BUCKET_MESSAGE, createBucketEdit, deleteBucketEdit, saveBucketEdit, saveScoutSettings, blankBucket, bucketProblems, INBOX_REQUIRED } from './buckets-edit';
+import { setBucketInbox, StaleBucketError, STALE_BUCKET_MESSAGE, createBucketEdit, deleteBucketEdit, saveBucketEdit, saveScoutSettings, blankBucket, bucketProblems, INBOX_REQUIRED } from './buckets-edit';
 import { parseBucketsFile } from '../../desktop/scout/store';
 import type { Bucket, Source } from '../../desktop/scout/types';
 
@@ -19,7 +19,7 @@ function host(initial: string | null) {
 
 // Fields the phone does not know or edit: examples, catches, stopIf, a future field, an unknown top-level key and an unknown setting.
 const bucket = (id: string, over: Record<string, unknown> = {}) => ({
-  id, name: id, code: 'BK', workspaceId: null, enabled: true, priority: 3, trigger: 'new_message', sourceIds: ['src-a', 'src-b'],
+  id, name: id, code: 'BK', workspaceId: null, enabled: true, priority: 3, trigger: 'new_message', sourceIds: ['src-a'],
   conditions: { match: 'all', rules: [] }, steps: [{ id: 's1', kind: 'archive', label: 'Archive', futureStepField: { keep: true } }],
   stopIf: [{ id: 'x', field: 'from', op: 'is', value: 'boss@x.example' }], followThrough: false, createdAt: 1, updatedAt: 2,
   examples: { positive: [{ itemId: 'i1', subject: 'Hi' }], negative: [] }, catches: { summary: 'Things', rules: ['a'] }, futureField: { a: [1, 2, 3] }, ...over,
@@ -92,6 +92,15 @@ describe('saving a bucket from the phone', () => {
     await saveScoutSettings(h.client, { classifierModel: 'm/2' });
     expect(JSON.parse(h.text).settings).toEqual({ classifierModel: 'm/2', futureSetting: 7 });
     expect(JSON.parse(h.text).futureTop).toBe('keep me');
+  });
+  it('one inbox only: setBucketInbox replaces, and a bucket with two inboxes is refused with no write', async () => {
+    const h = host(pretty(fileOf([bucket('b1')])));
+    const base = parseBucketsFile(h.text).buckets[0]!;
+    expect(setBucketInbox({ ...base, sourceIds: ['src-a'] }, 'src-b').sourceIds).toEqual(['src-b']);
+    const two = { ...base, sourceIds: ['src-a', 'src-b'] };
+    await expect(saveBucketEdit(h.client, base, two)).rejects.toThrow('a bucket belongs to exactly one inbox (got 2)'.replace('a bucket', 'A bucket'));
+    await expect(createBucketEdit(h.client, { ...two, id: 'n' })).rejects.toThrow(/exactly one inbox \(got 2\)/);
+    expect(h.writes).toHaveLength(0);
   });
   it('a new bucket needs an inbox', () => {
     const b = { ...bucket('n'), sourceIds: [] } as unknown as Bucket;

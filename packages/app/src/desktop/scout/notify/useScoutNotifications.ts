@@ -88,7 +88,7 @@ export function useScoutNotifications(o: UseScoutNotificationsOptions): void {
   useEffect(() => {
     if (!o.enabled || !settings) return;
     if (o.sync?.phase === "done") outcomeRef.current = { kind: "done", syncedAt: o.sync.result.syncedAt, executed: o.sync.result.executed,
-      failedSources: o.sync.result.sources.filter(s => s.error).map(s => ({ id: s.sourceId, label: o.sources.find(x => x.id === s.sourceId)?.label ?? s.sourceId, error: s.error! })) };
+      failedSources: o.sync.result.sources.filter(s => s.error).map(s => ({ id: s.sourceId, label: o.sources.find(x => x.id === s.sourceId)?.label ?? s.sourceId, error: s.error! })), hostErrors: o.sync.result.errors ?? [] };
     else if (o.sync?.phase === "failed") outcomeRef.current = outcomeRef.current?.kind === "failed" && outcomeRef.current.at === (o.syncFailedAt ?? outcomeRef.current.at) ? outcomeRef.current : { kind: "failed", at: o.syncFailedAt ?? Date.now(), message: o.sync.message };
     const polledById = new Map((polled ?? []).map(s => [s.id, s]));
     const services = new Map<string, { id: string; label: string; bad: boolean }>();

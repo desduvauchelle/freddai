@@ -1,5 +1,5 @@
 import { usageSummary, type UsageLine } from '../desktop/usage';
-import { accountUsageView } from '../desktop/useAccountUsage';
+import { accountUsageView, currentWindows } from '../desktop/useAccountUsage';
 import type { CompanionProductUsage } from './companion';
 
 export type ProductUsageCard = {
@@ -21,7 +21,6 @@ const lineText = (line: UsageLine | null) => line && line.remaining !== null ? `
 export function productUsageCards(products: CompanionProductUsage[] = [], now = Date.now()): ProductUsageCard[] {
   return products.map(account => {
     const product = account.provider === 'codex' ? 'Codex' : account.provider === 'claude' ? 'Claude' : account.provider === 'openrouter' ? 'OpenRouter' : account.provider;
-    const summary = usageSummary(account.usage?.windows || [], now);
     const view = accountUsageView(account, { usage: account.usage ?? undefined, error: account.error ?? undefined }, now);
     if (account.provider === 'ollama') {
       return { id: account.id, name: account.name, product: 'Ollama', color: account.color,
@@ -31,12 +30,13 @@ export function productUsageCards(products: CompanionProductUsage[] = [], now = 
     }
     const { remaining } = view;
     const stale = !!account.usage && (!!account.error || now - account.usage.checked_at > 300000);
+    const summary = usageSummary(currentWindows(account.usage?.windows || [], stale, now), now);
     const status = remaining === null ? view.text : null;
     const capacity = status ?? `${Math.round(remaining as number)}% left`;
     const lines = summary.lines.map(l => `${l.label} · ${l.remaining === null ? 'unavailable' : `${Math.round(l.remaining)}% left`} · ${l.resetText}`).join('\n')
-      || 'Usage could not be retrieved from this product. Check the connection on your Mac.';
+      || (account.error ? view.text : 'Usage could not be retrieved from this product. Check the connection on your Mac.');
     return { summary: view.text, color: account.color, id: account.id, name: account.name, product, remaining, capacity,
-      reset: remaining === null ? 'Check on your Mac' : stale ? 'Last known reading' : view.relativeReset, stale,
+      reset: remaining === null ? 'Check on your Mac' : view.relativeReset, stale,
       session: lineText(summary.session), sessionRemaining: summary.session?.remaining ?? null,
       weekly: lineText(summary.weekly), weeklyRemaining: summary.weekly?.remaining ?? null,
       status, exhausted: view.exhausted,

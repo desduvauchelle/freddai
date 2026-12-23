@@ -1,0 +1,81 @@
+.fd-intake {
+  position: fixed; inset: 0; margin: 0; width: 100%; height: 100dvh;
+  max-width: none; max-height: none; padding: 0; border: 0;
+  background: var(--background); color: var(--foreground); font-family: inherit;
+}
+.fd-intake[open] { display: flex; flex-direction: column; }
+.fd-intake-toolbar,.fd-intake-toolbar > div,.fd-intake-actions,.fd-intake-receipt { display: flex; align-items: center; gap: 12px; }
+.fd-intake-toolbar { min-height: 50px; padding: 0 20px 0 88px; justify-content: space-between; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+.fd-intake-toolbar > div { font-size: 14px; font-weight: 600; }
+.fd-intake-toolbar span,.fd-intake-actions span,.fd-intake-work p,.fd-intake-receipt span { color: var(--muted-foreground); font-weight: 400; }
+.fd-intake-work { width: min(100%, 1080px); margin: 0 auto; padding: clamp(24px,5vw,72px) 24px; font-size: 14px; }
+.fd-intake-work h1 { font-size: 26px; font-weight: 600; letter-spacing: -.03em; outline: none; }
+.fd-intake-work > p { margin: 6px 0 28px; }
+.fd-intake-work section { margin: 24px 0; }
+.fd-intake-work h2 { font-size: 16px; font-weight: 600; margin-bottom: 10px; }
+.fd-intake-row { display: grid; grid-template-columns: auto minmax(0,1fr) minmax(0,1fr); align-items: center; gap: 16px; padding: 18px; }
+.fd-intake-row + .fd-intake-row,.fd-intake-receipt + .fd-intake-receipt { border-top: 1px solid var(--border); }
+.fd-intake-row label { display: grid; gap: 4px; font-size: 12px; color: var(--muted-foreground); }
+.fd-intake-row input { color: var(--foreground); }
+.fd-intake-actions { justify-content: flex-end; margin-top: 24px; }
+.fd-intake-receipt { justify-content: space-between; padding: 16px; }
+@media(max-width:650px){.fd-intake-row{grid-template-columns:auto 1fr}.fd-intake-row label{grid-column:2}.fd-intake-work{padding:24px 14px}.fd-intake-toolbar{padding-right:12px}}
+.fd-source-label { display:inline-flex; align-items:center; gap:7px; }
+.fd-source-pit { position:fixed; top:50px; left:0; width:100%; height:calc(100dvh - 50px); pointer-events:none; z-index:1; }
+.fd-intake-work { padding-bottom:24px; }
+.fd-intake[data-phase=enter] .fd-intake-work { animation:fd-reveal 1.35s .27s both; }
+.fd-intake[data-phase=drain] .fd-intake-work { animation:fd-reveal .7s reverse both; }
+@keyframes fd-reveal { from { opacity:0; transform:translateY(9px); } to { opacity:1; transform:none; } }
+@media(prefers-reduced-motion:reduce){.fd-source-pit{visibility:hidden}.fd-intake[data-phase] .fd-intake-work{animation:none}}
+.fd-filters,.fd-bucket-head {display:flex; align-items:center;gap:8px}
+.fd-bucket-head {justify-content:space-between;margin-bottom:8px}
+.fd-bucket-head h2 {margin:0}
+.fd-intake-row select {background:var(--background);color:var(--foreground);border:1px solid var(--border);border-radius:6px;padding:6px 8px}
+.fd-drop{padding:12px}
+
+.fd-filters { flex-wrap: wrap; }
+
+/* Transparent until the dots cover the screen, so the dashboard stays visible behind them (the base .fd-intake rule is opaque). */
+.fd-intake.fd-live { display:flex; flex-direction:column; z-index:30; background:transparent; }
+.fd-intake.fd-live[data-covered=true] { background:var(--background); }
+/* Keep Scout mounted but hidden from input and assistive technology during the drop. */
+.fd-live .scout-pane-slot { flex:1; contain:layout paint; }
+@media (prefers-reduced-motion: no-preference) {
+  /* Hidden (and the toolbar backdrop transparent) until SourcePit reports the screen is covered. */
+  .fd-live[data-phase=enter] .scout-pane-slot { visibility:hidden; opacity:0; }
+  .fd-live[data-phase=enter][data-covered=true] .scout-pane-slot {
+    animation: fd-scout-enter 440ms ease-out both;
+  }
+  .fd-live[data-phase=enter][data-covered=true] { animation: fd-backdrop-in 440ms ease-out both; }
+  /* The whole Intake chrome (toolbar, Close intake, page) is invisible and inert during the drop; only the dashboard and the dots show. */
+  .fd-live[data-phase=enter]:not([data-covered=true]) { pointer-events:none; }
+  .fd-live[data-phase=enter]:not([data-covered=true]) .fd-intake-toolbar { visibility:hidden; opacity:0; }
+  .fd-live[data-phase=enter][data-covered=true] .fd-intake-toolbar { animation: fd-chrome-in 440ms ease-out both; }
+}
+@keyframes fd-chrome-in { from { visibility:hidden; opacity:0; } to { visibility:visible; opacity:1; } }
+@keyframes fd-backdrop-in { from { background-color:transparent; } to { background-color:var(--background); } }
+@keyframes fd-scout-enter {
+  from { visibility:hidden; opacity:0; transform:translateY(6px); }
+  to { visibility:visible; opacity:1; transform:none; }
+}
+.fd-live[data-phase=drain] .scout-pane-slot { animation:fd-reveal .6s reverse both; }
+.fd-intake[open] { overflow:hidden; }
+.fd-intake-scroll { flex:1; min-height:0; overflow:auto; }
+@media(prefers-reduced-motion:reduce){
+  .fd-live[data-phase] .scout-pane-slot { animation:none; }
+}
+.fd-live .inb-section[data-drop] { outline:2px dashed var(--primary); outline-offset:-2px; }
+
+/* The scroll track reaches the floor. Only the end of the list clears the stickers. */
+@media (prefers-reduced-motion: no-preference) {
+  .fd-intake { --pit-clearance: 144px; }
+  .fd-live .scout-body, .fd-intake-scroll {
+    padding-bottom: var(--pit-clearance);
+    scroll-padding-bottom: var(--pit-clearance);
+  }
+  .fd-live .inb-pill { bottom: var(--pit-clearance); }
+  @container (max-width: 640px) {
+    .fd-live .inb-finish { bottom: var(--pit-clearance); }
+  }
+  .fd-live .scout-pane-slot:has(.scout-panel-slot) { z-index: 2; }
+}

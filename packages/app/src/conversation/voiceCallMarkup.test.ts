@@ -2,6 +2,16 @@ import { describe, expect, it } from "vitest";
 import { VOICE_CALL_SUFFIX, capSpoken, createSpokenStream, extractSpoken, renderSpoken, stripMarkdown, stripVoiceCall } from "./voiceCallMarkup";
 import { normalizeForSpeech } from "./speechNormalize";
 
+describe("VOICE_CALL_SUFFIX wording", () => {
+  it("scopes <spoken> to the final answer and forbids restating or announcing", () => {
+    expect(VOICE_CALL_SUFFIX).not.toContain("For longer work");
+    expect(VOICE_CALL_SUFFIX).toContain("Start your final answer with <spoken>");
+    expect(VOICE_CALL_SUFFIX).toContain("Never repeat, quote or paraphrase what the user just said or asked");
+    expect(VOICE_CALL_SUFFIX).not.toContain("Never restate or paraphrase the request");
+    expect(VOICE_CALL_SUFFIX).toContain("never an announcement");
+  });
+});
+
 describe("stripVoiceCall", () => {
   it("removes the instruction block and flags the message", () => {
     expect(stripVoiceCall(`hello there${VOICE_CALL_SUFFIX}`)).toEqual({ text: "hello there", voice: true });
@@ -11,6 +21,19 @@ describe("stripVoiceCall", () => {
   });
   it("drops an unterminated block", () => {
     expect(stripVoiceCall("hi\n\n<voice-call>Live voice")).toEqual({ text: "hi", voice: true });
+  });
+  it("drops several blocks and keeps the text between them", () => {
+    expect(stripVoiceCall("a <voice-call>x</voice-call> b <voice-call>y</voice-call>").text).toBe("a b");
+  });
+  it("drops a tag that was cut part-way at the end of a truncated excerpt", () => {
+    expect(stripVoiceCall("hello <voice-ca")).toEqual({ text: "hello", voice: true });
+    expect(stripVoiceCall("hello <voice-ca…")).toEqual({ text: "hello", voice: true });
+    expect(stripVoiceCall("hello <voice-call>Live voi…")).toEqual({ text: "hello", voice: true });
+    expect(stripVoiceCall("hello <v").text).toBe("hello");
+  });
+  it("keeps unrelated angle brackets", () => {
+    expect(stripVoiceCall("a < b and <video> tags")).toEqual({ text: "a < b and <video> tags", voice: false });
+    expect(stripVoiceCall("ends with <")).toEqual({ text: "ends with <", voice: false });
   });
 });
 
@@ -81,13 +104,13 @@ describe("createSpokenStream", () => {
     return out;
   };
 
-  it("emits a sentence only once it is complete and has 3+ words, never partial text", () => {
+  it("emits a sentence only once it is complete, never partial text", () => {
     const s = createSpokenStream();
     expect(s.push("<spoken>All gre", false)).toEqual([]);
     expect(s.push("<spoken>All green.", false)).toEqual([]);
-    expect(s.push("<spoken>All green. Two fi", false)).toEqual([]); // "All green." has only 2 words: merged with the next sentence
+    expect(texts(s.push("<spoken>All green. Two fi", false))).toEqual(["All green."]);
     expect(s.push("<spoken>All green. Two files changed", false)).toEqual([]);
-    expect(texts(s.push("<spoken>All green. Two files changed. </spoken>\n\nDetails", false))).toEqual(["All green. Two files changed."]);
+    expect(texts(s.push("<spoken>All green. Two files changed. </spoken>\n\nDetails", false))).toEqual(["Two files changed."]);
     expect(s.push("<spoken>All green. Two files changed. </spoken>\n\nDetails more", true)).toEqual([]);
   });
   it("emits whole sentences with join sentence after the first chunk", () => {
@@ -147,7 +170,21 @@ describe("createSpokenStream", () => {
     expect(pairs(run(["<spoken>I fixed the failing test, nice. Everything else is fine now.</spoken>"]))).toEqual([
       ["I fixed the failing test,", "sentence"], ["nice. Everything else is fine now.", "clause"],
     ]);
-    expect(pairs(run(["<spoken>Sure. Let me check the file.</spoken>"]))).toEqual([["Sure. Let me check the file.", "sentence"]]);
+    expect(pairs(run(["<spoken>Sure. Let me check the file.</spoken>"]))).toEqual([["Sure.", "sentence"], ["Let me check the file.", "sentence"]]);
+  });
+  it("releases short direct answers as soon as their sentence boundary arrives", () => {
+    for (const answer of ["Tomorrow.", "Three weeks.", "At noon."]) {
+      const stream = createSpokenStream();
+      expect(stream.push(`<spoken>${answer} `, false, 100)).toMatchObject([{ text: answer, textTs: 100 }]);
+      expect(stream.push(`<spoken>${answer} </spoken>`, true, 2100)).toEqual([]);
+    }
+  });
+  it("omits the canned opener across consecutive replies and split stream updates", () => {
+    for (const answer of ["Tomorrow.", "Friday instead.", "Three copies."]) {
+      const tagged = `<spoken>On it. ${answer}</spoken>`;
+      expect(texts(feed(tagged, 1))).toEqual([answer]);
+      expect(extractSpoken(tagged)).toBe(answer);
+    }
   });
   it("emits a short utterance whole on done", () => {
     expect(pairs(run(["<spoken>Done.</spoken>"]))).toEqual([["Done.", "sentence"]]);
@@ -226,8 +263,8 @@ describe("createSpokenStream", () => {
     expect(pairs(bulk)).toEqual(pairs(byChar));
     expect(wordsOf(byChar)).toBe(expectedWords(fixture));
     for (const chunk of byChar) expect(chunk.text.trim()).toBe(chunk.text);
-    // No chunk under 3 words unless it is the very last one.
-    byChar.slice(0, -1).forEach(c => expect(c.text.split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length).toBeGreaterThanOrEqual(3));
+    // Interior chunks keep the normal three-word minimum.
+    byChar.slice(1, -1).forEach(c => expect(c.text.split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length).toBeGreaterThanOrEqual(3));
   });
   it("the first chunk of a long reply appears long before the first sentence ends", () => {
     const fixture = FIXTURES[1];

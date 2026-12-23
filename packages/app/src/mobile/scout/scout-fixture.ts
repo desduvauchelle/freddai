@@ -58,14 +58,14 @@ export function createScoutFixture(now = Date.now()) {
     version: 2, rulesLearned: [], settings: { openrouterModel: 'anthropic/claude-sonnet-4.5', classifierModel: 'typesafe/jev-1.14' },
     buckets: [
       bucket('b-clients', 'Client requests', 'CR', 0, [step('s1', 'read_thread', 'Read the thread'), step('s2', 'draft_reply', 'Draft a reply'), step('s3', 'log', 'Log in CRM')], { workspaceId: 'ws-work', sourceIds: ['src-work'], description: 'Customers asking for invoices, pricing or help.' }),
-      bucket('b-bills', 'Bills', 'BI', 1, [step('s1', 'label', 'Label as Bills'), step('s2', 'archive', 'Archive')], { sourceIds: ['src-work', 'src-personal'] }),
+      bucket('b-bills', 'Bills', 'BI', 1, [step('s1', 'label', 'Label as Bills'), step('s2', 'archive', 'Archive')], { sourceIds: ['src-work'] }),
       bucket('b-news', 'Newsletters', 'NL', 2, [step('s1', 'feed', 'Summarise to Feed'), step('s2', 'archive', 'Archive')], { sourceIds: ['src-personal'] }),
       bucket('b-cold', 'Cold pitches', 'CP', 3, [step('s1', 'draft_reply', 'Draft a polite decline'), step('s2', 'archive', 'Archive')], { enabled: false }),
       // Several rule kinds and step kinds (including a skill step the phone cannot edit), for the bucket editor.
       bucket('b-vip', 'VIP senders', 'VS', 4, [
         { ...step('s1', 'label', 'Label as VIP'), detail: 'VIP' }, { ...step('s2', 'notify', 'Notify me') }, { ...step('s3', 'snooze', 'Snooze until'), snoozeRule: 'tomorrow_morning' as const },
         { ...step('s4', 'use_skill', 'Use a skill'), skillName: 'vip-triage', models: [{ agent: 'acct-1', model: 'freddai-level:high', effort: 'high' }] }, step('s5', 'archive', 'Archive'),
-      ], { sourceIds: ['src-work', 'src-personal'], conditions: { match: 'any', rules: [
+      ], { sourceIds: ['src-personal'], conditions: { match: 'any', rules: [
         { id: 'b-vip-c1', field: 'from', op: 'is_in', value: '@acme.example, @boise.example' }, { id: 'b-vip-c2', field: 'subject_body', op: 'mentions', value: 'urgent, contract' },
         { id: 'b-vip-c3', field: 'attachment', op: 'is', value: 'yes' },
       ] } }),
@@ -185,6 +185,13 @@ export function createScoutFixture(now = Date.now()) {
       case 'scout_sync_now': {
         inbox.lastSyncedAt = Date.now(); sources.forEach(s => { if (!s.paused) s.lastSyncedAt = inbox.lastSyncedAt; });
         return { syncedAt: inbox.lastSyncedAt, sources: sources.filter(s => !s.paused).map(s => ({ sourceId: s.id, fetched: 0, newItems: 0 })), matched: 0, proposed: 0, executed: 0, needsAgent: 0 };
+      }
+      case 'scout_feed_mark_read': {
+        if (!Array.isArray(p.ids)) throw new Error('ids: must be an array of post ids');
+        const ids = new Set(p.ids);
+        const unread = feed.filter(entry => !entry.read && ids.has(entry.id));
+        for (const entry of unread) entry.read = true;
+        return { marked: unread.length };
       }
       case 'scout_feed_list': {
         const limit = typeof p.limit === 'number' ? p.limit : 20;

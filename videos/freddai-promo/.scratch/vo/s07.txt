@@ -1,0 +1,1 @@
+My Claude plan hits its usage limit in the middle of a task. Codex has plenty left, but it knows nothing about the project, so I'd have to explain everything again. In Freddy, I switch the same thread to Codex. It gets the recent conversation, and my shared skills. The same goes for a local model, or Gemini.

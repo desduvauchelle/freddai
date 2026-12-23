@@ -917,3 +917,18 @@ describe("ScoutApp import from the Scout app", () => {
     expect(await screen.findByTestId("scout-import-card")).toBeTruthy();
   });
 });
+
+it("opens Intake on the existing Scout instance and drains only on Finish review", async () => {
+  const onIntakeFinish = vi.fn();
+  const state = makeTestState();
+  const ui = (active: boolean) => <ScoutApp state={state} now={TEST_NOW} intakeActive={active} onIntakeFinish={onIntakeFinish} />;
+  const view = render(ui(false));
+  view.rerender(ui(true));
+  expect(await screen.findByTestId("inflow-inbox")).toBeTruthy();
+  expect(onIntakeFinish).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Finish review" }));
+  expect(onIntakeFinish).toHaveBeenCalledTimes(1);
+  view.rerender(ui(false));
+  view.rerender(ui(true));
+  expect(await screen.findByTestId("inflow-inbox")).toBeTruthy();
+});

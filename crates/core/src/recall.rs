@@ -181,6 +181,7 @@ impl<'q> Search<'q> {
     }
     pub fn wants(&self, s: &Session) -> bool {
         s.deleted_at.is_none()
+            && !s.private
             && !s
                 .origin
                 .as_ref()

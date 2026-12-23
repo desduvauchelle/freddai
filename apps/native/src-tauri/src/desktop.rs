@@ -16,6 +16,18 @@ pub(crate) struct Host {
     upgrade_note: std::sync::Arc<std::sync::Mutex<Option<String>>>,
     /// Set when a start attempt ended in a `storage.*` error; blocks automatic restarts until `retry_host_start`.
     start_latch: std::sync::Arc<std::sync::Mutex<crate::storage_upgrade::StartLatch>>,
+    /// Replacement of a host that predates the current macOS login session (see `login_session`).
+    session_restart: std::sync::Arc<std::sync::Mutex<SessionRestartState>>,
+}
+/// Bookkeeping for the automatic "new login session" host replacement: at most one attempt per login session.
+#[derive(Default)]
+struct SessionRestartState {
+    /// Login-session start (epoch ms) already acted on, whether the replacement worked or not.
+    handled_login_ms: Option<u64>,
+    /// `host_session.unknown` is logged once per missing value.
+    unknown_logged: Vec<&'static str>,
+    /// What the UI must show (and, on success, resume) until it acknowledges it.
+    notice: Option<Value>,
 }
 /// Minimum gap between automatic idle-upgrade attempts while the host is out of date.
 const UPGRADE_RETRY_INTERVAL: Duration = Duration::from_secs(10);
@@ -44,8 +56,59 @@ impl Host {
             upgrade_attempt: Default::default(),
             upgrade_note: Default::default(),
             start_latch: Default::default(),
+            session_restart: Default::default(),
         }
     }
+    /// After a reachable host is accepted or its idle upgrade is deferred: replace it when it started before the current
+    /// macOS login session (a WindowServer crash re-logs in without ending detached processes, and their
+    /// CLI children then lose Keychain access). Same path as "Restart now"; never loops: one attempt per login session.
+    #[cfg(target_os = "macos")]
+    fn replace_if_session_stale(&self) {
+        use crate::login_session::{console_login_started, epoch_ms, predates_login_session, process_started};
+        let unknown = |missing: &'static str| {
+            let mut st = self.session_restart.lock().unwrap();
+            if !st.unknown_logged.contains(&missing) {
+                st.unknown_logged.push(missing);
+                eprintln!("{}", json!({"event": "host_session.unknown", "missing": missing}));
+            }
+        };
+        let Some(login) = console_login_started() else {
+            return unknown("login_start");
+        };
+        let login_ms = epoch_ms(login);
+        if self.session_restart.lock().unwrap().handled_login_ms == Some(login_ms) {
+            return;
+        }
+        let pids = host_pids(&self.root);
+        if pids.is_empty() {
+            return unknown("host_pid");
+        }
+        let times: Vec<(u32, Option<std::time::SystemTime>)> = pids.iter().map(|p| (*p, process_started(*p))).collect();
+        if times.iter().all(|(_, t)| t.is_none()) {
+            return unknown("host_start");
+        }
+        let Some((pid, started)) = times
+            .iter()
+            .find_map(|(p, t)| t.filter(|t| predates_login_session(*t, login)).map(|t| (*p, t)))
+        else {
+            return;
+        };
+        self.session_restart.lock().unwrap().handled_login_ms = Some(login_ms);
+        eprintln!(
+            "{}",
+            json!({"event": "host_session.stale", "host_pid": pid, "host_started_ms": epoch_ms(started), "login_started_ms": login_ms})
+        );
+        let notice = match force_upgrade_host(self) {
+            Ok(v) => json!({"reason": "login_session", "interrupted": v["interrupted"], "resume": v["resume"], "forced": v["forced"]}),
+            Err(e) => {
+                eprintln!("{}", json!({"event": "host_session.replace_failed", "host_pid": pid, "error": e}));
+                json!({"reason": "login_session", "error": e})
+            }
+        };
+        self.session_restart.lock().unwrap().notice = Some(notice);
+    }
+    #[cfg(not(target_os = "macos"))]
+    fn replace_if_session_stale(&self) {}
     fn retry_idle_upgrade(&self, running: usize) -> Result<bool, String> {
         // One serialized attempt every ten seconds, including when overlapping refreshes arrive.
         // A busy host refuses the handshake; it must remain alive until its agents finish.
@@ -128,7 +191,12 @@ fn lsregister_unregister(bundle: &std::path::Path) {
 }
 #[cfg(not(target_os = "macos"))]
 fn lsregister_unregister(_: &std::path::Path) {}
-/// Removes cached host bundles older than 3 days that no process or the LaunchAgent still uses.
+/// Age alone is no bound: agents made 19 copies in one day. Past the newest 4, an hour is enough.
+#[cfg(target_os = "macos")]
+fn host_copy_expired(age: Duration, rank: usize) -> bool {
+    age >= Duration::from_secs(3 * 24 * 3600) || (rank >= 4 && age >= Duration::from_secs(3600))
+}
+/// Removes expired cached host bundles that no process or the LaunchAgent still uses.
 #[cfg(target_os = "macos")]
 fn prune_host_cache(root: &std::path::Path) {
     let dir = root.join("host-binaries");
@@ -152,25 +220,25 @@ fn prune_host_cache(root: &std::path::Path) {
                 .ok()
         })
         .unwrap_or_default();
-    let cutoff = Duration::from_secs(3 * 24 * 3600);
     let mut pruned = 0usize;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().is_none_or(|e| e != "app") {
-            continue;
-        }
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        if name.starts_with('.') {
-            continue;
-        }
-        let age = entry
+    let age_of = |entry: &fs::DirEntry| {
+        entry
             .metadata()
             .ok()
             .and_then(|m| m.created().or_else(|_| m.modified()).ok())
-            .and_then(|t| t.elapsed().ok());
-        if age.is_none_or(|a| a < cutoff) {
+            .and_then(|t| t.elapsed().ok())
+    };
+    let mut entries: Vec<_> = entries
+        .flatten()
+        .filter(|e| {
+            e.path().extension().is_some_and(|x| x == "app")
+                && !e.file_name().to_string_lossy().starts_with('.')
+        })
+        .collect();
+    entries.sort_by_key(|e| age_of(e).unwrap_or_default());
+    for (rank, entry) in entries.iter().enumerate() {
+        let path = entry.path();
+        if age_of(entry).is_none_or(|age| !host_copy_expired(age, rank)) {
             continue;
         }
         let needle = path.to_string_lossy();
@@ -386,11 +454,15 @@ fn ensure_host_core(host: &Host, running: Option<usize>) -> Result<(), String> {
         if reply["version"] == freddai_core::host::VERSION
             && host_build_matches(reply["build"].as_str(), &binary)
         {
+            host.replace_if_session_stale();
             host.upgrade_resolved();
             return Ok(());
         }
         if let Err(e) = freddai_core::host::call(&host.root, "upgrade_idle", json!({})) {
             host.log_upgrade("host_upgrade.deferred", &e, running);
+            // A busy old-build host may wait for its agents, but not one left over from a previous
+            // login session: its agents cannot reach the Keychain, so waiting would never end well.
+            host.replace_if_session_stale();
             return Ok(());
         }
         std::thread::sleep(Duration::from_millis(300));
@@ -757,6 +829,16 @@ fn retry_host_start_blocking(host: &Host) -> Result<(), String> {
     eprintln!("{}", json!({"event": "host_start.retry_succeeded"}));
     Ok(())
 }
+/// The pending "macOS started a new login session" notice, if the host was replaced (or the replacement failed).
+#[tauri::command]
+fn host_session_restart_notice(h: State<'_, Host>) -> Option<Value> {
+    h.session_restart.lock().unwrap().notice.clone()
+}
+/// The UI showed the notice (and finished resuming): drop it.
+#[tauri::command]
+fn host_session_restart_ack(h: State<'_, Host>) {
+    h.session_restart.lock().unwrap().notice = None;
+}
 #[tauri::command]
 async fn restart_host_now(h: State<'_, Host>) -> Result<Value, String> {
     let host = h.inner().clone();
@@ -802,7 +884,7 @@ pub(crate) fn call_with_recovery(host: &Host, method: &str, p: Value) -> Result<
             }
         }
         Err(e) if (matches!(method, "steer_message" | "stop_background_task") && e.contains("Unknown host command"))
-            || (method == "queue_action" && matches!(p["action"].as_str(), Some("steer" | "edit" | "move")) && e == "Unknown queue action") => {
+            || (method == "queue_action" && matches!(p["action"].as_str(), Some("steer" | "interrupt" | "edit" | "move")) && e == "Unknown queue action") => {
             Err("The background host needs an update for steering, stopping sub-agents and queue editing. Let active work finish, save your draft, then quit and reopen Freddai.".into())
         }
         other => other,
@@ -861,6 +943,9 @@ fn truncate_chars(s: &str, max: usize) -> String {
 fn host_call_for_rpc(host: &Host, method: &str, p: Value) -> Result<Value, String> {
     if method == "thread_action" {
         call_with_recovery(host, method, p)
+    } else if method == "launch" {
+        // Every desktop and satellite launch passes here: a private launch must never reach a host that ignores it.
+        crate::companion_operations::launch_checked(&host.root, p)
     } else {
         freddai_core::host::call(&host.root, method, p)
     }
@@ -1260,6 +1345,30 @@ pub(crate) fn drag_debug_log(line: String) {
     eprintln!("[drag-debug] {line}");
 }
 
+/// Stable id of this install's data root, for the frontend's view-cache scope. Created once (random, 128-bit hex) in
+/// `<root>/view-cache-identity` and read back afterwards, so it survives relaunch and moves with the data. A different
+/// data root (another `FREDDAI_ROOT`, a fresh install) gets a different id, so cached views never cross roots.
+pub(crate) fn local_view_cache_identity(root: &std::path::Path) -> Result<String, String> {
+    let path = root.join("view-cache-identity");
+    if let Ok(text) = fs::read_to_string(&path) {
+        let id = text.trim();
+        if id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Ok(id.to_string());
+        }
+    }
+    let mut bytes = [0u8; 16];
+    rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut bytes);
+    let id = hex::encode(bytes);
+    fs::create_dir_all(root).map_err(|e| format!("view cache identity: {e}"))?;
+    fs::write(&path, format!("{id}\n")).map_err(|e| format!("view cache identity: {e}"))?;
+    Ok(id)
+}
+
+#[tauri::command]
+pub(crate) fn view_cache_identity(h: State<'_, Host>) -> Result<Value, String> {
+    Ok(json!({"kind": "local", "id": local_view_cache_identity(&h.root)?}))
+}
+
 /// Voice-call diagnostics from the webview (`voiceLog`): the frontend's console is not persisted on desktop, so each line is written to stderr (-> native.log).
 #[tauri::command]
 pub(crate) fn voice_log(line: String) {
@@ -1267,6 +1376,76 @@ pub(crate) fn voice_log(line: String) {
         "ev=voice_ui {}",
         line.chars().take(2000).collect::<String>()
     );
+}
+
+fn create_dashboard(app: &tauri::AppHandle, root: PathBuf) -> tauri::Result<tauri::WebviewWindow> {
+    let window_config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|config| config.label == "main")
+        .cloned()
+        .ok_or_else(|| std::io::Error::other("tauri.conf.json defines no window"))?;
+    let builder = tauri::WebviewWindowBuilder::from_config(app, &window_config)?;
+    #[cfg(target_os = "macos")]
+    let builder = builder.with_webview_configuration(crate::writing_tools::configuration());
+    let window = builder.build()?;
+    #[cfg(target_os = "macos")]
+    crate::writing_tools::install(&window)?;
+    crate::ui_zoom::apply(&window);
+    crate::window_state::install(window.clone(), root);
+    Ok(window)
+}
+
+#[cfg(target_os = "macos")]
+fn show_dashboard(app: &tauri::AppHandle) -> tauri::Result<()> {
+    // Menu callbacks run on the main thread, serializing lookup and creation.
+    let (window, existed) = match app.get_webview_window("main") {
+        Some(window) => (window, true),
+        None => (create_dashboard(app, app.state::<Host>().root.clone())?, false),
+    };
+    app.show()?;
+    window.unminimize()?;
+    window.show()?;
+    window.set_focus()?;
+    // A freshly created window boots on the dashboard home; only an existing one may be on another (or a dead) screen.
+    if existed {
+        crate::dashboard_home::request_home(app);
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn install_dashboard_menu(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::{MenuItem, WINDOW_SUBMENU_ID};
+    use tauri_plugin_dialog::DialogExt;
+
+    let item = app
+        .menu()
+        .and_then(|menu| menu.get(WINDOW_SUBMENU_ID))
+        .ok_or_else(|| std::io::Error::other("Window menu missing"))?;
+    let menu = item
+        .as_submenu()
+        .ok_or_else(|| std::io::Error::other("Window menu is not a submenu"))?;
+    menu.prepend(&MenuItem::with_id(
+        app,
+        "show_dashboard",
+        "Show Dashboard",
+        true,
+        None::<&str>,
+    )?)?;
+    app.on_menu_event(|app, event| {
+        if event.id().as_ref() == "show_dashboard" {
+            if let Err(error) = show_dashboard(app) {
+                eprintln!("ev=dashboard.show_failed error={error:?}");
+                app.dialog()
+                    .message(format!("Could not show dashboard: {error}"))
+                    .show(|_| {});
+            }
+        }
+    });
+    Ok(())
 }
 
 #[tauri::command]
@@ -1315,6 +1494,14 @@ async fn open_thread_window(
         tauri::async_runtime::spawn_blocking(move || crate::thread_restore::summaries(&host))
             .await
             .map_err(|e| e.to_string())??;
+    // Private threads live in the main window only: a popped-out window would be tracked and restored at launch.
+    if summaries["sessions"]
+        .as_array()
+        .and_then(|sessions| sessions.iter().find(|t| t["id"].as_str() == Some(session.as_str())))
+        .is_some_and(|t| t["private"].as_bool() == Some(true))
+    {
+        return Err("A private thread cannot be opened in its own window.".into());
+    }
     let title = crate::thread_windows::title_in(&summaries, &session)?;
     let base = app
         .config()
@@ -1393,6 +1580,15 @@ async fn thread_history(
     .await
 }
 #[tauri::command]
+async fn thread_message(h: State<'_, Host>, thread: String, id: String) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "thread_message",
+        json!({"thread":thread,"id":id}),
+    )
+    .await
+}
+#[tauri::command]
 async fn detect_agents(h: State<'_, Host>) -> Result<Value, String> {
     rpc(h.inner().clone(), "detect_agents", json!({})).await
 }
@@ -1437,6 +1633,19 @@ async fn rename_account(
         h.inner().clone(),
         "rename_account",
         json!({"account":account,"name":name}),
+    )
+    .await
+}
+#[tauri::command]
+async fn set_account_enabled(
+    h: State<'_, Host>,
+    account: String,
+    enabled: bool,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "set_account_enabled",
+        json!({"account":account,"enabled":enabled}),
     )
     .await
 }
@@ -1615,27 +1824,31 @@ async fn commander_proposal_respond(
     id: String,
     approve: bool,
     prompt: Option<String>,
+    permission_mode: Option<String>,
     project: Option<String>,
 ) -> Result<Value, String> {
     rpc(
         h.inner().clone(),
         "commander_proposal_respond",
-        with_project(json!({"id":id,"approve":approve,"prompt":prompt}), project),
+        with_project(
+            proposal_respond_params(id, approve, prompt, permission_mode),
+            project,
+        ),
     )
     .await
 }
-#[tauri::command]
-async fn commander_review_action(
-    h: State<'_, Host>,
+/// The host params for `commander_proposal_respond`; `permission_mode` is present only when the owner chose a level.
+fn proposal_respond_params(
     id: String,
-    action: String,
-) -> Result<Value, String> {
-    rpc(
-        h.inner().clone(),
-        "commander_review_action",
-        json!({"id":id,"action":action}),
-    )
-    .await
+    approve: bool,
+    prompt: Option<String>,
+    permission_mode: Option<String>,
+) -> Value {
+    let mut params = json!({"id":id,"approve":approve,"prompt":prompt});
+    if let Some(mode) = permission_mode {
+        params["permission_mode"] = json!(mode);
+    }
+    params
 }
 #[tauri::command]
 async fn commander_settings_get(h: State<'_, Host>) -> Result<Value, String> {
@@ -1646,6 +1859,19 @@ async fn commander_settings_save(h: State<'_, Host>, settings: Value) -> Result<
     rpc(
         h.inner().clone(),
         "commander_settings_save",
+        json!({"settings":settings}),
+    )
+    .await
+}
+#[tauri::command]
+async fn commander_token_maxing_get(h: State<'_, Host>) -> Result<Value, String> {
+    rpc(h.inner().clone(), "commander_token_maxing_get", json!({})).await
+}
+#[tauri::command]
+async fn commander_token_maxing_save(h: State<'_, Host>, settings: Value) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "commander_token_maxing_save",
         json!({"settings":settings}),
     )
     .await
@@ -1742,11 +1968,16 @@ async fn boards_list(h: State<'_, Host>, include_archived: Option<bool>) -> Resu
     .await
 }
 #[tauri::command]
-async fn boards_get(h: State<'_, Host>, id: String, version: Option<u32>) -> Result<Value, String> {
+async fn boards_get(
+    h: State<'_, Host>,
+    id: String,
+    version: Option<u32>,
+    viewed: Option<bool>,
+) -> Result<Value, String> {
     rpc(
         h.inner().clone(),
         "boards_get",
-        json!({"id":id,"version":version}),
+        json!({"id":id,"version":version,"viewed":viewed}),
     )
     .await
 }
@@ -1767,6 +1998,28 @@ async fn boards_action(
         json!({"id":id,"action":action,"version":version}),
     )
     .await
+}
+#[tauri::command]
+async fn boards_set_scope(h: State<'_, Host>, id: String, scope: Value) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "boards_set_scope",
+        json!({"id":id,"scope":scope}),
+    )
+    .await
+}
+/// Per-board stored data (key/value, files, SQLite). The JS call is flat: `invoke("boards_data", { id, op, ...args })`,
+/// so the raw JSON body is forwarded as the host params.
+#[tauri::command]
+async fn boards_data(
+    h: State<'_, Host>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<Value, String> {
+    let params = match request.body() {
+        tauri::ipc::InvokeBody::Json(v) if v.is_object() => v.clone(),
+        _ => return Err("boards_data expects an object like { id, op, ... }".into()),
+    };
+    rpc(h.inner().clone(), "boards_data", params).await
 }
 #[tauri::command]
 async fn crm_list_contacts(
@@ -1982,16 +2235,29 @@ async fn save_thread_list(
     h: State<'_, Host>,
     settings: crate::thread_list_settings::ThreadListSettings,
 ) -> Result<(), String> {
+    let fail = |step: &str, p: &std::path::Path, e: &dyn std::fmt::Display| -> String {
+        eprintln!(
+            "ev=thread_list.save_failed step={step} path={} error={e}",
+            p.display()
+        );
+        format!("save_thread_list {step} {}: {e}", p.display())
+    };
     let dir = h.root.join("companion");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| fail("create_dir", &dir, &e))?;
     let path = dir.join("thread-list.json");
     let temporary = dir.join("thread-list.json.tmp");
     std::fs::write(
         &temporary,
         serde_json::to_vec(&settings).map_err(|e| e.to_string())?,
     )
-    .map_err(|e| e.to_string())?;
-    std::fs::rename(temporary, path).map_err(|e| e.to_string())
+    .map_err(|e| fail("write_tmp", &temporary, &e))?;
+    std::fs::rename(&temporary, &path).map_err(|e| {
+        fail(
+            "rename",
+            &path,
+            &format!("{e} (from {})", temporary.display()),
+        )
+    })
 }
 #[tauri::command]
 async fn save_preferences(
@@ -2020,6 +2286,62 @@ async fn cancel_login(h: State<'_, Host>, account: String) -> Result<Value, Stri
         h.inner().clone(),
         "cancel_login",
         json!({"account":account}),
+    )
+    .await
+}
+/// Sign-in status of one HTTP/SSE MCP server, read through the account's own CLI.
+#[tauri::command]
+async fn mcp_status(
+    h: State<'_, Host>,
+    account: String,
+    name: String,
+    project: Option<String>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "mcp_status",
+        json!({"account":account,"name":name,"project":project}),
+    )
+    .await
+}
+/// Runs the agent CLI's own `mcp login <name>` (opens the browser) under the account profile.
+#[tauri::command]
+async fn mcp_login(
+    h: State<'_, Host>,
+    account: String,
+    name: String,
+    project: Option<String>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "mcp_login",
+        json!({"account":account,"name":name,"project":project}),
+    )
+    .await
+}
+#[tauri::command]
+async fn mcp_login_state(
+    h: State<'_, Host>,
+    account: String,
+    name: String,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "mcp_login_state",
+        json!({"account":account,"name":name}),
+    )
+    .await
+}
+#[tauri::command]
+async fn mcp_login_cancel(
+    h: State<'_, Host>,
+    account: String,
+    name: String,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "mcp_login_cancel",
+        json!({"account":account,"name":name}),
     )
     .await
 }
@@ -2060,6 +2382,15 @@ async fn account_usage(h: State<'_, Host>, account: String) -> Result<Value, Str
         h.inner().clone(),
         "account_usage",
         json!({"account":account}),
+    )
+    .await
+}
+#[tauri::command]
+async fn recommended_agent(h: State<'_, Host>, project: String) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "recommended_agent",
+        json!({"project":project}),
     )
     .await
 }
@@ -2114,6 +2445,22 @@ fn launch_project_arg(project: Option<String>, scout: bool) -> Result<String, St
         Some(p) => Ok(p),
         None if scout => Ok(String::new()),
         None => Err("Missing project: choose a project to start a thread.".into()),
+    }
+}
+#[cfg(test)]
+mod proposal_respond_params_tests {
+    use super::proposal_respond_params;
+    use serde_json::json;
+    #[test]
+    fn permission_mode_is_forwarded_only_when_present() {
+        let plain = proposal_respond_params("p1".into(), true, None, None);
+        assert_eq!(plain, json!({"id":"p1","approve":true,"prompt":null}));
+        assert!(plain.get("permission_mode").is_none());
+        let ask = proposal_respond_params("p1".into(), true, Some("go".into()), Some("ask".into()));
+        assert_eq!(
+            ask,
+            json!({"id":"p1","approve":true,"prompt":"go","permission_mode":"ask"})
+        );
     }
 }
 #[cfg(test)]
@@ -2457,6 +2804,18 @@ async fn thread_action(
     )
     .await
 }
+/// Closes this Mac's leftover private threads (crash or force-quit) and phone-owned ones idle for over 12 hours.
+/// Returns how many were purged. A host from before private threads has none to purge.
+#[tauri::command]
+async fn private_sweep(h: State<'_, Host>) -> Result<Value, String> {
+    private_sweep_host(h.inner().clone()).await
+}
+async fn private_sweep_host(host: Host) -> Result<Value, String> {
+    match rpc(host, "private_purge", json!({"devices":"idle"})).await {
+        Err(e) if e.contains("Unknown host command") => Ok(json!(0)),
+        other => other,
+    }
+}
 #[tauri::command]
 async fn mark_read(h: State<'_, Host>, thread: String, at: u64) -> Result<Value, String> {
     rpc(
@@ -2469,6 +2828,19 @@ async fn mark_read(h: State<'_, Host>, thread: String, at: u64) -> Result<Value,
 #[tauri::command]
 async fn merge_read(h: State<'_, Host>, cursors: Value) -> Result<Value, String> {
     rpc(h.inner().clone(), "merge_read", json!({"cursors":cursors})).await
+}
+#[tauri::command]
+async fn dismiss_callbacks(
+    h: State<'_, Host>,
+    thread: String,
+    ids: Vec<String>,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "dismiss_callbacks",
+        json!({"thread":thread,"ids":ids}),
+    )
+    .await
 }
 #[tauri::command]
 async fn rename_session(
@@ -2523,6 +2895,10 @@ async fn schedule_action(
 async fn google_capability(h: State<'_, Host>) -> Result<Value, String> {
     let hello = rpc(h.inner().clone(), "hello", json!({})).await?;
     Ok(crate::companion_operations::google_capability(&hello))
+}
+#[tauri::command]
+async fn whatsapp_control(h: State<'_, Host>, params: Value) -> Result<Value, String> {
+    rpc(h.inner().clone(), "whatsapp_control", params).await
 }
 #[tauri::command]
 async fn google_config_get(h: State<'_, Host>) -> Result<Value, String> {
@@ -2785,6 +3161,10 @@ async fn scout_mail_draft(h: State<'_, Host>, params: Value) -> Result<Value, St
 async fn scout_mail_archive(h: State<'_, Host>, params: Value) -> Result<Value, String> {
     rpc(h.inner().clone(), "scout_mail_archive", params).await
 }
+#[tauri::command]
+async fn scout_mail_mark_read(h: State<'_, Host>, params: Value) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_mail_mark_read", params).await
+}
 // Scout automation (bucket revisions, issues, proposals, restricted runs). Core: crates/core/src/scout_auto.rs.
 #[tauri::command]
 async fn scout_auto_state(h: State<'_, Host>) -> Result<Value, String> {
@@ -2857,6 +3237,24 @@ async fn scout_auto_issue_action(
     .await
 }
 #[tauri::command]
+async fn scout_auto_muted_senders(h: State<'_, Host>) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_auto_muted_senders", json!({})).await
+}
+#[tauri::command]
+async fn scout_auto_unmute_sender(
+    h: State<'_, Host>,
+    sender: String,
+    account: String,
+    bucket_id: String,
+) -> Result<Value, String> {
+    rpc(
+        h.inner().clone(),
+        "scout_auto_unmute_sender",
+        json!({"sender":sender,"account":account,"bucket_id":bucket_id}),
+    )
+    .await
+}
+#[tauri::command]
 async fn scout_auto_run_status(h: State<'_, Host>, proposal_id: String) -> Result<Value, String> {
     rpc(
         h.inner().clone(),
@@ -2893,6 +3291,11 @@ async fn scout_import_run(h: State<'_, Host>) -> Result<Value, String> {
 #[tauri::command]
 async fn scout_feed_list(h: State<'_, Host>, params: Value) -> Result<Value, String> {
     rpc(h.inner().clone(), "scout_feed_list", params).await
+}
+/// `{ids?, account?, bucketId?}` -> `{marked}`: marks Feed posts read (durable, in scout-feed.json). Core: crates/core/src/scout_feed.rs.
+#[tauri::command]
+async fn scout_feed_mark_read(h: State<'_, Host>, params: Value) -> Result<Value, String> {
+    rpc(h.inner().clone(), "scout_feed_mark_read", params).await
 }
 /// `{}` -> `{records: NotifyRecord[]}`, oldest first, undelivered "Notify me" step records only.
 #[tauri::command]
@@ -3114,6 +3517,72 @@ pub(crate) async fn voice_connection(
     .await
     .map_err(|e| e.to_string())?
 }
+/// Call debug recording: `{enabled, session}` (the preference, and the active call's session id).
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub(crate) async fn call_debug_state(h: State<'_, Host>) -> Result<serde_json::Value, String> {
+    Ok(crate::voice::call_debug::state(&h.root))
+}
+/// Call debug recording: a batch of the desktop call controller's events (`src: "desktop-ui"`).
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub(crate) async fn call_debug_events(
+    h: State<'_, Host>,
+    events: Vec<serde_json::Value>,
+    r#final: bool,
+) -> Result<serde_json::Value, String> {
+    let session = crate::voice::call_debug::state(&h.root)["session"]
+        .as_str()
+        .map(str::to_string);
+    let Some(session) = session else {
+        return Ok(serde_json::json!({"accepted": 0, "active": false}));
+    };
+    crate::voice::call_debug::ingest_batch(
+        &h.root,
+        "desktop-ui",
+        &serde_json::json!({"session": session, "events": events, "final": r#final}),
+    )
+}
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub(crate) async fn recording_review(
+    h: State<'_, Host>,
+    input: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let root = h.root.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        freddai_core::recording_retention::request(&root, &input)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+/// Opens the call-debug folder in Finder.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub(crate) async fn call_debug_open_folder(h: State<'_, Host>) -> Result<(), String> {
+    let dir = crate::voice::call_debug::folder(&h.root)?;
+    let status = std::process::Command::new("open")
+        .arg(&dir)
+        .status()
+        .map_err(|e| format!("Could not open {}: {e}", dir.display()))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "Finder could not open {} ({status})",
+            dir.display()
+        ))
+    }
+}
+/// Deletes every recorded call session except one that is recording right now.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub(crate) async fn call_debug_delete_all(h: State<'_, Host>) -> Result<serde_json::Value, String> {
+    let root = h.root.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::voice::call_debug::delete_all(&root))
+        .await
+        .map_err(|e| e.to_string())?
+}
 #[cfg(target_os = "macos")]
 #[tauri::command]
 pub(crate) async fn voice_status(h: State<'_, Host>) -> Result<crate::voice::VoiceStatus, String> {
@@ -3133,6 +3602,68 @@ pub(crate) async fn voice_update_settings(
             crate::voice::local_tts::shutdown_global();
         }
         r
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub(crate) async fn voice_dictionary_list(h: State<'_, Host>) -> Result<serde_json::Value, String> {
+    let root = h.root.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        freddai_core::voice_dictionary::list(&root)
+            .map(|rules| serde_json::json!({ "rules": rules }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub(crate) async fn voice_dictionary_add(
+    h: State<'_, Host>,
+    input: freddai_core::voice_dictionary::RuleInput,
+) -> Result<freddai_core::voice_dictionary::DictionaryRule, String> {
+    let root = h.root.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        freddai_core::voice_dictionary::add(&root, input, "settings")
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub(crate) async fn voice_dictionary_update(
+    h: State<'_, Host>,
+    id: String,
+    patch: freddai_core::voice_dictionary::RulePatch,
+) -> Result<freddai_core::voice_dictionary::DictionaryRule, String> {
+    let root = h.root.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        freddai_core::voice_dictionary::update(&root, &id, patch)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub(crate) async fn voice_dictionary_remove(
+    h: State<'_, Host>,
+    id: String,
+) -> Result<freddai_core::voice_dictionary::DictionaryRule, String> {
+    let root = h.root.clone();
+    tauri::async_runtime::spawn_blocking(move || freddai_core::voice_dictionary::remove(&root, &id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub(crate) async fn voice_dictionary_preview(
+    h: State<'_, Host>,
+    text: String,
+) -> Result<freddai_core::voice_dictionary::Applied, String> {
+    let root = h.root.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        freddai_core::voice_dictionary::apply_from_disk(&root, &text)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -3204,6 +3735,11 @@ pub(crate) async fn voice_cancel_recording() -> Result<(), String> {
 pub(crate) fn voice_emitter(app: &tauri::AppHandle) -> crate::voice::call::Emit {
     let app = app.clone();
     std::sync::Arc::new(move |event: &str, payload: Value| {
+        match event {
+            "voice-tts://start" => crate::voice::call::set_playback(true),
+            "voice-tts://end" => crate::voice::call::set_playback(false),
+            _ => {}
+        }
         if let Err(e) = tauri::Emitter::emit(&app, event, payload) {
             eprintln!("voice.emit.failed event={event} error={e}");
         }
@@ -3537,13 +4073,38 @@ async fn companion_push_notify(
     h: State<'_, Host>,
     kind: String,
     thread_id: String,
+    event_id: Option<String>,
 ) -> Result<crate::companion_push::PushReport, String> {
     let root = h.root.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        crate::companion_push::notify(&root, &kind, &thread_id)
+        crate::companion_push::notify(&root, &kind, &thread_id, event_id.as_deref())
     })
     .await
     .map_err(|e| e.to_string())?
+}
+/// Desktop call heartbeat (JS: `invoke("call_presence_beat", { threadId })`); stays live 45 s unless beaten again.
+#[tauri::command]
+fn call_presence_beat(
+    app: tauri::AppHandle,
+    h: State<'_, Host>,
+    thread_id: String,
+) -> Result<(), String> {
+    if thread_id.is_empty() || thread_id.len() > 200 {
+        return Err(
+            "call_presence_beat.threadId must be a thread id of 1 to 200 characters".into(),
+        );
+    }
+    crate::call_presence::beat_and_emit(&app, "desktop", &thread_id);
+    crate::call_presence::phone_beat(&h.root, "desktop", &thread_id)
+}
+#[tauri::command]
+fn call_presence_end(app: tauri::AppHandle, h: State<'_, Host>) -> Result<(), String> {
+    crate::call_presence::end_and_emit(&app, "desktop");
+    crate::call_presence::phone_end(&h.root, "desktop")
+}
+#[tauri::command]
+fn call_presence_threads() -> Vec<String> {
+    crate::call_presence::active_threads()
 }
 #[tauri::command]
 fn notifications_show_native(
@@ -3575,7 +4136,21 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             crate::board_frame::protocol(request.method().as_str(), request.uri().path())
         })
         .plugin(tauri_plugin_dialog::init())
+        .manage(crate::call_focus::FocusState::new(false))
         .on_window_event(|window, event| {
+            #[cfg(target_os = "macos")]
+            // Keep the dashboard webview (including drafts and call state) on
+            // ordinary close. Explicit app quit still tears down all windows.
+            #[cfg(target_os = "macos")]
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    match window.hide() {
+                        Ok(()) => api.prevent_close(),
+                        Err(error) => eprintln!("ev=dashboard.hide_failed error={error:?}"),
+                    }
+                }
+            }
+            crate::call_focus::on_window_event(window, event);
             if let tauri::WindowEvent::DragDrop(drag) = event {
                 log_drag_drop("window", window.label(), drag);
             }
@@ -3619,6 +4194,9 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             prune_host_cache(&root);
             let host = Host::new(root, binary);
             crate::storage_upgrade::set_app(app.handle().clone());
+            crate::call_presence::start_ticker(app.handle().clone(), host.root.clone());
+            #[cfg(target_os = "macos")]
+            crate::call_focus::init(app.handle());
             // Run on a worker so a long storage upgrade does not block the event loop (and the window).
             // Quick starts finish within the grace period and behave exactly as before.
             let (tx, rx) = std::sync::mpsc::channel();
@@ -3673,24 +4251,27 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
                     });
                 }
             }
-            let window_config = app
-                .config()
-                .app
-                .windows
-                .first()
-                .cloned()
-                .ok_or_else(|| std::io::Error::other("tauri.conf.json defines no window"))?;
-            let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?;
-            #[cfg(target_os = "macos")]
-            let builder = builder.with_webview_configuration(crate::writing_tools::configuration());
-            let window = builder.build()?;
-            #[cfg(target_os = "macos")]
-            crate::writing_tools::install(&window)?;
-            crate::window_state::install(window, host.root.clone());
+            crate::ui_zoom::init(&host.root);
+            create_dashboard(app.handle(), host.root.clone())?;
             app.manage(crate::thread_restore::ThreadWindows::new(host.root.clone()));
             app.manage(crate::board_restore::BoardWindows::new(host.root.clone()));
+            // Private threads left by a crash or force-quit are closed for good before anything is restored.
+            // Not in satellite mode: that Mac does not own the host's threads.
+            if !crate::satellite::enabled() {
+                let sweep_host = host.clone();
+                tauri::async_runtime::spawn(async move {
+                    match private_sweep_host(sweep_host).await {
+                        Ok(n) => eprintln!("{}", json!({"event": "private.sweep", "purged": n})),
+                        Err(e) => eprintln!(
+                            "{}",
+                            json!({"event": "private.sweep_failed", "error": e})
+                        ),
+                    }
+                });
+            }
             app.manage(host);
             app.manage(crate::terminal::Terminals::default());
+            app.manage(crate::dashboard_home::DashboardHome::default());
             #[cfg(target_os = "macos")]
             crate::show_and_tell::init(app.handle(), &app.state::<Host>().root);
             crate::vault_worker::start(app.handle());
@@ -3698,6 +4279,10 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             crate::updater::start(app.handle());
             #[cfg(target_os = "macos")]
             crate::updater::install_menu(app)?;
+            #[cfg(target_os = "macos")]
+            install_dashboard_menu(app)?;
+            #[cfg(target_os = "macos")]
+            crate::ui_zoom::install_menu(app)?;
             crate::thread_restore::restore_on_launch(app.handle().clone());
             crate::board_restore::restore_on_launch(app.handle().clone());
             Ok(())
@@ -3710,11 +4295,24 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             open_project_vscode,
             open_app_window,
             focus_main_window,
+            crate::dashboard_home::dashboard_home_ack,
+            crate::dashboard_home::dashboard_take_recovery,
+            crate::ui_error_log::ui_error_log,
             drag_debug_log,
             voice_log,
             crate::perf_probe::perf_probe_enabled,
             crate::perf_probe::perf_probe_log,
+            crate::view_cache::view_cache_get,
+            crate::view_cache::view_cache_put,
+            crate::view_cache::view_cache_remove,
+            crate::view_cache::view_cache_clear_scope,
+            crate::view_cache::view_cache_clear_all,
+            crate::view_cache::view_cache_retain_scopes,
+            crate::view_cache::view_cache_stats,
+            view_cache_identity,
             crate::native_drag::set_drag_regions,
+            crate::ui_zoom::ui_zoom_command,
+            crate::ui_zoom::ui_zoom_level,
             crate::deep_link::deep_link_take,
             preview_open,
             project_server_status,
@@ -3744,6 +4342,17 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             notifications_settings,
             notifications_set_settings,
             notifications_show_native,
+            call_presence_beat,
+            call_presence_end,
+            call_presence_threads,
+            #[cfg(target_os = "macos")]
+            crate::call_window::call_window,
+            #[cfg(target_os = "macos")]
+            crate::call_focus::call_focus_report,
+            #[cfg(target_os = "macos")]
+            crate::call_focus::call_focus_current,
+            #[cfg(target_os = "macos")]
+            crate::call_focus::call_focus_clear,
             #[cfg(target_os = "macos")]
             companion_push_notify,
             git_history,
@@ -3772,10 +4381,12 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             snapshot_since,
             tool_text,
             thread_history,
+            thread_message,
             detect_agents,
             detect_existing_sign_ins,
             connect_existing,
             add_account,
+            set_account_enabled,
             remove_account,
             rename_account,
             recolor_account,
@@ -3800,10 +4411,11 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             commander_note_delete,
             commander_proposals,
             commander_proposal_respond,
-            commander_review_action,
             commander_profile,
             commander_settings_get,
             commander_settings_save,
+            commander_token_maxing_get,
+            commander_token_maxing_save,
             commander_profile_save,
             commander_revision_restore,
             commander_memory,
@@ -3816,6 +4428,8 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             boards_get,
             boards_refresh,
             boards_action,
+            boards_data,
+            boards_set_scope,
             crate::board_frame::board_frame_put,
             crate::board_frame::board_frame_drop,
             crm_list_contacts,
@@ -3838,9 +4452,14 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             login,
             login_state,
             cancel_login,
+            mcp_status,
+            mcp_login,
+            mcp_login_state,
+            mcp_login_cancel,
             auth_status,
             auth_check,
             account_usage,
+            recommended_agent,
             consume_reset,
             account_models,
             day_summary,
@@ -3864,16 +4483,20 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             markdown_file_write,
             crate::media_actions::save_media_to_downloads,
             crate::media_actions::copy_media_to_clipboard,
+            crate::media_actions::project_folder_status,
             preview_file_url,
             capture_screenshot,
             rename_session,
             mark_read,
             merge_read,
+            dismiss_callbacks,
             thread_action,
+            private_sweep,
             remove_worktree,
             save_schedule,
             schedule_action,
             google_capability,
+            whatsapp_control,
             google_config_get,
             google_config_set,
             google_connect_start,
@@ -3905,6 +4528,7 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             scout_mail_send,
             scout_mail_draft,
             scout_mail_archive,
+            scout_mail_mark_read,
             scout_auto_state,
             scout_auto_activate,
             scout_auto_pause,
@@ -3912,10 +4536,13 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             scout_auto_respond,
             scout_auto_issue_action,
             scout_auto_run_status,
+            scout_auto_muted_senders,
+            scout_auto_unmute_sender,
             scout_auto_delete_bucket,
             scout_auto_run_item,
             scout_sync_now,
             scout_feed_list,
+            scout_feed_mark_read,
             scout_notify_pending,
             scout_notify_ack,
             scout_import_status,
@@ -3954,6 +4581,8 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             openrouter_decision_models,
             stop_all,
             restart_host_now,
+            host_session_restart_notice,
+            host_session_restart_ack,
             restart_resume_done,
             startup_status,
             set_start_at_login,
@@ -3967,7 +4596,27 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             #[cfg(target_os = "macos")]
             voice_connection,
             #[cfg(target_os = "macos")]
+            call_debug_state,
+            #[cfg(target_os = "macos")]
+            call_debug_events,
+            #[cfg(target_os = "macos")]
+            recording_review,
+            #[cfg(target_os = "macos")]
+            call_debug_open_folder,
+            #[cfg(target_os = "macos")]
+            call_debug_delete_all,
+            #[cfg(target_os = "macos")]
             voice_update_settings,
+            #[cfg(target_os = "macos")]
+            voice_dictionary_list,
+            #[cfg(target_os = "macos")]
+            voice_dictionary_add,
+            #[cfg(target_os = "macos")]
+            voice_dictionary_update,
+            #[cfg(target_os = "macos")]
+            voice_dictionary_remove,
+            #[cfg(target_os = "macos")]
+            voice_dictionary_preview,
             #[cfg(target_os = "macos")]
             voice_download_model,
             #[cfg(target_os = "macos")]
@@ -4039,6 +4688,16 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { urls } = &event {
                 crate::deep_link::on_opened(app, urls);
+            }
+            // Closing the last window requests an implicit exit. Keep the app menu
+            // alive, but allow explicit Quit and restart (which carry an exit code).
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } = &event
+            {
+                api.prevent_exit();
+                return;
             }
             // Windows are destroyed one by one on quit; the saved thread-window list must keep them.
             if matches!(event, tauri::RunEvent::ExitRequested { .. }) {
@@ -4894,5 +5553,39 @@ mod explain_rpc_error_tests {
     fn truncate_chars_caps_long_errors() {
         assert_eq!(truncate_chars(&"é".repeat(250), 200).chars().count(), 201);
         assert_eq!(truncate_chars("short", 200), "short");
+    }
+}
+
+#[cfg(test)]
+mod view_cache_identity_tests {
+    use super::local_view_cache_identity;
+
+    #[test]
+    fn local_identity_is_created_once_and_differs_per_root() {
+        let base = std::env::temp_dir().join(format!("freddai-vci-{}", std::process::id()));
+        let (a, b) = (base.join("a"), base.join("b"));
+        let first = local_view_cache_identity(&a).unwrap();
+        assert_eq!(first.len(), 32);
+        assert_eq!(first, local_view_cache_identity(&a).unwrap());
+        assert_ne!(first, local_view_cache_identity(&b).unwrap());
+        std::fs::write(a.join("view-cache-identity"), "garbage").unwrap();
+        let repaired = local_view_cache_identity(&a).unwrap();
+        assert_eq!(repaired.len(), 32);
+        assert_ne!(repaired, "garbage");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}
+#[cfg(all(test, target_os = "macos"))]
+mod host_copy_tests {
+    use super::*;
+
+    #[test]
+    fn host_copies_are_bounded_by_count_as_well_as_age() {
+        let hours = |h: u64| Duration::from_secs(h * 3600);
+        assert!(!host_copy_expired(hours(2), 0));
+        assert!(!host_copy_expired(hours(71), 3));
+        assert!(host_copy_expired(hours(72), 0));
+        assert!(!host_copy_expired(Duration::from_secs(60), 18));
+        assert!(host_copy_expired(hours(1), 4));
     }
 }

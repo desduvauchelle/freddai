@@ -7,7 +7,7 @@ const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const base = process.env.FREDDAI_PREVIEW_URL || 'http://127.0.0.1:1420';
 const out = process.env.FREDDAI_LAYOUT_SCREENSHOTS || '/tmp/freddai-chief';
 await mkdir(out, { recursive: true });
-const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' });
+const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
 const errors = [];
 const fresh = async (width = 1440, height = 900) => {
   const ctx = await browser.newContext({ viewport: { width, height }, colorScheme: 'dark' });
@@ -27,10 +27,11 @@ try {
   await page.getByRole('button', { name: 'Manager for Freddai app' }).click();
   await page.waitForSelector('[aria-label="Freddai app manager"]');
   await page.waitForTimeout(2500);
-  // Chat first: at this width the panel would overlay, so it starts closed and the Tools button carries the waiting count.
+  // Chat first: at this width the panel would overlay, so it starts closed; the Tools button has no count (held actions are asked inline in the conversation).
   await page.screenshot({ path: `${out}/desktop-manager-open.png` });
-  if (!(await page.getByRole('tab', { name: /Needs you/ }).count())) await page.getByRole('button', { name: /^Tools/ }).click();
-  await tab(page, /Needs you/);
+  if (!(await page.getByRole('tab', { name: 'Board' }).count())) await page.getByRole('button', { name: /^Tools/ }).click();
+  if (await page.getByRole('tab', { name: /Needs you/ }).count()) throw new Error('the Needs you tab must not exist');
+  await tab(page, 'Board');
   await page.screenshot({ path: `${out}/desktop-manager-overlay.png` });
   await tab(page, 'Board'); await page.screenshot({ path: `${out}/desktop-manager-board.png` });
   await tab(page, 'Activity'); await page.screenshot({ path: `${out}/desktop-manager-activity.png` });

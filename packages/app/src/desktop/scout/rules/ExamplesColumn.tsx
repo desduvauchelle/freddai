@@ -9,6 +9,7 @@ import { addArchivedExamples, exampleOf, removeArchivedExample, setExample } fro
 import { archivedErrorText, archivedSender, listArchivedMail, toArchivedExample, type ArchivedRow, type ListArchived } from "../inflow/archived";
 import { fmtListDate } from "../inflow/NoBucketList";
 import { decodeHtmlEntities } from "../html-entities";
+import { itemBelongsToBucketInbox } from "../model";
 
 type Tab = "all" | "positive" | "negative";
 type Shown = { sender: string; title: string; at: number; preview?: string };
@@ -19,7 +20,7 @@ const senderOf = (i: Item) => i.from?.name ?? i.from?.email ?? "Unknown sender";
 /** Gmail addresses of the bucket's inboxes, which scope the archived-mail search. `undefined` = the bucket has no inbox picked (search every account). */
 export function archivedAccountsFor(bucket: Bucket, sources: Source[]): string[] | undefined {
   if (bucket.sourceIds.length === 0) return undefined;
-  return bucket.sourceIds.map(id => sources.find(s => s.id === id)).filter((s): s is Source => !!s && s.kind === "gmail" && !!s.account).map(s => s.account);
+  return bucket.sourceIds.slice(0, 1).map(id => sources.find(s => s.id === id)).filter((s): s is Source => !!s && s.kind === "gmail" && !!s.account).map(s => s.account);
 }
 
 interface ArchivedState { rows: ArchivedRow[]; next?: string; loading: boolean; error?: string; accountErrors: { account: string; message: string }[] }
@@ -69,19 +70,22 @@ export interface ExamplesColumnProps {
   syncing?: boolean;
 }
 
-export function ExamplesColumn({ bucket, items, allItems, onChange, onOpenItem, roomy, sources = [], listArchived = listArchivedMail, onSync, syncing }: ExamplesColumnProps) {
+export function ExamplesColumn({ bucket, items: allShown, allItems, onChange, onOpenItem, roomy, sources = [], listArchived = listArchivedMail, onSync, syncing }: ExamplesColumnProps) {
   const pending = !!bucket.suggested && bucket.suggestion?.status === "pending";
   const [tab, setTab] = useState<Tab>(pending ? "positive" : "all");
   const [selected, setSelected] = useState<string[]>([]);
-  const byId = useMemo(() => new Map([...(allItems ?? []), ...items].map(i => [i.id, i])), [items, allItems]);
+  // One inbox per bucket: mail of any other account never shows here, even when a stale example id still points at it.
+  const items = useMemo(() => allShown.filter(i => itemBelongsToBucketInbox(bucket, i)), [allShown, bucket]);
+  const byId = useMemo(() => new Map([...(allItems ?? []), ...allShown].map(i => [i.id, i])), [allShown, allItems]);
+  const ownMail = (id: string) => { const it = byId.get(id); return !it || itemBelongsToBucketInbox(bucket, it); };
   const snapshots = useMemo(() => new Map((bucket.suggestion?.matched ?? []).map(m => [m.id, m])), [bucket.suggestion]);
   const showOf = (id: string, item?: Item): Shown | undefined => {
     if (item) return { sender: senderOf(item), title: item.title, at: item.receivedAt, preview: item.preview };
     const m = snapshots.get(id);
     return m ? { sender: m.from, title: m.subject, at: Date.parse(m.receivedAt) } : undefined;
   };
-  const positive = bucket.examples?.positive ?? [];
-  const negative = bucket.examples?.negative ?? [];
+  const positive = (bucket.examples?.positive ?? []).filter(ownMail);
+  const negative = (bucket.examples?.negative ?? []).filter(ownMail);
   const archived = tab === "positive" ? bucket.examples?.archived ?? [] : [];
   const positiveCount = positive.length + (bucket.examples?.archived?.length ?? 0);
   const rows: Row[] = tab === "all"
@@ -100,7 +104,7 @@ export function ExamplesColumn({ bucket, items, allItems, onChange, onOpenItem, 
   const inboxIds = useMemo(() => new Set(items.map(i => i.externalId).filter(Boolean)), [items]);
   const archivedRows = archivedMail.rows.filter(r => !inboxIds.has(r.messageId));
   const savedArchived = new Set((bucket.examples?.archived ?? []).map(a => a.messageId));
-  const empty = tab === "all" ? (roomy ? (bucket.sourceIds.length === 0 ? "This bucket has no inboxes yet. Pick one under Inboxes to see its mail here." : "No mail has been synced from these inboxes yet.") : "No recent items.") : tab === "positive" ? "No positive examples yet. Mark items in All that belong in this bucket." : "No negative examples yet. Mark items in All that do not belong.";
+  const empty = tab === "all" ? (roomy ? (bucket.sourceIds.length === 0 ? "This bucket has no inbox yet. Pick one under Inbox to see its mail here." : "No mail has been synced from this inbox yet.") : "No recent items.") : tab === "positive" ? "No positive examples yet. Mark items in All that belong in this bucket." : "No negative examples yet. Mark items in All that do not belong.";
 
   const toolbar = chosen.length > 0 && (
     <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-md border bg-card px-3 py-1.5 text-xs shadow-xs" role="toolbar" aria-label="Selection actions">

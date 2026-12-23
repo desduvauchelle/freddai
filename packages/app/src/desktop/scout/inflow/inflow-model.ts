@@ -2,7 +2,7 @@ import { fromActiveSource, isUnprocessed } from "../overview/overview-model";
 import { archivedAsItems } from "./archived";
 import type { ArchivedExample, Bucket, Condition, Decision, InflowCheck, Item, MyCall, ScoutState, Source, SourceKind, Workspace } from "../types";
 import { inboxName, sourceDisplayName } from "../source-display";
-import { bucketCoversSource } from "../model";
+import { bucketCoversSource, dominantSourceId, itemBelongsToBucketInbox } from "../model";
 
 const timeFmt = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
 export const fmtTime = (ts: number): string => timeFmt.format(new Date(ts));
@@ -199,7 +199,7 @@ export function workspaceShort(name: string): string {
 /** An owner bucket that does not cover the item's mail account (e.g. the bucket was narrowed after the item was sorted) does not own it: the item shows as "No bucket". */
 export const hasBucket = (state: ScoutState, i: Pick<Item, "ownerBucketId"> & { sourceId?: string }): boolean => {
   const b = i.ownerBucketId ? state.buckets.buckets.find(x => x.id === i.ownerBucketId) : undefined;
-  return !!b && bucketCoversSource(b, i.sourceId);
+  return !!b && bucketCoversSource(b, i.sourceId) && itemBelongsToBucketInbox(b, { sourceId: i.sourceId as string });
 };
 
 /** The owner bucket id that counts for display and grouping: `""` when the item has none, the bucket is gone or it is out of scope for the item's account. */
@@ -317,6 +317,9 @@ const archivedSourceIds = (state: ScoutState, archived: ArchivedExample[]): stri
   return state.items.sources.filter(s => !s.removed && s.kind === "gmail" && accounts.has(s.account.toLowerCase())).map(s => s.id);
 };
 
+/** A bucket has exactly one inbox: the account of the picked emails (callers refuse a selection spanning several), else the first account the archived mail came from. */
+const oneInbox = (items: Item[], archivedIds: string[]): string[] => { const id = dominantSourceId(items) ?? archivedIds[0]; return id ? [id] : []; };
+
 /** A saved-ready bucket for emails the user picked: they become its positive examples, their sources its When. Same shape `create_bucket` makes. */
 export function bucketFromItems(state: ScoutState, items: Item[], at: number, archived: ArchivedExample[] = []): Bucket {
   const all = [...items, ...archivedAsItems(archived)];
@@ -324,9 +327,9 @@ export function bucketFromItems(state: ScoutState, items: Item[], at: number, ar
   const code = name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]!.toUpperCase()).join("") || "NB";
   const workspaces = [...new Set(items.map(i => i.workspaceId))];
   return {
-    id: `bkt-${at}`, name, code, workspaceId: workspaces.length === 1 ? workspaces[0]! : null, enabled: true,
+    id: `bkt-${at}`, name, code, workspaceId: workspaces.length === 1 ? workspaces[0]! : null, enabled: oneInbox(items, archivedSourceIds(state, archived)).length > 0,
     priority: Math.max(0, ...state.buckets.buckets.map(x => x.priority)) + 1,
-    trigger: "new_message", sourceIds: [...new Set([...items.map(i => i.sourceId), ...archivedSourceIds(state, archived)])], conditions: { match: "all", rules: conditionsFromItems(all, at) },
+    trigger: "new_message", sourceIds: oneInbox(items, archivedSourceIds(state, archived)), conditions: { match: "all", rules: conditionsFromItems(all, at) },
     steps: [], stopIf: [], followThrough: false, createdAt: at, updatedAt: at, suggested: false,
     examples: { positive: items.map(i => i.id), negative: [], ...(archived.length ? { archived: dedupeArchived(archived) } : {}) },
   };

@@ -48,3 +48,54 @@
   .generated-media-tools{opacity:1}
   .generated-media-tools button{width:40px;height:40px}
 }
+/* Image lightbox: flight animation shell (the image itself is animated by lightboxFlight.ts), backdrop, close button and bottom toolbar. */
+[data-slot="dialog-content"].generated-lightbox[data-flight]{background:transparent;padding:0;gap:0;animation:none !important;outline:none}
+.generated-lightbox-backdrop{position:absolute;inset:0;background:rgba(0,0,0,.94)}
+/* packages/ui styles.css staggers every dialog child in (opacity + 6px rise). The flight must be the only motion on the image, so opt this lightbox out and re-apply the intended fades; skipped during arrow navigation (data-gallery-instant). */
+.generated-lightbox[data-flight] > *{animation:none !important}
+.generated-lightbox[data-flight]:not([data-gallery-instant]) > .generated-lightbox-backdrop{animation:lightbox-fade 280ms ease-out both !important}
+.generated-lightbox[data-flight]:not([data-gallery-instant]) > .lightbox-dock,.generated-lightbox[data-flight]:not([data-gallery-instant]) > .lightbox-close{animation:lightbox-fade 160ms ease-out 120ms both !important}
+.generated-lightbox[data-flight] .generated-lightbox-stage{position:relative;padding:56px 16px 72px}
+.generated-lightbox[data-flight] .generated-lightbox-stage img,.generated-lightbox[data-flight] .generated-lightbox-stage video{max-width:100%;max-height:100%}
+.generated-lightbox[data-flight] .generated-lightbox-stage img{transform-origin:top left}
+@keyframes lightbox-fade{from{opacity:0}to{opacity:1}}
+.lightbox-dock{position:absolute;left:0;right:0;bottom:max(16px,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 12px;pointer-events:none}
+.lightbox-dock > *{pointer-events:auto}
+.lightbox-dock .generated-media-toast{margin:0}
+.lightbox-toolbar{display:inline-flex;align-items:center;gap:4px;min-height:40px;padding:4px;max-width:100%;border-radius:12px;background:rgba(28,28,32,.72);border:1px solid rgba(255,255,255,.1);box-shadow:0 8px 24px rgba(0,0,0,.35);-webkit-backdrop-filter:blur(16px) saturate(1.4);backdrop-filter:blur(16px) saturate(1.4);color:#f2f2f2}
+.lightbox-btn{display:inline-grid;place-items:center;flex:0 0 auto;width:32px;height:32px;padding:0;border:0;border-radius:8px;background:transparent;color:#f2f2f2;cursor:pointer;transition:background-color .12s,transform .12s}
+.lightbox-btn:hover{background:rgba(255,255,255,.16)}
+.lightbox-btn:active{background:rgba(255,255,255,.26);transform:scale(.94)}
+.lightbox-btn:focus-visible{outline:2px solid rgba(255,255,255,.85);outline-offset:2px}
+.lightbox-btn:disabled{opacity:.4;cursor:not-allowed;background:transparent;transform:none}
+.lightbox-close{position:absolute;top:max(12px,env(safe-area-inset-top));right:12px;width:36px;height:36px;border-radius:50%;background:rgba(28,28,32,.72);border:1px solid rgba(255,255,255,.1);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
+.lightbox-sep{align-self:stretch;width:1px;margin:6px 2px;background:rgba(255,255,255,.18)}
+.lightbox-counter{min-width:3.4em;padding:0 4px;text-align:center;font-size:12px;font-variant-numeric:tabular-nums;color:rgba(255,255,255,.8);white-space:nowrap}
+.lightbox-menu-header{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400;font-size:12px;color:var(--muted-foreground,#9a9aa5)}
+.lightbox-narrow-only{display:none}
+@media (max-width:480px){
+  .lightbox-wide-only{display:none}
+  .lightbox-narrow-only{display:flex}
+  .lightbox-toolbar{gap:2px}
+  .lightbox-counter{min-width:2.8em}
+}
+@media (pointer: coarse){
+  .lightbox-btn{width:40px;height:40px}
+  .lightbox-close{width:44px;height:44px}
+  .lightbox-toolbar{min-height:48px}
+}
+@media (prefers-reduced-motion: reduce){
+  .generated-lightbox[data-flight]:not([data-gallery-instant]) > .generated-lightbox-backdrop{animation-duration:100ms !important}
+  .generated-lightbox[data-flight]:not([data-gallery-instant]) > .lightbox-dock,.generated-lightbox[data-flight]:not([data-gallery-instant]) > .lightbox-close{animation-duration:100ms !important;animation-delay:0s !important}
+  .lightbox-btn{transition:none}
+  .lightbox-btn:active{transform:none}
+}
+/* More menu: dark glass to match the toolbar in both themes. */
+[data-slot="dropdown-menu-content"].lightbox-menu{background:rgba(28,28,32,.88);color:#f2f2f2;border:1px solid rgba(255,255,255,.12);-webkit-backdrop-filter:blur(16px) saturate(1.4);backdrop-filter:blur(16px) saturate(1.4);box-shadow:0 8px 24px rgba(0,0,0,.4)}
+.lightbox-menu [data-slot="dropdown-menu-item"]{color:#f2f2f2;gap:8px}
+.lightbox-menu [data-slot="dropdown-menu-item"] svg{color:rgba(255,255,255,.75) !important}
+.lightbox-menu [data-slot="dropdown-menu-item"][data-highlighted],.lightbox-menu [data-slot="dropdown-menu-item"]:hover{background:rgba(255,255,255,.16);color:#fff}
+.lightbox-menu [data-slot="dropdown-menu-item"][data-highlighted]:focus-visible{outline:2px solid rgba(255,255,255,.85);outline-offset:-2px}
+.lightbox-menu [data-slot="dropdown-menu-label"].lightbox-menu-header{color:rgba(255,255,255,.55)}
+.lightbox-host-focus:focus{outline:none}
+.generated-lightbox-error{color:#f2f2f2;font-size:14px;text-align:center}

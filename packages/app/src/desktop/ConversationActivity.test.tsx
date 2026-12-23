@@ -48,16 +48,16 @@ it("tracks dispatch time across updates and waiting, resets per turn and hides o
   try {
     const active = { ...thread, status: "running", turn_started_at: 35_000, usage: { context_tokens: 1234, context_window: null, input_tokens: null, cached_input_tokens: null } };
     const view = render(<ConversationActivity thread={active} />);
-    expect(screen.getByText("1m 5s elapsed")).toBeTruthy();
-    expect(screen.getByText("1,234 context tokens")).toBeTruthy();
+    expect(screen.getByText("1m 5s")).toBeTruthy();
+    expect(screen.queryByText(/elapsed|context tokens/)).toBeNull();
     view.rerender(<ConversationActivity thread={{ ...active, status: "waiting", updated: 100_000, last_user_message_at: 99_000 }} />);
-    expect(screen.getByText("1m 5s elapsed")).toBeTruthy();
+    expect(screen.getByText("1m 5s")).toBeTruthy();
     view.rerender(<ConversationActivity thread={{ ...active, turn_started_at: 100_000 }} />);
-    expect(screen.getByText("0s elapsed")).toBeTruthy();
+    expect(screen.getByText("0s")).toBeTruthy();
     act(() => { vi.advanceTimersByTime(2000); });
-    expect(screen.getByText("2s elapsed")).toBeTruthy();
+    expect(screen.getByText("2s")).toBeTruthy();
     view.rerender(<ConversationActivity thread={{ ...active, status: "done" }} />);
-    expect(screen.queryByText(/elapsed/)).toBeNull();
+    expect(screen.queryByText("2s")).toBeNull();
   } finally { vi.useRealTimers(); }
 });
 
@@ -70,31 +70,9 @@ it("leaves Stop to the composer and keeps Resume scoped to its own pane", () => 
   expect(resumeRight).toHaveBeenCalledOnce();
 });
 
-it("shows a pin toggle on every activity line, independent of Stop and Resume", () => {
-  const toggle = vi.fn();
-  const view = render(<ConversationActivity thread={{ ...thread, status: "running" }} onTogglePin={toggle} />);
-  const pin = screen.getByRole("button", { name: "Pin thread" });
-  expect(pin.getAttribute("aria-pressed")).toBe("false");
-  fireEvent.click(pin);
-  expect(toggle).toHaveBeenLastCalledWith(true);
-  view.rerender(<ConversationActivity thread={{ ...thread, status: "running", pinned: true }} onTogglePin={toggle} />);
-  const unpin = screen.getByRole("button", { name: "Unpin thread" });
-  expect(unpin.getAttribute("aria-pressed")).toBe("true");
-  fireEvent.click(unpin);
-  expect(toggle).toHaveBeenLastCalledWith(false);
-  view.rerender(<ConversationActivity thread={{ ...thread, status: "interrupted" }} onTogglePin={toggle} />);
-  expect(screen.getByRole("button", { name: "Pin thread" })).toBeTruthy();
-  view.rerender(<ConversationActivity thread={{ ...thread, status: "running" }} />);
+it("keeps the pin out of the activity line (it lives in the thread header)", () => {
+  render(<ConversationActivity thread={{ ...thread, status: "running", pinned: true }} />);
   expect(screen.queryByRole("button", { name: /pin thread/i })).toBeNull();
-});
-
-it('keeps pins interactive while turn controls are disabled', () => {
-  const toggle = vi.fn();
-  render(<ConversationActivity thread={{ ...thread, status: 'running', pinned: true }} disabled onTogglePin={toggle} onStop={vi.fn()} />);
-  const pin = screen.getByRole('button', { name: 'Unpin thread' }) as HTMLButtonElement;
-  expect(pin.disabled).toBe(false);
-  fireEvent.click(pin);
-  expect(toggle).toHaveBeenCalledWith(false);
 });
 
 it("shows the manager's chosen avatar instead of the default character inside a manager chat", () => {

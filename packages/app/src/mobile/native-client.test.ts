@@ -86,8 +86,16 @@ it('sends the managed project id on commander operations only when a manager is 
   expect(invoke).toHaveBeenLastCalledWith('companion_composer', { operation: 'commander_activity', input: {} });
   await c.respond({ id: 'x', approve: true, project: 'p1' });
   expect(invoke).toHaveBeenLastCalledWith('companion_composer', { operation: 'commander_proposal_respond', input: { id: 'x', approve: true, project: 'p1' } });
+  await c.respond({ id: 'x', approve: true, permission_mode: 'ask', project: 'p1' });
+  expect(invoke).toHaveBeenLastCalledWith('companion_composer', { operation: 'commander_proposal_respond', input: { id: 'x', approve: true, permission_mode: 'ask', project: 'p1' } });
+  await c.respond({ id: 'x', approve: true, prompt: 'v2', permission_mode: 'ask' });
+  expect(invoke).toHaveBeenLastCalledWith('companion_composer', { operation: 'commander_proposal_respond', input: { id: 'x', approve: true, prompt: 'v2', permission_mode: 'ask' } });
   await c.saveTodo({ id: 't' }, 'p1');
   expect(invoke).toHaveBeenLastCalledWith('companion_composer', { operation: 'commander_todo_save', input: { todo: { id: 't' }, project: 'p1' } });
   await c.todos();
   expect(invoke).toHaveBeenLastCalledWith('companion_composer', { operation: 'commander_todos', input: {} });
+  await c.getTokenMaxing!();
+  expect(invoke).toHaveBeenLastCalledWith('companion_composer', { operation: 'commander_token_maxing_get', input: {} });
+  await c.saveTokenMaxing!({ enabled: false, paused: false, dryRun: true, accounts: [], hoursBeforeReset: 10, reservePercent: 5, maxTaskMinutes: 45, maxTaskPoints: 10, maxTasksPerWindow: 4, marks: ['t'] });
+  expect(invoke).toHaveBeenLastCalledWith('companion_composer', { operation: 'commander_token_maxing_save', input: { settings: { enabled: false, paused: false, dryRun: true, accounts: [], hoursBeforeReset: 10, reservePercent: 5, maxTaskMinutes: 45, maxTaskPoints: 10, maxTasksPerWindow: 4, marks: ['t'] } } });
 });

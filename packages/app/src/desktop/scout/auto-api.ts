@@ -73,6 +73,8 @@ export interface Proposal {
   evidence: Evidence[]; actions: ActionPreview[]; stop_reason: string | null; state: PropState;
   created_at: number; decided_at: number | null; approved_revision: string | null;
   run_thread: string | null; results: StepResult[]; decided_by?: string | null; held_reason?: string | null;
+  /** The mail account (Scout source id) the proposal's email is from. Older hosts omit it. */
+  source_id?: string;
   /** True when at least one executed step can be reversed by `scout_auto_undo`. Older hosts omit it. */
   undoable?: boolean;
   /** True for a proposal created by a manual "Run now". */
@@ -82,6 +84,13 @@ export interface Proposal {
   /** Who allowed the run: nobody yet ("none"), the owner in Baby monitor ("user"), Automatic mode, or a manual Run now. Older hosts omit it. */
   approval_origin?: "none" | "user" | "automatic" | "manual";
 }
+/**
+ * `evidence.unsubscribe` of a skipped unsubscribe step with a soft outcome (the email was archived, the unsubscribe just did not work). Every field is optional: older hosts send none of it.
+ * `outcome` "unavailable" = gave up; "retry_scheduled" = the host tries again at `next_retry_at` (unix ms). `muted` = future mail from `sender` in this bucket is archived without trying again.
+ */
+export interface UnsubscribeEvidence { outcome?: "unavailable" | "retry_scheduled" | (string & {}); kind?: string; reason?: string; attempt?: number; next_retry_at?: number; sender?: string; muted?: boolean }
+/** One sender whose unsubscribe could not work and whose mail is now archived automatically (`scout_auto_muted_senders`). */
+export interface MutedSender { sender: string; account: string; bucket_id: string; reason: string; kind: string; created_at: number; proposal_id?: string; archived_count?: number }
 /** `scout_auto_undo`: step ids reversed and step ids that cannot be (unsubscribe). `unchanged` on a repeat call. */
 export interface UndoResult { proposal: Proposal; undone: string[]; irreversible: string[]; unchanged?: boolean }
 /** Params of `scout_auto_run_item`: one manual, user-confirmed run of the bucket's steps on one item. */
@@ -149,6 +158,10 @@ export function createScoutAutoApi() {
     runStatus: (proposal_id: string) => call("scout_auto_run_status")<RunStatus>({ proposal_id }),
     /** Reverses every reversible step of an executed proposal (restores the inbox label, deletes drafts). */
     undo: (proposal_id: string) => call("scout_auto_undo")<UndoResult>({ proposal_id }),
+    /** Senders whose unsubscribe could not work and whose mail is archived automatically. */
+    mutedSenders: () => call("scout_auto_muted_senders")<MutedSender[]>(),
+    /** Stops auto-archiving one sender in one bucket; answers the updated list. */
+    unmuteSender: (a: { sender: string; account: string; bucket_id: string }) => call("scout_auto_unmute_sender")<MutedSender[]>({ ...a }),
     /** Runs the bucket's steps on one item now. The host takes everything in one `params` object. */
     runItem: (params: RunItemParams) => call("scout_auto_run_item")<RunItemResult>({ params }),
     /** Launches the single restricted agent run that rewrites a bucket's note from a batch of emails. */

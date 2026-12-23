@@ -98,6 +98,12 @@ describe("recording state machine", () => {
     expect(await v.stop()).toBeNull();
     expect(v.getSnapshot()).toMatchObject({ phase: "idle", notice: NO_SPEECH_NOTICE });
   });
+  it("shows the one-time dictionary notice from the host, still returning the text", async () => {
+    const v = make(cmd => cmd === "voice_stop_recording" ? { text: "hello", durationMs: 1, model: "m", dictionaryNotice: "Voice dictionary couldn't load" } : undefined);
+    await v.start("button");
+    expect(await v.stop()).toBe("hello");
+    expect(v.getSnapshot()).toMatchObject({ phase: "idle", notice: "Voice dictionary couldn't load" });
+  });
   it("logs transitions", async () => {
     const v = make(cmd => cmd === "voice_stop_recording" ? { text: "x", durationMs: 1, model: "m" } : undefined);
     await v.start("button"); await v.stop();

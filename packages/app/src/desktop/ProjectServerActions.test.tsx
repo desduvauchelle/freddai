@@ -62,8 +62,8 @@ describe("ProjectServerDot", () => {
       <ProjectServerDot status={{ configured: true, state: "starting", port: 5011 }} />
       <ProjectServerDot status={{ configured: true, state: "failed", detail: "command not found: pnpm" }} />
     </>);
-    expect(screen.getByRole("img", { name: "Dev server running on localhost:5010" }).className).toContain("state-Done");
-    expect(screen.getByRole("img", { name: "Dev server starting on localhost:5011" }).className).toContain("state-Needs-you");
+    expect(screen.getByRole("img", { name: "Dev server running on localhost:5010" }).className).toContain("project-server-running");
+    expect(screen.getByRole("img", { name: "Dev server starting on localhost:5011" }).className).toContain("project-server-starting");
     expect(screen.getByRole("img", { name: "Dev server failed: command not found: pnpm" }).className).toContain("state-Failed");
   });
 });

@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Freddai visibility mockups</title>
+<style>
+:root{--bg:#18191c;--fg:#dedee3;--card:#1d1e22;--surface:#25262b;--mfg:#a0a1ac;--primary:#e1e1e7;--pfg:#202126;--accent:#2d2e35;--border:#383940;--ring:#858ba5;--red:#ef5a5a;--amber:#e0a43a;--green:#4fb286;--tucky:#e89cbd;--lc:#a78bfa;
+--font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#101113;color:var(--fg);font:13px/1.4 var(--font);-webkit-font-smoothing:antialiased}
+header.top{height:52px;display:flex;align-items:center;gap:6px;padding:0 20px;border-bottom:1px solid var(--border);background:var(--card)}
+header.top b{font-size:14px;margin-right:14px}
+header.top a{color:var(--mfg);text-decoration:none;padding:6px 10px;border-radius:7px;font-size:12.5px}
+header.top a.on{background:var(--accent);color:var(--fg)}
+section.sec{display:none;padding:16px 20px;height:948px}
+section.sec.on{display:flex;gap:18px}
+.mockcol{flex:0 0 65%;max-width:65%;min-width:0;position:relative}
+.notes{flex:1;min-width:0;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px 18px;overflow:hidden}
+.notes h2{font-size:16px;margin-bottom:2px}
+.notes .sub{color:var(--mfg);font-size:12px;margin-bottom:12px}
+.notes h3{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--mfg);margin:14px 0 6px}
+.notes ul{list-style:none}
+.notes li{padding:2px 0 2px 14px;position:relative;font-size:12.5px}
+.notes li:before{content:"";position:absolute;left:2px;top:9px;width:4px;height:4px;border-radius:50%;background:var(--ring)}
+.notes li.p:before{content:"+";background:none;color:var(--green);top:2px;left:0;width:auto;height:auto;font-weight:700}
+.notes li.m:before{content:"\2212";background:none;color:var(--red);top:2px;left:0;width:auto;height:auto;font-weight:700}
+.box{background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:10px 12px;font-size:12px;margin-top:10px;color:var(--fg)}
+.box b{display:block;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--mfg);margin-bottom:4px}
+/* stage = macOS desktop */
+.stage{position:relative;height:100%;border-radius:12px;overflow:hidden;background:linear-gradient(135deg,#2a2f45,#1c2233 45%,#2b2338);border:1px solid var(--border)}
+.menubar{position:absolute;left:0;right:0;top:0;height:26px;background:rgba(20,20,24,.82);display:flex;align-items:center;padding:0 12px;gap:16px;font-size:12px;color:#e8e8ee;z-index:20}
+.menubar .sp{flex:1}
+.menubar .apple{font-weight:700}
+.mi{display:flex;align-items:center;gap:5px;padding:2px 6px;border-radius:5px}
+.mi.hot{background:rgba(255,255,255,.18)}
+.mi .ic{width:13px;height:13px;border-radius:4px;background:#e8e8ee;opacity:.8}
+.mi .fi{width:15px;height:15px;border-radius:5px;background:#e1e1e7;color:#202126;font-size:9px;font-weight:800;display:grid;place-items:center;position:relative}
+.badge{background:var(--red);color:#fff;border-radius:8px;min-width:15px;height:15px;font-size:10px;font-weight:700;display:grid;place-items:center;padding:0 4px}
+.mi .badge{margin-left:-3px;margin-top:-8px}
+.dd{position:absolute;background:rgba(36,37,43,.97);border:1px solid #4a4b54;border-radius:10px;padding:6px;box-shadow:0 18px 40px rgba(0,0,0,.5);z-index:30;font-size:12.5px}
+.dd .row{padding:7px 9px;border-radius:6px}
+.dd .row.sel{background:#3a4a8a}
+.dd .sep{height:1px;background:#4a4b54;margin:5px 4px}
+.dd small{color:var(--mfg);display:block;font-size:11.5px}
+/* app window */
+.win{position:absolute;background:var(--bg);border:1px solid var(--border);border-radius:11px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.55);display:flex;flex-direction:column;color:var(--fg)}
+.tb{height:34px;flex:0 0 34px;display:flex;align-items:center;gap:7px;padding:0 12px;background:var(--card);border-bottom:1px solid var(--border);color:var(--mfg);font-size:12px}
+.tl{width:11px;height:11px;border-radius:50%}
+.body{flex:1;display:flex;min-height:0}
+.side{width:262px;flex:0 0 262px;background:var(--card);border-right:1px solid var(--border);padding:10px 8px;overflow:hidden;display:flex;flex-direction:column;gap:2px}
+.nav{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:7px;color:var(--mfg);font-size:12.5px}
+.nav.on{background:var(--accent);color:var(--fg)}
+.nav .badge{margin-left:auto}
+.grp{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--mfg);padding:10px 8px 4px;display:flex;align-items:center;gap:6px}
+.dot{width:8px;height:8px;border-radius:50%;flex:0 0 8px;display:inline-block}
+.trow{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:7px;font-size:12.5px;color:#cfd0d6;white-space:nowrap;overflow:hidden}
+.trow span.t{overflow:hidden;text-overflow:ellipsis}
+.trow.on{background:var(--accent);color:var(--fg)}
+.trow .ts{margin-left:auto;color:var(--mfg);font-size:11px}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.th{padding:10px 18px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px}
+.th h4{font-size:14px;font-weight:600}
+.pill{font-size:11px;border-radius:999px;padding:2px 9px;border:1px solid var(--border);background:var(--surface);color:var(--mfg);display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.pill.green{color:var(--green);border-color:#2f5d49;background:#1c2b25}
+.pill.red{color:var(--red);border-color:#6b2f2f;background:#2e1c1d}
+.pill.amber{color:var(--amber);border-color:#6b5222;background:#2b2417}
+.msgs{flex:1;padding:14px 18px;display:flex;flex-direction:column;gap:10px;overflow:hidden;font-size:12.5px}
+.msg.u{align-self:flex-end;background:var(--accent);padding:8px 12px;border-radius:12px;max-width:70%}
+.msg.a{max-width:86%;color:#cfd0d6}
+.tool{background:var(--surface);border-radius:8px;padding:6px 10px;color:var(--mfg);font-size:12px}
+.comp{margin:0 14px 14px;border:1px solid var(--border);border-radius:14px;background:var(--card);padding:10px 12px;min-height:74px;display:flex;flex-direction:column;justify-content:space-between;color:var(--mfg);font-size:12.5px}
+.comp .bar{display:flex;align-items:center;gap:8px}
+.mic{margin-left:auto;width:28px;height:28px;border-radius:50%;background:var(--primary);display:grid;place-items:center}
+.mic i{display:block;width:3px;height:12px;background:var(--pfg);border-radius:2px;box-shadow:-5px 3px 0 -0px var(--pfg),5px 3px 0 0 var(--pfg)}
+.btn{display:inline-flex;align-items:center;gap:5px;font:inherit;font-size:11.5px;font-weight:500;border-radius:7px;padding:4px 10px;border:1px solid var(--border);background:var(--surface);color:var(--fg);white-space:nowrap}
+.btn.pri{background:var(--primary);color:var(--pfg);border-color:var(--primary)}
+.btn.danger{color:var(--red);border-color:#6b2f2f}
+.btn.ghost{background:transparent;color:var(--mfg)}
+.btns{display:flex;gap:6px;flex-wrap:wrap}
+/* needs-you strip */
+.ny{margin:4px 0 6px;border:1px solid #6b2f2f;background:linear-gradient(#2c1b1d,#241a1c);border-radius:10px;padding:6px}
+.nyh{display:flex;align-items:center;gap:8px;padding:3px 4px 6px;color:#ffb3b3;font-weight:600;font-size:12.5px}
+.nyh .badge{margin-left:2px}
+.nyh .chev{margin-left:auto;color:var(--mfg);font-weight:400}
+.card2{background:#1d1e22;border:1px solid var(--border);border-radius:8px;padding:8px 9px;margin-top:6px}
+.card2 .t{font-weight:600;font-size:12.5px;display:flex;align-items:center;gap:7px}
+.card2 .why{color:#c3c4cc;font-size:11.5px;margin:4px 0 3px}
+.card2 .meta{color:var(--mfg);font-size:10.5px;margin-bottom:7px}
+.card2 .btn{padding:3px 8px;font-size:11px}
+/* notification */
+.notif{position:absolute;right:16px;top:38px;width:330px;background:rgba(48,49,56,.96);border:1px solid #55565f;border-radius:14px;padding:10px 12px;display:flex;gap:10px;box-shadow:0 12px 30px rgba(0,0,0,.45);z-index:40;color:#eee}
+.notif .ai{width:34px;height:34px;border-radius:8px;background:#e1e1e7;color:#202126;display:grid;place-items:center;font-weight:800;font-size:12px;flex:0 0 34px}
+.notif b{font-size:12.5px;display:block}
+.notif p{font-size:12px;color:#d7d7de}
+.notif .cl{position:absolute;right:-8px;top:100%;margin-top:6px;white-space:nowrap}
+.callout{position:absolute;background:#2b2a1d;border:1px solid #6b5f22;color:#f1dd8a;border-radius:8px;padding:5px 9px;font-size:11.5px;z-index:45}
+.dock{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:10px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.18);border-radius:18px;padding:8px 12px;z-index:15}
+.dock i{width:42px;height:42px;border-radius:10px;background:#3a3c48;display:block;position:relative}
+.dock i.f{background:#e1e1e7;color:#202126;font-style:normal;font-weight:800;display:grid;place-items:center;font-size:14px}
+.dock i .badge{position:absolute;right:-6px;top:-6px;min-width:20px;height:20px;border-radius:10px;font-size:12px}
+/* browser */
+.br .tb{background:#2a2b31}
+.url{flex:1;background:#1a1b1f;border-radius:7px;padding:3px 10px;color:#b8b9c2;font-size:11.5px;text-align:center}
+.page{flex:1;background:#2e3036;padding:18px 24px;display:flex;flex-direction:column;gap:10px;color:#d0d1d8}
+.gb{background:#43454d;border-radius:6px}
+.page .composer{background:#3a3c43;border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:9px}
+.page .label{font-size:11px;color:#9a9ba5}
+.filepick{border:1px dashed #d46a6a;color:#f19a9a;border-radius:8px;padding:8px 10px;font-size:11.5px;background:#3a2a2c}
+.cursor{position:absolute;z-index:25;display:flex;align-items:flex-start;gap:4px}
+.cursor svg{width:16px;height:16px;fill:#e89cbd;stroke:#18191c;stroke-width:1.2}
+.cursor span{background:#e89cbd;color:#2a1520;font-size:11px;font-weight:600;border-radius:6px;padding:2px 8px;margin-top:12px;white-space:nowrap}
+/* island pill */
+.island{position:absolute;background:#0c0c0e;border:1px solid #2c2d33;color:#f1f1f5;border-radius:22px;padding:9px 12px 9px 14px;display:flex;align-items:center;gap:12px;box-shadow:0 10px 28px rgba(0,0,0,.55);z-index:30;white-space:nowrap}
+.island .tt{font-size:12.5px;font-weight:600;line-height:1.2}
+.island .ss{font-size:11px;color:#a0a1ac;line-height:1.3}
+.island .ib{display:flex;gap:5px}
+.island .btn{background:#26272d;border-color:#3a3b43;padding:4px 9px;font-size:11px;border-radius:999px}
+.island .pulse{box-shadow:0 0 0 0 rgba(232,156,189,.6);width:9px;height:9px;border-radius:50%;background:var(--tucky);flex:0 0 9px}
+.island.paused .pulse{background:var(--amber);box-shadow:none}
+.island.need{border-color:#7a3434;background:#1b0d0e}
+.island.need .pulse{background:var(--red);box-shadow:none}
+.states{position:absolute;left:0;right:0;bottom:0;height:262px;background:rgba(14,14,18,.72);border-top:1px solid var(--border);padding:12px 16px;z-index:12}
+.states h5{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--mfg);margin-bottom:8px}
+.stcols{display:flex;gap:14px;align-items:flex-start}
+.stcols .c{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.stcols .c .island{position:static;white-space:normal;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:8px 10px;border-radius:18px}.stcols .island .ib{grid-column:1/-1}
+.stcols .cap{font-size:11px;color:var(--mfg)}
+.stack{background:#0c0c0e;border:1px solid #2c2d33;border-radius:16px;padding:8px 12px;color:#f1f1f5;font-size:11.5px}
+.stack .r{display:flex;align-items:center;gap:8px;padding:4px 0}
+.stack .r+.r{border-top:1px solid #26272d}
+.stack .r small{color:#a0a1ac;margin-left:auto}
+/* window tag */
+.otl{position:absolute;border:2px solid var(--tucky);border-radius:11px;box-shadow:0 0 0 4px rgba(232,156,189,.15),0 0 28px rgba(232,156,189,.25);pointer-events:none;z-index:18}
+.wtag{position:absolute;z-index:19;background:var(--tucky);color:#2a1520;border-radius:8px 8px 0 0;padding:4px 10px;display:flex;align-items:center;gap:8px;font-size:11.5px;font-weight:600;white-space:nowrap}
+.wtag .btn{background:rgba(42,21,32,.18);border-color:transparent;color:#2a1520;padding:1px 8px;font-size:11px}
+.wtag .d{width:7px;height:7px;background:#2a1520;border-radius:50%}
+/* overview */
+.ov{flex:1;overflow:hidden}
+.ov h1{font-size:20px;margin-bottom:4px}
+.ov .lede{color:var(--mfg);margin-bottom:14px;max-width:900px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.pc{background:var(--card);border:1px solid var(--border);border-radius:11px;padding:13px 15px}
+.pc h3{font-size:13px;margin-bottom:5px}
+.pc p,.pc li{font-size:12.5px;color:#c3c4cc}
+.pc ul{list-style:none}
+.pc li{padding:2px 0 2px 14px;position:relative}
+.pc li:before{content:"";position:absolute;left:2px;top:9px;width:4px;height:4px;border-radius:50%;background:var(--ring)}
+.k{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--mfg);margin:16px 0 7px}
+.reco{background:#1e2a24;border:1px solid #2f5d49;border-radius:11px;padding:13px 15px;margin-top:12px}
+.reco h3{color:var(--green);font-size:13px;margin-bottom:6px}
+.reco li{font-size:12.5px}
+.reco ul{list-style:none}.reco li{padding:2px 0 2px 14px;position:relative}.reco li:before{content:"\2192";position:absolute;left:0;color:var(--green)}
+.pause{background:var(--surface);border:1px solid var(--border);border-radius:11px;padding:12px 15px;margin-top:12px;font-size:12.5px}
+.pause b.l{display:block;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--mfg);margin-bottom:4px}
+.tag{display:inline-block;font-size:10.5px;border-radius:5px;padding:1px 6px;margin-right:6px;font-weight:700}
+.tag.r{background:#3a1f21;color:var(--red)}.tag.a{background:#33290f;color:var(--amber)}
+/* inbox */
+.mid{width:300px;flex:0 0 300px;border-right:1px solid var(--border);padding:10px 8px;overflow:hidden}
+.mid .gl{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--mfg);padding:10px 8px 4px}
+.irow{padding:8px 9px;border-radius:8px;display:flex;gap:8px;align-items:flex-start}
+.irow.on{background:var(--accent)}
+.irow .t{font-weight:600;font-size:12.5px}
+.irow .s{font-size:11.5px;color:var(--mfg)}
+.det{flex:1;padding:16px 20px;overflow:hidden;font-size:12.5px;min-width:0}
+.det h4{font-size:15px;margin-bottom:6px}
+.det .lab{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--mfg);margin:14px 0 5px}
+.tl-item{display:flex;gap:9px;padding:6px 0;align-items:flex-start}
+.tl-item .ck{width:16px;height:16px;border-radius:50%;display:grid;place-items:center;font-size:10px;font-weight:800;flex:0 0 16px;margin-top:1px}
+.ck.ok{background:#1c2b25;color:var(--green)}.ck.no{background:#3a1f21;color:var(--red)}
+.tldr{background:var(--surface);border-left:3px solid var(--ring);border-radius:6px;padding:9px 12px;color:#cfd0d6}
+</style></head><body>
+<header class="top"><b>Freddai · visibility</b><nav id="nav" style="display:flex;gap:4px"></nav></header>
+<div id="root"></div>
+<script>
+const NAV=[["overview","Overview"],["failures-a","1 Failures A"],["failures-b","2 Failures B"],["failures-c","3 Failures C"],["cu-a","4 Computer use A"],["cu-b","5 Computer use B"],["cu-c","6 Computer use C"]];
+const dot=(c)=>`<span class="dot" style="background:${c}"></span>`;
+const brand=(n)=>`<span class="tl" style="background:${n}"></span>`;
+const tb=(t)=>`<div class="tb">${brand('#ff5f57')}${brand('#febc2e')}${brand('#28c840')}<span style="margin-left:10px">${t||''}</span></div>`;
+const menubar=(extra,app)=>`<div class="menubar"><span class="apple">&#63743;</span><b>${app||'Freddai'}</b><span>File</span><span>Edit</span><span>View</span><span>Window</span><span class="sp"></span>${extra||''}<span>Tue 9:44</span></div>`;
+const fi=(b)=>`<span class="mi"><span class="fi">F</span>${b?`<span class="badge">${b}</span>`:''}</span>`;
+const PW="#e89cbd",LC="#a78bfa";
+function threadRows(sel){
+ return `
+ <div class="grp">${dot(PW)} tucky</div>
+ <div class="trow ${sel?'on':''}">${dot(sel?'#4fb286':'#4fb286')}<span class="t">Publish Tucky LinkedIn post</span><span class="ts">9:42</span></div>
+ <div class="trow">${dot('#4fb286')}<span class="t">Tucky launch checklist</span><span class="ts">Mon</span></div>
+ <div class="grp">${dot(LC)} LC - Agent</div>
+ <div class="trow">${dot('#e0a43a')}<span class="t">LiveCase: Daily case author harvest</span></div>
+ <div class="trow">${dot('#4fb286')}<span class="t">Sales funnel and content plan</span><span class="ts">Mon</span></div>
+ <div class="grp">${dot(PW)} recursive-sales</div>
+ <div class="trow">${dot('#ef5a5a')}<span class="t">LinkedIn like post, lead sourcing</span></div>
+ <div class="trow">${dot('#4fb286')}<span class="t">RS client accessibility</span><span class="ts">Sun</span></div>
+ <div class="grp">${dot('#7fb2e5')} freddai</div>
+ <div class="trow">${dot('#8a8b95')}<span class="t">Board widget Tailwind theming</span></div>
+ <div class="trow">${dot('#8a8b95')}<span class="t">New dashboard iOS toggle</span></div>`;
+}
+const navTop=(ny)=>`<div class="nav on">Overview</div><div class="nav">Threads</div>${ny||''}`;
+function threadPane(opts){opts=opts||{};return `<div class="main">
+ <div class="th" style="flex-wrap:nowrap;overflow:hidden">${dot(PW)}<h4>Publish Tucky LinkedIn post</h4><span class="pill">tucky</span><span class="pill green">Done</span><span style="margin-left:auto" class="pill">Scout · social-publish</span></div>
+ <div class="msgs">
+  <div class="msg u">Publish the Tucky GIF post on the AI Juicing LinkedIn page, with the first comment.</div>
+  <div class="tool">Tool activity · 14 calls · Ardia browser</div>
+  <div class="msg a">Opened the AI Juicing company page, filled the composer and the text. The file picker refused the GIF through background controls, so I could not attach it. The post and first comment are still pending.</div>
+  ${opts.flag?`<div class="pill red" style="align-self:flex-start;padding:5px 10px">Run finished, goal not met: nothing was published</div>`:''}
+  ${opts.mc||''}
+ </div>
+ <div class="comp"><span>Message your agent...</span><div class="bar"><span class="pill">Codex · tucky · Fast</span><span class="mic"><i></i></span></div></div></div>`}
+const macBrowser=(style,extra)=>`<div class="win br" style="${style}">${tb('')}<div class="tb" style="background:#2a2b31;border-top:0"><span class="url">linkedin.com — AI Juicing company page</span></div>
+<div class="page"><div style="display:flex;gap:10px;align-items:center"><div class="gb" style="width:38px;height:38px"></div><div><b style="color:#e4e4ea">AI Juicing</b><div class="label">Company page · Create a post</div></div></div>
+<div class="composer"><div class="label">Post text</div><div class="gb" style="height:11px;width:92%"></div><div class="gb" style="height:11px;width:80%"></div><div class="gb" style="height:11px;width:55%"></div>
+<div class="label" style="margin-top:6px">Media</div><div class="filepick">Choose file: tucky-launch.gif  (picker did not accept the GIF)</div>
+<div style="display:flex;gap:8px;margin-top:4px"><div class="gb" style="height:26px;width:70px"></div><div class="gb" style="height:26px;width:70px"></div><div class="gb" style="height:26px;width:90px;margin-left:auto;opacity:.6"></div></div></div>
+<div class="gb" style="height:44px;opacity:.55"></div></div>${extra||''}</div>`;
+const curs=(s)=>`<div class="cursor" style="${s}"><svg viewBox="0 0 16 16"><path d="M2 1l11 5-5 1.5L6 13z"/></svg><span>Tucky post · click · Ardia</span></div>`;
+function notes(title,sub,place,inter,trade,extra){
+ const L=(a,c)=>a.map(x=>`<li class="${c||''}">${x}</li>`).join('');
+ return `<aside class="notes"><h2>${title}</h2><div class="sub">${sub}</div>
+ <h3>Placement</h3><ul>${L(place)}</ul><h3>Interactions</h3><ul>${L(inter)}</ul>
+ <h3>Tradeoffs</h3><ul>${L(trade.p,'p')}${L(trade.m,'m')}</ul>${extra||''}</aside>`}
+const PAUSE_FULL=`Proposed: Pause = the helper finishes the current action, then refuses the next computer action and the turn waits (thread stays alive, shows "Paused"). Resume continues the same turn. Stop = today's behavior, cancels the turn (resumable later via Resume). Esc while the agent drives = Pause, not a silent single-action failure. Needs: the helper knows its thread id (today it gets empty args/env) and a pause flag it checks before each action, next to the Escape check.`;
+const PAUSE_SMALL=`<div class="box"><b>Pause semantics</b>Pause finishes the current action, then refuses the next one; the turn waits and the thread shows "Paused". Resume continues the same turn. Stop cancels the turn (resumable). Esc = Pause. Needs thread id + pause flag in the helper.</div>`;
+
+const S={};
+S['overview']=`<div class="ov"><h1>Visibility: failures and computer use</h1>
+<p class="lede">Two gaps. Freddai can fail without telling you, and when it drives your Mac you cannot tell what it is doing or hold it. Real case: Scout's social-publish skill ran "Publish Tucky LinkedIn post" in project tucky, the file picker refused the GIF, and the thread ended as DONE. Nothing went red.</p>
+<div class="grid2">
+<div class="pc"><h3>Problem 1. Failures are quiet</h3><p>Three failure classes found in the code:</p><ul>
+<li><span class="tag r">1</span>Hard fail or blocked: "LiveCase: Daily case author harvest" blocked 3 mornings, "No available model in family 'astra'". "LinkedIn like post, lead sourcing" failed: "No available model in family 'sol'".</li>
+<li><span class="tag a">2</span>Never ran: skipped or missed runs produce no notice today.</li>
+<li><span class="tag r">3</span>Done but goal not met: Tucky post, status DONE, "The post and first comment are still pending."</li></ul>
+<p style="margin-top:8px"><b>Today:</b> macOS notifications have no click-through to the thread, there is no badge.</p></div>
+<div class="pc"><h3>Problem 2. Computer use is invisible and cannot be held</h3><ul>
+<li>The only indicator is a cursor label "Freddai · click · Safari" that vanishes after 1.2s, with no thread name or controls.</li>
+<li>There is no Pause. Only Stop (cancels the whole turn) and Escape (fails one action, the agent carries on).</li></ul>
+<p style="margin-top:8px">Live example: Tucky publish thread, "Attaching GIF · Ardia", step 7, elapsed 2:14.</p></div></div>
+<div class="k">Options explored (see header)</div>
+<div class="grid2"><div class="pc"><h3>Failures</h3><ul><li>A. Needs you strip pinned in the sidebar, plus notification and dock badge</li><li>B. Inbox view: a dedicated Needs you screen</li><li>C. Menu bar count and Master Chief morning brief</li></ul></div>
+<div class="pc"><h3>Computer use</h3><ul><li>A. Floating pill under the menu bar</li><li>B. Menu bar item with a ticking timer</li><li>C. Colored outline and tag on the driven window</li></ul></div></div>
+<div class="reco"><h3>Recommendation</h3><ul><li><b>Failures:</b> Option A (Needs you strip) + the menu-bar badge from C, so it is visible when the window is hidden.</li>
+<li><b>Computer use:</b> Option A (floating pill), with the menu-bar item from B as fallback when the pill is dismissed or hidden.</li>
+<li><b>Fix the root cause too:</b> a "done but goal not met" check, so the Tucky run lands in Needs you instead of DONE.</li></ul></div>
+<div class="pause"><b class="l">Pause semantics</b>${PAUSE_FULL}</div></div>`;
+
+/* Failures A */
+S['failures-a']=`<div class="mockcol"><div class="stage">${menubar(fi(2))}
+<div class="win" style="left:20px;top:44px;right:20px;bottom:84px">${tb('Freddai')}<div class="body">
+<div class="side">
+ <div class="nav">Overview</div><div class="nav">Threads</div>
+ <div class="ny"><div class="nyh"><span class="dot" style="background:var(--red)"></span>2 need you <span class="badge">2</span><span class="chev">collapse</span></div>
+  <div class="card2"><div class="t"><span class="dot" style="background:var(--red)"></span>Publish Tucky LinkedIn post: not published</div>
+   <div class="why">Stopped at the file picker: the GIF couldn't be attached. Post and first comment still pending.</div>
+   <div class="meta">tucky · Scout social-publish · 9:42</div>
+   <div class="btns"><span class="btn pri">Open thread</span><span class="btn">Retry</span><span class="btn ghost">Dismiss</span></div></div>
+  <div class="card2"><div class="t"><span class="dot" style="background:var(--amber)"></span>Blocked 3×: No model available (astra)</div>
+   <div class="meta" style="margin-top:4px">LC - Agent · LiveCase: Daily case author harvest</div>
+   <div class="btns"><span class="btn pri">Fix model</span><span class="btn">Open</span></div></div></div>
+ ${threadRows(true)}
+</div>
+${threadPane({flag:true})}
+</div></div>
+<div class="dock"><i></i><i></i><i class="f">F<span class="badge">2</span></i><i></i></div>
+<div class="notif"><div class="ai">F</div><div><b>Freddai · Needs you</b><p>Tucky post not published. GIF attach failed.</p></div></div>
+<div class="callout" style="right:362px;top:52px">click opens the thread (deep link)</div>
+<div class="callout" style="left:50%;bottom:76px;transform:translateX(-50%)">dock badge mirrors the strip count</div>
+</div></div>`+notes('Failures A: Needs you strip','Pinned row above projects, expands into compact cards',
+ ['Sidebar, above the project list, red-tinted, always pinned while anything needs you.','macOS banner top-right when a run lands there; dock badge shows the same count.'],
+ ['Click a card: open the thread scrolled to the failure.','Retry re-runs the same task. Dismiss removes the card.','Card stays until opened or dismissed, not cleared by time.','Banner click is a deep link to the thread.'],
+ {p:['Always in view while using the app','Zero new screens','Links straight to the thread'],m:['Invisible when the window is hidden (hence dock badge and banner)','Can grow noisy if many items']});
+
+/* Failures B */
+S['failures-b']=`<div class="mockcol"><div class="stage">${menubar('')}
+<div class="win" style="left:14px;top:40px;right:14px;bottom:14px">${tb('Freddai · Needs you')}<div class="body">
+<div class="side" style="width:190px;flex-basis:190px">
+ <div class="nav">Overview</div><div class="nav">Threads</div><div class="nav on">Needs you <span class="badge">5</span></div><div class="nav">Scheduled</div><div class="nav">Boards</div>
+ <div class="grp">Projects</div>
+ <div class="trow">${dot(PW)}tucky</div><div class="trow">${dot(LC)}LC - Agent</div><div class="trow">${dot(PW)}recursive-sales</div><div class="trow">${dot('#7fb2e5')}freddai</div>
+</div>
+<div class="mid">
+ <div class="gl">Not done · 1</div>
+ <div class="irow on">${dot('#ef5a5a')}<div><div class="t">Publish Tucky LinkedIn post</div><div class="s">tucky · Finished, goal not met · 9:42</div></div></div>
+ <div class="gl">Blocked · 2</div>
+ <div class="irow">${dot('#e0a43a')}<div><div class="t">LiveCase: Daily case author harvest</div><div class="s">LC - Agent · 3 runs · No model (astra)</div></div></div>
+ <div class="irow">${dot('#ef5a5a')}<div><div class="t">LinkedIn like post, lead sourcing</div><div class="s">recursive-sales · No model (sol)</div></div></div>
+ <div class="gl">Didn't run · 1</div>
+ <div class="irow">${dot('#8a8b95')}<div><div class="t">Weekly client sites deps update</div><div class="s">freddai · skipped, previous run still busy</div></div></div>
+</div>
+<div class="det"><h4>Publish Tucky LinkedIn post</h4>
+ <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="pill">tucky</span><span class="pill">Scout · social-publish</span><span class="pill red">Not published</span><span class="pill green">Thread marked Done</span></div>
+ <div class="lab">What was asked</div><div>Publish the Tucky GIF post on the AI Juicing LinkedIn company page, with the first comment.</div>
+ <div class="lab">What happened</div>
+ <div class="tl-item"><span class="ck ok">&#10003;</span><div>Opened LinkedIn composer as AI Juicing</div></div>
+ <div class="tl-item"><span class="ck ok">&#10003;</span><div>Filled text</div></div>
+ <div class="tl-item"><span class="ck no">&#10005;</span><div>Attach GIF: file picker refused background control</div></div>
+ <div class="lab">Agent's own TLDR</div>
+ <div class="tldr">The post and first comment are still pending. I could not attach the GIF, so I stopped before publishing.</div>
+ <div class="btns" style="margin-top:16px"><span class="btn pri">Open thread</span><span class="btn">Retry</span><span class="btn ghost">Mark handled</span></div>
+</div></div></div></div></div>`+notes('Failures B: Inbox view','A dedicated Needs you screen, like a mail inbox',
+ ['New "Needs you" entry in the sidebar nav with a count.','Middle list grouped: Not done, Blocked, Didn\'t run. Detail pane on the right.'],
+ ['Select a row to see what was asked, what happened, and the agent TLDR.','Repeated failures collapse into one row ("3 runs").','Open thread, Retry, or Mark handled; handled items leave the list.','Skipped runs finally get a row.'],
+ {p:['Full explanation and history','Triage many items at once','Covers the "never ran" class cleanly'],m:['Another place to remember to check','Heavier to build']});
+
+/* Failures C */
+S['failures-c']=`<div class="mockcol"><div class="stage">${menubar(fi(2))}
+<div class="dd" style="right:96px;top:30px;width:340px">
+ <div class="row" style="font-weight:600">Freddai · 2 need you</div><div class="sep"></div>
+ <div class="row sel"><div>${dot('#ef5a5a')} Publish Tucky LinkedIn post</div><small>GIF couldn't be attached. Post still pending.</small><small style="color:#cfd3f5;margin-top:3px">Open thread &rarr;</small></div>
+ <div class="row"><div>${dot('#e0a43a')} LiveCase: Daily case author harvest</div><small>Blocked 3 mornings. No model available (astra).</small><small style="color:#cfd3f5;margin-top:3px">Open thread &rarr;</small></div>
+ <div class="sep"></div><div class="row">Open Freddai</div><div class="row">Dismiss all</div></div>
+<div class="win" style="left:20px;top:58px;width:520px;bottom:20px">${tb('Freddai')}<div class="body">
+${threadPane({flag:true,mc:`<div class="msg a" style="margin-top:6px;border:1px solid var(--border);background:var(--card);border-radius:12px;padding:10px 12px"><div style="font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--mfg);margin-bottom:4px">Master Chief · spoken and written</div>Heads up: the Tucky LinkedIn post didn't go out, the GIF wouldn't attach. Want me to retry or will you post it?<div class="btns" style="margin-top:8px"><span class="btn pri">Retry</span><span class="btn">I'll post it</span></div></div>`}).replace('class="main"','class="main" style="min-width:0"')}
+</div></div></div></div>`+notes('Failures C: Menu bar + morning brief','Freddai menu-bar icon with a red count, plus Master Chief says it',
+ ['Menu-bar icon with a red count, same tray pattern as show-and-tell.','Dropdown lists items with a one-line why and "Open thread".','Master Chief line appears in the composer area, and is spoken when you talk to it.'],
+ ['Click the icon to see the list; click an item to open its thread.','Master Chief offers Retry or "I\'ll post it".','Count clears as items are opened or handled.'],
+ {p:['Visible even when the app is hidden','Reuses the existing tray pattern (show-and-tell tray)','Master Chief explains in plain words'],m:['Menu bar is easy to ignore','Voice line only when you talk to Master Chief']});
+
+/* CU A */
+const island=(cls,dotc,title,sub,btns)=>`<div class="island ${cls||''}"><span class="pulse" ${dotc?`style="background:${dotc}"`:''}></span><div><div class="tt">${title}</div><div class="ss">${sub}</div></div><div class="ib">${btns}</div></div>`;
+S['cu-a']=`<div class="mockcol"><div class="stage">${menubar('<span class="mi"><span class="ic"></span></span>','Ardia')}
+${macBrowser('left:70px;top:90px;width:680px;height:420px')}
+<div style="position:absolute;left:50%;top:32px;transform:translateX(-50%);z-index:30">${island('',null,'Publish Tucky LinkedIn post','Attaching GIF · Ardia · 2:14','<span class="btn">Pause &#9208;</span><span class="btn">Open &#8599;</span><span class="btn">Stop &#9632;</span>').replace('class="island ','style="position:static" class="island ')}</div>
+<div class="callout" style="left:50%;top:84px;margin-left:-40px">dark pill, project dot, top center</div>
+${curs('left:380px;top:300px')}
+<div class="states"><h5>States and variants</h5><div class="stcols">
+ <div class="c"><div class="cap">Working</div>${island('',null,'Publish Tucky LinkedIn post','Attaching GIF · Ardia · 2:14','<span class="btn">Pause &#9208;</span><span class="btn">Stop &#9632;</span>')}</div>
+ <div class="c"><div class="cap">Paused</div>${island('paused',null,'Paused','Finishing nothing, waiting for you','<span class="btn">Resume &#9654;</span><span class="btn">Stop &#9632;</span>')}</div>
+ <div class="c"><div class="cap">Needs you</div>${island('need',null,'Can\'t attach GIF','Take over?','<span class="btn">Take over</span><span class="btn">Open &#8599;</span>')}</div>
+ <div class="c"><div class="cap">Two threads at once</div><div class="stack"><div style="font-weight:600;margin-bottom:2px">2 threads</div>
+  <div class="r">${dot(PW)}Publish Tucky LinkedIn post<small>2:14</small></div>
+  <div class="r">${dot(LC)}Daily case author harvest<small>0:48</small></div></div></div>
+</div></div></div></div>`+notes('Computer use A: Floating pill','Dynamic-Island style pill, top center under the menu bar',
+ ['New native window from the computer-use helper, top center under the menu bar.','Agent cursor label now reads "Tucky post · click · Ardia" (thread name, not just the app).'],
+ ['Drag to move. Click the title to open the thread.','Hover expands to the last 3 actions; collapses to a dot after 10s idle.','Esc = Pause, no longer a silent single-action failure.','Two threads: pill shows "2 threads" with a stacked list.'],
+ {p:['Unmissable, controls one click away','Survives the app being hidden'],m:['Takes screen space, may cover content (draggable and collapsible)','New native window in the helper']},PAUSE_SMALL);
+
+/* CU B */
+S['cu-b']=`<div class="mockcol"><div class="stage">${menubar('<span class="mi hot"><span class="ic" style="background:var(--tucky)"></span><b style="font-variant-numeric:tabular-nums">Tucky post · 2:14</b></span>','Ardia')}
+${macBrowser('left:60px;top:70px;width:620px;height:430px')}
+<div class="dd" style="right:150px;top:30px;width:330px">
+ <div class="row"><div style="font-weight:600">${dot(PW)} Publish Tucky LinkedIn post</div><small>Attaching GIF · Ardia · step 7 · 2:14</small></div><div class="sep"></div>
+ <div class="row"><div class="btns"><span class="btn pri">Open thread</span><span class="btn">Pause</span><span class="btn danger">Stop</span></div></div><div class="sep"></div>
+ <div class="row"><small>Also waiting: 0</small></div></div>
+<div class="callout" style="right:150px;top:262px">same pattern as the show-and-tell "Stop 0:42" tray</div>
+${curs('left:340px;top:330px')}
+</div></div>`+notes('Computer use B: Menu bar item','Icon and ticking label, like the show-and-tell tray',
+ ['Menu bar item: icon plus "Tucky post · 2:14", ticking each second.','Dropdown with thread title, current action, controls and "Also waiting".'],
+ ['Click opens the dropdown. Open thread, Pause, Stop.','Item disappears when the turn ends.','Cursor label on screen also names the thread.'],
+ {p:['Zero screen clutter','Cheapest: reuse show_and_tell/tray.rs pattern'],m:['Small, easy to miss that the agent is driving','Menu bar may be hidden or crowded']},PAUSE_SMALL);
+
+/* CU C */
+S['cu-c']=`<div class="mockcol"><div class="stage">${menubar('','Ardia')}
+<div class="otl" style="left:66px;top:100px;width:688px;height:430px"></div>
+<div class="wtag" style="left:90px;top:79px"><span class="d"></span>Freddai · Publish Tucky LinkedIn post <span class="btn">Pause</span><span class="btn">Open</span></div>
+${macBrowser('left:70px;top:102px;width:680px;height:426px')}
+${curs('left:380px;top:360px')}
+<div class="win br" style="left:420px;top:560px;width:380px;height:220px;z-index:5;opacity:.9">${tb('')}<div class="page" style="padding:12px"><div class="gb" style="height:10px;width:70%"></div><div class="gb" style="height:10px;width:50%"></div><div class="gb" style="height:70px"></div></div></div>
+<div class="otl" style="left:416px;top:556px;width:388px;height:228px;border-color:var(--lc);box-shadow:0 0 0 4px rgba(167,139,250,.15)"></div>
+<div class="wtag" style="left:440px;top:535px;background:var(--lc)"><span class="d"></span>Freddai · Daily case author harvest <span class="btn">Pause</span><span class="btn">Open</span></div>
+<div class="callout" style="left:70px;top:560px;width:300px;white-space:normal">Each driven window gets its own project color. Second window shown as if another thread drove it.</div>
+<div class="callout" style="left:70px;top:640px;width:300px;white-space:normal;background:#2e1c1d;border-color:#6b2f2f;color:#f3a3a3">Show-and-tell recording uses a red outline: keep the two visually distinct.</div>
+</div></div>`+notes('Computer use C: Window tag','Colored outline on the exact window being driven, with an attached tag',
+ ['Thin outline in the project color around the driven window.','Tab-like tag on its top edge: "Freddai · Publish Tucky LinkedIn post" with Pause and Open.'],
+ ['Pause and Open live on the tag.','Outline and tag follow the window as it moves or resizes.','Multiple threads: each window its own color.'],
+ {p:['Tells you exactly WHAT is being touched','Great with multiple threads'],m:['Follows windows (needs tracking)','Nothing visible when the agent is between windows or thinking','Outline can be confused with screen recording (show-and-tell uses a red outline)']},PAUSE_SMALL);
+
+const root=document.getElementById('root'),nav=document.getElementById('nav');
+nav.innerHTML=NAV.map(n=>`<a href="#${n[0]}" data-k="${n[0]}">${n[1]}</a>`).join('');
+root.innerHTML=NAV.map(n=>`<section class="sec" id="s-${n[0]}">${S[n[0]]}</section>`).join('');
+function route(){const k=(location.hash||'#overview').slice(1);const ok=NAV.some(n=>n[0]===k)?k:'overview';
+ document.querySelectorAll('section.sec').forEach(s=>s.classList.toggle('on',s.id==='s-'+ok));
+ nav.querySelectorAll('a').forEach(a=>a.classList.toggle('on',a.dataset.k===ok));}
+addEventListener('hashchange',route);route();
+</script></body></html>

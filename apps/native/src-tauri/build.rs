@@ -1,4 +1,22 @@
 fn main() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rerun-if-changed=src/call_window.m");
+        println!("cargo:rerun-if-changed=src/mic_permission.m");
+        cc::Build::new()
+            .file("src/call_window.m")
+            .file("src/mic_permission.m")
+            .flag("-fobjc-arc")
+            .compile("call_window");
+        for framework in [
+            "ScreenCaptureKit",
+            "Carbon",
+            "ApplicationServices",
+            "AppKit",
+            "AVFoundation",
+        ] {
+            println!("cargo:rustc-link-lib=framework={framework}");
+        }
+    }
     println!("cargo:rerun-if-env-changed=FREDDAI_COMPANION_PROVISION");
     if matches!(std::env::var("CARGO_CFG_TARGET_OS").as_deref(), Ok("ios")) {
         let output = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap())

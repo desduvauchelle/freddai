@@ -118,3 +118,24 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 }
+
+/// What is at a project's root path, so "Reveal in Finder" can say exactly why it cannot reveal.
+/// Returns "directory", "not_directory" or "missing" (also for an unmounted volume / unreadable parent).
+#[tauri::command]
+pub async fn project_folder_status(path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = Path::new(&path);
+        if !p.is_absolute() {
+            return Err(format!("{path} is not an absolute path"));
+        }
+        Ok(match std::fs::metadata(p) {
+            Ok(m) if m.is_dir() => "directory",
+            Ok(_) => "not_directory",
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => "missing",
+            Err(e) => return Err(format!("{path} is not reachable: {e}")),
+        }
+        .to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}

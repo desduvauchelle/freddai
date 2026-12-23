@@ -7,28 +7,35 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@freddai/ui/components/tooltip";
 import { runLimitReached } from "./schedule-end";
 import { absoluteTime, cadenceSummary, lastRunSummary, relativeTime, scheduleStatus } from "./schedule-status";
-import type { Schedule } from "./types";
+import type { Schedule, ScheduleModel, ScheduleProblem } from "./types";
 import "./ScheduleCard.css";
 
-export type ScheduleCardHealth = "active" | "paused" | "ended" | "failed";
+export type ScheduleCardHealth = "active" | "paused" | "ended" | "failed" | "needs_fixing";
 const FAILED_STATES = ["failed", "error", "errored"];
-/** Dot state: a failed latest run outranks "active"; paused and ended stay as they are. */
+/** True when the schedule's primary agent or model no longer exists. */
+export const hasScheduleProblem = (s: Schedule) => !!s.problem;
+/** Dot state: a missing agent/model outranks a failed latest run, which outranks "active"; paused and ended stay as they are. */
 export function scheduleHealth(s: Schedule): ScheduleCardHealth {
   const status = scheduleStatus(s), last = lastRunSummary(s);
+  if (s.problem && status !== "ended") return "needs_fixing";
   return status === "active" && last && FAILED_STATES.includes(last.state) ? "failed" : status;
 }
-const HEALTH_LABEL: Record<ScheduleCardHealth, string> = { active: "Active", paused: "Paused", ended: "Ended", failed: "Last run failed" };
+const HEALTH_LABEL: Record<ScheduleCardHealth, string> = { active: "Active", paused: "Paused", ended: "Ended", failed: "Last run failed", needs_fixing: "Needs fixing" };
+const PROBLEM_LABEL: Record<ScheduleProblem["kind"], string> = { agent_missing: "Agent removed", model_unavailable: "Model unavailable" };
+/** Short label of a model-sequence entry for the "Running on fallback" line. */
+const entryLabel = (m: ScheduleModel, accountLabel?: (id: string) => string | undefined) => [accountLabel?.(m.account) || m.account, m.model].filter(Boolean).join(" · ");
 
 const RUN_STATE: Record<string, string> = { done: "Done", failed: "Failed", error: "Failed", errored: "Failed", uncertain: "Interrupted", interrupted: "Interrupted", skipped: "Skipped", missed: "Missed", blocked: "Blocked" };
 const runStateLabel = (state: string) => RUN_STATE[state] ?? (state ? state.charAt(0).toUpperCase() + state.slice(1) : "Ran");
 export const runCount = (s: Schedule) => s.runs.filter(r => r.session).length;
 
 /** One scheduled task as a compact list row: status, cadence, next run, last result and its actions. Used by Settings > Schedules, the project sidebar and the companion. */
-export function ScheduleCard({ schedule: s, projectName, projectColor, projectUppercase, hideProject = false, accountName, compact = false, busy = false, disabled = false, now = Date.now(), threadTitle, richHistory = false, onToggle, onRun, onEdit, onDelete, onOpenThread, children }: {
+export function ScheduleCard({ schedule: s, projectName, projectColor, projectUppercase, hideProject = false, accountName, compact = false, busy = false, disabled = false, now = Date.now(), threadTitle, richHistory = false, onToggle, onRun, onEdit, onDelete, onOpenThread, onFix, accountLabel, children }: {
   schedule: Schedule; projectName?: string; /** The project's theme colour. */ projectColor?: string; /** Overrides the stored "Uppercase project names" setting. */ projectUppercase?: boolean; hideProject?: boolean; accountName?: string; compact?: boolean;
   /** An action is in flight. */ busy?: boolean; /** The host is not connected: mutations are off. */ disabled?: boolean; now?: number;
   threadTitle?: (id: string) => string | undefined; /** Companion on tablets: run history as compact rows with a status badge and a readable date. Off keeps the plain list the Mac and phone use. */ richHistory?: boolean;
   onToggle: (enable: boolean) => void; onRun: () => void; onEdit: () => void; onDelete: () => void; onOpenThread?: (id: string) => void;
+  /** Opens the editor on the broken model entry. Without it the problem is shown but has no Fix button. */ onFix?: () => void; /** Resolves an account id to its display name, for the fallback line. */ accountLabel?: (id: string) => string | undefined;
   /** Extra content below the row, e.g. the delete confirmation. */ children?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -41,6 +48,8 @@ export function ScheduleCard({ schedule: s, projectName, projectColor, projectUp
   const hasHistory = s.runs.length > 0 || !!accountName;
   const historyLabel = s.runs.length ? `Run history (${s.runs.length})` : "Details";
   const sep = <span aria-hidden="true"> · </span>;
+  const problem = health === "needs_fixing" ? s.problem : null;
+  const fallback = problem && !(problem.entry && problem.entry > 0) ? s.models?.[1] : undefined;
   return <section className="sched-card" data-health={health} data-compact={compact || undefined} data-open={open || undefined} aria-label={s.name}>
     <div className="sched-head">
       <span className="sched-dot" data-health={health} role="img" aria-label={HEALTH_LABEL[health]} title={HEALTH_LABEL[health]} />
@@ -76,6 +85,12 @@ export function ScheduleCard({ schedule: s, projectName, projectColor, projectUp
         </Button>}
       </div>
     </div>
+    {problem && <div role="alert" className="sched-problem" data-kind={problem.kind}>
+      <p className="sched-problem-title"><strong>{PROBLEM_LABEL[problem.kind]}</strong></p>
+      <p className="sched-problem-message">{problem.message}</p>
+      <p className="sched-problem-hint">{fallback ? `Running on fallback: ${entryLabel(fallback, accountLabel)}` : problem.entry && problem.entry > 0 ? `Fix or remove fallback ${problem.entry + 1}` : "Add a fallback or pick another model"}</p>
+      {onFix && <div><Button size="sm" variant="outline" className="sched-fix" disabled={disabled} onClick={onFix}>Fix</Button></div>}
+    </div>}
     {children}
     {hasHistory && open && <div className="sched-history">
       <p className="sched-detail-line">{s.timezone}{accountName ? ` · ${accountName}` : ""}{` · ${new Set(s.runs.flatMap(r => r.session ? [r.session] : [])).size} threads`}</p>
@@ -93,4 +108,13 @@ export function ScheduleCard({ schedule: s, projectName, projectColor, projectUp
       </div>)}
     </div>}
   </section>;
+}
+
+/** Shown above a schedule list when at least one schedule's agent or model is gone; the button filters the list to those. */
+export function ScheduleProblemBanner({ count, filtered, onToggle }: { count: number; filtered: boolean; onToggle: () => void }) {
+  if (!count) return null;
+  return <div role="alert" className="sched-problem-banner" data-testid="schedule-problem-banner">
+    <span>{count} recurring {count === 1 ? "task needs" : "tasks need"} fixing</span>
+    <Button size="sm" variant="outline" onClick={onToggle}>{filtered ? "Show all" : count === 1 ? "Show it" : "Show them"}</Button>
+  </div>;
 }

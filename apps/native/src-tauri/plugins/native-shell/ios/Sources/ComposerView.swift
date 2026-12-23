@@ -6,13 +6,25 @@ final class ComposerView: UIView, UITextViewDelegate {
   static let threadBackground = UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x18191c) : UIColor(rgb: 0xfafafa) }
   private let surface = UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x25262c) : UIColor(rgb: 0xf0f0f3) }
   private let border = UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x484853) : UIColor(rgb: 0xd8d8e0) }
-  private let field = UIView()
+  /// Glass tuning, all in one place. The card is a translucent glass over the transcript scrolling behind it; raise the alphas for a more opaque card.
+  /// iOS 26+: `UIGlassEffect` tinted with `surface` at `glassTintAlpha`. Earlier: a thin material plus a `surface` overlay at `fallbackOverlayAlpha`.
+  static let glassTintAlpha: CGFloat = 0.65
+  static let fallbackOverlayAlpha: CGFloat = 0.55
+  static let borderAlpha: CGFloat = 0.7
+  /// With the keyboard down the card rests `max(restingGapMinimum, safeAreaInsets.bottom)` above the screen bottom, so the mic (10pt above the card bottom) clears the
+  /// home-indicator zone by 10pt (34pt rest on home-indicator phones). Devices without a bottom inset still get `restingGapMinimum`.
+  static let restingGapMinimum: CGFloat = 16
+  let field = UIView()
+  private let glass = UIVisualEffectView(effect: nil)
+  private let glassOverlay = UIView()
+  private var restingBottomCap: NSLayoutConstraint?
   private let chipsScroll = UIScrollView()
   private let chipsStack = UIStackView()
   private let textView = PastingTextView()
   private let placeholderLabel = UILabel()
   private let sendButton = UIButton(type: .system)
-  private var hasModel = false
+  /// The agent pill has something to show: an agent with its model, or the "connection removed" prompt (which has no model).
+  private var hasAgentPill = false
   private var hasAccess = false
   private let agentButton = ComposerIconButton(type: .system)
   private let modelButton = ComposerIconButton(type: .system)
@@ -21,7 +33,7 @@ final class ComposerView: UIView, UITextViewDelegate {
   private let attachButton = ComposerIconButton(type: .system)
   private let controlRow = UILayoutGuide()
   private let picker = AttachmentPicker()
-  private let micButton = UIButton(type: .system)
+  let micButton = ComposerIconButton(type: .system)  // 44pt hit target around the 34pt visual
   private let voiceStatusLabel = RecordingStatusLabel()
   private let recordingSendCue = UIButton(type: .system)
   private var followLifted: [UIView] = []
@@ -42,6 +54,9 @@ final class ComposerView: UIView, UITextViewDelegate {
   private var cancelArmed = false
   private var cancelProgress: CGFloat = 0
   private var sendArmed = false
+  /// Identifies one recording end to end (native logs, the `voiceRecorded` payload, JS dedupe).
+  private var recordingId = ""
+  private let recordingSendHint = UILabel()
   private var sendProgress: CGFloat = 0
   private var permissionGeneration = 0
   private var recording = false
@@ -60,7 +75,10 @@ final class ComposerView: UIView, UITextViewDelegate {
     top.present(controller, animated: true)
   }
   var onSend: ((String, [AttachedFile], Bool) -> Void)?
-  var onVoiceRecorded: ((String, Int, String, [AttachedFile]) -> Void)?
+  /// The text changed because the user typed or dictated into it (not for `restoreDraft`, which swaps whole drafts between threads).
+  var onTextChanged: ((String) -> Void)?
+  /// (path, durationMs, typed text, attachments, send, recordingId). `send` is true only for an explicit send: released on the armed up-arrow cue, the cue tapped in tap mode, or the VoiceOver action.
+  var onVoiceRecorded: ((String, Int, String, [AttachedFile], Bool, String) -> Void)?
   var onVoiceError: ((String) -> Void)?
 
   var placeholder: String {
@@ -76,16 +94,33 @@ final class ComposerView: UIView, UITextViewDelegate {
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
   private func setup() {
-    backgroundColor = Self.threadBackground
+    // The wrapper is fully transparent: only the rounded card is visible and touches in the margins reach the web view (see `point(inside:with:)`).
+    backgroundColor = .clear
+    isOpaque = false
 
     field.translatesAutoresizingMaskIntoConstraints = false
-    field.backgroundColor = surface
+    field.backgroundColor = .clear
     field.layer.borderWidth = 0.5
-    field.layer.borderColor = border.resolvedColor(with: traitCollection).cgColor
+    field.layer.borderColor = border.withAlphaComponent(Self.borderAlpha).resolvedColor(with: traitCollection).cgColor
     field.layer.cornerRadius = 22
     field.layer.cornerCurve = .continuous
     field.clipsToBounds = true
     addSubview(field)
+
+    glass.translatesAutoresizingMaskIntoConstraints = false
+    glass.isUserInteractionEnabled = false
+    glassOverlay.translatesAutoresizingMaskIntoConstraints = false
+    glassOverlay.isUserInteractionEnabled = false
+    field.addSubview(glass)
+    field.addSubview(glassOverlay)
+    NSLayoutConstraint.activate([
+      glass.topAnchor.constraint(equalTo: field.topAnchor), glass.bottomAnchor.constraint(equalTo: field.bottomAnchor),
+      glass.leadingAnchor.constraint(equalTo: field.leadingAnchor), glass.trailingAnchor.constraint(equalTo: field.trailingAnchor),
+      glassOverlay.topAnchor.constraint(equalTo: field.topAnchor), glassOverlay.bottomAnchor.constraint(equalTo: field.bottomAnchor),
+      glassOverlay.leadingAnchor.constraint(equalTo: field.leadingAnchor), glassOverlay.trailingAnchor.constraint(equalTo: field.trailingAnchor),
+    ])
+    applyGlass()
+    NotificationCenter.default.addObserver(self, selector: #selector(transparencyChanged), name: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil)
 
     chipsScroll.translatesAutoresizingMaskIntoConstraints = false
     chipsScroll.showsHorizontalScrollIndicator = false
@@ -165,7 +200,7 @@ final class ComposerView: UIView, UITextViewDelegate {
     micButton.configuration = mic
     micButton.translatesAutoresizingMaskIntoConstraints = false
     micButton.accessibilityLabel = "Dictate"
-    micButton.accessibilityHint = "Hold and release to send. Tap to record until Send or Cancel."
+    micButton.accessibilityHint = "Hold and release to dictate into the message. Slide up to the arrow and release to send. Slide left to cancel. Tap to record until Send or Cancel."
     micButton.isHidden = true
     micButton.backgroundColor = tintColor
     micButton.layer.cornerRadius = 17
@@ -193,6 +228,25 @@ final class ComposerView: UIView, UITextViewDelegate {
     recordingSendCue.layer.shadowOffset = CGSize(width: 0, height: 3)
     recordingSendCue.alpha = 0
     addSubview(recordingSendCue)
+    recordingSendHint.translatesAutoresizingMaskIntoConstraints = false
+    recordingSendHint.text = "Release to send"
+    recordingSendHint.accessibilityIdentifier = "recording-send-hint"
+    recordingSendHint.font = UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .systemFont(ofSize: 13, weight: .semibold))
+    recordingSendHint.adjustsFontForContentSizeCategory = true
+    recordingSendHint.textColor = .white
+    recordingSendHint.textAlignment = .center
+    recordingSendHint.backgroundColor = tintColor
+    recordingSendHint.layer.cornerRadius = 12
+    recordingSendHint.layer.masksToBounds = true
+    recordingSendHint.alpha = 0
+    recordingSendHint.isUserInteractionEnabled = false
+    addSubview(recordingSendHint)
+    NSLayoutConstraint.activate([
+      recordingSendHint.trailingAnchor.constraint(equalTo: recordingSendCue.trailingAnchor),
+      recordingSendHint.bottomAnchor.constraint(equalTo: recordingSendCue.topAnchor, constant: -46),
+      recordingSendHint.heightAnchor.constraint(equalToConstant: 24),
+      recordingSendHint.widthAnchor.constraint(greaterThanOrEqualToConstant: 120)
+    ])
     NSLayoutConstraint.activate([
       recordingSendCue.centerXAnchor.constraint(equalTo: micButton.centerXAnchor),
       recordingSendCue.centerYAnchor.constraint(equalTo: micButton.centerYAnchor, constant: -64),
@@ -244,7 +298,7 @@ final class ComposerView: UIView, UITextViewDelegate {
     transcriptionBadge.addSubview(transcriptionText)
     field.insertSubview(transcriptionBadge, belowSubview: micButton)
     recorder.onTick = { [weak self] seconds in self?.showElapsed(seconds) }
-    recorder.onLimit = { [weak self] in self?.finishRecording() }
+    recorder.onLimit = { [weak self] in self?.finishRecording(send: false, trigger: "limit") }
 
     picker.present = { [weak self] controller in self?.presentOnTop(controller) }
     picker.onFiles = { [weak self] files in self?.add(files) }
@@ -252,13 +306,15 @@ final class ComposerView: UIView, UITextViewDelegate {
     textView.canAttachPastedImages = { [weak self] in !(self?.recording ?? false) && self?.voiceState != "transcribing" }
     textView.onPasteImages = { [weak self] providers in self?.pasteImages(providers) }
 
+    insetsLayoutMarginsFromSafeArea = false
+    layoutMargins = UIEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
     field.addLayoutGuide(controlRow)
     heightConstraint = textView.heightAnchor.constraint(equalToConstant: 44)
     chipsHeight = chipsScroll.heightAnchor.constraint(equalToConstant: 0)
     NSLayoutConstraint.activate([
       field.topAnchor.constraint(equalTo: topAnchor, constant: 8),
-      field.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-      field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+      field.leadingAnchor.constraint(equalTo: layoutMarginsGuide.leadingAnchor),
+      field.trailingAnchor.constraint(equalTo: layoutMarginsGuide.trailingAnchor),
 
       // One shared centre line: 34pt row, 10pt from the field bottom, directly under the text.
       controlRow.topAnchor.constraint(equalTo: textView.bottomAnchor),
@@ -337,18 +393,20 @@ final class ComposerView: UIView, UITextViewDelegate {
     refresh()
   }
 
-  func setSettings(agent: String? = nil, model: String?, access: String?, disabled: Bool) {
-    hasModel = model != nil
+  func setSettings(agent: String? = nil, agentMissing: Bool = false, model: String?, access: String?, disabled: Bool) {
+    let missing = agentMissing && !(agent ?? "").isEmpty
+    hasAgentPill = model != nil || missing
     hasAccess = access != nil
     modelButton.isHidden = true
     accessButton.isHidden = !hasAccess || recording || voiceState == "transcribing"
     modelButton.isEnabled = !disabled
     accessButton.isEnabled = !disabled
-    agentButton.isHidden = agent == nil || recording || voiceState == "transcribing"
+    agentButton.isHidden = agent == nil || !hasAgentPill || recording || voiceState == "transcribing"
     agentButton.isEnabled = !disabled
-    agentButton.accessibilityLabel = "Assistant and difficulty: " + (agent ?? "Unavailable") + " · " + (model ?? "Normal")
+    agentButton.accessibilityLabel = missing ? "Connection removed. Choose a connection to continue." : "Assistant and difficulty: " + (agent ?? "Unavailable") + " · " + (model ?? "Normal")
     var agentConfig = agentButton.configuration ?? .plain()
-    agentConfig.image = UIImage(systemName: "arrowtriangle.down.fill"); agentConfig.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 8, weight: .semibold); agentConfig.imagePlacement = .trailing; agentConfig.imagePadding = 4; agentConfig.title = [agent, model].compactMap { $0 }.joined(separator: " · "); agentConfig.titleLineBreakMode = .byTruncatingTail
+    agentConfig.baseForegroundColor = missing ? .systemOrange : .secondaryLabel
+    agentConfig.image = UIImage(systemName: "arrowtriangle.down.fill"); agentConfig.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 8, weight: .semibold); agentConfig.imagePlacement = .trailing; agentConfig.imagePadding = 4; agentConfig.title = (missing ? "⚠ " : "") + [agent, model].compactMap { $0 }.joined(separator: " · "); agentConfig.titleLineBreakMode = .byTruncatingTail
     agentConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in var outgoing = incoming; outgoing.font = UIFont.systemFont(ofSize: 11); return outgoing }
     agentButton.configuration = agentConfig
     agentButton.invalidateIntrinsicContentSize(); agentButton.setNeedsLayout()
@@ -363,30 +421,50 @@ final class ComposerView: UIView, UITextViewDelegate {
 
   override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
     super.traitCollectionDidChange(previousTraitCollection)
-    field.layer.borderColor = border.resolvedColor(with: traitCollection).cgColor
+    field.layer.borderColor = border.withAlphaComponent(Self.borderAlpha).resolvedColor(with: traitCollection).cgColor
+    applyGlass()
     refresh()
   }
+
+  @objc private func transparencyChanged() { applyGlass() }
+
+  /// Subtle glass behind the card's content; opaque `surface` when Reduce Transparency is on.
+  private func applyGlass() {
+    if UIAccessibility.isReduceTransparencyEnabled {
+      glass.effect = nil
+      glassOverlay.isHidden = false
+      glassOverlay.backgroundColor = surface
+    } else if #available(iOS 26.0, *) {
+      let effect = UIGlassEffect()
+      effect.tintColor = surface.withAlphaComponent(Self.glassTintAlpha)
+      glass.effect = effect
+      glass.cornerConfiguration = .corners(radius: .fixed(22))
+      glassOverlay.isHidden = true
+    } else {
+      glass.effect = UIBlurEffect(style: .systemThinMaterial)
+      glassOverlay.isHidden = false
+      glassOverlay.backgroundColor = surface.withAlphaComponent(Self.fallbackOverlayAlpha)
+    }
+  }
+
+  /// Only the card and visible composer subviews take touches; the transparent margins pass through to the web view underneath.
+  override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+    subviews.contains { $0.isUserInteractionEnabled && !$0.isHidden && $0.alpha > 0.01 && $0.frame.contains(point) }
+  }
+
+  override func safeAreaInsetsDidChange() {
+    super.safeAreaInsetsDidChange()
+    restingBottomCap?.constant = -Self.restingGap(safeBottom: safeAreaInsets.bottom)
+  }
+  static func restingGap(safeBottom: CGFloat) -> CGFloat { max(restingGapMinimum, safeBottom) }
 
   // MARK: Attachments
 
   private func attachActions() -> [UIMenuElement] {
-    var actions: [UIMenuElement] = [
-      UIAction(title: "Photo Library", image: UIImage(systemName: "photo.on.rectangle")) { [weak self] _ in
-        guard let self = self, self.hasRoom() else { return }
-        self.picker.showLibrary(limit: AttachmentLimits.maxFiles - self.files.count)
-      },
-    ]
-    if AttachmentPicker.cameraAvailable {
-      actions.append(UIAction(title: "Take Photo", image: UIImage(systemName: "camera")) { [weak self] _ in
-        guard let self = self, self.hasRoom() else { return }
-        self.picker.showCamera()
-      })
-    }
-    actions.append(UIAction(title: "Files", image: UIImage(systemName: "folder")) { [weak self] _ in
-      guard let self = self, self.hasRoom() else { return }
-      self.picker.showFiles()
-    })
-    return actions
+    AttachmentMenu.actions(
+      picker: picker,
+      remaining: { [weak self] in AttachmentLimits.maxFiles - (self?.files.count ?? 0) },
+      onFull: { [weak self] in _ = self?.hasRoom() })
   }
 
   private func hasRoom() -> Bool {
@@ -417,27 +495,10 @@ final class ComposerView: UIView, UITextViewDelegate {
 
   /// Adds picked files, enforcing 20 files, 25 MB each and 100 MB per message. Refused files are deleted and explained in one alert.
   func add(_ new: [AttachedFile]) {
-    var accepted = files
-    var problems: [String] = []
-    var total = accepted.reduce(Int64(0)) { $0 + $1.bytes }
-    for file in new {
-      if file.bytes > AttachmentLimits.maxFileBytes {
-        problems.append("“\(file.name)” is larger than 25 MB.")
-      } else if accepted.count >= AttachmentLimits.maxFiles {
-        problems.append("You can attach up to \(AttachmentLimits.maxFiles) files to one message.")
-      } else if total + file.bytes > AttachmentLimits.maxTotalBytes {
-        problems.append("Attachments can total at most 100 MB per message.")
-      } else {
-        accepted.append(file)
-        total += file.bytes
-        continue
-      }
-      AttachmentStore.discard([file.path])
-    }
-    setFiles(accepted)
-    if !problems.isEmpty {
-      var seen = Set<String>()
-      alert(title: "Some files weren’t attached", message: problems.filter { seen.insert($0).inserted }.joined(separator: "\n"))
+    let screened = AttachmentLimits.screen(new, existing: files)
+    setFiles(files + screened.accepted)
+    if !screened.problems.isEmpty {
+      alert(title: "Some files weren’t attached", message: screened.problems.joined(separator: "\n"))
     }
   }
 
@@ -487,7 +548,17 @@ final class ComposerView: UIView, UITextViewDelegate {
   // MARK: Text and sending
 
   func bindKeyboard(to guide: UILayoutGuide) {
-    field.bottomAnchor.constraint(equalTo: guide.topAnchor, constant: -8).isActive = true
+    // The composer's own bottom edge rests on the shell's bottom edge (the call pill floats above the composer, it reserves no space). The field never goes
+    // below that edge or below the keyboard, and sits as low as both allow: 8pt above the keyboard when it is up, `restingGap` above the bottom edge otherwise (no lift is stacked on the keyboard inset).
+    // The guide's top is the keyboard top, or the view's bottom edge (not the safe area) when the keyboard is down, so the resting gap is set by the cap below.
+    if #available(iOS 17.0, *) { (guide as? UIKeyboardLayoutGuide)?.usesBottomSafeArea = false }
+    field.bottomAnchor.constraint(lessThanOrEqualTo: guide.topAnchor, constant: -8).isActive = true
+    let cap = field.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -Self.restingGap(safeBottom: safeAreaInsets.bottom))
+    cap.isActive = true
+    restingBottomCap = cap
+    let rest = field.bottomAnchor.constraint(equalTo: guide.topAnchor, constant: -8)
+    rest.priority = .defaultHigh
+    rest.isActive = true
   }
 
   private var lastWidth: CGFloat = 0
@@ -527,6 +598,25 @@ final class ComposerView: UIView, UITextViewDelegate {
     onSend?(text, sending, steer)
   }
 
+  struct Draft {
+    let text: String
+    let files: [AttachedFile]
+    let selection: NSRange
+    let fromVoice: Bool
+  }
+
+  var draft: Draft {
+    Draft(text: textView.text ?? "", files: files, selection: textView.selectedRange, fromVoice: draftFromVoice)
+  }
+
+  func restoreDraft(_ draft: Draft?) {
+    setText(draft?.text ?? "", files: draft?.files ?? [])
+    if let draft {
+      textView.selectedRange = draft.selection
+      draftFromVoice = draft.fromVoice
+    }
+  }
+
   /// Replaces the text; when `restored` is given, also replaces the attachment chips (files that vanished are skipped).
   func setText(_ text: String, files restored: [AttachedFile]? = nil) {
     textView.text = text
@@ -545,6 +635,7 @@ final class ComposerView: UIView, UITextViewDelegate {
     textView.selectedRange = NSRange(location: (textView.text as NSString).length, length: 0)
     draftFromVoice = true
     refresh()
+    onTextChanged?(textView.text ?? "")
     if submit { send() }
   }
 
@@ -567,7 +658,7 @@ final class ComposerView: UIView, UITextViewDelegate {
 
   private func updateVoiceUI() {
     let transcribing = voiceState == "transcribing"
-    agentButton.isHidden = !hasModel || recording || transcribing
+    agentButton.isHidden = !hasAgentPill || recording || transcribing
     modelButton.isHidden = true
     accessButton.isHidden = !hasAccess || recording || transcribing
     updatePrimaryAction()
@@ -684,8 +775,15 @@ final class ComposerView: UIView, UITextViewDelegate {
     sendButton.isUserInteractionEnabled = !active
     let amount = max(0, min(1, progress ?? (armed ? 1 : 0)))
     let accent = tintColor.resolvedColor(with: traitCollection)
-    recordingSendCue.backgroundColor = accent
-    recordingSendCue.tintColor = .white
+    // Armed (finger is on the cue, release sends): solid accent fill, white arrow, larger. Not armed: soft tinted fill with an accent arrow.
+    recordingSendCue.backgroundColor = armed ? accent : accent.withAlphaComponent(0.16)
+    recordingSendCue.tintColor = armed ? .white : accent
+    recordingSendCue.layer.borderWidth = armed ? 0 : 1.5
+    recordingSendCue.layer.borderColor = accent.withAlphaComponent(0.5).cgColor
+    recordingSendHint.backgroundColor = accent
+    let hintVisible = active && armed
+    if (recordingSendHint.alpha > 0.5) != hintVisible { Motion.animate { self.recordingSendHint.alpha = hintVisible ? 1 : 0 } }
+    recordingSendCue.accessibilityValue = armed ? "Release to send" : nil
     let cancelAmount = active ? max(0, min(1, cancelProgress)) : 0
     recordingCancelButton.tintColor = UIColor.label.resolvedColor(with: traitCollection).mixed(with: UIColor.systemRed.resolvedColor(with: traitCollection), amount: cancelAmount)
     recordingCancelButton.backgroundColor = UIColor.systemRed.withAlphaComponent(0.15 * cancelAmount)
@@ -733,7 +831,7 @@ final class ComposerView: UIView, UITextViewDelegate {
   private func showElapsed(_ seconds: TimeInterval) {
     let total = Int(seconds)
     voiceStatusLabel.text = String(format: "%d:%02d", total / 60, total % 60)
-    micButton.accessibilityValue = "\(voiceStatusLabel.text ?? "") — " + (micPressing ? "Release to send" : "Tap Send or Cancel")
+    micButton.accessibilityValue = "\(voiceStatusLabel.text ?? "") — " + (micPressing ? (sendArmed ? "Release to send" : "Release to dictate") : "Tap Send or Cancel")
     voiceStatusLabel.elapsed = seconds
     voiceStatusLabel.level = recorder.level
     voiceStatusLabel.setNeedsDisplay()
@@ -752,6 +850,7 @@ final class ComposerView: UIView, UITextViewDelegate {
       cancelProgress = 0
       sendProgress = 0
       micOrigin = gesture.location(in: self)
+      NavLog.diag("voice.gesture.began origin=\(Int(micOrigin.x)),\(Int(micOrigin.y))")
       permissionGeneration += 1
       let generation = permissionGeneration
       VoiceRecorder.requestPermission { [weak self] granted in
@@ -772,8 +871,10 @@ final class ComposerView: UIView, UITextViewDelegate {
       let up = max(0, micOrigin.y - point.y)
       cancelProgress = left > up ? min(1, left / 96) : 0
       sendProgress = left > up ? 0 : min(1, up / 64)
-      if (armed && !sendArmed) || (cancel && !cancelArmed) {
+      // Light haptic whenever a release target is armed or disarmed, so the user feels what lifting the finger will do.
+      if armed != sendArmed || cancel != cancelArmed {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        NavLog.diag("voice.gesture.\(armed != sendArmed ? (armed ? "arm" : "disarm") : (cancel ? "cancel-arm" : "cancel-disarm")) id=\(recordingId) up=\(Int(up)) left=\(Int(left)) recording=\(recording)")
       }
       sendArmed = armed
       cancelArmed = cancel
@@ -782,15 +883,22 @@ final class ComposerView: UIView, UITextViewDelegate {
     case .ended:
       micPressUp()
       guard micPressing else { return }
-      if RecordingSwipe.shouldCancel(origin: micOrigin, end: gesture.location(in: self)) { cancelRecording(); return }
-      sendArmed = RecordingSwipe.shouldSend(origin: micOrigin, end: gesture.location(in: self))
-      micPressing = false
-      let held = RecordingSwipe.sendsOnRelease(duration: ProcessInfo.processInfo.systemUptime - micDownAt, armed: sendArmed)
-      if held || sendArmed {
+      let end = gesture.location(in: self)
+      let held = ProcessInfo.processInfo.systemUptime - micDownAt
+      let release = RecordingSwipe.release(origin: micOrigin, end: end, duration: held)
+      NavLog.diag("voice.gesture.ended id=\(recordingId) release=\(release) armedFlag=\(sendArmed) held=\(String(format: "%.2f", held)) recording=\(recording)")
+      switch release {
+      case .cancel:
+        cancelRecording(); return
+      case .send, .transcribeToComposer:
+        sendArmed = release == .send
+        micPressing = false
         permissionGeneration += 1
-        finishRecording()
-      } else if recording {
-        showElapsed(recorder.elapsed)
+        finishRecording(send: release == .send, trigger: "release")
+      case .keepRecording:
+        sendArmed = false
+        micPressing = false
+        if recording { showElapsed(recorder.elapsed) }
       }
     case .cancelled, .failed:
       micPressUp()
@@ -808,6 +916,8 @@ final class ComposerView: UIView, UITextViewDelegate {
       return
     }
     recording = true
+    recordingId = UUID().uuidString
+    NavLog.diag("voice.record.begin id=\(recordingId) pressing=\(micPressing)")
     recordingFeedback.impactOccurred()
     showElapsed(0)
     updateVoiceUI()
@@ -824,10 +934,11 @@ final class ComposerView: UIView, UITextViewDelegate {
     }
     return true
   }
-  @objc private func accessibleSendRecording() -> Bool { finishRecording(); return true }
+  @objc private func accessibleSendRecording() -> Bool { finishRecording(send: true, trigger: "voiceover"); return true }
   @objc private func accessibleCancelRecording() -> Bool { cancelRecording(); return true }
 
   @objc func cancelRecording() {
+    if recording || micPressing { NavLog.diag("voice.cancel id=\(recordingId) recording=\(recording) armedFlag=\(sendArmed)") }
     micPressing = false
     permissionGeneration += 1
     sendArmed = false
@@ -844,7 +955,8 @@ final class ComposerView: UIView, UITextViewDelegate {
     if window == nil { cancelRecording() }
   }
 
-  @objc private func sendRecording() { finishRecording() }
+  /// Tapping the up-arrow cue (tap mode) is an explicit send.
+  @objc private func sendRecording() { finishRecording(send: true, trigger: "cue-tap") }
 
   // The send cue sits above the composer; include it in hit testing.
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
@@ -855,8 +967,9 @@ final class ComposerView: UIView, UITextViewDelegate {
     return super.hitTest(point, with: event)
   }
 
-  private func finishRecording() {
-    guard recording else { return }
+  private func finishRecording(send: Bool, trigger: String) {
+    guard recording else { NavLog.diag("voice.finish.ignored id=\(recordingId) trigger=\(trigger) send=\(send) reason=not-recording"); return }
+    let id = recordingId
     recording = false
     micPressing = false
     permissionGeneration += 1
@@ -866,14 +979,15 @@ final class ComposerView: UIView, UITextViewDelegate {
     sendProgress = 0
     let result = recorder.stop()
     updateVoiceUI()
-    guard let result = result else { return } // too short: discarded silently
+    guard let result = result else { NavLog.diag("voice.finish.discarded id=\(id) trigger=\(trigger) reason=too-short"); return } // too short: discarded silently
     UIImpactFeedbackGenerator(style: .light).impactOccurred()
     let text = textView.text ?? ""
     let capturedFiles = files
     draftFromVoice = false
     textView.text = ""
     setFiles([])
-    onVoiceRecorded?(result.url.path, result.durationMs, text, capturedFiles)
+    NavLog.diag("voice.payload id=\(id) trigger=\(trigger) send=\(send) ms=\(result.durationMs) chars=\(text.count) files=\(capturedFiles.count)")
+    onVoiceRecorded?(result.url.path, result.durationMs, text, capturedFiles, send, id)
   }
 
   override func resignFirstResponder() -> Bool { textView.resignFirstResponder() }
@@ -881,7 +995,12 @@ final class ComposerView: UIView, UITextViewDelegate {
   func textViewDidChange(_ textView: UITextView) {
     if textView.text.isEmpty { draftFromVoice = false }
     refresh(animated: true)
+    onTextChanged?(textView.text ?? "")
   }
+
+  func textViewDidEndEditing(_ textView: UITextView) { onComposerResigned?() }
+  /// The keyboard went away; the shell flushes any pending draft right then.
+  var onComposerResigned: (() -> Void)?
 
   private func refresh(animated: Bool = false) {
     updatePrimaryAction()

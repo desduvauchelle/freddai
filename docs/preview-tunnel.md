@@ -20,13 +20,13 @@ The Mac proxies only to `127.0.0.1:<port>` and only when:
 
 A share may also carry `command` and `cwd` (the dev-server command and its working directory), stored in `companion/preview-grants.json`. Only a share can carry a command, so only granted ports are ever spawned.
 
-**Server manager.** Dev servers die with the agent's process group when the turn ends. The MCP tool only records the share; it never starts a server. `preview_host::server_status(root, port, start, wait)` decides:
+**Server manager.** A server an agent starts from its own shell dies with the agent's process group when the turn ends. `freddai_share_preview` with `command` + `cwd` avoids that: from a thread that already runs commands without approval it starts the server itself (see Supervised previews below); from any other caller it only records the share. `preview_host::server_status(root, port, start, wait)` decides:
 - listening: ok.
 - no command on the share: `preview_port_unreachable: nothing listening on <port>`.
 - command and `start == false`: `preview_server_confirm: <command> @ <cwd>` (the UI splits on the last ` @ `, shows the command and a Start button).
 - `start == true`: `preview_grants::ensure_running` spawns the command detached and waits inline for the port: 1 s on the phone path (the direct LAN request times out at 8 s and the relay dial can take 10 s), 5 s on the desktop command. If still closed it returns `preview_server_starting` and the UI retries every 2 s for up to 90 s. A spawned server that exits during the wait yields `preview_server_failed: exited before listening; see <log>`.
 
-Only an explicit user click sends `start: true`, so nothing runs without the user seeing the command first.
+From the app UI only an explicit user click sends `start: true`, so nothing runs without the user seeing the command first. The MCP tool starts a command only for a thread whose agent already runs shell commands without per-command approval; approval-mode, restricted, chief and Scout threads still need the user's Start click.
 
 Spawn: the command runs as `<$SHELL or /bin/zsh> -lc <command>` (no `-i`), prefixed with `source ~/.zshrc >/dev/null 2>&1; ` for zsh when that file exists, so `npm`/`node` from nvm, volta or fnm resolve in a GUI app with a bare PATH. The child calls `setsid` (a new session and group; `process_group(0)` first made it fail with EPERM). Output goes to `companion/preview-<port>.log`, the pid to `companion/preview-servers.json`.
 
@@ -38,6 +38,18 @@ Registry rules in `ensure_running`:
 Grants live in memory in the companion-server process, keyed by port, expire after 12 h. `freddai_share_preview` runs in the background host, a different process, so it writes `companion/preview-grants.json` (owner-only, 12 h expiry) and the companion server imports it through `preview_host::grant_port(port, "mcp")` at the start of each `preview_open`.
 
 `preview_open` runs outside the global companion dispatch gate (direct and relay paths) because dialing the relay can take up to 10 s. No other host is ever reachable through the tunnel.
+
+## Supervised previews
+
+Each managed server runs under a small per-preview supervisor (`preview_supervisor.rs`), detached in its own session. Registry: `companion/preview-servers.json`; log: `companion/preview-<port>.log`; lifecycle events (start, listening, crash, restart, give-up, conflict, limit, stop, verify_failed, share_verified) as JSON lines in `companion/preview-events.log` (rotated at 1 MB).
+
+- **Crash restart.** The supervisor restarts the command when it exits, with backoff 1 s, 2 s, 4 s ... 30 s (reset after 60 s up). It gives up after 5 exits within 60 s and records `failed` (with the log tail) on the registry entry.
+- **Port ownership.** A port is Free, Managed (a listener inside a live registry server's session) or Foreign (anything else). Freddai never signals a process it did not start: `freddai_share_preview` refuses a Foreign port with `preview_port_in_use` (naming pid and command when known), and `freddai_stop_preview`/project stop refuse it with `project_server_not_managed`.
+- **Stable ports.** `{port}` in the command with `port` omitted allocates a port per canonical cwd + `name` (default "default"), persisted and reused on later calls.
+- **Limits.** At most 8 managed previews (`preview_limit`; nothing is evicted), log truncated at 5 MB, server shut down after 72 h without use, a command share lives 30 days (refreshed by use; a share without command 12 h).
+- **Verification.** Before `freddai_share_preview` returns a link it GETs `http://127.0.0.1:<port><path>` (no proxy, 10 s timeout, redirects only to the same loopback host and port, at most 5). Connection errors and 502/503/504 are retried every 500 ms (45 s after a start, 15 s for an already-running port). It fails on status >= 400, an empty body, missing `expect_text`, or any same-origin asset (script, stylesheet/icon/preload link, image; up to 30) that errors or returns >= 400. On failure the server keeps running and the error says not to give the user the link.
+- **Tools.** `freddai_share_preview`, `freddai_stop_preview {port}`, `freddai_list_previews` (see `docs/mcp-bridge.md`).
+- **Security.** Loopback only (tell servers to bind `127.0.0.1`); a link carries only a port; commands come only from the stored share or the project's dev server, never from the phone; restricted and approval-mode threads still need the user's Start click; Scout threads cannot call the share or stop tools.
 
 ## Relay endpoint
 
@@ -86,6 +98,6 @@ Errors are strings `"<code>: <detail>"` (detail optional); new codes are `previe
 
 - Works only while the companion app is in the foreground.
 - Restart needs the share to carry a `command` and an explicit Start click; shares without one (or links only mentioned in a thread) cannot be restarted.
-- Restarted servers outlive the app session; they are tracked only by the pid registry and are not stopped automatically.
+- Managed servers outlive the app session; they are supervised (below) and stopped by `freddai_stop_preview`, the project menu, the 72 h idle shutdown, or when their registry entry is removed.
 - No direct LAN fast path yet. All traffic goes through the relay.
 - Only `localhost` / `127.0.0.1`. No LAN or other hosts.

@@ -28,7 +28,11 @@ pub struct Composio {
     root: PathBuf,
     store: Arc<dyn SecretStore>,
     base: String,
+    timeout: Duration,
 }
+/// Whole-request budget for ordinary calls, and for the two calls that attach `services` to a turn.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+const LAUNCH_TIMEOUT: Duration = Duration::from_secs(10);
 
 fn default_store(root: &Path) -> Arc<dyn SecretStore> {
     #[cfg(test)]
@@ -185,6 +189,41 @@ pub fn is_write_tool_name(name: &str) -> bool {
         }
     }
     true
+}
+
+/// A provider error body as one plain line: its message plus the identifiers support asks for
+/// (`slug`, `code`, `request_id`). Never the raw JSON: that text ends up in chats and notifications.
+/// A body that is not the documented `{"error": ...}` shape falls back to a short excerpt.
+pub fn error_summary(body: &str) -> String {
+    let Ok(v) = serde_json::from_str::<Value>(body) else {
+        return excerpt(body);
+    };
+    let e = &v["error"];
+    if let Some(text) = e.as_str().or_else(|| v["message"].as_str()) {
+        return excerpt(text);
+    }
+    let Some(message) = e["message"].as_str() else {
+        return excerpt(body);
+    };
+    let text = |v: &Value| match v {
+        Value::String(s) if !s.is_empty() => Some(s.clone()),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    };
+    let ids: Vec<String> = [
+        text(&e["slug"]),
+        text(&e["code"]).map(|c| format!("code {c}")),
+        text(&e["request_id"]).map(|r| format!("request {r}")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let message: String = message.chars().take(200).collect();
+    if ids.is_empty() {
+        message
+    } else {
+        format!("{message} ({})", ids.join(", "))
+    }
 }
 
 fn excerpt(body: &str) -> String {
@@ -383,6 +422,17 @@ impl Composio {
             root: root.to_path_buf(),
             store,
             base: base.trim_end_matches('/').into(),
+            timeout: REQUEST_TIMEOUT,
+        }
+    }
+    /// The same client with the short launch budget: attaching `services` to a turn must never
+    /// hold an ordinary chat for the full request timeout while the provider is down.
+    fn for_launch(&self) -> Self {
+        Composio {
+            root: self.root.clone(),
+            store: self.store.clone(),
+            base: self.base.clone(),
+            timeout: LAUNCH_TIMEOUT,
         }
     }
 
@@ -436,10 +486,11 @@ impl Composio {
             .collect();
         let body = body.cloned();
         let ctx = format!("composio: {method} {path}");
+        let timeout = self.timeout;
         crate::google::off_runtime(move || {
             let client = reqwest::blocking::Client::builder()
-                .connect_timeout(Duration::from_secs(15))
-                .timeout(Duration::from_secs(30))
+                .connect_timeout(timeout.min(Duration::from_secs(15)))
+                .timeout(timeout)
                 .user_agent("freddai-connectors/1")
                 .build()
                 .map_err(|e| format!("{ctx}: cannot create HTTP client: {e}"))?;
@@ -459,7 +510,21 @@ impl Composio {
             }
             let resp = req
                 .send()
-                .map_err(|e| format!("{ctx}: request failed: {e}"))?;
+                .map_err(|e| {
+                    let kind = if e.is_timeout() {
+                        "timeout"
+                    } else if e.is_connect() {
+                        "connection failed"
+                    } else {
+                        "transport error"
+                    };
+                    let hint = if ctx == "composio: GET /connected_accounts" {
+                        " Could not load connected services. Check connectivity and retry."
+                    } else {
+                        ""
+                    };
+                    format!("{ctx}: request failed ({kind}): {}.{hint}", e.without_url())
+                })?;
             let status = resp.status();
             let text = resp
                 .text()
@@ -468,7 +533,7 @@ impl Composio {
                 return Err(format!(
                     "{ctx} -> HTTP {}: {}",
                     status.as_u16(),
-                    excerpt(&text)
+                    error_summary(&text)
                 ));
             }
             if text.trim().is_empty() {
@@ -582,11 +647,12 @@ impl ServiceConnector for Composio {
             return Ok(None);
         };
         let user = super::user_id(&self.root)?;
-        let slugs = active_toolkits(&self.list()?);
+        let quick = self.for_launch();
+        let slugs = active_toolkits(&quick.list()?);
         if slugs.is_empty() {
             return Ok(None);
         }
-        let session = self.create_session(&session_body(&user, access, &slugs))?;
+        let session = quick.create_session(&session_body(&user, access, &slugs))?;
         let url = session["mcp"]["url"].as_str().ok_or_else(|| {
             format!(
                 "composio: POST /tool_router/session: response has no mcp.url: {}",
@@ -632,6 +698,15 @@ impl ServiceConnector for Composio {
                 .map(|s| s.id)
                 .ok_or_else(|| format!("composio: no active {toolkit} account is connected"))?,
         };
+        // The execute validator requires the key even on replies. Composio documents
+        // a nonempty subject as starting a new thread. Keep this wire quirk local.
+        let mut arguments = arguments;
+        if slug == "GMAIL_CREATE_EMAIL_DRAFT"
+            && arguments["thread_id"].as_str().is_some_and(|id| !id.is_empty())
+            && arguments["subject"].is_null()
+        {
+            arguments["subject"] = json!("");
+        }
         let body =
             json!({"user_id": user, "connected_account_id": account, "arguments": arguments});
         let path = format!("/tools/execute/{slug}");
@@ -848,7 +923,7 @@ mod tests {
 
     /// Serves `(status, body)` per `(method, path-without-query)` on 127.0.0.1:0; records
     /// (method, full path, body, x-api-key) of every request. Unscripted routes get 404.
-    fn serve(routes: Vec<(&'static str, &'static str, u16, &'static str)>) -> (String, Seen) {
+    fn serve(mut routes: Vec<(&'static str, &'static str, u16, &'static str)>) -> (String, Seen) {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -901,6 +976,11 @@ mod tests {
                     .map(|r| (r.2, r.3))
                     .unwrap_or((404, "{}"));
                 log.lock().unwrap().push((method, path, body, key));
+                if status == 0 {
+                    // Simulate a transport failure once, then serve the next matching route.
+                    routes.remove(routes.iter().position(|r| r.2 == 0 && r.1 == bare).unwrap());
+                    continue;
+                }
                 let _ = write!(s, "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp}", resp.len());
             }
         });
@@ -1030,8 +1110,46 @@ mod tests {
         assert!(session_requests(&seen).is_empty());
     }
 
+    /// The 2026-12-21 outage body: the error is one plain line with the support identifiers, no JSON.
     #[test]
-    fn execute_tool_returns_data_on_success() {
+    fn provider_500_is_one_plain_line() {
+        const BODY: &str = r#"{"error":{"message":"Failed to fetch API key information from DB","code":809,"slug":"APIKey_InternalServerError","status":500,"request_id":"93480f4d-07a6-45f5-ba0d-62be20ae6f5a","suggested_fix":"Please retry the request. If the issue persists, contact support."}}"#;
+        let (base, seen) = serve(vec![
+            ("GET", "/connected_accounts", 500, BODY),
+            ("POST", "/tool_router/session", 200, SESSION),
+        ]);
+        let (c, _) = connector(&base);
+        let err = c.mcp_server(ToolAccess::Full).unwrap_err();
+        assert_eq!(err, "composio: GET /connected_accounts -> HTTP 500: Failed to fetch API key information from DB (APIKey_InternalServerError, code 809, request 93480f4d-07a6-45f5-ba0d-62be20ae6f5a)");
+        assert!(!err.contains('{') && !err.contains("suggested_fix") && !err.contains("key-abc"), "{err}");
+        assert!(session_requests(&seen).is_empty());
+    }
+
+    #[test]
+    fn error_summary_shapes() {
+        assert_eq!(error_summary(r#"{"error":"invalid api key"}"#), "invalid api key");
+        assert_eq!(error_summary(r#"{"error":{"message":"Nope"}}"#), "Nope");
+        assert_eq!(error_summary("<html>Bad gateway</html>"), "<html>Bad gateway</html>");
+        assert_eq!(error_summary(r#"{"unexpected":true}"#), r#"{"unexpected":true}"#);
+    }
+
+    #[test]
+    fn account_transport_error_is_redacted_and_next_launch_recovers() {
+        let (base, seen) = serve(vec![
+            ("GET", "/connected_accounts", 0, ""),
+            ("GET", "/connected_accounts", 200, ACCOUNTS),
+            ("POST", "/tool_router/session", 200, SESSION),
+        ]);
+        let (c, _) = connector(&base);
+        let err = c.mcp_server(ToolAccess::Full).unwrap_err();
+        assert!(err.contains("GET /connected_accounts") && err.contains("retry"), "{err}");
+        assert!(!err.contains("user_ids") && !err.contains("http://"));
+        assert!(session_requests(&seen).is_empty());
+        assert!(c.mcp_server(ToolAccess::Full).unwrap().is_some());
+    }
+
+    #[test]
+    fn threaded_draft_wire_body_keeps_attachment_and_empty_subject() {
         let ok = r#"{"data":{"id":"d1","message":{"id":"m1"}},"error":null,"successful":true}"#;
         let (base, seen) = serve(vec![(
             "POST",
@@ -1045,7 +1163,14 @@ mod tests {
                 "gmail",
                 "GMAIL_CREATE_EMAIL_DRAFT",
                 Some("ca_1"),
-                json!({"thread_id":"abc"}),
+                crate::scout_mail::draft_call(
+                    &crate::scout_mail::parse_outgoing(&json!({
+                        "mode":"reply","thread_id":"abc","subject":"Re: Example",
+                        "to":["b@example.com"],"body":"Hello"
+                    }), true).unwrap(),
+                    Some("abc"),
+                    &[json!({"name":"image.png","s3key":"mock","mimetype":"image/png"})],
+                ),
             )
             .unwrap();
         assert_eq!(data["id"], "d1");
@@ -1054,7 +1179,12 @@ mod tests {
         let body: Value = serde_json::from_str(&r.2).unwrap();
         assert_eq!(
             body,
-            json!({"user_id": super::super::user_id(&root).unwrap(), "connected_account_id": "ca_1", "arguments": {"thread_id":"abc"}})
+            json!({"user_id": super::super::user_id(&root).unwrap(), "connected_account_id": "ca_1", "arguments": {
+                "thread_id":"abc","subject":"","body":"Hello","user_id":"me","is_html":false,
+                "include_signature":true,"recipient_email":"b@example.com",
+                "extra_recipients":[],"cc":[],"bcc":[],
+                "attachment":{"name":"image.png","s3key":"mock","mimetype":"image/png"}
+            }})
         );
     }
 
@@ -1120,6 +1250,23 @@ mod tests {
             .execute_tool("notion", "GITHUB_X", None, json!({}))
             .unwrap_err()
             .contains("no active notion account"));
+    }
+
+    #[test]
+    fn draft_validation_failure_surfaces_once_even_on_http_success() {
+        let (base, seen) = serve(vec![(
+            "POST",
+            "/tools/execute/GMAIL_CREATE_EMAIL_DRAFT",
+            200,
+            r#"{"successful":false,"error":"Invalid request data provided\n- Following fields are missing: {'subject'}"}"#,
+        )]);
+        let (c, _) = connector(&base);
+        let err = c.execute_tool("gmail", "GMAIL_CREATE_EMAIL_DRAFT", Some("ca_1"),
+            json!({"thread_id":"abc"})).unwrap_err();
+        for part in ["GMAIL_CREATE_EMAIL_DRAFT", "HTTP 200", "missing", "subject"] {
+            assert!(err.contains(part), "{err}");
+        }
+        assert_eq!(seen.lock().unwrap().len(), 1);
     }
 
     #[test]

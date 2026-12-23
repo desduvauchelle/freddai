@@ -72,3 +72,28 @@ it("shows the project name in the project colour and the uppercase setting", () 
   expect(name.closest(".project-pill")).toBeTruthy();
   expect((name.parentElement!.querySelector(".project-pill-dot") as HTMLElement).style.background).toBe("rgb(1, 2, 3)");
 });
+
+const broken: Schedule = { ...base, models: [{ account: "a", model: "gone-1", reserve_percent: 10 }, { account: "b", model: "gpt-x", reserve_percent: 10 }], problem: { kind: "model_unavailable", message: "gone-1 is no longer offered", entry: 0 } };
+const failedRun = { id: "r2", due: NOW - 3600_000, state: "failed", session: "t", reason: "boom" };
+
+it("needs-fixing outranks a failed last run", () => {
+  expect(scheduleHealth({ ...broken, runs: [failedRun] })).toBe("needs_fixing");
+  expect(scheduleHealth({ ...base, runs: [failedRun] })).toBe("failed");
+  expect(scheduleHealth({ ...broken, enabled: false })).toBe("needs_fixing");
+});
+
+it("flags the problem with its message, the fallback in use and a Fix action", async () => {
+  const onFix = vi.fn();
+  render(<ScheduleCard schedule={broken} now={NOW} {...handlers()} onFix={onFix} accountLabel={id => ({ a: "Claude", b: "Codex" })[id]} />);
+  expect(screen.getByText("Model unavailable")).toBeTruthy();
+  expect(screen.getByText("gone-1 is no longer offered")).toBeTruthy();
+  expect(screen.getByText("Running on fallback: Codex · gpt-x")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Fix" }));
+  expect(onFix).toHaveBeenCalled();
+});
+
+it("suggests adding a fallback when there is none, and labels a removed agent", () => {
+  render(<ScheduleCard schedule={{ ...base, problem: { kind: "agent_missing", message: "Agent a was removed", entry: null } }} now={NOW} {...handlers()} onFix={() => {}} />);
+  expect(screen.getByText("Agent removed")).toBeTruthy();
+  expect(screen.getByText("Add a fallback or pick another model")).toBeTruthy();
+});

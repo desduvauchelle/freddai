@@ -198,6 +198,7 @@ const sameFields = (a: Fields, b: Fields) => a.to === b.to && a.cc === b.cc && a
 
 function DraftCard({ spec, id, command, note, sentByTool }: { spec: GmailCardSpec; id: CardIdentity; command?: GoogleCommand; note: React.ReactNode; sentByTool: boolean }) {
   const draftId = id.draftId!;
+  const services = !!id.services;
   const reader = useContext(ToolTextContext);
   const readerRef = useRef(reader);
   readerRef.current = reader;
@@ -221,7 +222,7 @@ function DraftCard({ spec, id, command, note, sentByTool }: { spec: GmailCardSpe
       if (!v) throw new Error('The draft call has no readable input.');
       return v;
     };
-    if (sentByTool || !command) {
+    if (sentByTool || !command || services) {
       setPhase('loading');
       fromInput().then(v => {
         if (!active) return;
@@ -236,10 +237,16 @@ function DraftCard({ spec, id, command, note, sentByTool }: { spec: GmailCardSpe
         const v = reply as DraftView;
         if (v.missing) { setView(v); setPhase('missing'); return; }
         apply(v); setPhase('idle');
-      }, e => { if (active) { setError(errorText(e)); setPhase('idle'); } });
+      }, e => {
+        if (!active) return;
+        // Loud, never blank: show what the tool call carried, with the error, and no live Save/Send.
+        const message = errorText(e);
+        fromInput().then(v => { if (!active) return; apply(v); setError(message); setPhase('readonly'); },
+          () => { if (active) { setError(message); setPhase('readonly'); } });
+      });
     }
     return () => { active = false; };
-  }, [command, sentByTool, draftId, id.account, spec.call.id, spec.call.toolTextHash]);
+  }, [command, sentByTool, services, draftId, id.account, spec.call.id, spec.call.toolTextHash]);
 
   const savedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(savedTimer.current), []);
@@ -294,14 +301,15 @@ function DraftCard({ spec, id, command, note, sentByTool }: { spec: GmailCardSpe
   return <Shell kind="draft" label="Draft" account={account} phase={phase} status={status}>
     <DraftFields fields={fields} showBcc={showBcc} setShowBcc={setShowBcc} set={set} readOnly={!editable || busy} bodyLocked={!!view?.has_html && editable} view={view} />
     {view?.has_html && editable && <p className="gmail-card-note">This draft has formatting. Edit the body in Gmail; you can still change recipients and subject here.</p>}
-    <Attachments files={view?.attachments} />
+    <Attachments files={view?.attachments?.length ? view.attachments : id.attachmentNames?.map(filename => ({ filename }))} />
+    {services && phase === 'readonly' && <p className="gmail-card-note" role="status">Saved as a draft in Gmail — open Gmail to send.</p>}
     {phase === 'sent' && <p className="gmail-card-sent" role="status"><Check size={14} aria-hidden="true" /><span>Sent{recipients ? <> to {recipients}</> : null}</span></p>}
     {error && <p className="gmail-card-error" role="alert"><AlertCircle size={14} aria-hidden="true" /><span>{error}</span></p>}
     {editable && <div className="gmail-actions">
       <Button type="button" variant="outline" size="sm" disabled={!dirty || busy} onClick={() => void save()}>{phase === 'saving' && <LoaderCircle size={14} className="gmail-card-spin" aria-hidden="true" />}Save to Gmail</Button>
       <Button type="button" size="sm" disabled={busy} onClick={() => void send()}>{phase === 'sending' && <LoaderCircle size={14} className="gmail-card-spin" aria-hidden="true" />}Send</Button>
     </div>}
-    {phase !== 'sent' && note}
+    {phase !== 'sent' && !services && note}
   </Shell>;
 }
 

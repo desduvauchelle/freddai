@@ -5,6 +5,7 @@
 <key>NSLocalNetworkUsageDescription</key><string>Freddai connects to your Mac to show projects, conversations, and agent progress, and send your instructions.</string>
 <key>NSCameraUsageDescription</key><string>Freddai uses the camera only when you choose Take Photo to attach a picture to a message.</string>
 <key>NSMicrophoneUsageDescription</key><string>Freddai records your voice when you use the mic button or add narration to a screen recording, and sends it to your Mac.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Standby Mode listens on this iPhone for “Hey Freddy” during a call. Nothing is sent until you say it.</string>
 <key>NSPhotoLibraryUsageDescription</key><string>Freddai reads the photos and screen recordings you pick so you can attach them to a message or send a show and tell to your Mac.</string>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 <key>UIRequiresFullScreen</key><false/>

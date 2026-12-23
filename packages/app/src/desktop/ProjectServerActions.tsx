@@ -59,6 +59,6 @@ export function serverIndicatorLabel(status: ProjectServerStatus | undefined): s
 export function ProjectServerDot({ status }: { status: ProjectServerStatus | undefined }) {
   const label = serverIndicatorLabel(status);
   if (!label || !status) return null;
-  const tone = status.state === "running" ? "Done" : status.state === "starting" ? "Needs-you" : "Failed";
+  const tone = status.state === "running" || status.state === "starting" ? "Server" : "Failed";
   return <span role="img" aria-label={label} title={label} className={`state-dot state-${tone} project-server-dot project-server-${status.state}`} />;
 }

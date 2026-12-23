@@ -1,0 +1,110 @@
+<template>
+  <style>
+    @font-face{font-family:"Space";src:url("assets/fonts/space-grotesk-latin-wght-normal.woff2") format("woff2");font-weight:300 700;font-display:block}
+    #root{position:absolute;inset:0}
+    #s11-ground{position:absolute;inset:0;background:#faf8f0}
+    .s11-fill{position:absolute;inset:0}
+    .s11-h{position:absolute;left:110px;top:150px;width:780px;margin:0;font:700 110px/0.98 "Space";letter-spacing:-0.07em;color:#191922}
+    #s11-h2,#s11-h3{opacity:0}
+    #s11-stage{position:absolute;inset:0}
+    #s11-mouse{position:absolute;left:1240px;top:430px;width:260px;height:260px;transform-origin:50% 100%}
+    #s11-mouse img{display:block;width:260px;height:260px}
+    #s11-table{position:absolute;left:0;top:0;width:1920px;height:1080px}
+    .s11-sign{position:absolute;top:230px;width:420px;height:440px;transform-origin:0 100%}
+    #s11-sL{left:880px;transform-origin:130px 440px}
+    #s11-sR{left:1380px;transform-origin:350px 440px}
+    .s11-card{position:absolute;left:0;top:0;width:420px;height:184px;box-sizing:border-box;background:#fff;border:5px solid #191922;border-radius:20px;box-shadow:8px 10px 0 #191922}
+    .s11-stem{position:absolute;top:184px;width:12px;height:256px;background:#191922}
+    .s11-si{position:absolute;inset:0;text-align:center;padding-top:20px}
+    .s11-tg{display:block;font:700 28px/1 "JetBrains Mono";letter-spacing:0.065em;text-transform:uppercase;color:#3436d1}
+    .s11-nm{display:block;margin-top:12px;font:700 68px/1 "Space";letter-spacing:-0.05em;color:#191922}
+    #s11-sL2{opacity:0}
+    #s11-ball{position:absolute;left:0;top:0;width:52px;height:52px;box-sizing:border-box;border:5px solid #191922;border-radius:50%;background:#fff}
+    #s11-ouch{position:absolute;left:1520px;top:470px;padding:8px 18px;border-radius:8px;background:#b84032;color:#fff;font:700 30px/1 "JetBrains Mono";letter-spacing:0.065em}
+    .s11-pc{position:absolute;left:930px;width:880px;height:200px;box-sizing:border-box;background:#fffefa;border:3px solid #c8c3bb;border-radius:28px;box-shadow:0 8px 0 #c8c3bb}
+    .s11-pc span.s11-t{position:absolute;left:44px;top:0;font:600 64px/194px "Space";letter-spacing:-0.04em;color:#27252d}
+    .s11-st{position:absolute;right:34px;top:62px;padding:6px 18px;border:5px solid #b84032;border-radius:10px;color:#b84032;font:700 48px/1.1 "JetBrains Mono";letter-spacing:0.065em}
+    #s11-c1{top:170px}#s11-c2{top:420px}#s11-c3{top:670px}
+  </style>
+  <div id="root" data-composition-id="s11" data-width="1920" data-height="1080">
+    <div id="s11-ground" class="clip" data-start="0" data-duration="15.5"></div>
+    <div id="s11-heads" class="clip s11-fill" data-start="0" data-duration="15.5">
+      <h1 class="s11-h" id="s11-h1">Every month, a different AI is “the best”.</h1>
+      <h1 class="s11-h" id="s11-h2">I’m getting a neck injury just watching.</h1>
+      <h1 class="s11-h" id="s11-h3">Every switch, I rebuild my whole setup.</h1>
+    </div>
+    <div id="s11-stagelayer" class="clip s11-fill" data-start="0" data-duration="15.5">
+      <div id="s11-stage">
+        <div id="s11-mouse"><img src="assets/brand/dormouse.svg" alt=""></div>
+        <svg id="s11-table" viewBox="0 0 1920 1080" aria-hidden="true">
+          <rect x="946" y="760" width="26" height="180" fill="#191922"/>
+          <rect x="1768" y="760" width="26" height="180" fill="#191922"/>
+          <rect x="920" y="930" width="78" height="16" rx="6" fill="#191922"/>
+          <rect x="1742" y="930" width="78" height="16" rx="6" fill="#191922"/>
+          <rect x="900" y="730" width="940" height="38" fill="#191922"/>
+          <polygon points="960,650 1780,650 1840,730 900,730" fill="#3436d1" stroke="#191922" stroke-width="6" stroke-linejoin="round"/>
+          <polyline points="964,656 1776,656 1830,724 910,724 964,656" fill="none" stroke="#fff" stroke-width="3" opacity="0.7"/>
+          <line x1="930" y1="690" x2="1810" y2="690" stroke="#fff" stroke-width="5"/>
+          <polygon points="1362,608 1398,660 1398,736 1362,656" fill="#fff" fill-opacity="0.82" stroke="#191922" stroke-width="5" stroke-linejoin="round"/>
+          <line x1="1362" y1="632" x2="1398" y2="684" stroke="#191922" stroke-width="2"/><line x1="1362" y1="656" x2="1398" y2="708" stroke="#191922" stroke-width="2"/><line x1="1362" y1="608" x2="1398" y2="660" stroke="#191922" stroke-width="9"/>
+        </svg>
+        <div class="s11-sign" id="s11-sL"><div class="s11-stem" style="left:124px"></div><div class="s11-card"><div class="s11-si" id="s11-sL1"><span class="s11-tg">Best this month</span><span class="s11-nm">Claude</span></div><div class="s11-si" id="s11-sL2"><span class="s11-tg">And then</span><span class="s11-nm">Gemini</span></div></div></div>
+        <div class="s11-sign" id="s11-sR"><div class="s11-stem" style="left:344px"></div><div class="s11-card"><div class="s11-si"><span class="s11-tg">Best next month</span><span class="s11-nm">ChatGPT</span></div></div></div>
+        <div id="s11-ball"></div>
+        <div id="s11-ouch">OUCH</div>
+      </div>
+    </div>
+    <div id="s11-cards" class="clip s11-fill" data-start="0" data-duration="15.5">
+      <div class="s11-pc" id="s11-c1"><span class="s11-t">My instructions</span><span class="s11-st" id="s11-r1">REDO</span></div>
+      <div class="s11-pc" id="s11-c2"><span class="s11-t">My skills</span><span class="s11-st" id="s11-r2">REDO</span></div>
+      <div class="s11-pc" id="s11-c3"><span class="s11-t">My tool connections</span><span class="s11-st" id="s11-r3">REDO</span></div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    const LX = 1010 - 26, RX = 1730 - 26, BY = 664; // ball top-left at rest on the table
+    // ---- headline hard cuts
+    tl.set("#s11-h1", { opacity: 0 }, 8.7);
+    tl.set("#s11-h2", { opacity: 1 }, 8.7);
+    tl.set("#s11-h2", { opacity: 0 }, 11.3);
+    tl.set("#s11-h3", { opacity: 1 }, 11.3);
+    // ---- ball + dormouse
+    tl.set("#s11-ball", { x: LX, y: BY }, 0);
+    tl.set("#s11-mouse", { scaleX: 1, rotation: 0 }, 0);
+    let face = 1, rot = 0;
+    function cross(land, dur, toRight, peak) {
+      const t0 = land - dur, fx = toRight ? LX : RX, tx = toRight ? RX : LX;
+      tl.fromTo("#s11-ball", { x: fx }, { x: tx, duration: dur, ease: "none", immediateRender: false }, t0);
+      tl.fromTo("#s11-ball", { y: BY }, { y: BY - peak, duration: dur / 2, ease: "power2.out", immediateRender: false }, t0);
+      tl.fromTo("#s11-ball", { y: BY - peak }, { y: BY, duration: dur / 2, ease: "power2.in", immediateRender: false }, t0 + dur / 2);
+      const want = toRight ? -1 : 1; // image faces left by default (checked in snapshot)
+      const tilt = toRight ? 8 : -8;
+      tl.fromTo("#s11-mouse", { scaleX: face, rotation: rot }, { scaleX: want, rotation: tilt, duration: 0.2, ease: "power2.inOut", immediateRender: false }, t0 + 0.02);
+      face = want; rot = tilt;
+    }
+    cross(3.05, 0.45, true, 190);
+    cross(3.9, 0.45, false, 230);
+    cross(5.4, 0.45, true, 230);
+    cross(7.6, 0.45, false, 230);
+    cross(8.9, 0.4, true, 130);
+    cross(9.5, 0.4, false, 130);
+    cross(10.1, 0.4, true, 130);
+    cross(10.6, 0.4, false, 130);
+    // ---- signs pop on landing
+    tl.fromTo("#s11-sL", { scale: 0 }, { scale: 1, duration: 0.33, ease: "back.out(1.6)" }, 3.9);
+    tl.fromTo("#s11-sR", { scale: 0 }, { scale: 1, duration: 0.33, ease: "back.out(1.6)" }, 5.4);
+    tl.set("#s11-sL1", { opacity: 0 }, 7.6);
+    tl.set("#s11-sL2", { opacity: 1 }, 7.6);
+    tl.fromTo("#s11-sL", { scale: 1.12 }, { scale: 1, duration: 0.3, ease: "back.out(1.6)", immediateRender: false }, 7.6);
+    // ---- OUCH
+    tl.fromTo("#s11-ouch", { scale: 0, rotation: 8, opacity: 0 }, { scale: 1, rotation: 8, opacity: 1, duration: 0.3, ease: "back.out(1.6)" }, 9.6);
+    // ---- table, ball, dormouse and signs slide down out of frame
+    tl.fromTo("#s11-stage", { y: 0 }, { y: 1200, duration: 0.5, ease: "power2.in", immediateRender: false }, 11.3);
+    // ---- setup cards + REDO stamps
+    [["#s11-c1", "#s11-r1", 11.6, -1.2], ["#s11-c2", "#s11-r2", 12.2, 1.0], ["#s11-c3", "#s11-r3", 12.8, -0.8]].forEach(a => {
+      tl.fromTo(a[0], { x: 300, y: -140, rotation: 8, opacity: 0 }, { x: 0, y: 0, rotation: a[3], opacity: 1, duration: 0.45, ease: "power3.out" }, a[2]);
+      tl.fromTo(a[1], { scale: 2.2, opacity: 0, rotation: -14 }, { scale: 1, opacity: 1, rotation: -8, duration: 0.25, ease: "back.out(1.6)" }, a[2] + 0.75);
+    });
+    window.__timelines["s11"] = tl;
+  </script>
+</template>

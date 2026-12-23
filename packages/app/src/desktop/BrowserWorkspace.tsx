@@ -4,7 +4,8 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { BrowserContext } from '../conversation/browser-context';
 import { MarkdownPanelContext } from '../conversation/markdown-panel-context';
 import { MarkdownPanel } from './MarkdownPanel';
-import { Globe } from 'lucide-react';
+import { ExternalLink, Globe } from 'lucide-react';
+import { safeExternalUrl } from '../conversation/localhostPreview';
 import { DropdownMenuItem } from '@freddai/ui/components/dropdown-menu';
 import './browser.css';
 import { ThreadSheetLayout } from './ThreadSheet';
@@ -198,7 +199,8 @@ export function BrowserWorkspace({ children, threadId = '', projectId = '' }: { 
       // Native child views sit above HTML: hide while an application dialog is open.
       // Also hidden while the load-failure state shows: React content under the native view is invisible.
       const modal = !!down || resizing || sheetResizing || [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].some(dialog => !dialog.contains(area.current));
-      const layout = JSON.stringify([modal, rect.x, rect.y, rect.width, rect.height]);
+      // innerWidth changes with every app-wide interface zoom step, so the native view is re-placed (Rust scales CSS px to window points).
+      const layout = JSON.stringify([modal, rect.x, rect.y, rect.width, rect.height, window.innerWidth]);
       if (!navigate && layout === lastLayout) return;
       lastLayout = layout;
       void (modal ? command('hide', id) : command(navigate ? 'navigate' : 'show', id, url, [rect.x, rect.y, rect.width, rect.height])).catch(e => { if (!disposed) setError(String(e)); });
@@ -223,6 +225,13 @@ export function BrowserWorkspace({ children, threadId = '', projectId = '' }: { 
     setError('');
     if (action === 'reload' && downRef.current) { void probe(); return; }
     void command(action, profile).then(() => { if (action === 'reload') void probe(); }).catch(e => setError(String(e)));
+  };
+  /** Opens the page the panel actually shows (live URL, full query + fragment) in the OS default browser, where the user's own cookies apply. */
+  const openCurrentExternally = () => {
+    const safe = safeExternalUrl(current.current || url);
+    if (!safe) { console.error('browser_external_open_failed', { url: current.current || url, error: 'external_open_invalid_url' }); setError('Cannot open this page in the default browser: external_open_invalid_url'); return; }
+    setError('');
+    void openUrl(safe).catch(e => { console.error('browser_external_open_failed', { url: safe, error: e }); setError(`Could not open the page in the default browser: external_open_failed (${String(e)})`); });
   };
   const add = () => {
     if (!newName.trim()) return;
@@ -259,7 +268,7 @@ export function BrowserWorkspace({ children, threadId = '', projectId = '' }: { 
       <div className="browser-toolbar"><strong>Browser</strong><label>Session <select aria-label="Browser session" value={profile} onChange={e => { setProfile(e.target.value); setError(''); }}>{profiles.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label><button onClick={() => setAdding(v => !v)}>New session</button><button aria-label="Close browser" onClick={() => setVisible(false)}>×</button></div>
       {adding && <form className="browser-toolbar" onSubmit={e => { e.preventDefault(); add(); }}><input aria-label="New session name" placeholder="Admin, User, Work…" value={newName} onChange={e => setNewName(e.target.value)} maxLength={60}/><button type="submit" disabled={!newName.trim()}>Create</button></form>}
       <form className="browser-toolbar" onSubmit={e => { e.preventDefault(); try { const u = new URL(address); if (!['http:', 'https:'].includes(u.protocol)) throw new Error(); open(u.href); } catch { setError('Enter a complete http:// or https:// URL.'); } }}>
-        <button type="button" aria-label="Back" disabled={!url} onClick={() => act('back')}>←</button><button type="button" aria-label="Forward" disabled={!url} onClick={() => act('forward')}>→</button><button type="button" aria-label="Reload" disabled={!url} onClick={() => act('reload')}>↻</button><input id="browser-address" aria-label="Browser address" placeholder="http://localhost:3000" value={address} onChange={e => setAddress(e.target.value)}/><button type="submit">Go</button>
+        <button type="button" aria-label="Back" disabled={!url} onClick={() => act('back')}>←</button><button type="button" aria-label="Forward" disabled={!url} onClick={() => act('forward')}>→</button><button type="button" aria-label="Reload" disabled={!url} onClick={() => act('reload')}>↻</button><button type="button" className="browser-external" aria-label="Open current page in default browser" title="Open current page in default browser" disabled={!url || !safeExternalUrl(url)} onClick={openCurrentExternally}><ExternalLink size={14} aria-hidden="true" /></button><input id="browser-address" aria-label="Browser address" placeholder="http://localhost:3000" value={address} onChange={e => setAddress(e.target.value)}/><button type="submit">Go</button>
       </form>
       <div className="browser-toolbar browser-hint"><span>{projectId ? "The Project session keeps logins across this project's threads. Other sessions stay separate." : 'Logins stay separate in each session.'}</span><button disabled={!address} onClick={() => void openUrl(address).catch(e => setError(String(e)))}>Open externally</button></div>
       {error && <p className="browser-error" role="alert">{error}</p>}

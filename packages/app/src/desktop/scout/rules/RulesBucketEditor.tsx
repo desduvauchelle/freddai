@@ -66,6 +66,11 @@ export interface RulesBucketEditorProps {
    * the activity log is shown inline and there are no tabs.
    */
   sampleData?: SampleDataProps;
+  /**
+   * The create/edit drawer: the section under the two columns is two tabs, "Examples" (the default, the compact All / Positive / Negative column) and "Activity".
+   * `items` are the bucket's positive example mails. Ignored when `sampleData` is set.
+   */
+  examplesTabs?: { items: Item[]; onOpenItem?(itemId: string): void };
 }
 
 export interface SampleDataProps {
@@ -375,8 +380,7 @@ function AddMenu({ label, options }: { label: string; options: AddMenuOption[] }
 }
 
 /** Inbox chips shown under the title before the rest collapse into "+N more". */
-const HEADER_INBOX_CHIPS = 4;
-export function RulesBucketEditor({ state, bucket, auto, proposals, onChange, onApprove, onDismiss, onDelete, onRunFinished, onReviewProposals, onOpenSources, onOpenScoutModel, accounts = [], labelledFields, onNameError, onStepErrors, sampleData }: RulesBucketEditorProps) {
+export function RulesBucketEditor({ state, bucket, auto, proposals, onChange, onApprove, onDismiss, onDelete, onRunFinished, onReviewProposals, onOpenSources, onOpenScoutModel, accounts = [], labelledFields, onNameError, onStepErrors, sampleData, examplesTabs }: RulesBucketEditorProps) {
   const pending = isPendingSuggestion(bucket);
   const modelPicker = useContext(ScoutModelPickerContext);
   const activationAccount = auto?.buckets[bucket.id]?.account ?? undefined;
@@ -406,7 +410,6 @@ export function RulesBucketEditor({ state, bucket, auto, proposals, onChange, on
   };
   const addable = [...SUPPORTED_STEPS] as StepKind[];
   const { inboxes: bucketSources, removed: removedInboxes } = bucketInboxes(bucket.sourceIds, sources);
-  const shownChips = bucketSources.slice(0, HEADER_INBOX_CHIPS), hiddenChips = bucketSources.slice(HEADER_INBOX_CHIPS);
   const stepProblems = stepConfigProblems(bucket).map(p => p.message);
   const problemsKey = stepProblems.join("\n");
   const reportStepErrors = useRef(onStepErrors);
@@ -414,8 +417,9 @@ export function RulesBucketEditor({ state, bucket, auto, proposals, onChange, on
   useEffect(() => { reportStepErrors.current?.(problemsKey ? problemsKey.split("\n") : []); }, [problemsKey]);
   const [tab, setTabState] = useState<MainTab>(() => tabMemory.get(bucket.id) ?? "activity");
   const setTab = (t: string) => { const next: MainTab = t === "sample" ? "sample" : "activity"; tabMemory.set(bucket.id, next); setTabState(next); };
+  const [drawerTab, setDrawerTab] = useState<"examples" | "activity">("examples");
   const rules = bucket.conditions.rules;
-  const logProps = { bucketId: bucket.id, items: state.items.items, refreshKey: logTick, onUndone: () => { setLogTick(t => t + 1); void onRunFinished?.(); } };
+  const logProps = { bucketId: bucket.id, bucket, items: state.items.items, refreshKey: logTick, onUndone: () => { setLogTick(t => t + 1); void onRunFinished?.(); } };
   const inboxNames = [...bucketSources.map(s => sourceDisplayName(s)), ...(removedInboxes ? [removedInboxesText(removedInboxes)] : [])];
 
   return (
@@ -426,10 +430,9 @@ export function RulesBucketEditor({ state, bucket, auto, proposals, onChange, on
             {labelledFields && <label className="rl-field" htmlFor={`${fieldId}-name`}>Name</label>}
             <Input ref={nameRef} id={`${fieldId}-name`} className="rl-name" aria-label="Bucket name" aria-invalid={nameError ? true : undefined} aria-describedby={nameError ? `${fieldId}-name-err` : undefined} value={name} onChange={e => { setName(e.target.value); if (nameError && e.target.value.trim()) setNameInvalid(undefined); }} onBlur={() => { if (!name.trim()) commitName(); else flushName(); }}
               onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }} />
-            <div className="rl-ed-inboxes" data-testid="bucket-header-inboxes" aria-label="Inboxes this bucket applies to">
+            <div className="rl-ed-inboxes" data-testid="bucket-header-inboxes" aria-label="Inbox of this bucket">
               {bucketSources.length + removedInboxes === 0 ? <span className="ibf-chip rl-ed-noinbox">No inbox chosen</span> : <>
-                {shownChips.map(x => <span key={x.id} className="ibf-chip" title={`Inbox: ${inboxShortName(x)}`}>{inboxShortName(x)}</span>)}
-                {hiddenChips.length > 0 && <span className="ibf-chip" data-testid="header-inboxes-more" title={hiddenChips.map(inboxShortName).join(", ")}>+{hiddenChips.length} more</span>}
+                {bucketSources.slice(0, 1).map(x => <span key={x.id} className="ibf-chip" title={`Inbox: ${inboxShortName(x)}`}>{inboxShortName(x)}</span>)}
                 {removedInboxes > 0 && <span className="ibf-chip rl-ed-noinbox" data-testid="header-inboxes-removed">{removedInboxesText(removedInboxes)}</span>}
               </>}
             </div>
@@ -452,7 +455,7 @@ export function RulesBucketEditor({ state, bucket, auto, proposals, onChange, on
 
           <section className="rl-section" aria-label="When" data-testid="when-section">
             <h3 className="rl-section-h">When</h3>
-            <p className="rl-muted" data-testid="when-summary">{inboxNames.length === 0 ? "A new item arrives. Pick the inboxes it applies to under Inboxes." : `A new item arrives in ${inboxNames.join(", ")}.`}</p>
+            <p className="rl-muted" data-testid="when-summary">{inboxNames.length === 0 ? "A new item arrives. Pick its inbox under Inbox." : `A new item arrives in ${inboxNames.join(", ")}.`}</p>
             {(bucket.whenText || rules.length > 0) && (
               <div className="rl-when-rules" data-testid="when-conditions">
                 {bucket.whenText && <p className="rl-muted">{bucket.whenText}</p>}
@@ -464,6 +467,13 @@ export function RulesBucketEditor({ state, bucket, auto, proposals, onChange, on
                 )}
               </div>
             )}
+            <div className="rl-when-option">
+              <Switch id={`${fieldId}-only-after-read`} size="sm" data-testid="only-after-read" checked={!!bucket.onlyAfterRead} onCheckedChange={on => onChange({ ...bucket, onlyAfterRead: on })} />
+              <div className="rl-when-option-text">
+                <label htmlFor={`${fieldId}-only-after-read`} className="rl-when-option-label">Only after marked as read</label>
+                <p className="rl-muted">Mail-changing steps and the feed wait until you've read the message. Notifications still arrive right away.</p>
+              </div>
+            </div>
           </section>
           <section className="rl-section" aria-label="Then do">
             <h3 className="rl-section-h">Then do</h3>
@@ -486,7 +496,7 @@ export function RulesBucketEditor({ state, bucket, auto, proposals, onChange, on
             <ActivationStrip bucket={bucket} sources={sources} auto={auto} sample={state.sample} items={state.items.items} disabled={pending} disabledReason="Approve this suggestion to choose how it runs." onOpenScoutModel={onOpenScoutModel} />
             {bucket.steps.some(s => s.kind === "use_skill") && <p className="rl-muted" data-testid="skill-safeguard-status">{SKILL_SAFEGUARD}</p>}
           </section>
-          <BucketInboxes bucket={bucket} sources={sources} accounts={accounts} onChange={onChange} onOpenSources={onOpenSources} />
+          <BucketInboxes bucket={bucket} sources={sources} workspaces={state.items.workspaces} accounts={accounts} onChange={onChange} onOpenSources={onOpenSources} />
           {activationAccount && (
             <section className="rl-card" aria-label="Agent" data-testid="agent-card">
               <h3 className="rl-section-h">Agent</h3>
@@ -508,6 +518,19 @@ export function RulesBucketEditor({ state, bucket, auto, proposals, onChange, on
             <TabsContent value="sample" className="rl-tab-panel">
               <ExamplesColumn roomy bucket={bucket} items={sampleData.items} allItems={state.items.items} sources={sources} onChange={onChange} onOpenItem={sampleData.onOpenItem} onSync={sampleData.onSync} syncing={sampleData.syncing} />
             </TabsContent>
+          </Tabs>
+        </section>
+      ) : examplesTabs ? (
+        <section className="rl-tabs-section" aria-label="Examples and activity" data-testid="bucket-tabs">
+          <Tabs value={drawerTab} onValueChange={t => setDrawerTab(t === "activity" ? "activity" : "examples")}>
+            <TabsList variant="line" className="rl-tabs-list" aria-label="Bucket details">
+              <TabsTrigger value="examples">Examples</TabsTrigger>
+              <TabsTrigger value="activity">Activity</TabsTrigger>
+            </TabsList>
+            <TabsContent value="examples" className="rl-tab-panel" data-testid="examples-panel">
+              <ExamplesColumn bucket={bucket} items={examplesTabs.items} allItems={state.items.items} onChange={onChange} onOpenItem={examplesTabs.onOpenItem} />
+            </TabsContent>
+            <TabsContent value="activity" className="rl-tab-panel"><RunLog {...logProps} hideHeading /></TabsContent>
           </Tabs>
         </section>
       ) : <RunLog {...logProps} />}

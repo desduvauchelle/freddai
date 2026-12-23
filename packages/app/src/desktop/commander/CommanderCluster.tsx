@@ -6,15 +6,14 @@ import { MicButton } from "../VoiceControls";
 import { useVoice } from "../voice";
 import { useCommander } from "./useCommander";
 import "./commander.css";
+import "../../call-start.css";
 
-export const statusText = (s: { needs_you: number; running: number; done_today: number }) => `${s.needs_you} needs you · ${s.running} running · ${s.done_today} done`;
+export const statusText = (s: { running: number; done_today: number }) => `${s.running} running · ${s.done_today} done`;
 
 /** Dashboard presence: avatar circle + mic circle (bottom-left) + plus circle (bottom-right) + status pill. */
-export function CommanderCluster({ onOpen, onSend, showAndTell, compact = false, hideNeeds = false, onCall, callActive = false }: {
+export function CommanderCluster({ onOpen, onSend, showAndTell, compact = false, onCall, callActive = false }: {
   /** Smaller avatar for the Studio's persistent-conversation pane. */
   compact?: boolean;
-  /** Drops the "N needs you" segment from the status pill (Studio). */
-  hideNeeds?: boolean;
   onOpen: () => void;
   /** Starts (or returns to) the existing voice call with this agent. Compact header only; omitted when calls do not exist (web). */
   onCall?: () => void;
@@ -29,7 +28,7 @@ export function CommanderCluster({ onOpen, onSend, showAndTell, compact = false,
   const voice = useVoice();
   const [busy, setBusy] = useState(false), [sendError, setSendError] = useState(""), [sent, setSent] = useState("");
   useEffect(() => { if (!sent) return; const t = setTimeout(() => setSent(""), 4000); return () => clearTimeout(t); }, [sent]);
-  const status = state?.status ?? { needs_you: 0, running: 0, done_today: 0 };
+  const status = state?.status ?? { running: 0, done_today: 0 };
   const working = status.running > 0;
   const name = state?.project.name ?? "Master Chief";
 
@@ -41,18 +40,18 @@ export function CommanderCluster({ onOpen, onSend, showAndTell, compact = false,
   }
   const micReady = !!voice.status?.ready;
 
-  // Studio header: avatar, name and a plain status line in one button that opens Master Chief's work. No mic, camera or plus.
+  // Studio header: avatar in a hairline halo with the call button docked on the ring, no name label (the hit button carries the aria-label). No status line, mic, camera or plus.
   if (compact) {
-    const line = hideNeeds ? statusText(status).split(" · ").slice(1).join(" · ") : statusText(status);
+    const callLabel = callActive ? `Return to call with ${name}` : `Call ${name}`;
     return <section className="commander-cluster commander-header-cluster" aria-label={`${name} cluster`} data-working={working} data-compact>
       {/* The animated mascot renders its own button, so the open control is an overlay sibling, never an ancestor (no button inside a button). */}
       <div className="commander-header-open">
-        <span className="commander-avatar-art" aria-hidden="true"><Dormouse size={58} priority={MASCOT_PRIORITY.hero} mood={working ? 2 : status.needs_you ? 4 : 0} label={working ? "Working" : "Ready"} pauseControl={false} antics /></span>
-        <span className="commander-name">{name}</span>
-        <span className="commander-status-line" data-needs={status.needs_you > 0}>{line}</span>
-        <button type="button" className="commander-header-hit" aria-label={`Open ${name}'s work. ${line}`} title={`Open ${name}'s work`} onClick={onOpen} />
-        {onCall && <button type="button" className="commander-header-call" data-active={callActive || undefined} aria-pressed={callActive}
-          aria-label={callActive ? `Return to call with ${name}` : `Call ${name}`} title={callActive ? `Return to call with ${name}` : `Call ${name}`} onClick={onCall}><Phone size={16} aria-hidden="true" /></button>}
+        <div className="commander-header-halo">
+          <span className="commander-avatar-art" aria-hidden="true"><Dormouse size={58} priority={MASCOT_PRIORITY.hero} mood={working ? 2 : 0} label={working ? "Working" : "Ready"} pauseControl={false} antics /></span>
+          {onCall && <button type="button" className="commander-header-call call-start" data-active={callActive || undefined} aria-pressed={callActive}
+            aria-label={callLabel} title={callLabel} onClick={onCall}><Phone size={15} aria-hidden="true" /></button>}
+        </div>
+        <button type="button" className="commander-header-hit" aria-label={`Open ${name}'s work`} title={`Open ${name}'s work`} onClick={onOpen} />
       </div>
       {error && <p className="commander-error" role="alert">{`Couldn't reach ${name}: ${error}`}</p>}
     </section>;
@@ -62,7 +61,7 @@ export function CommanderCluster({ onOpen, onSend, showAndTell, compact = false,
     <div className="commander-circles">
       <div className="commander-avatar-circle" data-state={working ? "working" : "ready"}>
         <span className="commander-avatar-art" aria-hidden="true">
-          <Dormouse size={compact ? 58 : 108} priority={MASCOT_PRIORITY.hero} mood={working ? 2 : status.needs_you ? 4 : 0} label={working ? "Working" : "Ready"} pauseControl={false} antics />
+          <Dormouse size={compact ? 58 : 108} priority={MASCOT_PRIORITY.hero} mood={working ? 2 : 0} label={working ? "Working" : "Ready"} pauseControl={false} antics />
         </span>
         <button type="button" className="commander-avatar-open" aria-label={`Open ${name}`} title={`Open ${name}`} onClick={onOpen} />
       </div>
@@ -77,9 +76,9 @@ export function CommanderCluster({ onOpen, onSend, showAndTell, compact = false,
       </button>
     </div>
     <p className="commander-name">{name}</p>
-    <button type="button" className="commander-pill" data-needs={status.needs_you > 0} onClick={onOpen}
-      aria-label={`${name} status: ${hideNeeds ? statusText(status).split(" · ").slice(1).join(" · ") : statusText(status)}. Open ${name}`}>
-      {!hideNeeds && <span data-kind="needs">{status.needs_you} needs you</span>}<span data-kind="running">{status.running} running</span><span data-kind="done">{status.done_today} done</span>
+    <button type="button" className="commander-pill" onClick={onOpen}
+      aria-label={`${name} status: ${statusText(status)}. Open ${name}`}>
+      <span data-kind="running">{status.running} running</span><span data-kind="done">{status.done_today} done</span>
     </button>
     {/* One fixed-height slot so Listening → Transcribing → Sending → sent never changes the cluster's height (it is centred, so height changes made the page jump). */}
     <p className="commander-note" role="status" aria-live="polite">

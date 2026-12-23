@@ -20,6 +20,14 @@
   -webkit-backdrop-filter: blur(22px) saturate(1.6); backdrop-filter: blur(22px) saturate(1.6);
   -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 70%, transparent 100%); mask-image: linear-gradient(to bottom, #000 0, #000 70%, transparent 100%); }
 @media (prefers-reduced-transparency: reduce) { .companion-fh::before { background: var(--background); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+/* Home Master Chief under the transparent native Master Chief | Overview bar (the web view runs under the bar, so env(safe-area-inset-top) is the bar's bottom edge on iOS 26+, and 0 on older iOS where the web view still starts below the bar):
+   no title pill, no panel behind the avatar (it floats directly on the chat), and 8px of room below the bar so the avatar ring does not touch it. The avatar's own disc and soft shadow keep it readable over scrolled text. */
+.companion[data-floating-header][data-home-bar] { --companion-fh-h: calc(env(safe-area-inset-top, 0px) + 72px); }
+.companion-fh[data-home-bar] { padding-top: calc(env(safe-area-inset-top, 0px) + 8px); height: var(--companion-fh-h); }
+/* Scrolled chat text must not stay readable under the status bar, the native page control and the avatar (2026-12-21: a message ran through the clock and the control).
+   The panel is solid over the bar row and fades out through the avatar's lower half, so the avatar still floats on the chat. */
+.companion-fh[data-home-bar]::before { background: linear-gradient(to bottom, var(--background) 0, var(--background) 52%, color-mix(in oklab, var(--background) 72%, transparent) 78%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 78%, transparent 100%); mask-image: linear-gradient(to bottom, #000 0, #000 78%, transparent 100%); }
 .companion-fh-center { display: flex; flex-direction: column; align-items: center; max-width: calc(100% - 140px); }
 .companion-fh-avatar-wrap { position: relative; width: 56px; height: 56px; flex: none; }
 /* Visible overflow: the mascot art is deliberately larger than its circle (see dormouse.css), so tail and feet break out like the transcript activity avatar. The Dormouse draws the circle itself. */
@@ -28,11 +36,9 @@
 .companion-fh-art { display: contents; pointer-events: none; }
 .companion-fh-art * { pointer-events: none; }
 .companion-fh-open { position: absolute; inset: 0; z-index: 2; padding: 0; border: 0; border-radius: 50%; background: transparent; pointer-events: auto; cursor: pointer; }
-.companion-fh-avatar[data-needs="true"] { box-shadow: 0 0 0 2px color-mix(in oklab, var(--primary) 55%, transparent), 0 4px 14px color-mix(in oklab, var(--foreground) 14%, transparent); }
-.companion-fh-badge { position: absolute; top: -2px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; display: grid; place-items: center; font-size: 11px; font-weight: 700; line-height: 1;
-  background: var(--primary); color: var(--primary-foreground); border: 2px solid var(--background); pointer-events: none; }
 .companion-fh-pill { position: relative; z-index: 1; display: block; max-width: 100%; margin-top: 8px; padding: 1px 12px; border-radius: 14px; line-height: 1.25; pointer-events: auto;
-  background: color-mix(in oklab, var(--card) 88%, transparent); border: 1px solid color-mix(in oklab, var(--border) 70%, transparent); box-shadow: 0 2px 8px color-mix(in oklab, var(--foreground) 10%, transparent); }
+  background: color-mix(in oklab, var(--background) 70%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border: 1px solid color-mix(in oklab, var(--border) 70%, transparent); box-shadow: 0 2px 8px color-mix(in oklab, var(--foreground) 10%, transparent); }
+@media (prefers-reduced-transparency: reduce) { .companion-fh-pill { background: var(--background); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 .companion-fh-pill strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font: -apple-system-footnote; font-weight: 600; }
 .companion-fh-back { position: absolute; left: 8px; top: calc(env(safe-area-inset-top, 0px) + 8px); pointer-events: auto; }
 .companion-fh-error { position: absolute; bottom: 2px; left: 12px; right: 12px; justify-content: center; pointer-events: auto; }
@@ -70,11 +76,11 @@
 .companion-commander-tabs { flex: none; display: flex; gap: 2px; margin: 0 16px 6px; padding: 2px; border-radius: 10px; background: var(--muted, rgb(127 127 127 / .16)); }
 .companion-commander-tabs button { flex: 1; min-height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--muted-foreground); font-size: 13px; display: inline-flex; gap: 5px; align-items: center; justify-content: center; }
 .companion-commander-tabs button[aria-selected="true"] { background: var(--background); color: var(--foreground); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / .2); }
-.companion-commander-tabs b { font-size: 10px; min-width: 16px; text-align: center; padding: 0 4px; border-radius: 999px; background: var(--primary); color: var(--primary-foreground); }
 .companion-commander-panel .commander-inline-form input, .companion-commander-panel .commander-editor input, .companion-commander-panel textarea { font-size: 16px; }
 
 /* Match the shared dormouse disc behind companion avatar artwork. */
 .companion-commander .commander-avatar-circle, .companion-fh-avatar { background: #eae5d7; }
+.companion-fh-avatar { box-shadow: 0 1px 3px rgb(0 0 0 / .12); }
 .companion-commander-tabs { overflow-x: auto; }
 .companion-commander-tabs button { flex-shrink: 0; min-height: 44px; white-space: nowrap; padding-inline: 9px; }
 .commander-subthreads > summary { min-height: 40px; }
@@ -82,26 +88,25 @@
 .commander-subthreads-hide, .commander-subthread-hide { width: 32px; height: 32px; min-width: 32px; }
 
 /* One control row above the call and queue, with delegation opening over the transcript. */
-.companion[data-compact-commander] > .companion-activity {
+.companion[data-compact-commander] .companion-activity {
   position: relative;
   z-index: 2;
   min-height: 44px;
   padding: 0 12px;
   gap: 4px;
-  border-top: 1px solid var(--border);
 }
-.companion[data-compact-commander] > .companion-activity > [role="status"] {
+.companion[data-compact-commander] .companion-activity > [role="status"] {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.companion[data-compact-commander] > .companion-activity .activity-stop { margin-inline-start: 0; }
-.companion[data-compact-commander] > .companion-activity .pin-control {
+.companion[data-compact-commander] .companion-activity .activity-stop { margin-inline-start: 0; }
+.companion[data-compact-commander] .companion-activity .pin-control {
   width: 44px;
   height: 44px;
   flex: none;
 }
-.companion[data-compact-commander] > .companion-activity .commander-subthreads {
+.companion[data-compact-commander] .companion-activity .commander-subthreads {
   width: auto;
   margin: 0;
   flex: none;
@@ -148,6 +153,10 @@
 .companion[data-compact-commander] .companion-compose-area[data-native-composer] > .message-queue:last-child { margin-bottom: 0; }
 .companion[data-compact-commander] .message-queue li { padding-block: 0; }
 .companion[data-compact-commander] .message-queue:has(form) { max-height: max(140px, calc(var(--companion-viewport-height, 100dvh) * 0.3)); }
+/* A paused queue says why: the state row, the reason (one line here, tap to open) and the held message must all fit, even above an open keyboard. */
+.companion[data-compact-commander] .message-queue:has(.message-queue-error) { max-height: max(132px, calc(var(--companion-viewport-height, 100dvh) * 0.3)); }
+.companion[data-compact-commander] .message-queue-error.message-queue-waiting:not([data-open]) { -webkit-line-clamp: 1; line-clamp: 1; }
+.companion[data-compact-commander] .message-queue-error { margin-block: 0 4px; }
 .companion[data-compact-commander] .companion-composer textarea {
   min-height: 36px;
   padding: 7px 12px 3px;
@@ -169,11 +178,6 @@
 .manager-entry-text small[data-state="none"] { font-style: italic; }
 .manager-entry-open { min-height: 48px; border: 0; border-radius: 12px; background: var(--primary); color: var(--primary-foreground); font-size: 16px; font-weight: 600; }
 .manager-entry button:disabled { opacity: .6; }
-.manager-entry-needs h3 { margin: 4px 0 6px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted-foreground); }
-.manager-entry-needs ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.manager-entry-needs li button { display: block; width: 100%; min-height: 44px; padding: 8px 4px; border: 0; border-top: 1px solid color-mix(in oklab, var(--border) 60%, transparent); background: transparent; color: var(--foreground); font: inherit; font-size: 16px; text-align: left; overflow-wrap: anywhere; }
-.manager-entry-needs li:first-child button { border-top: 0; }
-.manager-entry-needs p { margin: 4px 0 0; font-size: 13px; color: var(--muted-foreground); }
 
 /* First-run state of a manager chat (no thread yet). */
 .manager-first { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 24px 20px; text-align: center; min-width: 0; }
@@ -224,51 +228,10 @@
 .commander-card-source p { margin: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .commander-card-source strong { color: var(--foreground); font-weight: 600; }
 
-/* Needs you card (NeedsYouCard.tsx): the desktop WaitingCard in touch sizes. Every control is at least 44px. */
-.cm-needs-card { list-style: none; display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px; border-radius: 14px; border: 1px solid var(--border); background: var(--card); }
-.cm-needs-card[data-tone="bad"] { border-color: color-mix(in oklab, var(--destructive, #e5484d) 55%, var(--border)); }
-.cm-needs-thread { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.cm-needs-thread .cm-needs-age { flex: none; margin-left: auto; }
-.cm-needs-thread-title { display: block; max-width: 100%; min-height: 44px; margin: -8px 0 -6px; padding: 8px 0; border: 0; background: none; text-align: left; font: inherit; font-size: 14.5px; font-weight: 650; color: var(--foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-button.cm-needs-thread-title { cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--foreground) 30%, transparent); text-underline-offset: 3px; }
-.cm-needs-thread-title[data-muted] { color: var(--muted-foreground); font-weight: 500; min-height: 0; margin: 0; padding: 0; }
-.cm-needs-thread-state { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted-foreground); flex-wrap: wrap; }
-.cm-needs-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted-foreground); }
-.cm-needs-dot[data-live="running"] { background: #30a46c; }
-.cm-needs-dot[data-live="waiting"] { background: #f5a524; }
-.cm-needs-dot[data-live="failed"] { background: var(--destructive, #e5484d); }
-.cm-needs-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.cm-needs-pill { font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: color-mix(in oklab, var(--primary) 16%, transparent); color: var(--foreground); }
-.cm-needs-pill[data-tone="bad"] { background: color-mix(in oklab, var(--destructive, #e5484d) 18%, transparent); color: var(--destructive, #e5484d); }
-.cm-needs-age { font-size: 12px; color: var(--muted-foreground); }
-.cm-needs-status { font-size: 11px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted-foreground); }
-.cm-needs-question { margin: 0; font-size: 15.5px; line-height: 1.4; overflow-wrap: anywhere; }
-.cm-needs-ask { margin: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
-.cm-needs-ask .cm-needs-label { display: block; }
-.cm-needs-result { min-width: 0; font-size: 13.5px; line-height: 1.45; }
-.cm-needs-result-body { min-width: 0; overflow-wrap: anywhere; }
-.cm-needs-result-body[data-clamped] { max-height: calc(var(--wlines, 6) * 1.45em); overflow: hidden; }
-.cm-needs-result .message-markdown > :where(p, ul, ol, blockquote, hr, table, pre, h1, h2, h3, h4, h5, h6) { margin: 0 0 4px; }
-.cm-needs-result .message-markdown > :last-child { margin-bottom: 0; }
-.cm-needs-result .message-markdown :where(h1, h2, h3, h4, h5, h6) { font-size: inherit; font-weight: 650; line-height: inherit; margin: 0 0 4px; }
-.cm-needs-result .message-markdown :is(ul, ol) { padding-left: 18px; }
-.cm-needs-result .message-markdown li { margin: 0; }
-.cm-needs-result .message-markdown :not(pre) > code { font-size: 12.5px; padding: 1px 4px; border-radius: 4px; background: color-mix(in oklab, var(--foreground) 9%, transparent); }
-.cm-needs-more { min-height: 44px; padding: 0; border: 0; background: none; color: var(--primary); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
-.cm-needs-brief { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 8px 10px; border-radius: 10px; background: color-mix(in oklab, var(--foreground) 5%, transparent); }
-.cm-needs-label { font-size: 11.5px; font-weight: 600; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: .03em; }
-.cm-needs-brief p { margin: 0; font-size: 13.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
-.cm-needs-checks { margin: 0; font-size: 12.5px; color: var(--muted-foreground); }
-.cm-needs-decide { display: flex; flex-direction: column; gap: 8px; }
-.cm-needs-options { display: flex; flex-direction: column; gap: 6px; }
-.cm-needs-option { min-height: 44px; max-width: 100%; padding: 8px 14px; font-size: 14px; text-align: left; justify-content: flex-start; white-space: normal; line-height: 1.3; }
-.cm-needs-reply { display: flex; align-items: flex-end; gap: 8px; }
-.cm-needs-reply textarea { flex: 1 1 auto; min-width: 0; min-height: 44px; resize: none; max-height: 120px; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--background); color: inherit; font: inherit; font-size: 16px; line-height: 1.3; }
-.cm-needs-send { flex: none; width: 44px; min-width: 44px; height: 44px; padding: 0; border-radius: 50%; }
-.cm-needs-inthread { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
-.cm-needs-inthread p { margin: 0; font-size: 13.5px; color: var(--muted-foreground); }
-.cm-needs-answer { min-height: 44px; padding: 0 16px; font-size: 14px; }
-.cm-needs-actions { display: flex; gap: 6px; }
-.cm-needs-action { flex: 1 1 0; min-width: 44px; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 6px 4px; border-radius: 10px; border: 1px solid var(--border); background: transparent; color: var(--foreground); font: inherit; font-size: 11.5px; font-weight: 500; cursor: pointer; }
-.cm-needs-action[data-variant="yes"] { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
-.cm-needs-action:disabled { opacity: .5; cursor: not-allowed; }
+
+/* A held action is asked once, inline, at the end of the transcript of the conversation that made it. It scrolls with the chat, so the native call footer's bottom inset on the transcript keeps it clear of the footer. */
+.proposal-questions { display: flex; flex-direction: column; gap: 8px; min-width: 0; width: 100%; max-width: 640px; margin: 12px auto 0; box-sizing: border-box; }
+.proposal-questions .commander-card { min-width: 0; overflow-wrap: anywhere; }
+.proposal-questions .commander-card-summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
+.proposal-questions .commander-card-quote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; max-height: none; }
+.proposal-questions .commander-btn { min-height: 44px; }

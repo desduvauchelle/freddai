@@ -39,7 +39,9 @@ export function buildSendOpts(input: { project: string; account: string; provide
 export function SendSheet({ walk, db, native = true, defaultPermission = "ask", open = true, onOpenVoiceSettings, store = showAndTell, voiceController = voice }: SendSheetProps) {
   const projects = useMemo(() => db.projects.filter(p => p.kind !== "commander" && !isManagerProject(p)), [db.projects]);
   const thread = walk.origin?.thread ? db.sessions.find(s => s.id === walk.origin!.thread) : undefined;
-  const replyTo = thread?.id;
+  const missingThread = !!walk.origin?.thread && !thread;
+  const [dest, setDest] = useState<"thread" | "new">("thread");
+  const replyTo = dest === "thread" ? thread?.id : undefined;
   const accountFor = (project: string) => {
     const p = db.projects.find(x => x.id === project);
     const id = resolveAccount(db as Database, p);
@@ -47,7 +49,8 @@ export function SendSheet({ walk, db, native = true, defaultPermission = "ask", 
   };
   const [project, setProject] = useState(() => thread?.project ?? walk.origin?.project ?? projects[0]?.id ?? "");
   const [account, setAccount] = useState(() => thread?.account ?? accountFor(thread?.project ?? walk.origin?.project ?? projects[0]?.id ?? ""));
-  const [selection, setSelection] = useState<AgentSelection>(() => ({ model: thread?.options?.model ?? "", effort: thread?.options?.effort ?? "default", speed: thread?.options?.speed === "fast" ? "fast" : undefined }));
+  const threadSelection = (): AgentSelection => ({ model: thread?.options?.model ?? "", effort: thread?.options?.effort ?? "default", speed: thread?.options?.speed === "fast" ? "fast" : undefined });
+  const [selection, setSelection] = useState<AgentSelection>(threadSelection);
   const [permission, setPermission] = useState<PermissionMode>(thread?.options?.permission_mode ?? defaultPermission);
   const [split, setSplit] = useState<ShowAndTellSplit>("single");
   // Default from the remembered choice, unless the user already picked one while settings were loading.
@@ -65,6 +68,11 @@ export function SendSheet({ walk, db, native = true, defaultPermission = "ask", 
   const noModel = !!status && !status.models.some(m => m.installed);
   const ready = !!status && !noModel;
   const canSend = ready && !!project && !!account;
+  // "This thread" locks the pickers to the thread's own values, so switching back restores them; "New thread" keeps them as the prefill.
+  const pickDest = (next: "thread" | "new") => {
+    setDest(next);
+    if (next === "thread" && thread) { setProject(thread.project); setAccount(thread.account); setSelection(threadSelection()); setPermission(thread.options?.permission_mode ?? defaultPermission); }
+  };
   const changeProject = (next: string) => { setProject(next); setAccount(accountFor(next)); setSelection(defaultSelection); };
   const send = () => void store.send(buildSendOpts({ project, account, provider: acct?.provider, selection, permission, replyTo, split }));
   const region = walk.region;
@@ -75,6 +83,12 @@ export function SendSheet({ walk, db, native = true, defaultPermission = "ask", 
         <DialogDescription>{formatClock(walk.elapsed)} recorded{region ? ` · ${Math.round(region.width * region.scale)}×${Math.round(region.height * region.scale)} px region` : ""}{walk.orphan ? " · unfinished recording from an earlier session" : ""}{walk.notice ? ` · ${walk.notice}` : ""}</DialogDescription>
       </DialogHeader>
       <div className="show-and-tell-fields">
+        {thread && <div className="show-and-tell-split" role="group" aria-label="Send to">
+          <span className="show-and-tell-split-label">Send to</span>
+          {([["thread", "This thread", thread.title], ["new", "New thread", undefined]] as const).map(([value, label, title]) =>
+            <button key={value} type="button" title={title} aria-pressed={dest === value} data-active={dest === value} onClick={() => pickDest(value)}>{label}</button>)}
+        </div>}
+        {missingThread && <p className="show-and-tell-hint" role="status">The original thread isn't available, so this will start a new thread.</p>}
         <label>Project
           <select aria-label="Project" value={project} disabled={!!replyTo} onChange={e => changeProject(e.target.value)}>
             {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}

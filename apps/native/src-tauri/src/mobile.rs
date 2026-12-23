@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     sync::{
-        atomic::{AtomicBool, Ordering},
-        Mutex,
+        atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering},
+        Arc, Mutex,
     },
     time::{Duration, Instant},
 };
@@ -29,6 +29,9 @@ pub(crate) struct Credential {
     provision: Option<Provision>,
     device: Device,
     relay: Option<String>,
+    /// `https://<tailnet IP>:49744`, advertised by a Mac that opted in to the Tailscale transport.
+    #[serde(default)]
+    tailscale: Option<String>,
     #[serde(default)]
     wake: Option<crate::wake::WakeInfo>,
 }
@@ -38,14 +41,22 @@ struct Pending {
     connection: Connection,
 }
 pub(crate) struct Companion {
-    #[cfg(target_os = "android")]
     app: tauri::AppHandle,
     internet: reqwest::Client,
     connection: Mutex<Option<Connection>>,
+    tailscale_connection: Mutex<Option<Connection>>,
     credential: Mutex<Option<Credential>>,
     pending: Mutex<Option<Pending>>,
     storage_error: Option<String>,
-    relay_active: AtomicBool,
+    // Arc'd so the background direct re-probe task (`maybe_probe_direct`) can clear them without borrowing the tauri-managed state.
+    relay_active: Arc<AtomicBool>,
+    tailscale_active: Arc<AtomicBool>,
+    /// Earliest epoch-ms at which the next direct re-probe may start (see `probe_due`).
+    next_probe_ms: Arc<AtomicU64>,
+    /// A probe task is running; only one at a time.
+    probing: Arc<AtomicBool>,
+    /// Transport last reported by `note_transport` (`Transport::code`), so a change is logged once, not per request.
+    last_transport: AtomicU8,
 }
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 #[cfg(target_os = "ios")]
@@ -54,6 +65,10 @@ const SERVICE: &str = "com.freddai.companion.pairing.v1";
 const SERVICE: &str = "com.freddai.desktop.satellite.pairing.v1";
 fn save(h: &Companion, c: Credential) -> Result<(), String> {
     let data = serde_json::to_vec(&c).map_err(|e| e.to_string())?;
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
+    if let Some(reason) = keychain_block_reason() {
+        return Err(format!("Keychain access blocked: {reason}"));
+    }
     #[cfg(any(target_os = "ios", target_os = "macos"))]
     security_framework::passwords::set_generic_password(SERVICE, "device", &data)
         .map_err(|_| "Cannot save paired device in Keychain")?;
@@ -159,6 +174,11 @@ pub(crate) async fn companion_pair_claim(h: State<'_, Companion>) -> Result<bool
     if let Some(url) = &c.relay {
         crypto::relay_url(url)?;
     }
+    c.tailscale = c
+        .tailscale
+        .as_deref()
+        .map(crate::companion_tailscale::validate_endpoint)
+        .transpose()?;
     c.provision = Some(connection.provision);
     save(&h, c)?;
     *h.pending.lock().map_err(|_| "Pairing busy")? = None;
@@ -171,6 +191,16 @@ async fn read_json(
     host: &str,
     started: Instant,
     limit_secs: u64,
+) -> Result<Value, String> {
+    read_json_on(response, op, host, started, limit_secs, "direct").await
+}
+async fn read_json_on(
+    response: reqwest::Response,
+    op: &str,
+    host: &str,
+    started: Instant,
+    limit_secs: u64,
+    transport: &str,
 ) -> Result<Value, String> {
     let status = response.status().as_u16();
     let ct = response
@@ -190,7 +220,7 @@ async fn read_json(
             };
             log_client_error(
                 op,
-                "direct",
+                transport,
                 host,
                 Some(status),
                 &ct,
@@ -206,7 +236,7 @@ async fn read_json(
     parse_body(status, &ct, declared, &bytes).map_err(|(message, detail)| {
         log_client_error(
             op,
-            "direct",
+            transport,
             host,
             Some(status),
             &ct,
@@ -219,15 +249,322 @@ async fn read_json(
         message
     })
 }
+/// Applies the Mac's advertised Tailscale address: a valid string is remembered, `null` makes the phone forget it.
+/// An invalid address is rejected (credential unchanged) and the reason is returned for logging. Returns whether the credential changed.
+fn apply_tailscale(c: &mut Credential, value: &Value) -> Result<bool, String> {
+    let Some(advert) = value.get("tailscale") else {
+        return Ok(false);
+    };
+    let next = match advert.as_str() {
+        Some(url) => Some(crate::companion_tailscale::validate_endpoint(url)?),
+        None if advert.is_null() => None,
+        None => return Err("Tailscale address must be a string or null".into()),
+    };
+    if c.tailscale == next {
+        return Ok(false);
+    }
+    c.tailscale = next;
+    Ok(true)
+}
 async fn remember_relay(h: &Companion, mut c: Credential, value: &Value) -> Result<Value, String> {
+    let mut changed = false;
     if value.get("relay").is_some() {
         let relay = value["relay"].as_str().map(crypto::relay_url).transpose()?;
         if c.relay != relay {
             c.relay = relay;
-            save(h, c)?;
+            changed = true;
         }
     }
+    match apply_tailscale(&mut c, value) {
+        Ok(true) => {
+            eprintln!(
+                "companion.client.tailscale_endpoint endpoint={:?}",
+                c.tailscale
+            );
+            changed = true;
+        }
+        Ok(false) => {}
+        Err(reason) => eprintln!("companion.client.tailscale_rejected reason={reason:?}"),
+    }
+    if changed {
+        save(h, c)?;
+    }
     decode(value.clone())
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Transport {
+    Direct,
+    Tailscale,
+    Relay,
+}
+impl Transport {
+    fn code(self) -> u8 {
+        self as u8
+    }
+    fn from_code(c: u8) -> Self {
+        match c {
+            1 => Transport::Tailscale,
+            2 => Transport::Relay,
+            _ => Transport::Direct,
+        }
+    }
+    fn name(self) -> &'static str {
+        match self {
+            Transport::Direct => "direct",
+            Transport::Tailscale => "tailscale",
+            Transport::Relay => "relay",
+        }
+    }
+}
+/// First transport every route (snapshots included) tries. A set flag means the direct address was recently unreachable, so it is
+/// skipped (it would cost the 3 s connect timeout per call); `maybe_probe_direct` notices when the LAN returns.
+fn start_transport(relay_active: bool, tailscale_active: bool) -> Transport {
+    if relay_active {
+        Transport::Relay
+    } else if tailscale_active {
+        Transport::Tailscale
+    } else {
+        Transport::Direct
+    }
+}
+const PROBE_INTERVAL_MS: u64 = 20_000;
+const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+fn probe_due(now_ms: u64, next_ms: u64) -> bool {
+    now_ms >= next_ms
+}
+fn next_probe_after(now_ms: u64) -> u64 {
+    now_ms.saturating_add(PROBE_INTERVAL_MS)
+}
+fn epoch_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+/// Tells the webview about a transport event (`companion-transport`) so `jsTrace` forwards it into the Mac's native.log via the diag
+/// upload. Non-blocking; an emit failure must never affect the request, so it is ignored.
+fn emit_transport(app: &tauri::AppHandle, payload: Value) {
+    use tauri::Emitter;
+    let _ = app.emit("companion-transport", payload);
+}
+/// Logs `companion.transport.changed` once per transport change (stderr of the phone, plus the `companion-transport` webview event).
+fn note_transport(h: &Companion, to: Transport, reason: &str, op: &str) {
+    let from = Transport::from_code(h.last_transport.swap(to.code(), Ordering::Relaxed));
+    if from != to {
+        eprintln!(
+            "companion.transport.changed from={} to={} reason={reason} op={op}",
+            from.name(),
+            to.name()
+        );
+        emit_transport(
+            &h.app,
+            serde_json::json!({"kind": "changed", "from": from.name(), "to": to.name(), "reason": reason, "op": op}),
+        );
+    }
+}
+/// While a fallback flag is set, at most every 20 s start a background TCP connect to the direct address (2 s timeout). It never delays
+/// the request being served. If it connects, both flags are cleared so the next request goes direct through the normal path (which
+/// falls back again on failure). Only one probe at a time.
+fn maybe_probe_direct(h: &Companion, c: &Credential, op: &str) {
+    let Some(endpoint) = c
+        .provision
+        .clone()
+        .or(legacy_provision())
+        .map(|p| p.endpoint)
+    else {
+        return;
+    };
+    let now = epoch_ms();
+    let next = h.next_probe_ms.load(Ordering::Relaxed);
+    if !probe_due(now, next)
+        || h.next_probe_ms
+            .compare_exchange(
+                next,
+                next_probe_after(now),
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            )
+            .is_err()
+        || h.probing.swap(true, Ordering::Relaxed)
+    {
+        return;
+    }
+    let Some((host, port)) = reqwest::Url::parse(&endpoint)
+        .ok()
+        .and_then(|u| Some((u.host_str()?.to_string(), u.port_or_known_default()?)))
+    else {
+        h.probing.store(false, Ordering::Relaxed);
+        return;
+    };
+    let (relay, tailscale, probing) = (
+        h.relay_active.clone(),
+        h.tailscale_active.clone(),
+        h.probing.clone(),
+    );
+    let op = op.to_string();
+    let app = h.app.clone();
+    tauri::async_runtime::spawn(async move {
+        let started = Instant::now();
+        let ok = matches!(
+            tokio::time::timeout(
+                PROBE_TIMEOUT,
+                tokio::net::TcpStream::connect((host.as_str(), port))
+            )
+            .await,
+            Ok(Ok(_))
+        );
+        eprintln!(
+            "companion.transport.probe result={} elapsed_ms={} op={op}",
+            if ok { "ok" } else { "fail" },
+            started.elapsed().as_millis()
+        );
+        emit_transport(
+            &app,
+            serde_json::json!({"kind": "probe", "result": if ok { "ok" } else { "fail" }, "elapsed_ms": started.elapsed().as_millis() as u64, "op": op}),
+        );
+        if ok {
+            relay.store(false, Ordering::Relaxed);
+            tailscale.store(false, Ordering::Relaxed);
+        }
+        probing.store(false, Ordering::Relaxed);
+    });
+}
+/// Whether a failed Tailscale attempt may continue to the relay: only when the request certainly did not reach the Mac
+/// (connect failure), or the call is a read-only snapshot. An uncertain mutation is never retried on another transport.
+fn tailscale_falls_through(route: &str, connect_error: bool) -> bool {
+    connect_error || route == "/v1/snapshot"
+}
+/// Direct call over the tailnet. `None` means "fall through to the relay" (not configured, unreachable, or a failed snapshot);
+/// every fallback is logged as a `companion.client.error` on transport `tailscale`.
+async fn via_tailscale(
+    h: &Companion,
+    c: &Credential,
+    route: &str,
+    body: &Value,
+    local_timeout: Option<Duration>,
+) -> Option<Result<Value, String>> {
+    let endpoint = c.tailscale.clone()?;
+    let ca = c.provision.clone().or(legacy_provision())?.certificate;
+    let started = Instant::now();
+    let host = host_of(&endpoint);
+    let connection = {
+        let build = || -> Result<Connection, String> {
+            let provision = Provision {
+                endpoint: endpoint.clone(),
+                certificate: ca.clone(),
+            };
+            Ok(Connection {
+                local: provision.client()?,
+                provision,
+            })
+        };
+        let mut cached = h.tailscale_connection.lock().ok()?;
+        if cached
+            .as_ref()
+            .is_none_or(|k| k.provision.endpoint != endpoint || k.provision.certificate != ca)
+        {
+            match build() {
+                Ok(k) => *cached = Some(k),
+                Err(e) => {
+                    log_client_error(
+                        route,
+                        "tailscale",
+                        &host,
+                        None,
+                        "",
+                        None,
+                        None,
+                        started,
+                        &format!("falling back to relay: {e}"),
+                        "",
+                    );
+                    return None;
+                }
+            }
+        }
+        cached.as_ref()?.clone()
+    };
+    let mut request = connection
+        .local
+        .post(format!("{endpoint}{route}"))
+        .bearer_auth(&c.device.key)
+        .json(body);
+    if let Some(t) = local_timeout {
+        request = request.timeout(t);
+    }
+    let limit = local_timeout.map(|t| t.as_secs()).unwrap_or(8);
+    match request.send().await {
+        Ok(response) => {
+            note_path("tailscale");
+            let status = response.status().as_u16();
+            let result =
+                match read_json_on(response, route, &host, started, limit, "tailscale").await {
+                    Ok(value) => remember_relay(h, c.clone(), &value).await,
+                    Err(error) => Err(error),
+                };
+            match result {
+                Err(error) if route == "/v1/snapshot" => {
+                    log_client_error(
+                        route,
+                        "tailscale",
+                        &host,
+                        Some(status),
+                        "",
+                        None,
+                        None,
+                        started,
+                        &format!("snapshot recovery via relay: {error}"),
+                        "",
+                    );
+                    h.tailscale_active.store(false, Ordering::Relaxed);
+                    None
+                }
+                other => {
+                    if other.is_ok() {
+                        note_transport(h, Transport::Tailscale, "direct_unreachable", route);
+                    }
+                    if other.is_ok() && !h.tailscale_active.swap(true, Ordering::Relaxed) {
+                        eprintln!(
+                            "companion.client.recovered transport=tailscale op={route} elapsed_ms={}",
+                            started.elapsed().as_millis()
+                        );
+                    }
+                    if other.is_ok() {
+                        h.relay_active.store(false, Ordering::Relaxed);
+                    }
+                    Some(other)
+                }
+            }
+        }
+        Err(error) => {
+            let fall = tailscale_falls_through(route, error.is_connect());
+            log_client_error(
+                route,
+                "tailscale",
+                &host,
+                None,
+                "",
+                None,
+                None,
+                started,
+                &if fall {
+                    format!("falling back to relay: {}", error_chain(&error))
+                } else {
+                    error_chain(&error)
+                },
+                "",
+            );
+            h.tailscale_active.store(false, Ordering::Relaxed);
+            if fall {
+                None
+            } else {
+                Some(Err(
+                    "Connection interrupted. Check the conversation before retrying your message."
+                        .into(),
+                ))
+            }
+        }
+    }
 }
 async fn remote(
     h: &Companion,
@@ -237,6 +574,7 @@ async fn remote(
     polls: u32,
 ) -> Result<Value, String> {
     let started = Instant::now();
+    note_path("relay");
     let result = remote_inner(h, c, route, body, polls).await;
     if let Err(e) = &result {
         log_client_error(
@@ -284,8 +622,22 @@ async fn remote_inner(
         .json(&json!({"id":id,"envelope":envelope}))
         .send()
         .await
-        .and_then(|r| r.error_for_status())
-        .map_err(|_| "Relay unavailable. Check your internet connection.")?;
+        .map_err(|e| {
+            let kind = crate::relay_long_poll::transport_kind(&e);
+            eprintln!("ev=mobile.relay.post_failed kind={kind:?}");
+            format!("Relay unavailable ({kind}). Check your internet connection.")
+        })
+        .and_then(|r| {
+            if r.status().is_success() {
+                Ok(r)
+            } else {
+                let status = r.status().as_u16();
+                eprintln!("ev=mobile.relay.post_failed status={status}");
+                Err(format!(
+                    "Relay unavailable (HTTP {status}). Check your internet connection."
+                ))
+            }
+        })?;
     // `polls` is the budget in seconds. Each poll asks the relay to hold the request (long-poll);
     // an old relay answers 202 immediately and we keep the previous 1 s cadence.
     let deadline = Instant::now() + Duration::from_secs(polls as u64);
@@ -293,24 +645,35 @@ async fn remote_inner(
         .checked_duration_since(Instant::now())
         .filter(|d| !d.is_zero())
     {
-        let wait =
+        let mut wait =
             RELAY_PROBE.wait_secs(left.as_secs().clamp(1, crate::relay_long_poll::WAIT_SECS));
         let started = Instant::now();
-        let mut request = h
-            .internet
-            .get(if wait > 0 {
-                format!("{base}/responses/{id}?wait={wait}")
-            } else {
-                format!("{base}/responses/{id}")
-            })
-            .bearer_auth(&c.device.mailbox);
-        if wait > 0 {
-            request = request.timeout(Duration::from_secs(wait + 15));
-        }
-        let response = request
-            .send()
-            .await
-            .map_err(|_| "Connection interrupted. Check the conversation before retrying.")?;
+        let response = loop {
+            let mut request = h
+                .internet
+                .get(if wait > 0 {
+                    format!("{base}/responses/{id}?wait={wait}")
+                } else {
+                    format!("{base}/responses/{id}")
+                })
+                .bearer_auth(&c.device.mailbox);
+            if wait > 0 {
+                request = request.timeout(Duration::from_secs(wait + 15));
+            }
+            let response = request.send().await.map_err(|e| {
+                let kind = crate::relay_long_poll::transport_kind(&e);
+                eprintln!("ev=mobile.relay.poll_failed kind={kind:?}");
+                format!("Connection interrupted ({kind}). Check the conversation before retrying.")
+            })?;
+            // An older relay matched routes against the raw URL, so `?wait=` was a 404: stop
+            // asking for long-poll and repeat this poll plainly.
+            if wait > 0 && response.status() == reqwest::StatusCode::NOT_FOUND {
+                RELAY_PROBE.mark_unsupported("phone", response.status().as_u16());
+                wait = 0;
+                continue;
+            }
+            break response;
+        };
         if response.status() == reqwest::StatusCode::OK {
             let value: Value = crypto::read_relay_response(response).await?;
             if value["id"].as_str() != Some(&id) {
@@ -326,7 +689,9 @@ async fn remote_inner(
             return remember_relay(h, c.clone(), &plain).await;
         }
         if response.status() != reqwest::StatusCode::ACCEPTED {
-            return Err("Relay unavailable".into());
+            let status = response.status().as_u16();
+            eprintln!("ev=mobile.relay.poll_failed status={status}");
+            return Err(format!("Relay unavailable (HTTP {status})"));
         }
         if wait < 4 || RELAY_PROBE.observe("phone", wait, started.elapsed(), true) {
             tokio::time::sleep(Duration::from_secs(1)).await;
@@ -337,7 +702,15 @@ async fn remote_inner(
 pub(crate) async fn call(h: &Companion, route: &str, body: Value) -> Result<Value, String> {
     call_slow(h, route, body, None, 40).await
 }
+tokio::task_local! {
+    /// Transport the current request is using (`lan`, `tailscale`, `relay`); the last one set wins, so a fallback reports where it ended up.
+    static REQUEST_PATH: std::cell::Cell<&'static str>;
+}
+fn note_path(path: &'static str) {
+    let _ = REQUEST_PATH.try_with(|p| p.set(path));
+}
 /// Like `call`, with a longer local-network timeout and more relay polls for operations the Mac takes seconds to answer (dictation).
+/// Logs one `ev=companion.request` line per call: the transport it actually used and how long it took.
 pub(crate) async fn call_slow(
     h: &Companion,
     route: &str,
@@ -345,8 +718,59 @@ pub(crate) async fn call_slow(
     local_timeout: Option<Duration>,
     polls: u32,
 ) -> Result<Value, String> {
+    let started = Instant::now();
+    REQUEST_PATH
+        .scope(std::cell::Cell::new("lan"), async {
+            let result = call_slow_inner(h, route, body, local_timeout, polls).await;
+            let path = REQUEST_PATH.with(|p| p.get());
+            let op = route.trim_start_matches("/v1/");
+            let kind = result
+                .as_ref()
+                .ok()
+                .and_then(|v| v["sync"]["kind"].as_str())
+                .unwrap_or("-");
+            let outcome = match &result {
+                Ok(_) => "ok".to_string(),
+                Err(e) => format!(
+                    "err {}",
+                    e.replace(['\n', '\r'], " ")
+                        .chars()
+                        .take(120)
+                        .collect::<String>()
+                ),
+            };
+            eprintln!(
+                "ev=companion.request path={path} ms={} op={op} kind={kind} result={outcome}",
+                started.elapsed().as_millis()
+            );
+            result
+        })
+        .await
+}
+async fn call_slow_inner(
+    h: &Companion,
+    route: &str,
+    body: Value,
+    local_timeout: Option<Duration>,
+    polls: u32,
+) -> Result<Value, String> {
     let c = credential(h)?;
-    if route != "/v1/snapshot" && h.relay_active.load(Ordering::Relaxed) {
+    let first = start_transport(
+        h.relay_active.load(Ordering::Relaxed),
+        h.tailscale_active.load(Ordering::Relaxed),
+    );
+    if first != Transport::Direct {
+        maybe_probe_direct(h, &c, route);
+    }
+    if first == Transport::Relay {
+        return remote(h, &c, route, body, polls).await;
+    }
+    if first == Transport::Tailscale {
+        if let Some(result) = via_tailscale(h, &c, route, &body, local_timeout).await {
+            return result;
+        }
+        h.relay_active.store(true, Ordering::Relaxed);
+        note_transport(h, Transport::Relay, "tailscale_failed", route);
         return remote(h, &c, route, body, polls).await;
     }
     let provision = c
@@ -354,16 +778,26 @@ pub(crate) async fn call_slow(
         .clone()
         .or(legacy_provision())
         .ok_or("Pair this phone again using Mac setup")?;
-    let connection = {
+    let trace = body["prompt"]
+        .as_str()
+        .is_some_and(|p| p.contains("<voice-call>"))
+        && matches!(route, "/v1/reply" | "/v1/start");
+    let setup = Instant::now();
+    let (connection, cached_client) = {
         let mut cached = h.connection.lock().map_err(|_| "Mac connection busy")?;
-        if cached.as_ref().is_none_or(|c| c.provision != provision) {
+        let hit = cached.as_ref().is_some_and(|c| c.provision == provision);
+        if !hit {
             *cached = Some(Connection {
                 local: provision.client()?,
                 provision,
             });
         }
-        cached.as_ref().ok_or("Mac connection unavailable")?.clone()
+        (
+            cached.as_ref().ok_or("Mac connection unavailable")?.clone(),
+            hit,
+        )
     };
+    let encoding = Instant::now();
     let mut request = connection
         .local
         .post(format!("{}{route}", connection.provision.endpoint))
@@ -375,7 +809,26 @@ pub(crate) async fn call_slow(
     let started = Instant::now();
     let host = host_of(&connection.provision.endpoint);
     let limit = local_timeout.map(|t| t.as_secs()).unwrap_or(8);
-    let response = request.send().await;
+    let response = if trace {
+        let request = request.build();
+        let bytes = request
+            .as_ref()
+            .ok()
+            .and_then(|r| r.body())
+            .and_then(|b| b.as_bytes())
+            .map_or(0, <[u8]>::len);
+        let execute = Instant::now();
+        let response = match request {
+            Ok(r) => connection.local.execute(r).await,
+            Err(error) => Err(error),
+        };
+        eprintln!("ev=call_wire.lan cached_client={cached_client} setup_us={} build_json_us={} body_bytes={bytes} headers_or_error_us={} ok={}",
+            encoding.duration_since(setup).as_micros(), started.duration_since(encoding).as_micros(),
+            execute.elapsed().as_micros(), response.is_ok());
+        response
+    } else {
+        request.send().await
+    };
     match response {
         Ok(response) => {
             let status = response.status().as_u16();
@@ -406,6 +859,7 @@ pub(crate) async fn call_slow(
                     let recovered = remote(h, &c, route, body, polls).await;
                     if recovered.is_ok() {
                         h.relay_active.store(true, Ordering::Relaxed);
+                        note_transport(h, Transport::Relay, "direct_bad_response", route);
                         eprintln!(
                             "companion.client.recovered transport=relay op={route} elapsed_ms={}",
                             started.elapsed().as_millis()
@@ -415,6 +869,8 @@ pub(crate) async fn call_slow(
                 }
             } else {
                 h.relay_active.store(false, Ordering::Relaxed);
+                h.tailscale_active.store(false, Ordering::Relaxed);
+                note_transport(h, Transport::Direct, "direct_ok", route);
             }
             result
         }
@@ -428,10 +884,22 @@ pub(crate) async fn call_slow(
                 None,
                 None,
                 started,
-                &format!("falling back to relay: {}", error_chain(&error)),
+                &format!(
+                    "falling back to {}: {}",
+                    if c.tailscale.is_some() {
+                        "tailscale"
+                    } else {
+                        "relay"
+                    },
+                    error_chain(&error)
+                ),
                 "",
             );
+            if let Some(result) = via_tailscale(h, &c, route, &body, local_timeout).await {
+                return result;
+            }
             h.relay_active.store(true, Ordering::Relaxed);
+            note_transport(h, Transport::Relay, "direct_and_tailscale_failed", route);
             remote(h, &c, route, body, polls).await
         }
         Err(error) => {
@@ -458,18 +926,32 @@ pub(crate) async fn call_slow(
 pub(crate) async fn companion_snapshot(
     h: State<'_, Companion>,
     thread: Option<String>,
+    revision: Option<u64>,
+    host_id: Option<String>,
+    open_threads: Option<Vec<String>>,
+    loaded_threads: Option<Vec<String>>,
+    accounts_key: Option<String>,
 ) -> Result<Value, String> {
+    let mut body = json!({"scoped":true,"paged":true,"thread":thread});
+    // Synced protocol: a numeric `revision` opts in. An older Mac ignores these fields and answers with a full snapshot (no `sync`).
+    if let Some(revision) = revision {
+        body["revision"] = json!(revision);
+        body["hostId"] = json!(host_id);
+        body["openThreads"] = json!(open_threads);
+        body["loadedThreads"] = json!(loaded_threads);
+        body["accountsKey"] = json!(accounts_key);
+    }
     // A bounded read-only refresh: relay polling must not leave initial sync spinning for minutes.
-    tokio::time::timeout(
-        Duration::from_secs(20),
-        call(
-            &h,
-            "/v1/snapshot",
-            json!({"scoped":true,"paged":true,"thread":thread}),
-        ),
-    )
-    .await
-    .map_err(|_| "Connection check timed out. Retrying your Mac connection.".to_string())?
+    let started = Instant::now();
+    tokio::time::timeout(Duration::from_secs(20), call(&h, "/v1/snapshot", body))
+        .await
+        .map_err(|_| {
+            eprintln!(
+                "ev=companion.request path=- ms={} op=snapshot kind=- result=err timeout",
+                started.elapsed().as_millis()
+            );
+            "Connection check timed out. Retrying your Mac connection.".to_string()
+        })?
 }
 #[tauri::command]
 async fn companion_start(
@@ -506,6 +988,7 @@ pub(crate) async fn companion_composer(
     input: Value,
 ) -> Result<Value, String> {
     crate::companion_operations::validate(&operation)?;
+    crate::companion_operations::validate_input(&operation, &input)?;
     if operation == "transcribe" {
         return call_slow(
             &h,
@@ -518,12 +1001,60 @@ pub(crate) async fn companion_composer(
     }
     // Host speech synthesis: a cold start loads the model (up to 60 s) before generating, so allow 90 s on the LAN and 90 relay polls.
     if operation == "local_speech" {
-        return call_slow(
+        // Timing trail for synth responses (this phone's own clock, epoch ms): when the request left Rust and when the response bytes
+        // were parsed here. JS logs its own receive time beside these, so a turn splits into Mac / network / IPC.
+        let epoch_ms = || {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0)
+        };
+        let synth = input["operation"] == "synthesize";
+        let rust_send_ms = epoch_ms();
+        let mut result = call_slow(
             &h,
             "/v1/composer",
             json!({"operation":operation,"input":input}),
             Some(Duration::from_secs(90)),
             90,
+        )
+        .await;
+        if synth {
+            let rust_recv_ms = epoch_ms();
+            if let Ok(value) = result.as_mut() {
+                let b64_bytes = value["audio"].as_str().map(str::len).unwrap_or(0);
+                eprintln!(
+                    "ev=local_speech_rx seq={} rust_send_ms={rust_send_ms} rust_recv_ms={rust_recv_ms} total_ms={} b64_bytes={b64_bytes} mac_done_ms={}",
+                    input["seq"], rust_recv_ms.saturating_sub(rust_send_ms), value["macDoneMs"]
+                );
+                value["phoneTrace"] = json!({
+                    "rustSendMs": rust_send_ms,
+                    "rustRecvMs": rust_recv_ms,
+                    "b64Bytes": b64_bytes,
+                });
+            }
+        }
+        return result;
+    }
+    // Live call replies: on the LAN the Mac parks the request up to 15 s until the reply text moves; over the relay it answers at once.
+    if operation == "thread_reply" {
+        return call_slow(
+            &h,
+            "/v1/composer",
+            json!({"operation":operation,"input":input}),
+            Some(Duration::from_secs(25)),
+            25,
+        )
+        .await;
+    }
+    // A shallow Git clone can outlast the default eight-second LAN deadline.
+    if operation == "skill_catalog" && input["action"] == "install" {
+        return call_slow(
+            &h,
+            "/v1/composer",
+            json!({"operation":operation,"input":input}),
+            Some(Duration::from_secs(100)),
+            100,
         )
         .await;
     }
@@ -623,6 +1154,14 @@ async fn upload_with_progress(
     }
     upload(json!({"action":"finish","id":id,"size":bytes.len()})).await
 }
+/// Body of the Mac `transcribe` request. `gate` is only present for call recordings.
+fn transcribe_request_body(id: &Value, size: usize, gate: bool) -> Value {
+    let mut input = json!({"id":id,"size":size});
+    if gate {
+        input["gate"] = json!(true);
+    }
+    json!({"operation":"transcribe","input":input})
+}
 const DICTATION_LIMIT: u64 = 10 * 1024 * 1024;
 /// Uploads a dictation recording from `<tmp>/freddai-attachments` and has the Mac transcribe it. The recording is always deleted afterwards.
 /// Same chunk flow as `companion_upload_path`, but ends with `transcribe` instead of `finish`.
@@ -631,6 +1170,7 @@ async fn companion_transcribe_path(
     h: State<'_, Companion>,
     path: String,
     progress: tauri::ipc::Channel<u32>,
+    gate: Option<bool>,
 ) -> Result<Value, String> {
     #[cfg(any(target_os = "ios", target_os = "macos"))]
     let cache = std::env::temp_dir();
@@ -648,7 +1188,7 @@ async fn companion_transcribe_path(
     if !file.starts_with(&root) || file == root {
         return Err("Recording must come from the Freddai attachment folder.".into());
     }
-    let result = transcribe_file_upload(&h, &file, &progress).await;
+    let result = transcribe_file_upload(&h, &file, &progress, gate.unwrap_or(false)).await;
     // Remove the recording's own folder (it is created per recording), never the shared root.
     if let Some(dir) = file.parent().filter(|d| *d != root.as_path()) {
         let _ = std::fs::remove_dir_all(dir);
@@ -661,6 +1201,7 @@ async fn transcribe_file_upload(
     h: &Companion,
     file: &std::path::Path,
     progress: &tauri::ipc::Channel<u32>,
+    gate: bool,
 ) -> Result<Value, String> {
     let size = std::fs::metadata(file)
         .map_err(|_| "Cannot read the recording")?
@@ -701,7 +1242,8 @@ async fn transcribe_file_upload(
     call_slow(
         h,
         "/v1/composer",
-        json!({"operation":"transcribe","input":{"id":id,"size":bytes.len()}}),
+        // `gate: true` (phone voice calls) asks the Mac to drop junk transcripts and score Smart Turn end-of-turn; both the direct-LAN and relay transports carry this same body.
+        transcribe_request_body(id, bytes.len(), gate),
         Some(Duration::from_secs(150)),
         150,
     )
@@ -1002,6 +1544,10 @@ pub(crate) async fn preview_open(
         })
     };
     let start = start.unwrap_or(false);
+    // The native preview's "Open in Mac's default browser" button reports back here (once registered).
+    if let Err(e) = crate::preview_device::listen_external(&app, native_open_external) {
+        eprintln!("preview_open_external_listener_failed detail={e:?}");
+    }
     let rpc = |mut input: Value| {
         input["start"] = json!(start);
         call(
@@ -1012,16 +1558,67 @@ pub(crate) async fn preview_open(
     };
     crate::preview_device::open(app, thread_id, url, auth, rpc).await
 }
+/// Native preview button: ask the Mac to open the page's original URL, then show the outcome in the native view.
+fn native_open_external(app: &tauri::AppHandle, target: Result<(String, String), String>) {
+    use tauri::Manager;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let result = match target {
+            Ok((thread, url)) => {
+                let h = app.state::<Companion>();
+                open_external(&h, &thread, &url).await
+            }
+            Err(e) => Err(e),
+        };
+        match result {
+            Ok(_) => {
+                crate::preview_device::external_feedback(&app, "Opened on your Mac", false);
+                // Transient confirmation: clear it unless something else replaced the banner meanwhile.
+                tokio::time::sleep(Duration::from_secs(3)).await;
+                crate::preview_device::external_feedback_clear(&app, "Opened on your Mac");
+            }
+            Err(e) => crate::preview_device::external_feedback(
+                &app,
+                &format!("Could not open on your Mac: {e}"),
+                true,
+            ),
+        }
+    });
+}
+async fn open_external(h: &Companion, thread_id: &str, url: &str) -> Result<Value, String> {
+    let result = call(
+        h,
+        "/v1/composer",
+        json!({"operation":"preview_open_external","input":{"threadId":thread_id,"url":url}}),
+    )
+    .await;
+    match &result {
+        Ok(_) => eprintln!("preview_open_external_requested thread={thread_id}"),
+        Err(e) => eprintln!("preview_open_external_failed thread={thread_id} error={e:?}"),
+    }
+    result
+}
+/// Asks the paired Mac to open a granted `localhost` URL in the Mac's default browser (the phone cannot reach it).
+/// Errors are `preview_not_granted`, `external_open_invalid_url` or `external_open_failed: <detail>`.
+#[tauri::command]
+pub(crate) async fn preview_open_external(
+    h: State<'_, Companion>,
+    thread_id: String,
+    url: String,
+) -> Result<Value, String> {
+    open_external(&h, &thread_id, &url).await
+}
 #[tauri::command]
 async fn companion_action(
     h: State<'_, Companion>,
     thread: String,
     action: String,
+    title: Option<String>,
 ) -> Result<Value, String> {
     call_slow(
         &h,
         "/v1/action",
-        json!({"thread":thread,"action":action}),
+        json!({"thread":thread,"action":action,"title":title}),
         Some(Duration::from_secs(20)),
         20,
     )
@@ -1038,6 +1635,14 @@ async fn companion_mark_read(
 #[tauri::command]
 async fn companion_merge_read(h: State<'_, Companion>, cursors: Value) -> Result<Value, String> {
     call(&h, "/v1/read", json!({"cursors":cursors})).await
+}
+#[tauri::command]
+async fn companion_dismiss_callbacks(
+    h: State<'_, Companion>,
+    thread: String,
+    ids: Vec<String>,
+) -> Result<Value, String> {
+    call(&h, "/v1/dismiss-callbacks", json!({"thread":thread,"ids":ids})).await
 }
 #[tauri::command]
 async fn companion_set_permission_mode(
@@ -1077,6 +1682,23 @@ pub(crate) async fn companion_wake_refresh(
         save(&h, c)?;
     }
     Ok(info)
+}
+#[allow(dead_code)] // used by the macOS satellite runtime only
+/// `(device id, hash of the host's CA certificate)` of the current pairing: the stable identity of the paired host for the view cache.
+pub(crate) fn pairing_identity(h: &Companion) -> Result<(String, String), String> {
+    let credential = credential(h)?;
+    let provision = credential
+        .provision
+        .ok_or("Paired without a host certificate: no stable host identity")?;
+    Ok((
+        credential.device.id,
+        host_certificate_id(&provision.certificate),
+    ))
+}
+#[allow(dead_code)]
+fn host_certificate_id(certificate: &str) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(certificate.trim().as_bytes()))
 }
 #[tauri::command]
 pub(crate) fn companion_wake_info(
@@ -1121,7 +1743,9 @@ pub(crate) fn build_companion(app: &tauri::AppHandle) -> Companion {
         .build()
         .expect("Cannot create relay client");
     #[cfg(any(target_os = "ios", target_os = "macos"))]
-    let (credential, storage_error) =
+    let (credential, storage_error) = if let Some(reason) = keychain_block_reason() {
+        (None, Some(format!("Keychain access blocked: {reason}")))
+    } else {
         match security_framework::passwords::get_generic_password(SERVICE, "device") {
             Ok(data) => match serde_json::from_slice(&data) {
                 Ok(c) => (Some(c), None),
@@ -1132,7 +1756,8 @@ pub(crate) fn build_companion(app: &tauri::AppHandle) -> Companion {
                 None,
                 Some("Unlock your iPhone to read its pairing credentials".into()),
             ),
-        };
+        }
+    };
     #[cfg(target_os = "android")]
     let (credential, storage_error) = match tauri_plugin_native_shell::read_credential(app) {
         Ok(Some(data)) => match serde_json::from_str(&data) {
@@ -1142,20 +1767,25 @@ pub(crate) fn build_companion(app: &tauri::AppHandle) -> Companion {
         Ok(None) => (None, None),
         Err(error) => (None, Some(error)),
     };
-    #[cfg(not(target_os = "android"))]
-    let _ = app;
     Companion {
-        #[cfg(target_os = "android")]
         app: app.clone(),
         internet,
         connection: Mutex::new(None),
+        tailscale_connection: Mutex::new(None),
         credential: Mutex::new(credential),
         pending: Mutex::new(None),
         storage_error,
-        relay_active: AtomicBool::new(false),
+        relay_active: Arc::new(AtomicBool::new(false)),
+        tailscale_active: Arc::new(AtomicBool::new(false)),
+        next_probe_ms: Arc::new(AtomicU64::new(0)),
+        probing: Arc::new(AtomicBool::new(false)),
+        last_transport: AtomicU8::new(Transport::Direct.code()),
     }
 }
 pub fn run(context: tauri::Context<tauri::Wry>) {
+    // Cold-start deep links: capture the URL from the scene connection options before the app starts.
+    #[cfg(target_os = "ios")]
+    crate::deep_link::install_launch_url_capture();
     let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
     #[cfg(any(target_os = "ios", target_os = "android"))]
     let builder = builder.plugin(tauri_plugin_native_shell::init());
@@ -1188,6 +1818,7 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
     })
         .invoke_handler(tauri::generate_handler![
             crate::board_frame::board_frame_put, crate::board_frame::board_frame_drop,
+            crate::view_cache::view_cache_get, crate::view_cache::view_cache_put, crate::view_cache::view_cache_remove, crate::view_cache::view_cache_clear_scope, crate::view_cache::view_cache_clear_all, crate::view_cache::view_cache_retain_scopes, crate::view_cache::view_cache_stats,
             #[cfg(target_os = "macos")] crate::satellite::satellite_mode,
             #[cfg(target_os = "macos")] crate::satellite::satellite_set_mode,
             #[cfg(target_os = "macos")] crate::updater::updater_state,
@@ -1195,12 +1826,16 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             #[cfg(target_os = "macos")] crate::updater::install_update,
             #[cfg(target_os = "macos")] crate::updater::restart_app,
             #[cfg(target_os = "macos")] crate::updater::open_release_page,
-            crate::deep_link::deep_link_take,platform,companion_wake_refresh,companion_wake_info,companion_wake,companion_pairing_status,companion_pair,companion_pair_claim,companion_snapshot,companion_start,companion_reply,companion_composer,companion_upload_path,companion_transcribe_path,companion_show_and_tell_send,companion_show_and_tell_status,companion_show_and_tell_upload_status,companion_show_and_tell_delete,companion_show_and_tell_cleanup,companion_respond,companion_set_permission_mode,preview_open,companion_action,companion_mark_read,companion_merge_read])
+            crate::deep_link::deep_link_take,platform,companion_wake_refresh,companion_wake_info,companion_wake,companion_pairing_status,companion_pair,companion_pair_claim,companion_snapshot,companion_start,companion_reply,companion_composer,companion_upload_path,companion_transcribe_path,companion_show_and_tell_send,companion_show_and_tell_status,companion_show_and_tell_upload_status,companion_show_and_tell_delete,companion_show_and_tell_cleanup,companion_respond,companion_set_permission_mode,preview_open,preview_open_external,companion_action,companion_mark_read,companion_merge_read,companion_dismiss_callbacks])
         .build(context).expect("Cannot build mobile companion")
         .run(|app, event| {
             // iOS delivers custom-scheme URLs (cold start and warm) as RunEvent::Opened.
             #[cfg(target_os = "ios")]
+            crate::deep_link::trace_run_event(&event);
+            #[cfg(target_os = "ios")]
             if let tauri::RunEvent::Opened { urls } = &event { crate::deep_link::on_opened(app, urls); }
+            #[cfg(target_os = "ios")]
+            if matches!(event, tauri::RunEvent::Ready) { crate::deep_link::drain_launch_urls(app); }
             #[cfg(not(target_os = "ios"))]
             let _ = (app, event);
         });
@@ -1357,6 +1992,79 @@ mod show_and_tell_upload_tests {
         );
         assert!(!dir.join("send.json.tmp").exists());
     }
+    fn credential_for_test(tailscale: Option<&str>) -> Credential {
+        serde_json::from_value(json!({
+            "device":{"id":"i","key":"k","mailbox":"m"},
+            "relay":null,
+            "tailscale":tailscale,
+        }))
+        .unwrap()
+    }
+    #[test]
+    fn tailscale_address_is_remembered_validated_and_forgotten() {
+        let mut c = credential_for_test(None);
+        assert_eq!(apply_tailscale(&mut c, &json!({"result":1})), Ok(false));
+        assert_eq!(c.tailscale, None);
+        let ts = json!({"tailscale":"https://100.122.13.118:49744"});
+        assert_eq!(apply_tailscale(&mut c, &ts), Ok(true));
+        assert_eq!(c.tailscale.as_deref(), Some("https://100.122.13.118:49744"));
+        assert_eq!(apply_tailscale(&mut c, &ts), Ok(false));
+        for bad in [
+            json!("http://100.122.13.118:49744"),
+            json!("https://192.168.1.2:49744"),
+            json!(5),
+        ] {
+            assert!(apply_tailscale(&mut c, &json!({"tailscale":bad})).is_err());
+            assert_eq!(
+                c.tailscale.as_deref(),
+                Some("https://100.122.13.118:49744"),
+                "rejected value must not overwrite"
+            );
+        }
+        assert_eq!(
+            apply_tailscale(&mut c, &json!({"tailscale":null})),
+            Ok(true)
+        );
+        assert_eq!(c.tailscale, None);
+    }
+    #[test]
+    fn old_credentials_without_tailscale_still_load() {
+        let c: Credential = serde_json::from_str(
+            r#"{"device":{"id":"i","key":"k","mailbox":"m"},"relay":"https://r.example"}"#,
+        )
+        .unwrap();
+        assert_eq!(c.tailscale, None);
+    }
+    #[test]
+    fn snapshot_follows_the_fallback_flags_like_every_other_route() {
+        assert_eq!(start_transport(false, false), Transport::Direct);
+        assert_eq!(start_transport(false, true), Transport::Tailscale);
+        assert_eq!(start_transport(true, false), Transport::Relay);
+        assert_eq!(start_transport(true, true), Transport::Relay);
+    }
+    #[test]
+    fn direct_probe_is_due_only_after_the_interval_and_is_rescheduled() {
+        assert!(probe_due(0, 0));
+        assert!(!probe_due(999, 1000));
+        assert!(probe_due(1000, 1000));
+        let next = next_probe_after(5_000);
+        assert_eq!(next, 25_000);
+        assert!(!probe_due(5_001, next));
+        assert!(!probe_due(24_999, next));
+        assert!(probe_due(25_000, next));
+        assert_eq!(next_probe_after(u64::MAX), u64::MAX);
+    }
+    #[test]
+    fn only_certainly_undelivered_requests_fall_through_to_the_relay() {
+        assert!(tailscale_falls_through("/v1/reply", true));
+        assert!(
+            !tailscale_falls_through("/v1/reply", false),
+            "uncertain mutation must not be retried"
+        );
+        assert!(!tailscale_falls_through("/v1/start", false));
+        assert!(tailscale_falls_through("/v1/snapshot", false));
+    }
+
     const DIRECT: usize = 192 * 1024;
     const RELAY: usize = 80 * 1024;
 
@@ -1630,5 +2338,43 @@ mod show_and_tell_upload_tests {
         ] {
             assert!(crate::companion_operations::validate(op).is_ok(), "{op}");
         }
+    }
+    #[test]
+    fn transcribe_body_asks_for_smart_turn_only_for_call_recordings() {
+        let call = transcribe_request_body(&json!("abc"), 10, true);
+        assert_eq!(call["input"]["gate"], json!(true));
+        assert_eq!(call["operation"], "transcribe");
+        let dictation = transcribe_request_body(&json!("abc"), 10, false);
+        assert!(dictation["input"].get("gate").is_none());
+    }
+}
+
+/// Test/CI guard against touching the real Keychain. Lives in freddai-core, which is a desktop-only dependency, so iOS never blocks.
+#[cfg(target_os = "macos")]
+fn keychain_block_reason() -> Option<String> {
+    freddai_core::google::store::real_keychain_block_reason()
+}
+#[cfg(target_os = "ios")]
+fn keychain_block_reason() -> Option<String> {
+    None
+}
+
+#[cfg(test)]
+mod view_cache_identity_tests {
+    use super::host_certificate_id;
+
+    #[test]
+    fn host_identity_is_a_stable_hash_of_the_certificate() {
+        let a =
+            host_certificate_id("-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----\n");
+        assert_eq!(
+            a,
+            host_certificate_id("-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----")
+        );
+        assert_ne!(
+            a,
+            host_certificate_id("-----BEGIN CERTIFICATE-----\nBBB\n-----END CERTIFICATE-----")
+        );
+        assert_eq!(a.len(), 64);
     }
 }

@@ -71,6 +71,7 @@ fn recording_desc(region: &Region) -> String {
     let size = format!("{:.0}x{:.0} px", region.width, region.height);
     match region.title.as_deref().filter(|t| !t.is_empty()) {
         Some(t) if region.kind != super::TargetKind::Window => format!("{t}, {size}"),
+        _ if region.kind == super::TargetKind::Screen => format!("{size}, the entire screen"),
         _ => format!("{size} region"),
     }
 }
@@ -239,6 +240,7 @@ fn region_label(region: &Region) -> String {
     if region.kind != super::TargetKind::Window {
         return match region.title.as_deref().filter(|t| !t.is_empty()) {
             Some(t) => format!("{t} {size}"),
+            None if region.kind == super::TargetKind::Screen => format!("entire screen {size}"),
             None => format!("region {size}"),
         };
     }
@@ -686,7 +688,18 @@ Fix this one bug: find the component in the screenshot, make the fix, and reply 
             ..region()
         };
         assert!(render_transcript_report("2026-11-11 14:32", &win, &[], "[00:01.0] hi").starts_with("# Docs — show and tell (raw transcript)\n\n2026-11-11 14:32 — window Safari — Docs 1280×800\n"));
-        assert!(render_transcript_report("2026-11-11 14:32", &Region { title: None, ..win.clone() }, &[], "x").starts_with("# Show and tell (raw transcript)\n\n2026-11-11 14:32 — window Safari 1280×800\n"));
+        assert!(render_transcript_report(
+            "2026-11-11 14:32",
+            &Region {
+                title: None,
+                ..win.clone()
+            },
+            &[],
+            "x"
+        )
+        .starts_with(
+            "# Show and tell (raw transcript)\n\n2026-11-11 14:32 — window Safari 1280×800\n"
+        ));
         assert_eq!(
             region_label(&Region { title: None, ..win }),
             "window Safari 1280×800"

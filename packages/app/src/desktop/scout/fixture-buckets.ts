@@ -47,7 +47,7 @@ const supportEmail: Bucket = {
   resultsGo: { tickets: "Linear · LC", summary: "Daily summary in the inflow check" },
 };
 
-export const fixtureBuckets = (): Bucket[] => { cid = 0; return [
+const seedBuckets = (): Bucket[] => { cid = 0; return [
   mk(0, {
     id: "b-client", name: "Client requests", code: "CR", ws: WS.rs, sources: [SRC.slackRs, SRC.gmailRs, SRC.zoomRs],
     rules: [cond("sender", "is_in", "roadmaptax.example, mantletax.example, cbas.example"), cond("source", "contains", "recursive")], match: "any",
@@ -125,6 +125,17 @@ export const fixtureBuckets = (): Bucket[] => { cid = 0; return [
     rules: [cond("sender", "contains", "notifications@github.com")], whenText: "GitHub notifies you", doText: "archive CI noise, keep review requests",
     steps: [step("s1", "label", "Label by repo", "Gmail"), step("s2", "archive", "Archive CI noise", "Gmail")] }),
 ]; };
+
+/**
+ * A bucket belongs to exactly one inbox: a seed that listed several inboxes keeps its FIRST inbox (a not-yet-accepted suggested seed has no inbox yet: `[]`).
+ * The fixture items it owns from other inboxes move to that inbox (`fixtureInboxFor`), so the sample data keeps its design numbers.
+ */
+export const fixtureBuckets = (): Bucket[] => seedBuckets().map(b => (b.sourceIds.length <= 1 ? b : { ...b, sourceIds: b.suggested ? [] : b.sourceIds.slice(0, 1) }));
+/** The inbox a fixture item owned by `ownerBucketId` belongs to: its bucket's one inbox, else its own. */
+export function fixtureInboxFor(ownerBucketId: string | undefined, sourceId: string): string {
+  const inbox = ownerBucketId ? fixtureBuckets().find(b => b.id === ownerBucketId)?.sourceIds[0] : undefined;
+  return inbox ?? sourceId;
+}
 
 export const fixtureRulesLearned = (): RuleLearned[] => [
   { id: "rl-1", bucketId: "b-support", whenText: "the customer's message is an out-of-office reply", thenText: "skip it, don't draft", learnedFrom: "You edited a draft on Nov 14", createdAt: new Date(2026, 10, 14, 9, 20).getTime(), undone: false },

@@ -1,0 +1,83 @@
+<template>
+  <style>
+    @font-face{font-family:"Space";src:url("assets/fonts/space-grotesk-latin-wght-normal.woff2") format("woff2");font-weight:300 700;font-display:block}
+    #root{position:absolute;inset:0}
+    #s13-ground{position:absolute;inset:0;background:#faf8f0}
+    .s13-fill{position:absolute;inset:0}
+    #s13-tag{position:absolute;left:110px;top:84px;font:700 36px/1 "JetBrains Mono";letter-spacing:0.065em;text-transform:uppercase;color:#3436d1}
+    .s13-h{position:absolute;left:110px;top:170px;width:1110px;margin:0;font:700 140px/0.98 "Space";letter-spacing:-0.07em;color:#191922}
+    #s13-h2,#s13-h3{opacity:0}
+    #s13-h3{top:300px;font-size:160px}
+    .s13-blue{color:#3436d1}
+    #s13-lock{position:absolute;left:1250px;top:190px;width:600px;height:700px}
+    .s13-chip{position:absolute;left:110px;box-sizing:border-box;height:86px;padding:0 34px;border-radius:99px;background:#20202b;color:#deff67;font:700 50px/86px "Space";letter-spacing:-0.03em;white-space:nowrap}
+    #s13-k1{top:640px}#s13-k2{top:738px}#s13-k3{top:836px}
+    #s13-agents{position:absolute;left:880px;top:760px;width:940px;display:flex;gap:16px}
+    .s13-ag{height:92px;box-sizing:border-box;text-align:center;border-radius:20px;border:5px solid #191922;background:#fff;box-shadow:6px 8px 0 #191922;font:700 42px/82px "Space";letter-spacing:-0.04em;color:#191922;white-space:nowrap}
+    #s13-best{position:absolute;left:0;top:0;padding:10px 20px;border-radius:8px;background:#3436d1;color:#fff;font:700 30px/1 "JetBrains Mono";letter-spacing:0.065em;white-space:nowrap}
+    #s13-fine{position:absolute;left:110px;top:984px;width:1700px;font:500 26px/1.2 "Space";color:#565661}
+  </style>
+  <div id="root" data-composition-id="s13" data-width="1920" data-height="1080">
+    <div id="s13-ground" class="clip" data-start="0" data-duration="14.5"></div>
+    <div id="s13-text" class="clip s13-fill" data-start="0" data-duration="14.5">
+      <div id="s13-tag">The real point</div>
+      <h1 class="s13-h" id="s13-h1">I hate being locked into one company’s system.</h1>
+      <h1 class="s13-h" id="s13-h2">With <span class="s13-blue">Freddai</span>, my setup stays the same.</h1>
+      <h1 class="s13-h" id="s13-h3">I just switch.</h1>
+      <div class="s13-chip" id="s13-k1">✓ My instructions</div>
+      <div class="s13-chip" id="s13-k2">✓ My skills</div>
+      <div class="s13-chip" id="s13-k3">✓ My setup</div>
+      <div id="s13-fine">Some provider-specific connections need their own setup. Gemini support is experimental.</div>
+    </div>
+    <div id="s13-picture" class="clip s13-fill" data-start="0" data-duration="14.5">
+      <svg id="s13-lock" viewBox="-300 -330 600 700" aria-hidden="true">
+        <g id="s13-lockg">
+          <g id="s13-shackle">
+            <path d="M-110 20 V-110 a110 110 0 0 1 220 0 V20" fill="none" stroke="#191922" stroke-width="62" stroke-linejoin="round"/>
+            <path d="M-110 20 V-110 a110 110 0 0 1 220 0 V20" fill="none" stroke="#d9d6cf" stroke-width="30" stroke-linejoin="round"/>
+          </g>
+          <rect id="s13-body" x="-200" y="0" width="400" height="330" rx="40" fill="#b84032" stroke="#191922" stroke-width="10"/>
+          <circle cx="0" cy="130" r="36" fill="#191922"/>
+          <path d="M-14 150 H14 L24 240 H-24 Z" fill="#191922"/>
+        </g>
+      </svg>
+      <div id="s13-agents">
+        <div class="s13-ag" style="width:260px">Claude Code</div><div class="s13-ag" style="width:170px">Codex</div><div class="s13-ag" style="width:260px">Local model</div><div class="s13-ag" style="width:180px">Gemini</div>
+        <div id="s13-best">BEST THIS MONTH</div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#s13-tag", { opacity: 0, x: -30 }, { opacity: 1, x: 0, duration: 0.4, ease: "power3.out" }, 0);
+    // headline 1 on "I hate being locked..."
+    tl.fromTo("#s13-h1", { opacity: 0, x: -40 }, { opacity: 1, x: 0, duration: 0.5, ease: "power3.out" }, 2.2);
+    // padlock drops in with "locked"
+    tl.fromTo("#s13-lockg", { y: -900 }, { y: 0, duration: 0.45, ease: "back.out(1.4)" }, 2.75);
+    // shackle opens, body turns acid
+    tl.fromTo("#s13-shackle", { y: 0, rotation: 0, svgOrigin: "110 20" }, { y: -30, rotation: 38, svgOrigin: "110 20", duration: 0.45, ease: "back.out(1.6)", immediateRender: false }, 5.3);
+    tl.fromTo("#s13-body", { fill: "#b84032" }, { fill: "#deff67", duration: 0.3, ease: "power2.out", immediateRender: false }, 5.3);
+    // headline hard cuts
+    tl.set("#s13-h1", { opacity: 0 }, 5.3);
+    tl.set("#s13-h2", { opacity: 1 }, 5.3);
+    tl.set("#s13-h2", { opacity: 0 }, 12.4);
+    tl.set("#s13-h3", { opacity: 1 }, 12.4);
+    // chips tick in
+    [["#s13-k1", 6.5], ["#s13-k2", 7.2], ["#s13-k3", 8.0]].forEach(a => {
+      tl.fromTo(a[0], { x: -80, opacity: 0 }, { x: 0, opacity: 1, duration: 0.35, ease: "power3.out" }, a[1]);
+    });
+    tl.fromTo("#s13-fine", { opacity: 0 }, { opacity: 1, duration: 0.3, ease: "power2.out" }, 5.5);
+    // padlock leaves, four agent names arrive
+    tl.fromTo("#s13-lock", { x: 0, opacity: 1 }, { x: 700, opacity: 0, duration: 0.4, ease: "power2.in", immediateRender: false }, 9.3);
+    tl.fromTo("#s13-agents", { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.4, ease: "power3.out" }, 9.7);
+    // BEST THIS MONTH tag pops over chip 1, then hops chip to chip with a quick arc
+    const HX = [0, 191, 422, 600], HY = -76;
+    tl.fromTo("#s13-best", { x: HX[0], y: HY, opacity: 0, scale: 0.6 }, { x: HX[0], y: HY, opacity: 1, scale: 1, duration: 0.3, ease: "back.out(1.6)" }, 9.8);
+    [10.5, 11.2, 11.9].forEach((t, i) => {
+      tl.fromTo("#s13-best", { x: HX[i] }, { x: HX[i + 1], duration: 0.4, ease: "power1.inOut", immediateRender: false }, t);
+      tl.fromTo("#s13-best", { y: HY }, { y: HY - 70, duration: 0.2, ease: "power2.out", immediateRender: false }, t);
+      tl.fromTo("#s13-best", { y: HY - 70 }, { y: HY, duration: 0.2, ease: "power2.in", immediateRender: false }, t + 0.2);
+    });
+    window.__timelines["s13"] = tl;
+  </script>
+</template>

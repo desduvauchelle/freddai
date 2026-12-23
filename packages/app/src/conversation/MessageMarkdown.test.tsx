@@ -7,7 +7,7 @@ import { MessageMarkdown } from "./MessageMarkdown";
 import { LocalPageContext } from "./GeneratedFile";
 import { BrowserContext } from "./browser-context";
 import { MarkdownPanelContext } from "./markdown-panel-context";
-import { PreviewContext } from "./localhostPreview";
+import { PreviewContext, PreviewExternalContext } from "./localhostPreview";
 import { ThreadLinksContext } from "./ThreadLinksContext";
 import { MessageAttachmentsProvider } from "./messageAttachments";
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: vi.fn(() => true) }));
@@ -15,6 +15,30 @@ vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn().mockResolvedValue
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.mocked(isTauri).mockReset().mockReturnValue(true); });
 
 describe("message links", () => {
+  it("routes the external button of a localhost link through PreviewExternalContext with the exact href", async () => {
+    const ext = vi.fn().mockResolvedValue({ where: "mac" });
+    render(<PreviewExternalContext.Provider value={ext}><MessageMarkdown text={"[App](http://localhost:3000/a?x=1&y=2#h)"} /></PreviewExternalContext.Provider>);
+    fireEvent.click(screen.getByRole("button", { name: /Open in default browser/ }));
+    expect(ext).toHaveBeenCalledWith("http://localhost:3000/a?x=1&y=2#h");
+    expect(openUrl).not.toHaveBeenCalled();
+    expect((await screen.findByRole("status")).textContent).toContain("Opened on your Mac's default browser");
+  });
+  it("shows the code when the host rejects the external open", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const ext = vi.fn().mockRejectedValue("external_open_failed");
+    render(<PreviewExternalContext.Provider value={ext}><MessageMarkdown text={"[App](http://localhost:3000/a)"} /></PreviewExternalContext.Provider>);
+    fireEvent.click(screen.getByRole("button", { name: /Open in default browser/ }));
+    expect((await screen.findByRole("alert")).textContent).toContain("external_open_failed");
+    expect(err).toHaveBeenCalledWith("preview_external_open_failed", expect.anything());
+    err.mockRestore();
+  });
+  it("does not route non-localhost links through PreviewExternalContext", () => {
+    const ext = vi.fn().mockResolvedValue({ where: "device" });
+    render(<PreviewExternalContext.Provider value={ext}><MessageMarkdown text={"[Docs](https://example.com/docs?q=1)"} /></PreviewExternalContext.Provider>);
+    fireEvent.click(screen.getByRole("button", { name: /Open in default browser/ }));
+    expect(ext).not.toHaveBeenCalled();
+    expect(openUrl).toHaveBeenCalledWith("https://example.com/docs?q=1");
+  });
   it("opens Markdown and bare localhost URLs in the default native browser without duplicating labels", () => {
     render(<MessageMarkdown text={'[Preview](http://localhost:3000/home) and https://example.com/docs?q=one#two'} />);
     const links = screen.getAllByRole("link");

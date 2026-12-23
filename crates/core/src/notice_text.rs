@@ -127,9 +127,12 @@ pub fn notification_body(md: &str, max: usize) -> String {
     let all: Vec<&str> = md.lines().collect();
     let mut status: Option<String> = None;
     let mut end = all.len();
+    let mut status_at: Option<usize> = None;
     for i in (0..all.len()).rev() {
         let t = all[i].trim().trim_matches(['*', '_']).trim();
-        if t.len() > 7 && t[..7].eq_ignore_ascii_case("STATUS:") {
+        // `get` not `[..7]`: byte 7 may fall inside a multi-byte char ("Tucky · Fri …"), and a
+        // panic here poisons the runtime lock and takes every host handler down with it.
+        if t.len() > 7 && t.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("STATUS:")) {
             let v = t[7..].trim().trim_matches(['*', '_']).trim().to_string();
             status = Some(match v.to_ascii_uppercase().as_str() {
                 "DONE" => "Done".into(),
@@ -146,10 +149,21 @@ pub fn notification_body(md: &str, max: usize) -> String {
                 }
             });
             end = i;
+            status_at = Some(i);
             while end > 0 && (all[end - 1].trim().is_empty() || is_rule(all[end - 1])) {
                 end -= 1;
             }
             break;
+        }
+    }
+    // New-format card (has a RESULT line): the body is what the user must act on, else the result.
+    if let Some(at) = status_at {
+        let card = &all[at + 1..];
+        if let Some(result) = card_field(card, "RESULT") {
+            let text = card_field(card, "DECIDE")
+                .or_else(|| card_field(card, "YOU CHECK"))
+                .unwrap_or(result);
+            return finish(plain_lines(&[text.as_str()]), status, max);
         }
     }
     let lines = &all[..end];
@@ -201,6 +215,36 @@ pub fn notification_body(md: &str, max: usize) -> String {
     finish(plain_lines(&sel), status, max)
 }
 
+/// Text of a `**LABEL:** inline` card field plus the non-empty lines that follow it, up to a
+/// blank line, a rule or the next bold label line. `None` when the card has no such label.
+fn card_field(card: &[&str], label: &str) -> Option<String> {
+    let at = card.iter().position(|l| {
+        let t = l.trim().trim_start_matches(['*', '_']).trim_start();
+        t.strip_prefix(label)
+            .is_some_and(|r| r.trim_start_matches(['*', '_']).starts_with(':'))
+    })?;
+    let t = card[at].trim().trim_start_matches(['*', '_']).trim_start();
+    let first = t[label.len()..]
+        .trim_start_matches(['*', '_'])
+        .trim_start_matches(':')
+        .trim_start_matches(['*', '_', ' ']);
+    let mut parts: Vec<&str> = vec![first];
+    for l in &card[at + 1..] {
+        let tt = l.trim();
+        if tt.is_empty() || is_rule(l) || tt.starts_with("**") {
+            break;
+        }
+        parts.push(tt);
+    }
+    let out = parts
+        .iter()
+        .filter(|p| !p.is_empty())
+        .copied()
+        .collect::<Vec<_>>()
+        .join("\n");
+    (!out.is_empty()).then_some(out)
+}
+
 fn finish(body: String, status: Option<String>, max: usize) -> String {
     let body = truncate(body, max);
     match status {
@@ -214,6 +258,13 @@ fn finish(body: String, status: Option<String>, max: usize) -> String {
 mod tests {
     use super::notification_body as nb;
     #[test]
+    fn multibyte_char_across_the_status_prefix_does_not_panic() {
+        // Regression: this exact line panicked (byte 7 is inside '·') and poisoned the runtime.
+        let md = "Tucky · Fri 2026-12-18 · VERDICT: UNCLEAR";
+        assert_eq!(nb(md, 200), md);
+        assert_eq!(nb("ééééé\n\n**STATUS: DONE**", 200), "Done · ééééé");
+    }
+    #[test]
     fn tldr_card_and_markdown_become_plain_text() {
         let md = "**TLDR**\n- Fixed the **crash** on [launch](http://x)\n- Added `retry`\n\nDetails.\n\n---\n**STATUS: DONE**\n\n**ASK**\n- x";
         assert_eq!(
@@ -226,6 +277,24 @@ mod tests {
         assert_eq!(nb("Just text.", 200), "Just text.");
         let s = nb(&"word ".repeat(100), 50);
         assert!(s.chars().count() <= 50 && s.ends_with('…'));
+    }
+    #[test]
+    fn new_done_card_body_is_the_result_in_plain_text() {
+        let md = "Long detail.\n\n---\n**STATUS: DONE**\n\n**RESULT:** Master Chief can now read Scout's connections ([preview](</abs/p.html>)).\n\n**PROOF:** Rebuilt, got 3 emails.";
+        assert_eq!(
+            nb(md, 200),
+            "Done · Master Chief can now read Scout's connections (preview)."
+        );
+    }
+    #[test]
+    fn new_blocked_card_body_is_the_question() {
+        let md = "Detail.\n\n---\n**STATUS: BLOCKED**\n\n**DECIDE:** Will you turn on **iCloud**?\n\n**RESULT:** Works: sim. Blocked: not wired.";
+        assert_eq!(nb(md, 200), "Blocked · Will you turn on iCloud?");
+    }
+    #[test]
+    fn new_card_you_check_beats_result_but_not_decide() {
+        let md = "x\n\n---\n**STATUS: NEEDS YOUR CHECK**\n\n**RESULT:** Built.\n\n**YOU CHECK:** Open the app.";
+        assert_eq!(nb(md, 200), "Needs your check · Open the app.");
     }
     #[test]
     fn inline_tldr_and_fences() {

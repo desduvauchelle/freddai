@@ -79,6 +79,30 @@ pub fn error_from_stderr(stderr: &str, fallback: &str) -> String {
     }
 }
 
+/// Like `error_from_stderr`, but for a helper that exited abnormally. When stderr holds no `error` line
+/// (only `{"log":..}` breadcrumbs) it reports the exit code or signal instead of echoing the breadcrumbs.
+pub fn error_from_exit(
+    stderr: &str,
+    code: Option<i32>,
+    signal: Option<i32>,
+    fallback: &str,
+) -> String {
+    let has_error = stderr.lines().any(|l| {
+        serde_json::from_str::<Value>(l.trim())
+            .map(|v| v["error"].is_string())
+            .unwrap_or(false)
+    });
+    if has_error {
+        return error_from_stderr(stderr, fallback);
+    }
+    let how = match (code, signal) {
+        (Some(c), _) => format!("exit code {c}"),
+        (None, Some(s)) => format!("signal {s}"),
+        (None, None) => "unknown exit status".to_string(),
+    };
+    format!("The screen picker closed unexpectedly ({how})")
+}
+
 /// Permission preflight (`status` never prompts). Err carries the structured permission error.
 pub fn preflight(helper: &Path) -> Result<(), String> {
     let out = Command::new(helper)
@@ -201,6 +225,22 @@ fn parse_audio_info(stdout: &str) -> Result<AudioInfo, String> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn exit_breadcrumb_only_reports_code_not_log() {
+        let se = "{\"count\":14,\"log\":\"select.windows\"}\n";
+        let m = error_from_exit(se, Some(1), None, "region selection failed");
+        assert_eq!(m, "The screen picker closed unexpectedly (exit code 1)");
+        assert!(!m.contains("select.windows"));
+        let m = error_from_exit(se, None, Some(11), "region selection failed");
+        assert_eq!(m, "The screen picker closed unexpectedly (signal 11)");
+    }
+
+    #[test]
+    fn exit_with_error_line_keeps_error() {
+        let se = "{\"log\":\"x\"}\n{\"error\":\"boom\",\"detail\":\"bad\"}\n";
+        assert_eq!(error_from_exit(se, Some(1), None, "f"), "boom: bad");
+    }
     use super::*;
 
     #[test]

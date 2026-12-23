@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoResumeTargets, launchErrorMessage, restartDoneNotice, restartFailedNotice, restartingNotice } from "./host-update";
+import { autoResumeTargets, launchErrorMessage, restartDoneNotice, restartFailedNotice, restartingNotice, sessionRestartDoneNotice, sessionRestartFailedNotice } from "./host-update";
 
 describe("launchErrorMessage", () => {
   it("explains host-rejected options while an update is pending", () => {
@@ -37,5 +37,20 @@ describe("restart banners", () => {
       { id: "a" }, { id: "b", archived: true }, { id: "c", deleted_at: 5 }, { id: "d", pending: "card" }, { id: "e" },
     ];
     expect(autoResumeTargets(["a", "b", "c", "d"], sessions, p => p === "card").map(s => s.id)).toEqual(["a"]);
+  });
+});
+
+describe("login-session restart notices", () => {
+  it("says why Freddai restarted and that threads were resumed", () => {
+    expect(sessionRestartDoneNotice(0, 0)).toBe("macOS started a new login session, so Freddai restarted its background service.");
+    expect(sessionRestartDoneNotice(1, 0)).toBe("macOS started a new login session, so Freddai restarted its background service. Running thread was resumed.");
+    expect(sessionRestartDoneNotice(3, 0)).toBe("macOS started a new login session, so Freddai restarted its background service. Running threads were resumed.");
+  });
+  it("names threads that failed to resume", () => {
+    expect(sessionRestartDoneNotice(2, 1)).toContain("1 failed to resume — open it to retry");
+  });
+  it("shows the error on failure", () => {
+    const text = sessionRestartFailedNotice("The old host could not be terminated.");
+    expect(text).toContain("could not restart its background service: The old host could not be terminated.");
   });
 });

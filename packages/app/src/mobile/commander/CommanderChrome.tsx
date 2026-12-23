@@ -1,5 +1,6 @@
 import { MessageInput } from "../../conversation/MessageComposer";
 import { CommanderSettings } from "../../desktop/commander/CommanderSettings";
+import { TokenMaxing } from "../../desktop/commander/TokenMaxing";
 import { SubThreads, type SubThread } from "../../desktop/commander/SubThreads";
 import { ProjectThreads, projectThreadList } from "../../desktop/commander/ProjectThreads";
 import { BoardTab, type BoardActions } from "../../desktop/manager/BoardTab";
@@ -10,19 +11,18 @@ import { ProjectPill } from "../../ProjectPill";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { ArrowUpRight, Check, CircleAlert, CircleHelp, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { CommanderStatus, Proposal, Todo } from '../../desktop/commander/api';
-import { groupReviewTodos } from '../../desktop/commander/reviewGroups';
-import { emailSourceLine, type WaitingContext } from '../../desktop/commander/describeWaiting';
-import { NeedsYouCard } from './NeedsYouCard';
-import { toWaitingThreads } from './waitingThreads';
+import { emailSourceLine, startLevelLabel } from '../../desktop/commander/describeWaiting';
 import type { CommanderClient, CompanionClient, CompanionProject } from '../companion';
 import { bindCommander, type CommanderData } from './useCommanderData';
+import { inlineProposalsFor } from '../../conversation/inlineProposals';
+import { formatProposalResult } from '../../conversation/proposalResult';
 import '../../desktop/commander/commander.css';
 import './commander-mobile.css';
 
-export type CommanderTab = 'settings' | 'notes' | 'waiting' | 'threads' | 'board' | 'activity';
-/** Same order as the desktop tools panel. "waiting" keeps its id and is shown as "Needs you". Settings is Master Chief only. */
+export type CommanderTab = 'settings' | 'notes' | 'threads' | 'board' | 'activity';
+/** Same order as the desktop tools panel, without Needs you: an approval is asked inline in the conversation that made it. Settings is Master Chief only. */
 export const TABS: { id: CommanderTab; label: string; commanderOnly?: boolean }[] = [
-  { id: 'waiting', label: 'Needs you' }, { id: 'board', label: 'Board' }, { id: 'activity', label: 'Activity' }, { id: 'threads', label: 'Threads' },
+  { id: 'board', label: 'Board' }, { id: 'activity', label: 'Activity' }, { id: 'threads', label: 'Threads' },
   { id: 'notes', label: 'Notes' }, { id: 'settings', label: 'Settings', commanderOnly: true },
 ];
 export const tabsFor = (scope: ChiefScope) => TABS.filter(t => scope.kind === 'commander' || !t.commanderOnly);
@@ -30,13 +30,10 @@ export const tabsFor = (scope: ChiefScope) => TABS.filter(t => scope.kind === 'c
 export const chiefLabel = (scope: ChiefScope, commanderName = 'Master Chief') => scope.kind === 'manager' ? `${scope.projectName} manager` : commanderName;
 const msg = (e: unknown) => e instanceof Error ? e.message : String(e);
 export const pendingProposals = (proposals: readonly Proposal[]) => proposals.filter(p => p.status === 'pending');
-export { reviewTodos } from '../../desktop/commander/reviewGroups';
-export const waitingCount = (data: Pick<CommanderData, 'proposals' | 'todos' | 'state'>) =>
-  data.state?.status.needs_you ?? pendingProposals(data.proposals).length + groupReviewTodos(data.todos, data.proposals).length;
 
-/** Bottom sheet (medium + large detents, grabber) holding Needs you, Board (with to-do actions), Activity, Threads, Notes (and Settings for Master Chief). Opened from the header avatar. */
-export function CommanderSheet({ open, onClose, tab, onTab, waiting, scope = COMMANDER_SCOPE, nested = false, children }: {
-  open: boolean; onClose: () => void; tab: CommanderTab; onTab: (tab: CommanderTab) => void; waiting: number; scope?: ChiefScope;
+/** Bottom sheet (medium + large detents, grabber) holding Board (with to-do actions), Activity, Threads, Notes (and Settings for Master Chief). Opened from the header avatar. */
+export function CommanderSheet({ open, onClose, tab, onTab, scope = COMMANDER_SCOPE, nested = false, children }: {
+  open: boolean; onClose: () => void; tab: CommanderTab; onTab: (tab: CommanderTab) => void; scope?: ChiefScope;
   /** Hosted inside the native thread sheet: render in place under the thread header instead of as a second sheet (no backdrop, grabber or detents). */
   nested?: boolean; children: ReactNode;
 }) {
@@ -53,7 +50,7 @@ export function CommanderSheet({ open, onClose, tab, onTab, waiting, scope = COM
   const body = <>
       <nav className="companion-commander-tabs" role="tablist" aria-label={`${label} sections`}>
         {tabsFor(scope).map(t => <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} data-tab={t.id} onClick={() => onTab(t.id)}>
-          {t.label}{t.id === 'waiting' && waiting > 0 && <b aria-label={`${waiting} waiting`}>{waiting}</b>}
+          {t.label}
         </button>)}
       </nav>
       <div className="companion-sheet-body">{children}</div>
@@ -81,20 +78,20 @@ export function CommanderSheet({ open, onClose, tab, onTab, waiting, scope = COM
 const promptOf = (p: Proposal) => typeof p.arguments?.prompt === 'string' ? p.arguments.prompt : '';
 
 /** One proposal: Yes / No / Edit while pending; afterwards the inline result, a loud error, and a link to the started thread. */
-export function ApprovalCard({ proposal, projectName, projectColor, respond, onDecided, onOpenThread, onDismiss }: {
+export function ApprovalCard({ proposal, projectName, projectColor, respond, onDecided, onOpenThread }: {
   proposal: Proposal; projectName?: string; projectColor?: string;
-  respond: CommanderClient['respond']; onDecided?: (p: Proposal) => void; onOpenThread?: (id: string) => void; onDismiss?: () => void;
+  respond: CommanderClient['respond']; onDecided?: (p: Proposal) => void; onOpenThread?: (id: string) => void;
 }) {
   const [current, setCurrent] = useState(proposal);
   const [editing, setEditing] = useState(false), [prompt, setPrompt] = useState(promptOf(proposal));
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const shown = proposal.status !== 'pending' ? proposal : current;
   const hasPrompt = typeof proposal.arguments?.prompt === 'string';
-  async function answer(approve: boolean) {
+  async function answer(approve: boolean, permissionMode?: 'ask') {
     setBusy(true); setError('');
     try {
       const edited = approve && editing && prompt !== promptOf(proposal) ? prompt : undefined;
-      const result = await respond({ id: proposal.id, approve, ...(edited !== undefined ? { prompt: edited } : {}) });
+      const result = await respond({ id: proposal.id, approve, ...(edited !== undefined ? { prompt: edited } : {}), ...(permissionMode ? { permission_mode: permissionMode } : {}) });
       setCurrent(result); setEditing(false); onDecided?.(result);
     } catch (e) { console.error('[commander] proposal respond failed', e); setError(msg(e)); }
     finally { setBusy(false); }
@@ -106,6 +103,7 @@ export function ApprovalCard({ proposal, projectName, projectColor, respond, onD
     <div className="commander-card-meta">
       <ProjectPill name={projectName ?? shown.project} color={projectColor} />
       <span className="commander-chip" data-muted>{shown.tool.replace(/^freddai_/, '').replace(/_/g, ' ')}</span>
+      {pending && startLevelLabel(shown) && <span className="commander-chip" data-level={shown.permission_mode ?? undefined}>Starts with {startLevelLabel(shown)}</span>}
     </div>
     {shown.source?.kind === 'email' && <div className="commander-card-source" aria-label="Email this came from">
       <p><strong>From an email</strong> {emailSourceLine({ from: String(shown.source.from ?? ''), subject: String(shown.source.subject ?? ''), account: String(shown.source.account ?? ''), date: String(shown.source.date ?? ''), reason: '' })}</p>
@@ -118,52 +116,41 @@ export function ApprovalCard({ proposal, projectName, projectColor, respond, onD
       <button type="button" className="commander-btn" data-variant="yes" disabled={busy} onClick={() => void answer(true)}><Check size={14} aria-hidden="true" />Yes</button>
       <button type="button" className="commander-btn" data-variant="no" disabled={busy} onClick={() => void answer(false)}><X size={14} aria-hidden="true" />No</button>
       {hasPrompt && <button type="button" className="commander-btn" data-variant="ghost" disabled={busy} aria-pressed={editing} onClick={() => setEditing(v => !v)}><Pencil size={13} aria-hidden="true" />{editing ? 'Done editing' : 'Edit'}</button>}
+      {shown.permission_mode === 'bypass' && <button type="button" className="commander-link" disabled={busy} onClick={() => void answer(true, 'ask')}>Start with Ask instead</button>}
     </div>}
     {error && <p className="commander-error" role="alert"><CircleAlert size={13} aria-hidden="true" />{error}</p>}
     {!pending && <div className="commander-card-result" data-status={shown.status}>
-      {shown.status === 'approved' && <p role="status"><Check size={13} aria-hidden="true" />{shown.result || 'Approved.'}</p>}
+      {shown.status === 'approved' && <p role="status"><Check size={13} aria-hidden="true" />{formatProposalResult(shown.result)}</p>}
       {shown.status === 'declined' && <p role="status"><X size={13} aria-hidden="true" />Declined.</p>}
       {shown.status === 'failed' && <p className="commander-error" role="alert"><CircleAlert size={13} aria-hidden="true" />{failure}</p>}
       <div className="commander-card-actions">
         {shown.thread && onOpenThread && <button type="button" className="commander-link" onClick={() => onOpenThread(shown.thread!)}>Open thread<ArrowUpRight size={12} aria-hidden="true" /></button>}
-        {onDismiss && <button type="button" className="commander-link" onClick={onDismiss}>Dismiss</button>}
       </div>
     </div>}
   </article>;
 }
 
-const STATUS_LABEL: Record<Todo['status'], string> = { open: 'Open', in_progress: 'In progress', needs_review: 'Needs review', done: 'Done', dropped: 'Dropped' };
-
-export function TodoRow({ todo, commander, onChange, onOpenThread, onError }: {
-  todo: Todo; commander: CommanderClient; onChange: () => void; onOpenThread: (id: string) => void; onError: (e: string) => void;
+/**
+ * The one place a held action is asked: a Yes / No card at the end of the transcript of the conversation that made it (children of the transcript, so it scrolls with the chat).
+ * `inlineProposalsFor` picks what belongs here (the host's pending list); there is no queue, count or header.
+ * Like on the Mac, an answered card goes away at once and the answer lives on as a one-line decision note in the transcript
+ * (`onDecided` hands the answered proposal to the page that provides the notes). A proposal answered on another device leaves
+ * the pending list at the next poll. A failed respond (network) keeps the card with its inline error.
+ */
+export function ProposalQuestions({ proposals, thread, isChiefMain, projects, respond, onDecided, onOpenThread }: {
+  proposals: readonly Proposal[]; thread: string | null | undefined; isChiefMain: boolean; projects: readonly CompanionProject[];
+  respond: CommanderClient['respond']; onDecided?: (p: Proposal) => void; onOpenThread?: (id: string) => void;
 }) {
-  const [busy, setBusy] = useState(false);
-  async function set(patch: Partial<Todo>) {
-    setBusy(true);
-    try { await commander.saveTodo({ id: todo.id, ...patch }); onChange(); } catch (e) { console.error('[commander] todo save failed', e); onError(`Couldn't update "${todo.title}": ${msg(e)}`); } finally { setBusy(false); }
-  }
-  const finished = todo.status === 'done' || todo.status === 'dropped';
-  return <li className="commander-todo" data-status={todo.status}>
-    <div className="commander-todo-head">
-      <strong>{todo.title}</strong>
-      <span className="commander-chip" data-owner={todo.owner}>{todo.owner === 'me' ? 'You' : todo.owner === 'commander' ? 'Master Chief' : 'Thread'}</span>
-      <span className="commander-chip" data-muted>{STATUS_LABEL[todo.status]}</span>
-      {todo.due && <span className="commander-chip" data-muted>Due {new Date(todo.due).toLocaleDateString()}</span>}
-      {todo.thread && <button type="button" className="commander-link" onClick={() => onOpenThread(todo.thread!)}>Open thread<ArrowUpRight size={12} aria-hidden="true" /></button>}
-    </div>
-    {todo.description && <p className="commander-todo-desc">{todo.description}</p>}
-    {todo.verification.length > 0 && <ul className="commander-checklist" aria-label="Verification">
-      {todo.verification.map((v, i) => <li key={i} data-status={v.status}>
-        {v.status === 'met' ? <Check size={12} aria-hidden="true" /> : v.status === 'missing' ? <X size={12} aria-hidden="true" /> : <CircleHelp size={12} aria-hidden="true" />}
-        <span>{v.requirement}{v.evidence ? <em> — {v.evidence}</em> : null}</span><span className="sr-only">{v.status}</span>
-      </li>)}
-    </ul>}
-    {!finished && <div className="commander-card-actions">
-      <button type="button" className="commander-btn" data-variant="yes" disabled={busy} aria-label={`Mark "${todo.title}" done`} onClick={() => void set({ status: 'done', completion_basis: 'user_confirmed' })}><Check size={13} aria-hidden="true" />Mark done</button>
-      {todo.status === 'needs_review' && <button type="button" className="commander-btn" data-variant="ghost" disabled={busy} aria-label={`Reopen "${todo.title}"`} onClick={() => void set({ status: 'open' })}>Needs more work</button>}
-      <button type="button" className="commander-btn" data-variant="no" disabled={busy} aria-label={`Drop "${todo.title}"`} onClick={() => void set({ status: 'dropped' })}>Drop</button>
-    </div>}
-  </li>;
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
+  const cards = inlineProposalsFor(proposals, thread, isChiefMain).filter(p => !answered.has(p.id));
+  if (!cards.length) return null;
+  return <div className="proposal-questions" role="group" aria-label="Needs your answer">
+    {cards.map(p => {
+      const project = projects.find(x => x.id === p.project);
+      return <ApprovalCard key={p.id} proposal={p} projectName={project?.name} projectColor={project?.color} respond={respond}
+        onDecided={result => { if (result.status !== 'pending') setAnswered(old => new Set(old).add(p.id)); onDecided?.(result); }} onOpenThread={onOpenThread} />;
+    })}
+  </div>;
 }
 
 function NotesTab({ data, commander }: { data: CommanderData; commander: CommanderClient }) {
@@ -210,27 +197,32 @@ function NotesTab({ data, commander }: { data: CommanderData; commander: Command
   </div>;
 }
 
-function WaitingTab({ data, commander, projects, threads, commanderName, onOpenThread, onReply, respond }: { data: CommanderData; commander: CommanderClient; projects: readonly CompanionProject[]; threads: readonly SubThread[]; commanderName: string; onOpenThread: (id: string) => void; onReply?: (thread: string, text: string) => Promise<void>; respond: CommanderClient['respond'] }) {
-  const [error, setError] = useState('');
-  // Decided cards stay until dismissed so the result or error is never lost when the proposal leaves the pending list.
-  const seen = useRef(new Map<string, Proposal>()), [dismissed, setDismissed] = useState<Set<string>>(new Set());
-  for (const p of data.proposals) if (p.status === 'pending' || seen.current.has(p.id)) seen.current.set(p.id, p);
-  const cards = [...seen.current.values()].filter(p => !dismissed.has(p.id));
-  const review = groupReviewTodos(data.todos, data.proposals);
-  const proj = (id: string | null) => projects.find(p => p.id === id);
-  const ctx = useMemo<WaitingContext>(() => ({
-    threadsById: Object.fromEntries(toWaitingThreads(threads).map(t => [t.id, t])), projectsById: Object.fromEntries(projects.map(p => [p.id, p])),
-    todosById: Object.fromEntries(data.todos.map(t => [t.id, t])), commanderName,
-    proposalsByTodoId: Object.fromEntries(data.proposals.filter(p => p.status === 'pending' && p.todo_id).map(p => [p.todo_id!, p])),
-  }), [threads, projects, data.todos, data.proposals, commanderName]);
-  if (!cards.length && !review.length) return <>{data.error && <p className="commander-error" role="alert"><CircleAlert size={13} aria-hidden="true" />{data.error}</p>}<p className="commander-empty">Nothing is waiting on you.</p></>;
-  return <div className="commander-stack">
-    {(error || data.error) && <p className="commander-error" role="alert"><CircleAlert size={13} aria-hidden="true" />{error || data.error}</p>}
-    {cards.map(p => <ApprovalCard key={p.id} proposal={p} projectName={proj(p.project)?.name} projectColor={proj(p.project)?.color} respond={respond}
-      onDecided={result => { seen.current.set(p.id, result); void data.refresh(); }} onOpenThread={onOpenThread}
-      onDismiss={p.status !== 'pending' ? () => setDismissed(old => new Set(old).add(p.id)) : undefined} />)}
-    {review.length > 0 && <ul className="commander-list" aria-label="To-dos to review">{review.map(g => <NeedsYouCard key={g.key} todo={g.primary} merged={g.merged} ctx={ctx} commander={commander} onChanged={() => void data.refresh()} onOpenThread={onOpenThread} onReply={onReply} />)}</ul>}
-  </div>;
+/**
+ * To-dos whose delegated work finished but nobody confirmed (`needs_review`): the shared Board leaves them out and its Done rows carry no actions, so they
+ * are listed here at the very end of the Board tab, in recency order, under no heading and in no count. A small "Not reviewed" chip; Mark done / Dismiss / Open thread stay on the row.
+ */
+function ReviewRows({ todos, actions, onOpenThread }: { todos: readonly Todo[]; actions?: BoardActions; onOpenThread: (id: string) => void }) {
+  const [busy, setBusy] = useState<string | null>(null), [error, setError] = useState('');
+  const rows = todos.filter(t => t.status === 'needs_review').sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+  if (!rows.length) return null;
+  async function run(todo: Todo, fn: (id: string) => Promise<void>, verb: string) {
+    setBusy(todo.id); setError('');
+    try { await fn(todo.id); } catch (e) { setError(`Couldn't ${verb} "${todo.title}": ${msg(e)}`); } finally { setBusy(null); }
+  }
+  return <>
+    {error && <p className="commander-error" role="alert"><CircleAlert size={13} aria-hidden="true" />{error}</p>}
+    <ul className="commander-list chief-review-rows">{rows.map(t => <li key={t.id}><div className="chief-row" data-busy={busy === t.id || undefined}>
+      <span className="chief-row-icon"><Check size={13} aria-hidden="true" /></span>
+      <span className="chief-row-main">
+        {t.thread ? <button type="button" className="chief-row-title chief-row-open" aria-label={`Open thread: ${t.title}`} onClick={() => onOpenThread(t.thread!)}>{t.title}</button> : <span className="chief-row-title">{t.title}</span>}
+        <span className="chief-row-meta"><span className="commander-chip" data-muted>Not reviewed</span></span>
+      </span>
+      {actions && <>
+        <button type="button" className="chief-row-dismiss" aria-label="Mark done" title="Mark done" disabled={busy === t.id} onClick={() => void run(t, actions.done, 'mark done')}><Check size={12} aria-hidden="true" /></button>
+        <button type="button" className="chief-row-dismiss" aria-label="Dismiss" title="Dismiss" disabled={busy === t.id} onClick={() => void run(t, actions.drop, 'dismiss')}><X size={12} aria-hidden="true" /></button>
+      </>}
+    </div></li>)}</ul>
+  </>;
 }
 
 /** Sheet content for the active tab. `board` is built by the caller from the snapshot (it needs threads and schedules this file does not own). */
@@ -256,19 +248,17 @@ export function CommanderPanel({ tab, client, data, projects, commanderId, threa
       defaultProject: manager ? undefined : commanderId ?? projects[0]?.id,
     };
   }, [commander, data.refresh, manager, scope, projects, commanderId]);
-  // Same path as the conversation composer: client.reply (queued while the thread runs, a new turn when idle) on iPhone, iPad and Android alike.
-  const onReply = useMemo(() => client.reply ? async (thread: string, prompt: string) => { await client.reply({ thread, prompt, requestId: crypto.randomUUID() }); } : undefined, [client]);
   if (!commander) return null;
   const name = tabsFor(scope).find(t => t.id === tab)?.label;
   return <section className="companion-commander-panel" role="tabpanel" aria-label={name}>
     <h2 ref={heading} tabIndex={-1} className="sr-only">{name}</h2>
     {tab === 'settings' && scope.kind === 'commander' && commander.getCommanderSettings && commander.saveCommanderSettings && <CommanderSettings projects={projects} speechConnection={client.speechConnection} api={commander as Required<Pick<CommanderClient, 'getCommanderSettings' | 'saveCommanderSettings'>>} />}
-    {tab === 'board' && <>{data.error && <p className="commander-error" role="alert"><CircleAlert size={13} aria-hidden="true" />{data.error}</p>}<BoardTab board={board ?? { in_progress: [], next: [], done: [], recurring: [] }} onOpenThread={onOpenThread} actions={boardActions} /></>}
+    {tab === 'settings' && scope.kind === 'commander' && commander.getTokenMaxing && commander.saveTokenMaxing && <TokenMaxing api={commander as Required<Pick<CommanderClient, 'getTokenMaxing' | 'saveTokenMaxing'>>} />}
+    {tab === 'board' && <>{data.error && <p className="commander-error" role="alert"><CircleAlert size={13} aria-hidden="true" />{data.error}</p>}<BoardTab board={board ?? { in_progress: [], next: [], done: [], recurring: [] }} onOpenThread={onOpenThread} actions={boardActions} /><ReviewRows todos={data.todos} actions={boardActions} onOpenThread={onOpenThread} /></>}
     {tab === 'activity' && <ActivityTab entries={data.activity} error={data.activityError} threads={allThreads ?? threads} projects={projects} todos={data.todos} />}
     {tab === 'threads' && (scope.kind === 'manager'
       ? <ProjectThreads threads={projectThreadList(allThreads ?? threads, threads, scope.projectId)} projectName={scope.projectName} onOpenThread={onOpenThread} />
       : <SubThreads threads={threads} projects={projects} onOpenThread={onOpenThread} />)}
     {tab === 'notes' && <NotesTab data={data} commander={commander} />}
-    {tab === 'waiting' && <WaitingTab data={data} commander={commander} projects={projects} threads={allThreads ?? threads} commanderName={chiefLabel(scope)} onOpenThread={onOpenThread} onReply={onReply} respond={commander.respond} />}
   </section>;
 }

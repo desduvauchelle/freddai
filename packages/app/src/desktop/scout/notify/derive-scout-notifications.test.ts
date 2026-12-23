@@ -117,3 +117,31 @@ describe("deriveBucketNotifications", () => {
     expect(deriveBucketNotifications([], S)).toEqual([]);
   });
 });
+
+describe("a run parked until the mail is read", () => {
+  const act = (kind: string, step_id: string) => ({ step_id, kind, tool: null, support: "enforced" }) as never;
+  const parked = (error?: string) => makeProposal({ id: "pk", item_id: "i1", bucket_id: "b1", state: "executing", actions: [act("notify", "s1"), act("archive", "s2")],
+    results: [{ step_id: "s1", claim_id: null, state: "executed" }, { step_id: "s2", claim_id: null, state: "running", evidence: { waiting_for: "read" }, ...(error ? { error } : {}) }] });
+  const snap = (p: ReturnType<typeof parked>) => base({ ...proposalFacts([p]) });
+  const E1 = "Could not check whether this was read: Gmail said 503", E2 = "Could not check whether this was read: token expired";
+  it("never counts as waiting for approval", () => {
+    expect(proposalFacts([parked()]).pending).toEqual([]);
+    expect(run([base(), snap(parked())])).toEqual([]);
+  });
+  it("notifies once when a lookup error appears, not again while it repeats", () => {
+    const out = run([snap(parked()), snap(parked(E1))]);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ kind: "scoutActionFailed", title: "Couldn't check if this was read", target: "activity" });
+    expect(out[0].body).toBe(`LC - New Author · ${E1}`);
+    expect(run([snap(parked()), snap(parked(E1)), snap(parked(E1)), snap(parked(E1))])).toEqual([]);
+  });
+  it("notifies again when the error text changes, and not when it clears", () => {
+    const out = run([snap(parked()), snap(parked(E1)), snap(parked(E2))]);
+    expect(out).toHaveLength(1);
+    expect(out[0].body).toContain("token expired");
+    expect(run([snap(parked()), snap(parked(E1)), snap(parked())])).toEqual([]);
+  });
+  it("follows the action-failed toggle", () => {
+    expect(run([snap(parked()), snap(parked(E1))], { ...S, scoutActionFailed: false } as never)).toEqual([]);
+  });
+});

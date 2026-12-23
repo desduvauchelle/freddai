@@ -31,7 +31,7 @@ export function HomeViewMenu({ onAddProject, showHidden, onShowHiddenChange, hid
           <Button type="button" variant={triggerVariant} size="icon" className="home-projects-icon" aria-label="View options"><SlidersHorizontal size={15} aria-hidden="true" /></Button>
         </DropdownMenuTrigger>
       </TooltipTrigger>
-      <TooltipContent>View options</TooltipContent>
+      <TooltipContent side="bottom" sideOffset={6}>View options</TooltipContent>
     </Tooltip>
     <DropdownMenuContent align="end" className="home-project-menu home-view-menu">
       <DropdownMenuLabel className="home-view-menu-label">Virtual office</DropdownMenuLabel>

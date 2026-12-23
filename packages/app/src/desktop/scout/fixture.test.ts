@@ -14,7 +14,8 @@ describe("fixtureState", () => {
     expect(new Date(since).getHours()).toBe(23);
   });
   it("reproduces the design numbers", () => {
-    expect(c).toMatchObject({ in: 142, handled: 118, waiting: 15, toCheck: 9, buckets: 7, sources: 9, workspaces: 4 });
+    // 7 distinct inboxes, not the design's 9: a bucket belongs to exactly one inbox, so mail it owns sits in that inbox (the design literal below stays 9).
+    expect(c).toMatchObject({ in: 142, handled: 118, waiting: 15, toCheck: 9, buckets: 7, sources: 7, workspaces: 4 });
     expect(s.checks.checks.at(-1)!.counts).toMatchObject({ in: 142, handled: 118, waiting: 15, toCheck: 9, buckets: 7, sources: 9, workspaces: 4 });
   });
   it("has 12 buckets, 11 on, plus 3 suggested", () => {

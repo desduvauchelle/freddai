@@ -1,5 +1,5 @@
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@freddai/ui/components/dialog';
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { Square } from 'lucide-react';
 import { Button } from '@freddai/ui/components/button';
 import type { BackgroundTask } from '../desktop/types';
@@ -9,7 +9,7 @@ const label: Record<string, string> = { running: 'Running', completed: 'Complete
 const isCommand = (t: BackgroundTask) => t.kind === 'bash' || t.kind === 'monitor';
 
 /** One compact row per background sub-agent or background command, outside the collapsed tool-activity group. Shared by Mac and iPhone. */
-export function BackgroundTasks({ tasks, onStopTask }: { tasks: readonly BackgroundTask[]; onStopTask?: (taskId: string) => Promise<void> | void }) {
+function BackgroundTasksImpl({ tasks, onStopTask }: { tasks: readonly BackgroundTask[]; onStopTask?: (taskId: string) => Promise<void> | void }) {
   // Task ids with a stop request in flight. Cleared when the task leaves `running` or the request fails.
   const [stopping, setStopping] = useState<ReadonlySet<string>>(new Set());
   const runningIds = tasks.filter(t => t.status === 'running').map(t => t.id).join('\n');
@@ -59,3 +59,8 @@ export function BackgroundTasks({ tasks, onStopTask }: { tasks: readonly Backgro
     </ul>
   </section>;
 }
+
+const sameTasks = (a: readonly BackgroundTask[], b: readonly BackgroundTask[]) => a === b || (a.length === b.length && a.every((t, i) => Object.is(t, b[i])));
+
+/** Memoised on the task list's contents (not the array identity) and the stop handler, so a transcript re-render that leaves the tasks unchanged skips every row and button. */
+export const BackgroundTasks = memo(BackgroundTasksImpl, (prev, next) => prev.onStopTask === next.onStopTask && sameTasks(prev.tasks, next.tasks));

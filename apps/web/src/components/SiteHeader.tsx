@@ -10,7 +10,7 @@ export function SiteHeader({ locale, dict, active }: { locale: string; dict: Dic
     <div className="in-wrap in-header-row">
       <a href={home} className="in-brand"><img src="/brand/dormouse.svg" width="48" height="48" alt="" />Freddai</a>
       <nav className="in-nav" aria-label={dict.navigation}>
-        <a className="in-nav-demos" href={`${home}#overview`}>Seven demos</a>
+        <a className="in-nav-demos" href={`${home}#overview`}>Eight demos</a>
         <a href={localizedPath("/docs", locale)} data-active={active === "docs" ? "true" : undefined}>Docs</a>
         <a href={localizedPath("/blog", locale)} data-active={active === "blog" ? "true" : undefined}>Blog</a>
       </nav>

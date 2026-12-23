@@ -2,11 +2,24 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { effortLabel } from './agent-selection';
 import { levelMapping, levels, levelLabel, type ModelConfiguration } from './model-levels';
 import { providerName, agentDisplayName } from './types';
-import { addAccount, maxRouteAccounts, moveAccount, removeAccount, routeFor, routingLevelLabel, routingLevels, serializeTaskRouting, taskCategories, type TaskCategory, type TaskRoute, type TaskRouting, type TaskRoutingLevel } from './task-routing';
+import { addAccount, maxRouteAccounts, moveAccount, removeAccount, routeFor, routeProblems, routingLevelLabel, routingLevels, serializeTaskRouting, taskCategories, type TaskCategory, type TaskRoute, type TaskRouting, type TaskRoutingLevel } from './task-routing';
 import './model-configuration.css';
 
-type RoutingAccount = { id: string; name: string; provider: string };
-export function ModelConfigurationSettings({ configuration = {}, providers = [], disabled = false, onSave, taskRouting, accounts = [], onSaveTaskRouting, multiAgentRouting = true }: {
+import { useModelCatalog } from './useModelCatalog';
+import type { Model } from './agent-selection';
+
+/** The account works, but its plan has no model of this family: say what it has and what to do. */
+const missingFamily = (family: string, models: Model[]) => `No ${family} model on this account's plan (it has: ${models.map(m => m.model).join(', ')}). Pick one of these with Custom, or use another account.`;
+function AccountResolution({ account, mapping, loadModels }: { account: RoutingAccount; mapping: { family: string; effort: string }; loadModels?: (id: string) => Promise<Model[]> }) {
+  const { models, error, loaded } = useModelCatalog({ enabled: true, native: true, provider: account.provider, accountId: account.id, loadModels: loadModels && (() => loadModels(account.id)) });
+  const row = models.find(m => m.resolvedFamilies?.includes(mapping.family.trim().toLowerCase()));
+  const supported = row && (mapping.effort === 'default' || row.supportedReasoningEfforts?.some(e => e.reasoningEffort === mapping.effort));
+  return <small className="task-preferences-help">{account.name} · {error || (supported ? `Uses ${row.model}` : !loaded ? 'Checking models…' : !models.length ? 'This account lists no models right now. Reopen Settings to check again.' : row ? `${row.model} does not support ${mapping.effort} thinking. Choose another thinking level.` : missingFamily(mapping.family, models))}</small>;
+}
+
+type RoutingAccount = { disabled?: boolean; id: string; name: string; provider: string };
+export function ModelConfigurationSettings({ loadModels, configuration = {}, providers = [], disabled = false, onSave, taskRouting, accounts = [], onSaveTaskRouting, multiAgentRouting = true }: {
+  loadModels?: (id: string) => Promise<Model[]>;
   configuration?: ModelConfiguration; providers?: string[]; disabled?: boolean; onSave: (configuration: ModelConfiguration) => Promise<void>;
   /** Stored `preferences.task_routing`. The Task preferences block renders only when `onSaveTaskRouting` is given. */
   taskRouting?: TaskRouting; accounts?: RoutingAccount[]; onSaveTaskRouting?: (routing: TaskRouting) => Promise<void>;
@@ -25,6 +38,7 @@ export function ModelConfigurationSettings({ configuration = {}, providers = [],
         const mapping = levelMapping(provider, level, value);
         const update = (patch: Partial<typeof mapping>) => { setDraft(old => ({ ...(old ?? configuration), [provider]: { ...(old ?? configuration)[provider], [level]: { ...mapping, ...patch } } })); setSaved(false); };
         return <td key={level}><label>Model family or ID<input aria-label={`${providerName(provider)} ${levelLabel(level)} model`} value={mapping.family} placeholder="Provider default" maxLength={120} disabled={disabled || saving} onChange={e => update({ family: e.target.value })}/></label>
+          {mapping.family && provider === 'codex' ? (accounts.some(a => !a.disabled && a.provider === provider) ? accounts.filter(a => !a.disabled && a.provider === provider).map(a => <AccountResolution key={a.id} account={a} mapping={mapping} loadModels={loadModels}/>) : <small>No configured account</small>) : <small>{mapping.family ? `Requests ${mapping.family}${provider === 'claude' ? ' · the provider picks the exact version' : ''}` : 'No configured model ID'}</small>}
           <label>Reasoning effort<select aria-label={`${providerName(provider)} ${levelLabel(level)} reasoning effort`} disabled={disabled || saving || !['codex','claude'].includes(provider)} value={mapping.effort} onChange={e => update({ effort: e.target.value })}>{['default','low','medium','high','xhigh','max', ...(provider === 'claude' ? ['ultracode'] : [])].map(e => <option value={e} key={e}>{e === 'default' ? 'Provider default' : effortLabel(e)}</option>)}</select></label>
         </td>;
       })}</tr>)}
@@ -75,21 +89,26 @@ function TaskPreferences({ routing, accounts, disabled, onSave, multiAgent = tru
     <div className="model-configuration-scroll"><table aria-labelledby={headingId}><thead><tr><th scope="col">Task</th><th scope="col">Agent</th><th scope="col">Difficulty</th></tr></thead><tbody>
       {rows.map(({ id, label, help, route }) => {
         const busy = disabled || saving;
-        const free = accounts.filter(a => !route.accounts.includes(a.id));
+        const free = accounts.filter(a => !a.disabled && !route.accounts.includes(a.id));
         const labelId = `${autoId}-${id}`;
-        return <tr key={id}><th scope="row">{label}{help && <small className="task-preferences-help">{help}</small>}</th>
+        const { problems, allUnavailable } = routeProblems(route, accounts);
+        const clause = (p: (typeof problems)[number]) => `${name(p.id)} ${p.kind === 'disabled' ? 'is disabled' : 'no longer exists'}`;
+        const warning = problems.length === 0 ? '' : allUnavailable
+          ? `No working agent: ${problems.map(clause).join(', ')}. Tasks of this kind will use your Coding or Everything else agents until you fix this.`
+          : problems.map(p => `${clause(p)} and will be skipped.`).join(' ');
+        return <tr key={id}><th scope="row">{label}{problems.length > 0 && <> <span className="task-route-badge" role="note" aria-label={`${label}: needs attention`} aria-describedby={`${labelId}-warning`} data-testid={`task-route-warning-${id}`}>Needs attention</span></>}{help && <small className="task-preferences-help">{help}</small>}{warning && <small id={`${labelId}-warning`} className="task-preferences-warning" style={{ display: 'block' }}>{warning}</small>}</th>
           <td>{!multiAgent ? (id === 'chief' ? <span aria-label="No agent choice" className="task-preferences-muted">—</span> : (() => {
             const cur = route.accounts[0] ?? null, missing = cur !== null && !known.includes(cur);
             return <label>Agent<select aria-label={`${label} agent`} aria-invalid={missing || undefined} disabled={busy} value={cur ?? ''} onChange={e => update(id, { ...route, accounts: e.target.value ? [e.target.value] : [] })}>
               <option value="">Project default</option>
               {missing && <option value={cur!}>Unavailable agent</option>}
-              {accounts.map(a => <option value={a.id} key={a.id}>{agentDisplayName(a as Parameters<typeof agentDisplayName>[0])}</option>)}
+              {accounts.filter(a => !a.disabled || cur === a.id).map(a => <option disabled={a.disabled} value={a.id} key={a.id}>{agentDisplayName(a as Parameters<typeof agentDisplayName>[0])}{a.disabled ? " (disabled)" : ""}</option>)}
             </select>{missing && <span role="alert" className="task-preferences-warning">Agent no longer exists; tasks use the project default</span>}</label>;
           })()) : <div className="task-agents" role="group" aria-labelledby={labelId}>
             <span id={labelId} className="task-agents-label">Agent</span>
             {route.accounts.length > 0 && <ol className="task-agents-list">{route.accounts.map((aid, i) => {
               const missing = !known.includes(aid), n = name(aid);
-              return <li key={aid} className={missing ? 'task-agents-missing' : undefined}><span className="task-agents-pos" aria-hidden="true">{i + 1}</span><span className="task-agents-name">{n}</span>
+              return <li key={aid} className={missing ? 'task-agents-missing' : undefined}><span className="task-agents-pos" aria-hidden="true">{i + 1}</span><span className="task-agents-name">{n}{accounts.some(a => a.id === aid && a.disabled) && " (disabled)"}</span>
                 <span className="task-agents-actions">
                   {route.accounts.length > 1 && <><button type="button" data-focus-key={`${id}:${aid}:up`} aria-label={`Move ${n} up for ${label} tasks`} disabled={busy || i === 0} onClick={() => update(id, moveAccount(route, aid, -1), `${id}:${aid}:up`)}>↑</button>
                   <button type="button" data-focus-key={`${id}:${aid}:down`} aria-label={`Move ${n} down for ${label} tasks`} disabled={busy || i === route.accounts.length - 1} onClick={() => update(id, moveAccount(route, aid, 1), `${id}:${aid}:down`)}>↓</button></>}
@@ -98,7 +117,7 @@ function TaskPreferences({ routing, accounts, disabled, onSave, multiAgent = tru
             })}</ol>}
             {free.length > 0 && route.accounts.length < maxRouteAccounts && <select aria-label={`Add an agent for ${label} tasks`} disabled={busy} value="" onChange={e => { if (e.target.value) update(id, addAccount(route, e.target.value)); }}>
               <option value="">{route.accounts.length ? 'Add an agent…' : id === 'chief' ? 'Each thread’s own agent' : 'Project default'}</option>
-              {free.map(a => <option value={a.id} key={a.id}>{agentDisplayName(a as Parameters<typeof agentDisplayName>[0])}</option>)}
+              {free.map(a => <option value={a.id} key={a.id}>{agentDisplayName(a as Parameters<typeof agentDisplayName>[0])}{a.disabled ? " (disabled)" : ""}</option>)}
             </select>}
             {route.accounts.length > 1 && <small className="task-preferences-help">Freddai uses the first one unless it is running low, or another has usage that would go unused before it resets.</small>}
           </div>}</td>

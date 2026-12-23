@@ -3,8 +3,8 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuIte
 import { Button } from '@freddai/ui/components/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@freddai/ui/components/dialog';
 import { ContextMenuSeparator } from '@freddai/ui/components/context-menu';
-import { Briefcase, Ellipsis, Eye, EyeOff, Pin, PinOff, Settings2, Trash2 } from 'lucide-react';
-import { Fragment, useState } from 'react';
+import { Briefcase, CalendarClock, Ellipsis, Eye, EyeOff, Pin, PinOff, Settings2, Trash2 } from 'lucide-react';
+import { Fragment, memo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { formatProjectName } from '../projectName';
 import { Dot, labelStatus } from './ThreadStatus';
@@ -15,7 +15,7 @@ import './home.css';
 const real = (id: string) => !id.startsWith('pending:') && !id.startsWith('outbox:');
 
 /** Shared project card presentation; each client supplies its own transport actions. */
-export function ProjectTile({ footer, onOpenManager, managerWaiting, project, hasThreads, recent, onTogglePin, actions, onOpen, onOpenThread, children, headerExtra, openLabel, uppercase, onSetHidden, onSetPinned, workspaceActions, gitActions, onOpenProjectSettings, serverActions, serverIndicator, removeFromWorkspace, threadMenu }: {
+export const ProjectTile = memo(function ProjectTile({ footer, onOpenManager, onOpenSchedules, scheduleCount, managerWaiting, project, hasThreads, recent, onTogglePin, actions, onOpen, onOpenThread, children, headerExtra, openLabel, uppercase, onSetHidden, onSetPinned, workspaceActions, gitActions, onOpenProjectSettings, revealActions, serverActions, serverIndicator, removeFromWorkspace, threadMenu }: {
   /** Rendered last in the card body (the project's page links). */
   footer?: ReactNode;
   /** Right-click menu items for a real thread row; right-clicking a row opens this instead of the project menu. */
@@ -23,12 +23,17 @@ export function ProjectTile({ footer, onOpenManager, managerWaiting, project, ha
   /** Opens this project's Manager; shown as the first menu item. */
   onOpenManager?: () => void;
   managerWaiting?: boolean;
+  /** Opens this project's scheduled tasks; shown right after Manager. */
+  onOpenSchedules?: () => void;
+  scheduleCount?: number;
   /** Confirmed, destructive "Remove from workspace" entry, shown last in red. */
   removeFromWorkspace?: { title: string; body: string; action: string; onConfirm: () => void };
   /** Dev server menu entries (start/stop/open) and the status dot shown next to the name. */
   serverActions?: (menu: 'context' | 'dropdown') => ReactNode;
   serverIndicator?: ReactNode;
   gitActions?: (menu: 'context' | 'dropdown') => ReactNode;
+  /** "Reveal in Finder" entry (macOS desktop only), shown right after Project settings. */
+  revealActions?: (menu: 'context' | 'dropdown') => ReactNode;
   workspaceActions?: (menu: 'context' | 'dropdown') => ReactNode;
   onOpenProjectSettings?: () => void;
   onSetHidden?: (hidden: boolean) => void;
@@ -37,14 +42,14 @@ export function ProjectTile({ footer, onOpenManager, managerWaiting, project, ha
   uppercase?: boolean;
   openLabel?: string;
   project: { name: string; color: string; dashboard_hidden?: boolean; dashboard_pinned?: boolean }; hasThreads: boolean;
-  recent: { id: string; title: string; status: ReturnType<typeof threadListStatus>; celebrate?: boolean; pinned?: boolean }[];
+  recent: { id: string; title: string; status: ReturnType<typeof threadListStatus>; celebrate?: boolean; pinned?: boolean; }[];
   /** When set, each real thread row shows a pin toggle. */
   onTogglePin?: (id: string, pinned: boolean) => void;
   actions: ReactNode; onOpen: () => void; onOpenThread: (id: string) => void; children?: ReactNode;
   /** Rendered in the header row between the name and the menu (Studio: chat count + running marker). */
   headerExtra?: ReactNode;
 }) {
-  const hasMenu = !!(onOpenManager || onOpenProjectSettings || onSetHidden || onSetPinned || workspaceActions || gitActions || serverActions || removeFromWorkspace);
+  const hasMenu = !!(onOpenManager || onOpenSchedules || onOpenProjectSettings || onSetHidden || onSetPinned || workspaceActions || gitActions || revealActions || serverActions || removeFromWorkspace);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const card = <article className="home-tile" aria-label={`Project ${project.name}`}>
     <header>
@@ -57,10 +62,12 @@ export function ProjectTile({ footer, onOpenManager, managerWaiting, project, ha
           <Button type="button" variant="ghost" size="icon" className="home-tile-more" aria-label={`More actions for ${project.name}`} title="More actions" onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}><Ellipsis size={14} /></Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="home-project-menu" onClick={e => e.stopPropagation()}>
-          {onOpenManager && <DropdownMenuItem onSelect={onOpenManager}><Briefcase size={14} />Manager{managerWaiting && <span className="home-menu-needs" role="img" aria-label="waiting on you" />}</DropdownMenuItem>}
+          {onOpenManager && <DropdownMenuItem onSelect={onOpenManager}><Briefcase size={14} />Manager{managerWaiting && <span className="home-menu-waiting" role="img" aria-label="A thread is waiting for an answer" title="A thread is waiting for an answer" />}</DropdownMenuItem>}
+          {onOpenSchedules && <DropdownMenuItem onSelect={onOpenSchedules}><CalendarClock size={14} />Scheduled tasks ({scheduleCount ?? 0})</DropdownMenuItem>}
           {gitActions?.('dropdown')}
           {serverActions?.('dropdown')}
           {onOpenProjectSettings && <DropdownMenuItem onSelect={onOpenProjectSettings}><Settings2 size={14} />Project settings…</DropdownMenuItem>}
+          {revealActions?.('dropdown')}
           {onOpenProjectSettings && (onSetPinned || onSetHidden || workspaceActions) && <DropdownMenuSeparator />}
           {onSetPinned && <DropdownMenuItem onSelect={() => onSetPinned(!project.dashboard_pinned)}>{project.dashboard_pinned ? <><PinOff size={14} />Unpin project</> : <><Pin size={14} />Pin project</>}</DropdownMenuItem>}
           {onSetHidden && <DropdownMenuItem onSelect={() => onSetHidden(!project.dashboard_hidden)}>{project.dashboard_hidden ? <><Eye size={14} />Unhide project</> : <><EyeOff size={14} />Hide project</>}</DropdownMenuItem>}
@@ -81,10 +88,12 @@ export function ProjectTile({ footer, onOpenManager, managerWaiting, project, ha
     {project.dashboard_hidden && onSetHidden && <button type="button" className="home-empty-action" onClick={() => onSetHidden(false)}>Unhide</button>}
   </article>;
   const tile = hasMenu ? <ContextMenu><ContextMenuTrigger asChild>{card}</ContextMenuTrigger><ContextMenuContent className="home-project-menu">
-    {onOpenManager && <ContextMenuItem onSelect={onOpenManager}><Briefcase size={14} />Manager{managerWaiting && <span className="home-menu-needs" role="img" aria-label="waiting on you" />}</ContextMenuItem>}
+    {onOpenManager && <ContextMenuItem onSelect={onOpenManager}><Briefcase size={14} />Manager{managerWaiting && <span className="home-menu-waiting" role="img" aria-label="A thread is waiting for an answer" title="A thread is waiting for an answer" />}</ContextMenuItem>}
+    {onOpenSchedules && <ContextMenuItem onSelect={onOpenSchedules}><CalendarClock size={14} />Scheduled tasks ({scheduleCount ?? 0})</ContextMenuItem>}
     {gitActions?.('context')}
     {serverActions?.('context')}
     {onOpenProjectSettings && <ContextMenuItem onSelect={onOpenProjectSettings}><Settings2 size={14} />Project settings…</ContextMenuItem>}
+    {revealActions?.('context')}
     {onSetPinned && <ContextMenuItem onSelect={() => onSetPinned(!project.dashboard_pinned)}>{project.dashboard_pinned ? <><PinOff size={14} />Unpin project</> : <><Pin size={14} />Pin project</>}</ContextMenuItem>}
     {onSetHidden && <ContextMenuItem onSelect={() => onSetHidden(!project.dashboard_hidden)}>{project.dashboard_hidden ? <><Eye size={14} />Unhide project</> : <><EyeOff size={14} />Hide project</>}</ContextMenuItem>}
     {workspaceActions?.('context')}
@@ -102,4 +111,4 @@ export function ProjectTile({ footer, onOpenManager, managerWaiting, project, ha
       </DialogFooter>
     </DialogContent>
   </Dialog>}</>;
-}
+});

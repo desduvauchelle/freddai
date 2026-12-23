@@ -6,7 +6,7 @@ const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const base = process.env.FREDDAI_PREVIEW_URL || 'http://127.0.0.1:1420';
 const out = process.env.FREDDAI_LAYOUT_SCREENSHOTS || '/tmp/freddai-showandtell-verify';
 await mkdir(out, { recursive: true });
-const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' });
+const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
 const errors = [];
 try {
   for (const appearance of ['light', 'dark']) {
@@ -44,9 +44,10 @@ try {
     if (appearance === 'light') await page.screenshot({ path: `${out}/d-sheet-midanim-${appearance}.png` });
     await page.waitForTimeout(900);
     await page.screenshot({ path: `${out}/d-sheet-settings-${appearance}.png` });
-    await page.getByRole('tab', { name: /Needs you/ }).click();
+    if (await page.getByRole('tab', { name: /Needs you/ }).count()) throw new Error('the Needs you tab must not exist');
+    await page.getByRole('tab', { name: 'Board' }).click();
     await page.waitForTimeout(500);
-    await page.screenshot({ path: `${out}/d-sheet-waiting-${appearance}.png` });
+    await page.screenshot({ path: `${out}/d-sheet-board-${appearance}.png` });
     await ctx.close();
     const nctx = await browser.newContext({ viewport: { width: 900, height: 800 }, colorScheme: appearance });
     const np = await nctx.newPage();

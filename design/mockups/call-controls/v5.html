@@ -1,0 +1,71 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Call controls · Dot matrix</title><link rel="stylesheet" href="common.css">
+<style>
+.v5{font-family:var(--font-mono)}
+.v5 .panel{position:relative;display:grid;grid-template-columns:150px 1fr 150px;align-items:center;column-gap:18px;height:112px;padding:0 22px;border-radius:18px;background:linear-gradient(#121316,#0e0f11);border:1px solid #2a2b32;box-shadow:inset 0 1px 0 #ffffff0a,inset 0 0 40px #00000080,0 8px 24px #0006}
+.v5 .panel canvas{width:100%;height:72px}
+.v5 .ro{display:flex;flex-direction:column;gap:6px;min-width:0}
+.v5 .ro small{font-size:10px;letter-spacing:.16em;color:#6c6b77;text-transform:uppercase}
+.v5 .ro .lbl{font-size:13px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:rgb(var(--c1));transition:color .4s;text-shadow:0 0 12px rgba(var(--c1),.5)}
+.v5 .ro.r{align-items:flex-end;text-align:right}
+.v5 .ro .time{font-size:22px;font-weight:500;letter-spacing:.02em;color:var(--text);min-width:0}
+.v5 .ro .led{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:8px;background:rgb(var(--c1));box-shadow:0 0 8px rgb(var(--c1));vertical-align:1px;transition:background .4s,box-shadow .4s}
+.v5 .sec{margin:12px 0 22px}
+.v5 .sec>p{font-family:var(--font-mono);font-size:12px;letter-spacing:.01em}
+.v5 .sec>p::before{content:"> ";color:rgb(var(--c1));opacity:.9}
+.v5 .btns{gap:18px}
+.v5 .cbtn{border-radius:15px;background:#1c1d22;border-color:#ffffff12}
+.v5 .cbtn:hover{background:#25262c}
+.v5 .cbtn[aria-pressed="true"]{background:var(--text)}
+.v5 .cbtn.mute[aria-pressed="true"]{background:#fff}
+.v5 .cbtn.end{background:var(--end)}
+.v5 .cbtn::before{content:attr(data-cap);position:absolute;top:calc(100% + 7px);left:50%;transform:translateX(-50%);font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:#6c6b77;white-space:nowrap;pointer-events:none}
+.v5 .btnwrap{padding-bottom:20px}
+.v5 .picker button{font-family:var(--font-sans)}
+.v5.compact .panel{grid-template-columns:1fr 1fr;grid-template-rows:auto auto;height:auto;padding:14px 16px 14px;row-gap:12px}
+.v5.compact .panel canvas{grid-column:1 / -1;grid-row:2;height:56px}
+.v5.compact .ro.r{grid-column:2;grid-row:1}
+.v5.compact .ro{flex-direction:row;align-items:center;gap:0}
+.v5.compact .ro small{display:none}
+.v5.compact .ro.r{justify-content:flex-end}
+.v5.compact .ro .time{font-size:18px}
+.v5.compact .btns{gap:16px}
+</style></head><body><div id="app"></div>
+<script src="common.js"></script>
+<script>
+const {H,fit,rgba,N}=CallDemo;
+const cap=(h,c)=>h.replace('class="cbtn',`data-cap="${c}" class="cbtn`);
+CallDemo.page({id:5,title:"Dot matrix",blurb:"An LED equaliser: a 32 by 7 dot grid, mirrored from the centre in both directions, with glow and peak-hold dots. The panel reads like a hardware display: status on the left, time on the right, mono caps throughout.",
+html:ctx=>`<div class="panel"><div class="ro"><small>Status</small><span><i class="led"></i>${H.label()}</span></div><canvas></canvas><div class="ro r"><small>Elapsed</small>${H.time()}</div></div>${H.secondary()}
+  <div class="btnwrap">${'<div class="btns">'+H.picker(ctx)+cap(H.mute(),"Mute").replace('data-cap="Mute"','data-cap="Mute"')+cap(H.speak(),"Speak")+cap(H.listen(),"Listen")+cap(H.end(),"End")+'</div>'}</div>`,
+setup(root,ctx){
+  const cv=fit(root.querySelector("canvas")); const COLS=ctx.compact?24:32,ROWS=7; const peak=new Float32Array(COLS);
+  // the mute caption flips with state
+  const muteBtn=root.querySelector(".mute"); new MutationObserver(()=>{muteBtn.dataset.cap=muteBtn.getAttribute("aria-pressed")==="true"?"Unmute":"Mute"}).observe(muteBtn,{attributes:true,attributeFilter:["aria-pressed"]});
+  return f=>{
+    const {ctx:g,w,h}=cv; g.clearRect(0,0,w,h);
+    const pitch=Math.min(w/COLS,h/ROWS*1.0), r=pitch*.3, x0=(w-(COLS-1)*pitch)/2, cy=h/2, muted=f.state==="muted", err=f.state==="error";
+    const half=(ROWS-1)/2;
+    for(let i=0;i<COLS;i++){
+      const d=Math.abs(i-(COLS-1)/2)/((COLS-1)/2);
+      const v=muted||err?0:f.sig.bands[Math.min(N-1,Math.round(d*(N-1)*.8))]*(1-d*.25);
+      const idle=f.state==="listening"?(.5+.5*Math.sin(f.t*2.2+d*6))*.2:0;
+      const lit=Math.min(half,Math.round((v+idle)*half*1.15));
+      peak[i]=Math.max(peak[i]-f.dt*3.2,lit); 
+      for(let j=-half;j<=half;j++){
+        const aj=Math.abs(j), x=x0+i*pitch, y=cy+j*pitch;
+        const on=aj<=lit && (aj<lit||v>.04||aj===0) && !(muted&&aj>0) && !(err&&aj>0);
+        const isPeak=!on&&aj>0&&Math.round(peak[i])===aj&&peak[i]>lit+.3&&!muted&&!err;
+        let c=f.mix?CallDemo.mix(f.col.c1,f.col.c2,aj/half):f.col.c1;
+        if(on){
+          g.shadowColor=rgba(c,.9); g.shadowBlur=aj===lit?10:7; g.fillStyle=rgba(c,.95);
+        } else if(isPeak){ g.shadowColor=rgba(c,.7); g.shadowBlur=6; g.fillStyle=rgba(c,.55); }
+        else { g.shadowBlur=0; g.fillStyle=aj===0?"rgba(255,255,255,.14)":"rgba(255,255,255,.055)"; }
+        if(on&&muted){ g.shadowBlur=0; g.fillStyle=rgba(f.col.c1,.55); }
+        g.beginPath(); g.arc(x,y,r,0,7); g.fill();
+      }
+    }
+    g.shadowBlur=0;
+  };
+}});
+</script></body></html>

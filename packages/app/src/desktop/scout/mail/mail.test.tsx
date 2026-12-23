@@ -12,7 +12,7 @@ import { cachedThreadText, sanitizeEmailHtml } from "./mail-api";
 import { MailThread } from "./MailThread";
 import { prefill } from "./MailComposer";
 
-const ME = "denis@livecase.com";
+const ME = "owner@livecase.example";
 const addr = (email: string, name?: string) => ({ name, email });
 const msg = (id: string, over: Record<string, unknown> = {}) => ({
   id, thread_id: "t1", from: addr("steven@acme.com", "Steven Hyde"), to: [addr(ME, "Denis")], cc: [], bcc: [], date: Date.UTC(2026, 10, 3, 15, 0),

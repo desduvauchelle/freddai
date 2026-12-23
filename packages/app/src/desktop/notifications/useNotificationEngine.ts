@@ -18,8 +18,11 @@ function pushFailureBody(error: string, device?: string): string {
   return device ? `${device}: ${error}` : error;
 }
 
-/** `activeThreadId`: the thread currently open in this window; its own events are not toasted while the window is focused (the user is already looking at it). */
-export function useNotificationEngine({ sessions, enabled, activeThreadId }: { sessions: Session[]; enabled: boolean; activeThreadId?: string | null }): { toasts: AppNotification[]; dismiss: (id: string) => void; settings: NotificationSettings } {
+/** Kinds whose text is already spoken on a live call, so they are dropped (never queued) for threads in `inCallThreads`. Approvals stay: the call does not surface them. */
+const SPOKEN_IN_CALL: ReadonlySet<string> = new Set(["threadDone", "threadFailed"]);
+
+/** `activeThreadId`: the thread currently open in this window; its own events are not toasted while the window is focused (the user is already looking at it). `inCallThreads`: threads with a live voice call; their done/failed notifications (banner, toast, phone push) are dropped. */
+export function useNotificationEngine({ sessions, enabled, activeThreadId, inCallThreads }: { sessions: Session[]; enabled: boolean; activeThreadId?: string | null; inCallThreads?: ReadonlySet<string> }): { toasts: AppNotification[]; dismiss: (id: string) => void; settings: NotificationSettings } {
   const [toasts, setToasts] = useState<AppNotification[]>([]);
   const [settings, setSettings] = useState<NotificationSettings>(DEFAULT_NOTIFICATION_SETTINGS);
   const settingsRef = useRef(settings); settingsRef.current = settings;
@@ -29,11 +32,18 @@ export function useNotificationEngine({ sessions, enabled, activeThreadId }: { s
   const pushFailures = useRef<Set<string>>(new Set());
   const pushDisabled = useRef(false);
   const activeRef = useRef(activeThreadId); activeRef.current = activeThreadId;
+  const inCallRef = useRef(inCallThreads); inCallRef.current = inCallThreads;
+  const suppressedInCall = (n: AppNotification) => {
+    if (!n.threadId || !SPOKEN_IN_CALL.has(n.kind) || !inCallRef.current?.has(n.threadId)) return false;
+    console.debug(JSON.stringify({ event: "notification.suppressed_in_call", kind: n.kind, threadId: n.threadId }));
+    return true;
+  };
 
   const dismiss = useCallback((id: string) => setToasts(list => list.filter(t => t.id !== id)), []);
   const pushAppToast = useCallback((n: AppNotification) => setToasts(list => [...list.filter(t => t.id !== n.id), n].slice(-MAX_TOASTS)), []);
   const dispatch = useCallback((n: AppNotification, onResult?: (r: NotifyResult) => void) => {
     // Approval requests have their own persistent, actionable toast (ApprovalToasts); never duplicate them as an in-app toast, including after a native failure.
+    if (suppressedInCall(n)) { onResult?.({ via: "suppressed" }); return; }
     const pushToast = n.kind === "needsApproval" ? () => {} : pushAppToast;
     if (n.threadId && n.threadId === activeRef.current && document.visibilityState === "visible" && document.hasFocus()) { onResult?.({ via: "suppressed" }); return; } // already on screen
     if (settingsRef.current.presentation === "toast") { pushToast(n); onResult?.({ via: n.kind === "needsApproval" ? "suppressed" : "toast" }); return; }
@@ -64,6 +74,7 @@ export function useNotificationEngine({ sessions, enabled, activeThreadId }: { s
     prevSessions.current = sessions;
     // Desktop and phone decide independently: desktop uses the per-kind desktop toggles, phone the phone master + phone per-kind toggles.
     for (const n of deriveThreadEvents(prev, sessions, Date.now())) {
+      if (suppressedInCall(n)) continue; // covers banner, toast and phone push; dropped, not queued
       if (kindEnabled(settingsRef.current, n.kind)) dispatch(n);
       if ((n.kind === "threadDone" || n.kind === "threadFailed" || n.kind === "needsApproval") && n.threadId && phonePushEnabled(settingsRef.current, n.kind)) {
         if (pushDisabled.current) continue;
@@ -78,7 +89,9 @@ export function useNotificationEngine({ sessions, enabled, activeThreadId }: { s
           const at = Date.now();
           dispatch({ id: `test:phone-push:${at}:${seq.current++}`, kind: "test", title: "Phone notification failed", body, threadId: null, at });
         };
-        pushPhoneNotification(n.kind, n.threadId).then(
+        // Stable per event (not per window), so several windows posting the same event dedupe in CloudKit.
+        const updated = sessions.find(s => s.id === n.threadId)?.updated;
+        pushPhoneNotification(n.kind, n.threadId, updated == null ? undefined : `${n.kind}:${n.threadId}:${updated}`).then(
           report => { if (report?.failures?.length) reportFailure(report, report.failures[0].error, report.failures[0].device); },
           e => reportFailure(e, String(e instanceof Error ? e.message : e)),
         );

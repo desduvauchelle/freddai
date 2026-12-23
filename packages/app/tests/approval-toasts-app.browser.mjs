@@ -6,7 +6,7 @@ const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const out = process.env.APPROVAL_SHOTS || '/Users/denisduvauchelle/Documents/code/freddai/.tmp/approval-ui';
 mkdirSync(out, { recursive: true });
 const fixture = fileURLToPath(new URL('./fixtures/approval-toasts-app.html', import.meta.url));
-const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
 const errors = [];
 try {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1270 } });

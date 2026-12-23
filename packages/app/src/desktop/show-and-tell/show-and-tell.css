@@ -73,3 +73,45 @@ html[data-freddai-appearance="light"] .show-and-tell-error { color: #c12b36; }
 .show-and-tell-mode-text > strong { font-weight: 500; }
 .show-and-tell-mode-text > span { font-size: 11px; color: var(--adaptive-muted, #92939f); }
 .show-and-tell-target { margin: 0; font-size: 12px; color: var(--adaptive-muted, #92939f); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Compact recording indicator inside the app header (RecordingCard / TitlebarRecording). */
+.show-and-tell-header-pill { display: inline-flex; align-items: center; gap: 8px; height: 30px; box-sizing: border-box; padding: 0 6px 0 10px; margin-left: 14px; min-width: 0; border-radius: 999px; font-size: 12px; background: var(--popover); color: var(--popover-foreground); border: 1px solid #ff453a88; -webkit-app-region: no-drag; pointer-events: auto; }
+.show-and-tell-header-pill[data-state="selecting"] { border-color: var(--border); padding-right: 10px; }
+.show-and-tell-header-pill[data-state="error"] { border-color: #ef6868; }
+.show-and-tell-header-pill .show-and-tell-clock { font-size: 12px; font-weight: 600; min-width: 34px; }
+.show-and-tell-header-pill .show-and-tell-meter { flex: none; width: 44px; }
+.show-and-tell-header-pill .show-and-tell-stop { height: 22px; padding: 0 8px; font-size: 12px; font-weight: 600; }
+.show-and-tell-header-hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.show-and-tell-header-error { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 220px; color: #ef6868; }
+.show-and-tell-header-error > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-freddai-appearance="light"] .show-and-tell-header-error { color: #c12b36; }
+.show-and-tell-header-confirm { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.show-and-tell-header-link { background: none; border: 0; padding: 2px 4px; border-radius: 4px; font: inherit; font-weight: 600; color: inherit; cursor: pointer; }
+.show-and-tell-header-link:hover { background: var(--accent); }
+.show-and-tell-header-link[data-danger="true"] { color: #ef6868; }
+
+/* Processing status chip in the app header (TitlebarProcessing). The checklist lives in a popover that only opens on click. */
+.show-and-tell-chip { display: inline-flex; align-items: center; gap: 2px; height: 28px; box-sizing: border-box; margin-left: 10px; min-width: 28px; flex: 0 0 auto; border-radius: 999px; font-size: 12px; background: var(--popover); color: var(--popover-foreground); border: 1px solid var(--border); -webkit-app-region: no-drag; pointer-events: auto; }
+.show-and-tell-chip[data-state="error"] { border-color: #ef6868; color: #ef6868; }
+html[data-freddai-appearance="light"] .show-and-tell-chip[data-state="error"] { color: #c12b36; }
+.show-and-tell-chip[data-state="done"] svg { color: #4cd964; }
+.show-and-tell-chip-trigger, .show-and-tell-chip-open { display: inline-flex; align-items: center; gap: 6px; min-width: 28px; justify-content: center; height: 100%; padding: 0 10px; border: 0; border-radius: 999px; background: none; color: inherit; font: inherit; font-weight: 500; cursor: pointer; }
+.show-and-tell-chip-trigger:hover, .show-and-tell-chip-open:hover { background: var(--accent); }
+.show-and-tell-chip-trigger:focus-visible, .show-and-tell-chip-open:focus-visible { outline: 2px solid var(--ring, currentColor); outline-offset: -2px; }
+.show-and-tell-chip-trigger svg { flex: none; }
+.show-and-tell-chip-label { min-width: 0; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.show-and-tell-chip-open { padding-left: 6px; font-weight: 600; white-space: nowrap; }
+.show-and-tell-chip-stage, .show-and-tell-chip-short { display: none; }
+.show-and-tell-popover { display: flex; flex-direction: column; gap: 8px; max-height: min(70vh, 640px); overflow: auto; pointer-events: auto; }
+/* The chip never shrinks (flex: none); the lower-priority model pickers in .titlebar-actions give way instead, truncating with an ellipsis. */
+.native-titlebar .titlebar-actions { flex-shrink: 1; }
+.native-titlebar .titlebar-model-picker { min-width: 0; flex-shrink: 1; }
+.native-titlebar .titlebar-model-picker .studio-filters, .native-titlebar .titlebar-model-picker .studio-filters > * { min-width: 0; flex-shrink: 1; }
+.native-titlebar .titlebar-model-picker .composer-agent-trigger { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Narrow windows: spinner/error icon + stage icon + a short word; the aria-label and tooltip keep the full text. */
+@media (max-width: 1000px) {
+  .show-and-tell-chip-label { display: none; }
+  .show-and-tell-chip-stage { display: inline-block; }
+  .show-and-tell-chip-short { display: inline; max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .show-and-tell-chip-trigger { padding: 0 9px; }
+}

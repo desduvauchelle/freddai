@@ -66,6 +66,7 @@ pub(crate) fn open_config_on_main_thread(
     let window = builder.build().map_err(|e| e.to_string())?;
     #[cfg(target_os = "macos")]
     crate::writing_tools::install(&window).map_err(|e| e.to_string())?;
+    crate::ui_zoom::apply(&window);
     window.set_focus().map_err(|e| e.to_string())
 }
 

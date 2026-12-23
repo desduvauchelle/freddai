@@ -1,9 +1,13 @@
 //! The detached host delivers persisted routine notices even with the GUI closed.
-use crate::host_changes::{ChangeWaiter, Wait};
+use crate::{
+    companion_push,
+    host_changes::{ChangeWaiter, Wait},
+};
 use freddai_core::schedules::Notice;
 use serde_json::json;
 use std::{
-    path::PathBuf,
+    collections::HashSet,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -40,12 +44,88 @@ fn pause_after(failed: bool, wait: &Result<Wait, String>, since_fetch: Duration)
 }
 
 pub fn start(root: PathBuf) {
+    if let Err(error) = notify_rust::set_application("com.freddai.desktop") {
+        eprintln!("Routine notification setup: {error}");
+    }
+    start_delivery(
+        root.clone(),
+        "schedule_notifications",
+        "ack_schedule_notification",
+        |_, notice| show_on_mac(&notice.title, &notice.body),
+    );
+    let mut reported = HashSet::new();
+    start_delivery(
+        root,
+        "schedule_phone_notifications",
+        "ack_schedule_phone_notification",
+        move |root, notice| {
+            let kind = phone_kind(notice);
+            let errors = match companion_push::notify_routine(
+                root,
+                kind,
+                notice.session.as_deref(),
+                &notice.id,
+            ) {
+                Ok(report) => {
+                    if report.sent > 0 {
+                        eprintln!(
+                            "{}",
+                            json!({"event":"routine_phone_notifications.accepted_by_apns","notice":notice.id,"sent":report.sent})
+                        );
+                    }
+                    report
+                        .failures
+                        .into_iter()
+                        .map(|failure| format!("{}: {}", failure.device, failure.error))
+                        .collect()
+                }
+                Err(error) => vec![error],
+            };
+            for error in errors {
+                eprintln!(
+                    "{}",
+                    json!({"event":"routine_phone_notifications.send_failed","notice":notice.id,"reason":error})
+                );
+                if reported.insert(error.clone()) {
+                    if let Err(display_error) = show_on_mac("Phone notification failed", &error) {
+                        eprintln!(
+                            "{}",
+                            json!({"event":"routine_phone_notifications.display_failed","reason":display_error})
+                        );
+                    }
+                }
+            }
+            // A relay response may be lost after APNs accepts a push. Retrying a batch can repeat alerts on healthy devices.
+            Ok(())
+        },
+    );
+}
+
+fn phone_kind(notice: &Notice) -> &'static str {
+    match notice.id.rsplit_once(':').map(|(_, state)| state) {
+        Some("done") => "threadDone",
+        Some("waiting") => "needsApproval",
+        _ => "threadFailed",
+    }
+}
+
+fn show_on_mac(title: &str, body: &str) -> Result<(), String> {
+    notify_rust::Notification::new()
+        .summary(title)
+        .body(body)
+        .show()
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+fn start_delivery(
+    root: PathBuf,
+    fetch: &'static str,
+    ack: &'static str,
+    mut show: impl FnMut(&Path, &Notice) -> Result<(), String> + Send + 'static,
+) {
     std::thread::spawn(move || {
-        if let Err(error) = notify_rust::set_application("com.freddai.desktop") {
-            eprintln!("Routine notification setup: {error}");
-            return;
-        }
-        let mut waiter = ChangeWaiter::new("routine_notifications");
+        let mut waiter = ChangeWaiter::new(fetch);
         let host = |method: &str, params: serde_json::Value| {
             freddai_core::host::call(&root, method, params)
         };
@@ -53,37 +133,23 @@ pub fn start(root: PathBuf) {
         loop {
             let fetched = Instant::now();
             let mut failed = false;
-            match freddai_core::host::call(&root, "schedule_notifications", json!({})) {
-                Ok(value) => {
-                    if let Ok(notices) = serde_json::from_value::<Vec<Notice>>(value) {
-                        if let Err(error) = deliver(
-                            &notices,
-                            |notice| {
-                                notify_rust::Notification::new()
-                                    .summary(&notice.title)
-                                    .body(&notice.body)
-                                    .show()
-                                    .map(|_| ())
-                                    .map_err(|error| error.to_string())
-                            },
-                            |id| {
-                                freddai_core::host::call(
-                                    &root,
-                                    "ack_schedule_notification",
-                                    json!({"notice":id}),
-                                )
-                                .map(|_| ())
-                            },
-                        ) {
-                            eprintln!("Routine notification delivery: {error}");
-                            failed = true;
-                        }
-                    }
-                }
-                Err(error) => eprintln!(
+            let result = host(fetch, json!({}))
+                .and_then(|value| {
+                    serde_json::from_value::<Vec<Notice>>(value).map_err(|error| error.to_string())
+                })
+                .and_then(|notices| {
+                    deliver(
+                        &notices,
+                        |notice| show(&root, notice),
+                        |id| host(ack, json!({"notice":id})).map(|_| ()),
+                    )
+                });
+            if let Err(error) = result {
+                eprintln!(
                     "{}",
-                    json!({"event":"routine_notifications.fetch_failed","reason":error})
-                ),
+                    json!({"event":"routine_notifications.delivery_failed","operation":fetch,"reason":error})
+                );
+                failed = true;
             }
             // After a failure we sleep the full backoff; otherwise block until the backend changes (or 25 s).
             let wait = if failed {
@@ -110,6 +176,7 @@ mod tests {
                 body: "Update".into(),
                 session: None,
                 delivered: false,
+                phone_attempted: None,
             })
             .into()
     }

@@ -53,6 +53,70 @@ impl Provision {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Local one-day test certificate with SAN IP:127.0.0.1. No pairing or device data.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "manual offline HTTPS replay using FREDDAI_LOOPBACK_CERT_DIR"]
+    fn voice_https_replay() {
+        use std::time::{Duration, Instant};
+        use tiny_http::{Response, Server, SslConfig};
+        let dir = std::path::PathBuf::from(std::env::var_os("FREDDAI_LOOPBACK_CERT_DIR").unwrap());
+        let certificate = std::fs::read_to_string(dir.join("cert.pem")).unwrap();
+        let server = Server::https(
+            "127.0.0.1:0",
+            SslConfig {
+                certificate: certificate.as_bytes().to_vec(),
+                private_key: std::fs::read(dir.join("key.pem")).unwrap(),
+            },
+        )
+        .unwrap();
+        let provision = Provision {
+            endpoint: format!("https://{}", server.server_addr()),
+            certificate,
+        };
+        let worker = std::thread::spawn(move || {
+            let mut last = None;
+            for _ in 0..40 {
+                let mut req = server
+                    .recv_timeout(Duration::from_secs(10))
+                    .unwrap()
+                    .unwrap();
+                let peer = req.remote_addr().copied().unwrap();
+                let reused = last == Some(peer);
+                last = Some(peer);
+                let mut bytes = Vec::new();
+                req.as_reader().read_to_end(&mut bytes).unwrap();
+                let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                assert_eq!(v["options"]["steer"], true);
+                req.respond(Response::from_string(
+                    serde_json::json!({"reused":reused,"bytes":bytes.len()}).to_string(),
+                ))
+                .unwrap();
+            }
+        });
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let body = serde_json::json!({"thread":"fixture","requestId":"synthetic",
+                "prompt":"continue <voice-call>fixture</voice-call>","options":{"steer":true}});
+            for pair in 0..20 {
+                let start = Instant::now();
+                let client = provision.client().unwrap();
+                let setup = start.elapsed().as_micros();
+                for pass in ["cold","warm"] {
+                    let start = Instant::now();
+                    let request = client.post(format!("{}/v1/reply", provision.endpoint)).json(&body);
+                    let encoded = start.elapsed().as_micros();
+                    let response = request.send().await.unwrap();
+                    let headers = start.elapsed().as_micros();
+                    let v = response.json::<serde_json::Value>().await.unwrap();
+                    let total = start.elapsed().as_micros();
+                    eprintln!("https_bench pair={pair} pass={pass} setup_us={} json_us={encoded} headers_us={headers} total_us={total} reused={} bytes={}",
+                        if pass == "cold" {setup} else {0}, v["reused"], v["bytes"]);
+                }
+            }
+        });
+        worker.join().unwrap();
+    }
+
     #[test]
     fn enrollment_rejects_insecure_or_malformed_setup() {
         for endpoint in [

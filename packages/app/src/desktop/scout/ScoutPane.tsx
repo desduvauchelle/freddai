@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Ellipsis } from "lucide-react";
 import { Button } from "@freddai/ui/components/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@freddai/ui/components/dropdown-menu";
@@ -13,7 +13,7 @@ import "./scout-pane.css";
  * it hosts the slots Scout's page header portals into (controls, chat button) and the "..." menu that lists the page's
  * sections (Buckets, Sources, Activity, Automation threads). Without the sections context those pages are unreachable.
  */
-export function ScoutPane(props: ScoutAppProps) {
+export const ScoutPane = memo(function ScoutPane(props: ScoutAppProps) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [end, setEnd] = useState<HTMLElement | null>(null);
   const [sections, setSections] = useState<TitlebarSection[]>([]);
@@ -49,4 +49,4 @@ export function ScoutPane(props: ScoutAppProps) {
       </div>
     </div>
   );
-}
+});

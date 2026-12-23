@@ -7,6 +7,8 @@ it('marks a recent reading stale immediately when refresh fails and exposes the 
   expect(card.remaining).toBe(80);
   expect(card.stale).toBe(true);
   expect(card.details).toContain('Reconnect this account');
+  expect(card.details).toContain('Last known reading');
+  expect(card.reset).not.toMatch(/last known/i);
 });
 it('distinguishes unsupported providers from a temporary missing reading', () => {
   const [card] = productUsageCards([{id:'a',name:'Work',provider:'antigravity',color:'blue',error:'Usage is not supported'}]);
@@ -18,7 +20,7 @@ it('splits Claude usage into labelled session and weekly rows', () => {
     {label:'Session',window:'session',used_percent:39,resets_at:sec(3 * 3600000)},
     {label:'All models',window:'weekly',used_percent:12,resets_at:sec(2 * 86400000)},
     {label:'Fable only',window:'weekly',used_percent:11,resets_at:sec(2 * 86400000)}]}}], now);
-  expect(card.session).toBe('61% left · 3 hours');
+  expect(card.session).toBe('61% left · 3h');
   expect(card.weekly).toBe('88% left · 2 days');
   expect(card.sessionRemaining).toBe(61);
   expect(card.weeklyRemaining).toBe(88);
@@ -37,7 +39,7 @@ it('shows a short reason when Codex sign-in expired', () => {
   expect(card.weekly).toBeNull();
 });
 it('uses desktop countdown text and distinguishes loading from unavailable usage', () => {
-  for (const [duration, expected] of [[2 * 86400000, '2 days'], [3 * 3600000, '3 hours'], [45 * 60000, '45 min']] as const) {
+  for (const [duration, expected] of [[2 * 86400000, '2 days'], [3 * 3600000, '3h'], [45 * 60000, '45m']] as const) {
     const [card] = productUsageCards([{ id: 'a', name: 'Work', provider: 'codex', color: 'blue', usage: { checked_at: now, windows: [{ label: 'Week', used_percent: 41, resets_at: sec(duration) }] } }], now);
     expect(card.summary).toBe(`59% left · ${expected}`);
     expect(card.summary).not.toMatch(/resets (Mon|Tue|Wed|Thu|Fri|Sat|Sun)/);

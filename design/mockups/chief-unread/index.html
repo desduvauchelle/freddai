@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Master Chief · History demo</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fafafa;color:#26262e;font:15px/1.53 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;height:100dvh;display:flex;flex-direction:column}
+header,footer,nav,.row,button{display:flex;align-items:center;gap:10px}
+header,footer{padding:6px 22px;flex:none;border-bottom:1px solid #e1e1e6;font-size:14px}
+img{width:36px;height:36px;background:#eae5d7;border-radius:50%;box-shadow:0 1px 3px #0002}
+svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+button{cursor:pointer;background:transparent;border:0;color:inherit;font:500 14px system-ui;padding:9px;border-radius:10px;justify-content:center;min-height:40px;gap:7px}
+button:hover,a:hover{background:#eaeaf0}
+small,footer,nav,.row,header span{font-size:13px;color:#676773}
+#history{margin-left:auto}
+#badge{background:#e3ebfb;color:#36588e;font-size:12px;border-radius:20px;padding:2px 6px;font-weight:650}
+#badge:empty{display:none}
+main{flex:1;overflow:auto;scrollbar-width:thin}
+article,form{width:min(740px,92%);margin:auto}
+article{padding:24px 0;overflow-wrap:anywhere}
+p{margin:0 0 23px}
+.mine{background:#efeff3;border:1px solid #e1e1e7;padding:11px 15px;border-radius:18px 18px 5px 18px;width:fit-content;max-width:82%;margin-left:auto}
+article small{display:block;text-align:center;margin-bottom:22px}
+form{border:1px solid #dcdce2;background:#f0f0f4;border-radius:22px;padding:12px 14px 8px;margin-bottom:14px}
+input{width:100%;border:none;background:transparent;color:inherit;font:inherit;padding:3px;margin-bottom:6px}
+nav button{margin-left:auto;background:#343340;color:white;border-radius:50%;min-width:40px}
+nav button:hover{background:#494859}
+nav span{border:1px solid #dddde4;border-radius:8px;padding:5px 9px;background:#fafafa}
+nav b{color:#a15528;font-weight:500}
+footer{border-top:1px solid #e1e1e6;border-bottom:0;justify-content:center;padding:2px;background:white}
+footer button{font-size:13px;color:#343443}
+dialog{margin:0 0 0 auto;padding:0;border:0;background:white;color:inherit;height:100dvh;max-height:none;width:480px;max-width:100%;box-shadow:-6px 0 40px #18182714}
+dialog::backdrop{background:#16182638}
+dialog[open]{display:flex;flex-direction:column}
+dialog header{padding:12px 14px;justify-content:space-between}
+section{overflow:auto;overscroll-behavior:contain;padding:0 24px 25px}
+h2{font-size:23px;letter-spacing:-.6px;margin:20px 0 2px}
+h3{font-size:13px;margin:24px 0 0;color:#656572}
+.item{padding:17px 0;border-bottom:1px solid #e6e6eb}
+.result{width:100%;padding:0;display:block;text-align:left;font:inherit}
+.result:hover{background:#f7f8fb}
+.row{justify-content:space-between;margin-bottom:6px}
+.new,a,.back{color:#345e9d}
+.new:before{content:"";display:inline-block;width:7px;height:7px;border-radius:100%;background:#537cca;margin-right:6px}
+.result strong{display:block;font-weight:600;margin-bottom:4px}
+.summary{color:#555560;font-size:14px}
+a{display:inline-flex;align-items:center;gap:5px;text-decoration:none;font-size:13px;font-weight:500;padding:9px 0 3px}
+a svg{width:14px}
+section p{margin:14px 0}
+@media(max-width:620px){
+body{font-size:16px}header{padding:8px 10px}body>header{position:relative;height:92px;justify-content:center;border:none}
+body>header strong{position:absolute;top:65px;font-size:12px}
+img{width:54px;height:54px;margin-bottom:22px}
+#history{position:absolute;right:10px;top:15px;min-height:44px}
+body>header>svg{position:absolute;left:20px;top:28px}
+header span,header>i{display:none}
+dialog{margin:auto 0 0;height:92dvh;border-radius:22px 22px 0 0}
+dialog:before{content:"";margin:8px auto 0;width:36px;height:5px;background:#d6d6dc;border-radius:6px;flex:none}
+dialog header{padding:4px 10px}
+section{padding:0 18px 25px}article{padding-top:12px}.mine{max-width:86%}button{min-height:44px}
+a{min-height:42px}.item{padding-bottom:9px}footer{gap:3px}
+}
+</style>
+<header><img alt="" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1MTIiIGhlaWdodD0iNTEyIiB2aWV3Qm94PSI2NSA5MCAxMTMwIDExMzAiIHJvbGU9ImltZyIgYXJpYS1sYWJlbGxlZGJ5PSJ0aXRsZSBkZXNjIj48dGl0bGUgaWQ9InRpdGxlIj5GcmVkZGFpIGRvcm1vdXNlIHYzPC90aXRsZT48ZGVzYyBpZD0iZGVzYyI+V2FybSBjaW5uYW1vbiBkb3Jtb3VzZSB3aXRoIHJvdW5kZWQgZWFycywgZGFyayBleWUgcGF0Y2hlcywgY3JlYW0gY2hlZWtzIGFuZCBleHByZXNzaXZlIGV5ZXMuIEFkYXB0ZWQgZnJvbSBUdWNreSdzIHZlY3RvciBjb25zdHJ1Y3Rpb24uPC9kZXNjPjxkZWZzPgo8cmFkaWFsR3JhZGllbnQgaWQ9ImZ1ciIgY3g9IjM4JSIgY3k9IjI4JSIgcj0iODUlIj48c3RvcCBzdG9wLWNvbG9yPSIjRDNBMTZCIi8+PHN0b3Agb2Zmc2V0PSIuNjUiIHN0b3AtY29sb3I9IiNCNzgzNTEiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiM5MjVGMzkiLz48L3JhZGlhbEdyYWRpZW50Pgo8cmFkaWFsR3JhZGllbnQgaWQ9ImNyZWFtIiBjeD0iNDAlIiBjeT0iMjUlIiByPSI5MCUiPjxzdG9wIHN0b3AtY29sb3I9IiNGRkYwRDUiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiNFQkM5OUEiLz48L3JhZGlhbEdyYWRpZW50Pgo8cmFkaWFsR3JhZGllbnQgaWQ9ImVhciIgY3g9IjQwJSIgY3k9IjMwJSIgcj0iODAlIj48c3RvcCBzdG9wLWNvbG9yPSIjRjJDNUE1Ii8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjQ0Y5ODcyIi8+PC9yYWRpYWxHcmFkaWVudD4KPGNsaXBQYXRoIGlkPSJleWUtNDcwIj48ZWxsaXBzZSBjeD0iNDcwIiBjeT0iNTA5IiByeD0iNjkiIHJ5PSI5NCIvPjwvY2xpcFBhdGg+CjxjbGlwUGF0aCBpZD0iZXllLTc4OCI+PGVsbGlwc2UgY3g9Ijc4OCIgY3k9IjUwOSIgcng9IjY5IiByeT0iOTQiLz48L2NsaXBQYXRoPgo8L2RlZnM+PGcgc3Ryb2tlPSIjMzgyNjEwIiBzdHJva2Utd2lkdGg9IjE3IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDYyNyA3NjUpIHNjYWxlKDEuMTIgLjgyKSB0cmFuc2xhdGUoLTYyNyAtNzY1KSI+PGcgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiBpZD0iYm9keSI+PHBhdGggZD0iTTQxMCA3MTRRMzMwIDgyMiAzNTYgOTc3UTMyNSAxMDg0IDQxOCAxMTE3UTYyNyAxMTYzIDg0NyAxMTE2UTk0NyAxMDc3IDg4OSA5NjVROTQwIDgzMSA4MzggNzE0WiIgZmlsbD0idXJsKCNmdXIpIiAvPjxwYXRoIGQ9Ik00NjUgNzM3UTQxMCA4ODYgNDQzIDEwMzhRNDU3IDExMDcgNjM3IDExMTlRODAyIDExMTYgODI2IDEwMzBMNzk1IDc0NFoiIGZpbGw9InVybCgjY3JlYW0pIiBzdHJva2U9Im5vbmUiIC8+PHBhdGggZD0iTTQwMyAxMDcwUTM1MCAxMDgzIDM3MyAxMTI1UTQyNyAxMTYwIDUxMCAxMTI4UTQ2NCAxMDc0IDQwMyAxMDcwWiIgZmlsbD0idXJsKCNmdXIpIiAvPjxwYXRoIGQ9Ik04NDMgMTA3MFE4OTYgMTA4MyA4NzkgMTEyNVE4MjMgMTE2MCA3NTEgMTEyOFE3OTIgMTA3NCA4NDMgMTA3MFoiIGZpbGw9InVybCgjZnVyKSIgLz48cGF0aCBkPSJNNDA2IDEwOTdRMzg4IDExMTAgNDAxIDExMjdNNDQ3IDExMDFRNDMwIDExMTYgNDM4IDExMzJNODQyIDEwOTdRODYxIDExMTAgODQ4IDExMjdNODA0IDExMDFRODIxIDExMTYgODEzIDExMzIiIGZpbGw9Im5vbmUiIHN0cm9rZS13aWR0aD0iOSIgLz48L2c+PC9nPjxnIGlkPSJ0YWlsIj48cGF0aCBkPSJNNDYxIDEwNTVDMzg2IDExMTMgMjI5IDExMDUgMTc0IDEwNDFDMTUwIDEwMTQgMTQ4IDk4MCAxNjAgOTUxTDE0OSA5NTJMMTY4IDkyNkwxNjAgOTIzQzE4NiA4OTYgMjI0IDg4MiAyNTcgODg5TDI1MSA4ODBDMjkxIDg3OSAzMjcgODk2IDM0OSA5MjNMMzUyIDkxMkMzODggOTM2IDM5NyA5NjAgNDE0IDk4MEM0NDMgMTAwMiA0NjMgMTAyMiA0NjEgMTA1NVoiIGZpbGw9InVybCgjZnVyKSIgc3Ryb2tlLXdpZHRoPSIxOSIvPjxwYXRoIGQ9Ik0xOTYgOTY4QzIzMSA5MzAgMjk0IDkzNSAzMzQgOTc1IiBmaWxsPSJub25lIiBzdHJva2U9IiM5MjVGMzkiIHN0cm9rZS13aWR0aD0iMTEiLz48cGF0aCBkPSJNMjExIDEwMDlDMjQ4IDEwMzIgMzA3IDEwNDQgMzY0IDEwMzAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI0Q1QTE2QiIgc3Ryb2tlLXdpZHRoPSIyMCIvPjwvZz48ZyBpZD0iaGVhZCI+CjxnIGlkPSJlYXItbGVmdCI+PGNpcmNsZSBjeD0iMzc4IiBjeT0iMjYwIiByPSI4NiIgZmlsbD0idXJsKCNmdXIpIiBzdHJva2U9IiMzODI2MTAiIHN0cm9rZS13aWR0aD0iMTkiLz48Y2lyY2xlIGN4PSIzNzgiIGN5PSIyNjAiIHI9IjUzIiBmaWxsPSJ1cmwoI2VhcikiIHN0cm9rZT0iIzdENTIzNSIgc3Ryb2tlLXdpZHRoPSI5Ii8+PC9nPgo8ZyBpZD0iZWFyLXJpZ2h0Ij48Y2lyY2xlIGN4PSI4NzYiIGN5PSIyNjAiIHI9Ijg2IiBmaWxsPSJ1cmwoI2Z1cikiIHN0cm9rZT0iIzM4MjYxMCIgc3Ryb2tlLXdpZHRoPSIxOSIvPjxjaXJjbGUgY3g9Ijg3NiIgY3k9IjI2MCIgcj0iNTMiIGZpbGw9InVybCgjZWFyKSIgc3Ryb2tlPSIjN0Q1MjM1IiBzdHJva2Utd2lkdGg9IjkiLz48L2c+CjxwYXRoIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgaWQ9ImhlYWQtb3V0bGluZSIgZD0iTTMwNSA0NTBDMzEwIDI4MiA0NDcgMTc3IDYyNyAxNzdDODA3IDE3NyA5NDQgMjgyIDk0OSA0NTBDMTAwOSA1MjAgMTAwNiA2MjAgOTQxIDY4MUM4NzggNzU0IDc2OSA3ODkgNjI3IDc4OUM0ODUgNzg5IDM3NiA3NTQgMzEzIDY4MUMyNDggNjIwIDI0NSA1MjAgMzA1IDQ1MFoiIGZpbGw9InVybCgjZnVyKSIgc3Ryb2tlLXdpZHRoPSIyMyIgLz4KPHBhdGggaWQ9ImNyZWFtLWNoZWVrcyIgZD0iTTMwMCA1NTZDMzI2IDUxNCAzODAgNTI4IDQyOCA1NTFDNDk0IDU4NSA1NTEgNTgwIDYyNyA1OTJDNzAzIDU4MCA3NjAgNTg1IDgyNiA1NTFDODc0IDUyOCA5MjggNTE0IDk1NCA1NTZDOTkwIDYyNSA5MzIgNjg3IDg2NSA3MTdDNzk2IDc1MCA3MTUgNzY3IDYyNyA3NjdDNTM5IDc2NyA0NTggNzUwIDM4OSA3MTdDMzIyIDY4NyAyNjQgNjI1IDMwMCA1NTZaIiBmaWxsPSJ1cmwoI2NyZWFtKSIgc3Ryb2tlPSJub25lIi8+CjxnIGlkPSJleWUtcGF0Y2hlcyIgZmlsbD0iIzc2NTAzOCIgc3Ryb2tlPSJub25lIj48cGF0aCBkPSJNMzc3IDU1MkMzNTIgNTEzIDM2NSA0MDIgNDE2IDM3NEM0NjkgMzQ0IDUzMiAzOTIgNTUwIDQ4OEw1NTcgNTUxQzUxMSA1ODAgNDI2IDU4MiAzNzcgNTUyWiIvPjxwYXRoIGQ9Ik04NzcgNTUyQzkwMiA1MTMgODg5IDQwMiA4MzggMzc0Qzc4NSAzNDQgNzIyIDM5MiA3MDQgNDg4TDY5NyA1NTFDNzQzIDU4MCA4MjggNTgyIDg3NyA1NTJaIi8+PC9nPgo8ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIGNsYXNzPSJ0dWNreS1icm93cyIgZmlsbD0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIxMiIgaWQ9ImJyb3dzIj48cGF0aCBkPSJNNDAwIDM2MVE0NTUgMjk5IDUwNyAzNTUiIC8+PHBhdGggZD0iTTc0NyAzNTVRODA0IDMwMCA4NTIgMzYwIiAvPjwvZz4KPGcgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiBzdHJva2U9Im5vbmUiIGlkPSJleWUtbGVmdCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNDcwIDUwMCkgc2NhbGUoLjkyKSB0cmFuc2xhdGUoLTQ3MCAtNTAwKSI+PGVsbGlwc2UgY3g9IjQ3MCIgY3k9IjQ5OCIgcng9IjcyIiByeT0iMTA0IiBmaWxsPSIjMzgyNjEwIiAvPjxlbGxpcHNlIGN4PSI0NzAiIGN5PSI1MDkiIHJ4PSI2OSIgcnk9Ijk0IiBmaWxsPSIjZmZmZGZhIiAvPjxnIGNsaXAtcGF0aD0idXJsKCNleWUtNDcwKSI+PGcgY2xhc3M9InB1cGlsIiBpZD0icHVwaWwtbGVmdCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNDcwIDUwOSkgc2NhbGUoMS4wOCAxKSB0cmFuc2xhdGUoLTQ3MCAtNTA5KSI+PGVsbGlwc2UgY3g9IjQ3OSIgY3k9IjUzMiIgcng9IjUzIiByeT0iODAiIGZpbGw9IiMzNTIxMGMiIC8+PGVsbGlwc2UgY3g9IjQ2OSIgY3k9IjQ5MyIgcng9IjE3IiByeT0iMjEiIGZpbGw9IndoaXRlIiAvPjwvZz48L2c+PC9nPjxnIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgc3Ryb2tlPSJub25lIiBpZD0iZXllLXJpZ2h0IiB0cmFuc2Zvcm09InRyYW5zbGF0ZSg3ODggNTAwKSBzY2FsZSguOTIpIHRyYW5zbGF0ZSgtNzg4IC01MDApIj48ZWxsaXBzZSBjeD0iNzg4IiBjeT0iNDk4IiByeD0iNzIiIHJ5PSIxMDQiIGZpbGw9IiMzODI2MTAiIC8+PGVsbGlwc2UgY3g9Ijc4OCIgY3k9IjUwOSIgcng9IjY5IiByeT0iOTQiIGZpbGw9IiNmZmZkZmEiIC8+PGcgY2xpcC1wYXRoPSJ1cmwoI2V5ZS03ODgpIj48ZyBjbGFzcz0icHVwaWwiIGlkPSJwdXBpbC1yaWdodCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNzg4IDUwOSkgc2NhbGUoMS4wOCAxKSB0cmFuc2xhdGUoLTc4OCAtNTA5KSI+PGVsbGlwc2UgY3g9Ijc5NyIgY3k9IjUzMiIgcng9IjUzIiByeT0iODAiIGZpbGw9IiMzNTIxMGMiIC8+PGVsbGlwc2UgY3g9Ijc4NyIgY3k9IjQ5MyIgcng9IjE3IiByeT0iMjEiIGZpbGw9IndoaXRlIiAvPjwvZz48L2c+PC9nPgo8ZyBpZD0ibm9zZSIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNjI2IDYwMCkgc2NhbGUoLjc4KSB0cmFuc2xhdGUoLTYyNiAtNjAwKSI+PGcgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiBjbGFzcz0idHVja3ktbm9zZSIgaWQ9Im5vc2Utc2hhcGUiPjxwYXRoIGQ9Ik01NzggNTgwUTU5NCA1NTUgNjI2IDU2M1E2NjEgNTU3IDY3NCA1ODBRNjgwIDYxMSA2MjYgNjMzUTU3NCA2MTUgNTc4IDU4MFoiIGZpbGw9IiM4NDUwMzkiIHN0cm9rZS13aWR0aD0iNiIgLz48ZWxsaXBzZSBjeD0iNjE1IiBjeT0iNTgwIiByeD0iMjUiIHJ5PSI5IiBmaWxsPSIjNzA1MDMxIiBzdHJva2U9Im5vbmUiIC8+PC9nPjwvZz4KPGcgaWQ9Im1vdXRoIiBmaWxsPSJub25lIiBzdHJva2Utd2lkdGg9IjEyIj48cGF0aCBkPSJNNTgzIDY2MlE2MjYgNjk4IDY2OSA2NjIiLz48L2c+CjxnIGlkPSJ3aGlza2Vycy1sZWZ0IiBmaWxsPSJub25lIiBzdHJva2U9IiM3NjUwMzgiIHN0cm9rZS13aWR0aD0iNyI+PHBhdGggZD0iTTM4MSA2MjZRMzA3IDYwMCAyNjMgNjEyTTM4MCA2NDlRMzA3IDY0NCAyNzIgNjYwIi8+PC9nPgo8ZyBpZD0id2hpc2tlcnMtcmlnaHQiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzc2NTAzOCIgc3Ryb2tlLXdpZHRoPSI3Ij48cGF0aCBkPSJNODczIDYyNlE5NDcgNjAwIDk5MSA2MTJNODc0IDY0OVE5NDcgNjQ0IDk4MiA2NjAiLz48L2c+CjwvZz48ZyBpZD0icGF3LWxlZnQiIGZpbGw9InVybCgjZnVyKSI+PHBhdGggZD0iTTQwNSA3NjdDMzQ5IDc3OSAzMzMgODQ5IDM3MiA4NzhDNDA0IDkwMCA0MzMgODc4IDQ1NCA4MzhDNDY2IDgxMSA0NTcgNzkyIDQzOSA3OTNDNDM4IDc2NSA0MTggNzU3IDQwNSA3NjdaIiBzdHJva2Utd2lkdGg9IjE3Ii8+PHBhdGggZD0iTTM5NyA4NDBMNDEwIDg1Nk00MTcgODI1TDQzMyA4MzgiIGZpbGw9Im5vbmUiIHN0cm9rZS13aWR0aD0iOCIvPjwvZz4KPGcgaWQ9InBhdy1yaWdodCIgZmlsbD0idXJsKCNmdXIpIj48cGF0aCBkPSJNODQ5IDc2N0M5MDUgNzc5IDkyMSA4NDkgODgyIDg3OEM4NTAgOTAwIDgyMSA4NzggODAwIDgzOEM3ODggODExIDc5NyA3OTIgODE1IDc5M0M4MTYgNzY1IDgzNiA3NTcgODQ5IDc2N1oiIHN0cm9rZS13aWR0aD0iMTciLz48cGF0aCBkPSJNODU3IDg0MEw4NDQgODU2TTgzNyA4MjVMODIxIDgzOCIgZmlsbD0ibm9uZSIgc3Ryb2tlLXdpZHRoPSI4Ii8+PC9nPjwvZz48L3N2Zz4K"><strong>Master Chief</strong><span> /　 Workshop opening</span>
+<button id=history><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 1 3 7M3 4v8h7M12 7v5l3 2"/></svg>History <b id=badge></b></button>
+<svg viewBox="0 0 24 24"><path d="M4 3h4l2 5-2 3q2 4 5 5l3-2 5 2v4q0 2-3 1Q5 18 3 6q0-3 1-3Z"/></svg><i>•••</i></header>
+<main><article id=chat>
+<small>Today · 10:32 AM</small>
+<p class=mine>Help me open Friday’s workshop. Twelve founders, most of them strangers.</p>
+<p>What should they leave with?</p>
+<p class=mine>One small experiment they can run next week.</p>
+<p>Start with the last time a customer surprised them. That gives everyone a real story to work with before you ask them to design an experiment.</p>
+<p class=mine>We’ve only got ten minutes for the opener. How would you split it?</p>
+<p><b>One minute alone.</b> Write down what the customer did and what you expected instead.</p>
+<p><b>Six minutes in pairs.</b> Give each person three minutes to tell the story. Their partner asks one question.</p>
+<p><b>Three minutes together.</b> Invite two pairs to share a surprising detail. Keep the rest for the exercise.</p>
+<p class=mine>Give me the first two lines. Keep it casual.</p>
+<p>“Think of the last time a customer did something you didn’t see coming. Take a minute to jot down what happened, then we’ll swap stories with the person next to us.”</p>
+</article></main>
+<form><input aria-label="Message Master Chief" placeholder="Message Master Chief…" autocomplete=off><nav>＋　◇ <span><b>Automatic</b> · Normal ﹀</span><button aria-label="Send simulated message"><svg viewBox="0 0 24 24"><path d="M12 21V3m-7 7 7-7 7 7"/></svg></button></nav></form>
+<footer>Fictional demo · <button id=reset>Reset</button><button id=replay>↻ Replay arrival</button></footer>
+<dialog><header><button class=back>‹ Current chat</button><strong>History</strong><button aria-label="Close">✕</button></header><section></section></dialog>
+<script>
+const $=s=>document.querySelector(s), pane=$('section'), modal=$('dialog'), chat=$('article'), initial=chat.innerHTML, main=$('main'), input=$('input')
+const results=[
+['10:42 AM','Compare the two print quotes for 150 field guides.','Juniper Press is $180 cheaper. Both can deliver by Thursday.','Juniper quoted $720 and Paper Kite quoted $900, including delivery. Both quotes cover 150 saddle-stitched copies on recycled stock.','10:18 AM'],
+['10:24 AM','Check the guest list for duplicates.','Found three repeat entries. That leaves 46 unique guests.','I matched email addresses across both RSVP exports. Three guests registered twice. The original lists are unchanged.','10:12 AM'],
+['9:06 AM','Find a quiet lunch spot near Harbor Hall.','Elm Courtyard has a shaded patio four minutes away.','The patio opens at 11 AM. The side entrance on Alder Street is the shortest walk from the hall.','8:55 AM'],
+['4:15 PM','Summarize the beta interviews.','Five of eight testers missed the export button.','Five people looked in the File menu first. Two used the toolbar and one searched Help.','3:45 PM']]
+let unread,arrived,timer,view,position
+function count(){$('#badge').textContent=unread.size||''}
+function list(){
+ view='list'
+ pane.innerHTML='<h2>Results</h2><small>Completed requests · No action needed</small>'+results.map(([time,ask,out],i)=>!i&&!arrived?'':((i===(arrived?0:1)?'<h3>Today</h3>':i===3?'<h3>Yesterday</h3>':'')+
+ `<div class=item><button class=result onclick="openResult(${i})"><div class=row><span class="${unread.has(i)?'new':''}">${unread.has(i)?'Unread':'Read'}</span>${time}</div><strong>${ask}</strong><div class=summary>${out}</div></button><a href="#source-${i}" onclick="openResult(${i},true);return false">Source thread ↗</a></div>`)).join('')
+ pane.scrollTop=position
+}
+function openResult(i,source=false){
+ if(view==='list')position=pane.scrollTop
+ unread.delete(i);count();view='detail'
+ const [time,ask,out,detail,start]=results[i]
+ pane.innerHTML=`<button class=back onclick="list()">‹ All results</button><h2>${source?'Source thread':'Completed result'}</h2><small>${i===3?'Yesterday':'Today'} · ${time} · Read</small><h3>Denis · ${start}</h3><p class=mine>${ask}</p>${source?'<p>I’ll check that and leave the result in History.</p>':''}<h3>Master Chief · ${time}</h3><p><b>${out}</b></p><p>${detail}</p>${source?'':'<a href="#source-'+i+'" onclick="openResult('+i+',true);return false">Open source thread ↗</a>'}`
+ pane.scrollTop=0;pane.querySelector('button').focus()
+}
+$('#history').onclick=()=>{position=0;modal.showModal();list()}
+document.querySelectorAll('dialog header button').forEach(b=>b.onclick=()=>modal.close())
+modal.onclick=e=>{if(e.target===modal&& (e.clientX<modal.offsetLeft||e.clientY<modal.offsetTop))modal.close()}
+function replay(){
+ clearTimeout(timer);arrived=false;unread.delete(0);count()
+ timer=setTimeout(()=>{arrived=true;unread.add(0);count()
+ if(modal.open&&view==='list'){position=pane.scrollTop;list()}},3500)
+}
+function reset(){unread=new Set([1]);chat.innerHTML=initial;input.value='';main.scrollTop=main.scrollHeight;replay()}
+$('#reset').onclick=reset;$('#replay').onclick=replay
+$('form').onsubmit=e=>{e.preventDefault();if(!input.value.trim())return
+ for(const [cls,msg] of [['mine',input.value],['','“When did a customer last surprise you? Tell your neighbor what you expected and what actually happened.”']]){
+ const p=document.createElement('p');p.className=cls;p.textContent=msg;chat.append(p)}
+ input.value='';main.scrollTop=main.scrollHeight}
+reset()
+</script></html>

@@ -2,10 +2,9 @@ import { createRoot } from 'react-dom/client';
 import { MobileApp } from '../../src/mobile/MobileApp';
 import { disconnectedClient, type CompanionProject, type CompanionThread } from '../../src/mobile/companion';
 import '@freddai/ui/styles.css';
-import type { ProactiveReview } from '../../src/conversation/ProactiveReviewCards';
-const review = (window as Window & { reviewFixture?: ProactiveReview }).reviewFixture;
 
 const idle = new URLSearchParams(location.search).has('idle');
+const legacyChiefState = (window as Window & { legacyChiefState?: Record<string, unknown> }).legacyChiefState;
 const project: CompanionProject = {
   id: 'commander', name: 'Master Chief', kind: 'commander', color: '#999', canStart: true, provider: 'codex',
   assistants: [{ id: 'codex', name: 'Codex', provider: 'codex' }],
@@ -21,14 +20,13 @@ const commander: CompanionThread = {
     { id: 'a2', role: 'assistant', text: 'I found the latest version. I’ll have the project thread check it against the earlier draft and flag any missing changes.' },
   ],
 };
+if (legacyChiefState) {
+  commander.pending = { id: 7, method: 'item/commandExecution/requestApproval', params: { command: 'ls', cwd: '/tmp' } };
+}
 const projectThread: CompanionThread = {
   id: 'delegated', project: 'work', title: 'Review the draft', updated: Date.now(), status: 'running',
   messages: [], canReply: true, queued: 0, error: null, origin: { kind: 'commander', thread: commander.id },
 };
-const sourceThreads: CompanionThread[] = (review?.cards ?? []).map(card => ({
-  ...projectThread, id: card.proof.thread, title: 'Source conversation', status: 'done',
-  messages: [{ id: card.proof.message, role: 'user', text: card.proof.quote }],
-}));
 const unavailable = async (): Promise<never> => { throw new Error('Outside Commander footer fixture'); };
 
 createRoot(document.getElementById('root')!).render(<MobileApp client={{
@@ -36,7 +34,7 @@ createRoot(document.getElementById('root')!).render(<MobileApp client={{
   async snapshot() {
     return structuredClone({
       projects: [project, { id: 'work', name: 'Work', color: '#aaa', canStart: false }],
-      threads: [commander, ...(idle ? [] : [projectThread]), ...sourceThreads],
+      threads: [commander, ...(idle ? [] : [projectThread])],
     });
   },
   commander: {
@@ -44,23 +42,9 @@ createRoot(document.getElementById('root')!).render(<MobileApp client={{
       return {
         project: { id: project.id, name: project.name, objective: null, account: null, model: null },
         thread_id: commander.id, status: { needs_you: 0, running: idle ? 0 : 1, done_today: 0 },
-        proactive_review: review ? structuredClone(review) : undefined,
+        ...legacyChiefState,
       };
     },
-    reviewAction: review ? async (id, action) => {
-      const card = review.cards.find(c => c.id === id);
-      if (!card) throw new Error('Unknown fixture suggestion');
-      if (action === 'explore') {
-        const thread = `explore-${id}`;
-        if (!sourceThreads.some(t => t.id === thread)) sourceThreads.push({
-          ...commander, id: thread, title: 'Explore suggestion',
-          messages: [{ id: 'context', role: 'user', text: `Explore with evidence: ${card.proof.quote}` }],
-        });
-        return { thread };
-      }
-      review.cards = review.cards.filter(c => c.id !== id);
-      return action === 'create_task' ? { task: id } : {};
-    } : undefined,
     async proposals() { return []; },
     async todos() { return []; },
     async notes() { return []; },
@@ -69,6 +53,16 @@ createRoot(document.getElementById('root')!).render(<MobileApp client={{
   async voice() { return { enabled: true, ready: true }; },
   async transcribeAudio() { return { text: '' }; },
   async attach(file) { return { id: 'file', name: file.name, bytes: file.size, mime: file.type, sha256: 'fixture' }; },
+  async respond({ allow }) {
+    commander.pending = null;
+    commander.messages.push({ id: 'approved', role: 'assistant', text: allow ? 'The command was approved.' : 'The command was declined.' });
+    commander.updated++;
+  },
+  async reply({ prompt, requestId }) {
+    commander.messages.push({ id: requestId, role: 'user', text: prompt },
+      { id: requestId + '-reply', role: 'assistant', text: 'Here is the next ordinary reply.' });
+    commander.updated++;
+  },
   async action({ action }) {
     if (action === 'pin' || action === 'unpin') commander.pinned = action === 'pin';
     if (action === 'stop') { commander.status = 'interrupted'; commander.queuePaused = true; }

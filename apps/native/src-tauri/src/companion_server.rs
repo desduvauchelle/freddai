@@ -1,5 +1,7 @@
 #[path = "companion_folders.rs"]
 mod folders;
+#[path = "companion_skill_catalog.rs"]
+mod skill_catalog;
 // Device-authorized companion. Never forwards arbitrary desktop RPC methods.
 use freddai_core::{
     host,
@@ -22,12 +24,15 @@ use crate::thread_list_settings::ThreadListSettings;
 
 // Quota reads run outside snapshot delivery and never start a model turn.
 fn companion_product_usage(root: &Path, db: &Database) -> Value {
+    companion_product_usage_for(root, &db.accounts)
+}
+fn companion_product_usage_for(root: &Path, accounts: &[freddai_core::runtime::Account]) -> Value {
     type Entry = (Instant, Option<Value>, bool, Option<String>);
     static CACHE: std::sync::OnceLock<Mutex<std::collections::HashMap<PathBuf, Entry>>> =
         std::sync::OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
     let mut cache = cache.lock().unwrap();
-    Value::Array(db.accounts.iter().map(|account| {
+    Value::Array(accounts.iter().map(|account| {
         let key = root.join("usage").join(&account.id);
         let entry = cache.entry(key.clone()).or_insert((Instant::now() - Duration::from_secs(121), None, false, None));
         if !entry.2 && entry.0.elapsed() >= Duration::from_secs(120) {
@@ -38,7 +43,8 @@ fn companion_product_usage(root: &Path, db: &Database) -> Value {
                 let result = host::call(&root, "account_usage", json!({"account":id}));
                 if let Some(entry) = CACHE.get().unwrap().lock().unwrap().get_mut(&key) {
                     match result {
-                        Ok(value) => { entry.1 = Some(value); entry.3 = None; }
+                        // `read_error`: this read failed and the host answered with its last good reading.
+                        Ok(value) => { entry.3 = value["read_error"].as_str().map(str::to_owned); entry.1 = Some(value); }
                         Err(error) => entry.3 = Some(error),
                     }
                     entry.0 = Instant::now();
@@ -70,6 +76,15 @@ fn can_queue_reply(has_provider_session: bool, status: &str) -> bool {
     has_provider_session || matches!(status, "starting" | "running" | "waiting")
 }
 
+/// A retry re-sends the failed turn in place: only a failed thread qualifies, it needs no provider session, and it never queues.
+fn retry_reply_allowed(status: &str) -> Result<(), &'static str> {
+    if status == "failed" {
+        Ok(())
+    } else {
+        Err("Only a failed turn can be retried in place.")
+    }
+}
+
 fn reply_command(status: &str, steer: bool) -> &'static str {
     match status {
         "starting" | "running" | "waiting" if steer => "steer_message",
@@ -78,13 +93,19 @@ fn reply_command(status: &str, steer: bool) -> &'static str {
     }
 }
 
+/// A plain reply to a busy thread lets the host pick queue, steer or interrupt (`options.auto_dispatch`); it is on
+/// unless the client explicitly sent `auto_dispatch: false`. Only `queue_message` carries it: an explicit steer stays a steer.
+fn reply_auto_dispatch(command: &str, requested: Option<bool>) -> bool {
+    command == "queue_message" && requested != Some(false)
+}
+
 #[cfg(test)]
 mod reply_readiness_tests {
     use super::*;
     #[test]
     fn composer_route_allows_upload_chunks_but_others_stay_small() {
         assert_eq!(body_limit("/v1/composer"), 512 * 1024);
-        for r in ["/v1/snapshot", "/v1/reply", "/v1/start", "/v1/read"] {
+        for r in ["/v1/snapshot", "/v1/reply", "/v1/start", "/v1/read", "/v1/dismiss-callbacks"] {
             assert_eq!(body_limit(r), 128 * 1024);
         }
         assert!(body_limit("/v1/composer") > 256 * 1024 / 3 * 4 + 4096);
@@ -101,6 +122,22 @@ mod reply_readiness_tests {
         }
     }
     #[test]
+    fn busy_reply_without_steer_asks_the_host_to_auto_dispatch() {
+        for status in ["starting", "running", "waiting"] {
+            let queue = reply_command(status, false);
+            assert!(reply_auto_dispatch(queue, None));
+            assert!(reply_auto_dispatch(queue, Some(true)));
+            assert!(!reply_auto_dispatch(queue, Some(false)));
+            // Steer stays a plain steer, whatever the flag says.
+            let steer = reply_command(status, true);
+            assert_eq!(steer, "steer_message");
+            assert!(!reply_auto_dispatch(steer, None));
+            assert!(!reply_auto_dispatch(steer, Some(true)));
+        }
+        // An idle thread launches; nothing to dispatch.
+        assert!(!reply_auto_dispatch(reply_command("done", false), None));
+    }
+    #[test]
     fn active_first_turn_accepts_queued_followups_before_provider_session_exists() {
         for status in ["starting", "running", "waiting"] {
             assert!(can_queue_reply(false, status));
@@ -112,49 +149,119 @@ mod reply_readiness_tests {
     }
 }
 
+#[cfg(test)]
 pub fn project_snapshot(db: &Database) -> Value {
     project_snapshot_selection(db, None, false)
 }
+/// The assistant account, its provider and the chosen model options: small, and needed on every row so a linked thread's card can name its model.
+fn thread_model_fields(
+    db: &Database,
+    s: &freddai_core::runtime::Session,
+) -> (Value, Option<String>, Value) {
+    (
+        json!(s.account),
+        db.accounts
+            .iter()
+            .find(|a| a.id == s.account)
+            .map(|a| a.provider.clone()),
+        json!({"model":s.options.model,"effort":s.options.effort,"speed":s.options.speed,"permission_mode":s.options.permission_mode}),
+    )
+}
+/// The model the host actually dispatched on the latest turn (a level alias resolves to a concrete id); null before any turn.
+fn latest_request_model(s: &freddai_core::runtime::Session) -> Option<String> {
+    s.executions.last().and_then(|a| a.request_model.clone())
+}
 /// Scoped clients fetch summaries plus only the open transcript. Legacy clients retain their full snapshot.
+#[cfg(test)]
 fn project_snapshot_selection(db: &Database, thread: Option<&str>, scoped: bool) -> Value {
+    project_snapshot_selection_for(db, thread, scoped, None)
+}
+fn project_snapshot_selection_for(
+    db: &Database,
+    thread: Option<&str>,
+    scoped: bool,
+    viewer: Option<&str>,
+) -> Value {
+    project_snapshot_open_for(db, &thread.into_iter().collect::<Vec<_>>(), scoped, viewer)
+}
+/// A private thread is shown only to the companion device that started it. A Mac-owned private thread
+/// (`private_owner` None) is never shown to a phone, and a call without a device sees no private thread at all.
+fn private_visible(s: &freddai_core::runtime::Session, viewer: Option<&str>) -> bool {
+    !s.private || (s.private_owner.is_some() && s.private_owner.as_deref() == viewer)
+}
+/// Same check on the plain facts: `private`, its owner (`None` = the Mac) and the calling device.
+fn private_access(private: bool, owner: Option<&str>, device: Option<&str>) -> Result<(), String> {
+    if !private || (owner.is_some() && owner == device) {
+        Ok(())
+    } else {
+        // Same words as a missing thread: a device that does not own it learns nothing about it.
+        Err("Thread unavailable".into())
+    }
+}
+/// Same projection with any number of open transcripts (the synced protocol's `openThreads`).
+#[cfg(test)]
+fn project_snapshot_open(db: &Database, open: &[&str], scoped: bool) -> Value {
+    project_snapshot_open_for(db, open, scoped, None)
+}
+/// `viewer`: the calling device id; private threads of other devices (and of the Mac) are dropped.
+fn project_snapshot_open_for(
+    db: &Database,
+    open: &[&str],
+    scoped: bool,
+    viewer: Option<&str>,
+) -> Value {
     let projects: Vec<_> = db.projects.iter().filter(|p| !p.is_scout_workspace()).map(|p| json!({
         "id":p.id, "name":p.name, "color":p.color,
         "provider":resolve(db,p,None).ok().and_then(|id|db.accounts.iter().find(|a|a.id==id).map(|a|a.provider.clone())),
         "resolvedAssistant":resolve(db,p,None).ok(),
-        "assistants":db.accounts.iter().map(|a|json!({"id":a.id,"name":a.name,"provider":a.provider,"color":a.color})).collect::<Vec<_>>(),
-        "canStart":!db.accounts.is_empty() && Path::new(&p.path).is_dir(),
+        "assistants":db.accounts.iter().filter(|a| !a.disabled).map(|a|json!({"id":a.id,"name":a.name,"provider":a.provider,"color":a.color})).collect::<Vec<_>>(),
+        "canStart":db.accounts.iter().any(|a| !a.disabled) && Path::new(&p.path).is_dir(),
         "kind":p.kind, "manages":p.manages, "objective":p.objective, "manager_avatar":p.manager_avatar, "dashboard_hidden":p.dashboard_hidden, "dashboard_pinned":p.dashboard_pinned, "email_accounts":p.email_accounts
     })).collect();
-    let threads: Vec<_> = db.sessions.iter().filter(|s| !s.archived && s.deleted_at.is_none() && s.status != "archived").map(|s| {
+    let mut threads: Vec<_> = db.sessions.iter().filter(|s| freddai_core::runtime::phone_visible(s) && private_visible(s, viewer)).map(|s| {
         let queue = db.queues.iter().find(|q| q.session == s.id);
         // A thread whose transcript the host did not load must say so, not show an empty conversation.
-        let include_history = (!scoped && !transcript_missing(s)) || (scoped && thread == Some(s.id.as_str()));
+        let include_history = (!scoped && !transcript_missing(s)) || (scoped && open.contains(&s.id.as_str()));
+        let (agent, provider, options) = thread_model_fields(db, s);
         if !include_history {
             // Keep the searchable title index and attention/read badges, not conversation payloads.
             // An empty pending object is a presence marker; messagesLoaded=false prevents acting on it.
-            return json!({"id":s.id,"project":s.project,"origin":s.origin,"title":s.title,"status":s.status,"pinned":s.pinned,"scheduled":s.schedule_id.is_some() || s.options.scheduled,"schedule_id":s.schedule_id,
-                "updated":s.updated,"read_at":s.read_at,"last_user_message_at":s.last_user_message_at,
+            return json!({"id":s.id,"project":s.project,"origin":s.origin,"title":s.title,"status":s.status,"pinned":s.pinned,"scheduled":s.schedule_id.is_some() || s.options.scheduled,"schedule_id":s.schedule_id,"board":s.board,
+                "updated":s.updated,"read_at":s.read_at,"dismissed_callbacks":s.dismissed_callbacks,"last_user_message_at":s.last_user_message_at,
                 "messages":[],"messagesLoaded":false,"canReply":false,"error":null,
+                "agentDisabled":db.accounts.iter().any(|a| a.id == s.account && a.disabled),
                 // The host's row summary (short texts and the assistant digest) so the phone can explain a waiting thread without its transcript. Absent on old hosts.
-                "summary":s.summary,
+                "summary":s.summary,"agent":agent,"provider":provider,"options":options,"requestModel":latest_request_model(s),
                 // A request carried over a host restart keeps its marker so lists still show "needs you".
                 "pending":s.pending.as_ref().map(|p| if freddai_core::carried_request::is_carried(Some(p)) { json!({"freddai":{"carried_over":p["freddai"]["carried_over"]}}) } else { json!({}) }),
                 "queued":queue.map(|q|q.messages.iter().filter(|m| !m.id.starts_with(freddai_core::commander_autonomy::WAKE_ID_PREFIX)).count()).unwrap_or(0)});
         }
-        json!({"id":s.id,"project":s.project,"origin":s.origin,"title":s.title,"status":s.status,"pinned":s.pinned,"scheduled":s.schedule_id.is_some() || s.options.scheduled,"schedule_id":s.schedule_id,
-            "updated":s.updated,"read_at":s.read_at,"last_user_message_at":s.last_user_message_at,"messages":if include_history { json!(s.messages) } else { json!([]) },"summary":s.summary,
+        json!({"id":s.id,"project":s.project,"origin":s.origin,"title":s.title,"status":s.status,"pinned":s.pinned,"scheduled":s.schedule_id.is_some() || s.options.scheduled,"schedule_id":s.schedule_id,"board":s.board,
+            "updated":s.updated,"read_at":s.read_at,"dismissed_callbacks":s.dismissed_callbacks,"last_user_message_at":s.last_user_message_at,"messages":if include_history { json!(s.messages) } else { json!([]) },"summary":s.summary,
             "deliveredRequests":s.requests.iter().filter(|id|id.starts_with("phone:")).collect::<Vec<_>>(),
             "tasks":if include_history { json!(s.tasks) } else { json!([]) },"messagesLoaded":include_history,"error":s.error,
             // A carried-over request (process gone) does not block a new message; sending one drops it visibly.
-            "canReply":(s.pending.is_none() || freddai_core::carried_request::is_carried(s.pending.as_ref())) && (s.provider_id.is_some() || !s.agent_history.is_empty()) && db.accounts.iter().any(|a| a.id==s.account),
-            "agent":s.account,"usage":s.usage,"pending":s.pending,"provider":db.accounts.iter().find(|a|a.id==s.account).map(|a|a.provider.as_str()),
-            "options":{"model":s.options.model,"effort":s.options.effort,"speed":s.options.speed,"permission_mode":s.options.permission_mode},
-            "queue":queue.map(|q|q.messages.iter().map(|m|json!({"id":m.id,"prompt":m.prompt,"attachments":m.options.attachments.len()})).collect::<Vec<_>>()).unwrap_or_default(),
+            "agentDisabled":db.accounts.iter().any(|a| a.id == s.account && a.disabled),
+            "canReply":(s.pending.is_none() || freddai_core::carried_request::is_carried(s.pending.as_ref())) && (s.provider_id.is_some() || !s.agent_history.is_empty()) && db.accounts.iter().any(|a| a.id==s.account && !a.disabled),
+            // canReply without the account check: a thread whose connection was removed can still take a reply that names a replacement agent.
+            "canSwitchAgent":(s.pending.is_none() || freddai_core::carried_request::is_carried(s.pending.as_ref())) && (s.provider_id.is_some() || !s.agent_history.is_empty()),
+            "agent":agent,"usage":s.usage,"pending":s.pending,"provider":provider,
+            "options":options,"requestModel":latest_request_model(s),
+            "queue":queue.map(|q|q.messages.iter().map(|m|json!({"id":m.id,"prompt":m.prompt,"attachments":m.options.attachments.len(),"dispatch":m.dispatch})).collect::<Vec<_>>()).unwrap_or_default(),
             "queued":queue.map(|q|q.messages.iter().filter(|m| !m.id.starts_with(freddai_core::commander_autonomy::WAKE_ID_PREFIX)).count()).unwrap_or(0),
             "queuePaused":queue.is_some_and(|q|q.paused && q.messages.iter().any(|m| !m.id.starts_with(freddai_core::commander_autonomy::WAKE_ID_PREFIX))),
+            "queuePauseReason":queue.and_then(|q|q.pause_reason.clone()),
+            "queueNotice":queue.and_then(|q|q.notice.clone()),
             "queueError":queue.and_then(|q|q.error.clone())})
     }).collect();
-    json!({"projects":projects,"threads":threads,"schedules":db.schedules,"workspaces":db.preferences.workspaces,"modelConfiguration":db.preferences.model_configuration,"taskRouting":db.preferences.task_routing,"accounts":db.accounts.iter().map(|a|json!({"id":a.id,"name":a.name,"provider":a.provider})).collect::<Vec<_>>()})
+    // The phone marks a private thread and its owner so it can show it as private and offer to close it.
+    for s in db.sessions.iter().filter(|s| s.private) {
+        if let Some(row) = threads.iter_mut().find(|row| row["id"].as_str() == Some(s.id.as_str())) {
+            row["private"] = json!(true);
+            row["privateOwner"] = json!(s.private_owner);
+        }
+    }
+    json!({"projects":projects,"threads":threads,"schedules":db.schedules,"workspaces":db.preferences.workspaces,"modelConfiguration":db.preferences.model_configuration,"threadTodoCard":db.preferences.thread_todo_card,"taskRouting":db.preferences.task_routing,"accounts":db.accounts.iter().map(|a|json!({"id":a.id,"name":a.name,"provider":a.provider,"disabled":a.disabled})).collect::<Vec<_>>()})
 }
 /// Cumulative full tool text inlined into one scoped (relay) snapshot; the phone pages the rest on demand.
 const OPEN_THREAD_TOOL_TEXT_BUDGET: usize = 4 * 1024 * 1024;
@@ -380,6 +487,77 @@ mod permission_tests {
             None
         );
     }
+    #[test]
+    fn phone_message_options_carry_a_bounded_call_focus() {
+        let focus = |v: Value| {
+            let mut base = json!({"state":"thread","reason":null,"thread_id":"t1","thread_title":"Login","surface":"iphone","captured_at_ms":5,
+                "also_visible":[{"thread_id":"a"},{"thread_id":"b"},{"thread_id":"c"},{"thread_id":"d"}]});
+            base.as_object_mut()
+                .unwrap()
+                .extend(v.as_object().unwrap().clone());
+            json!({"model":"haiku","update_agent_controls":true,"call_model_override":true,"focus":base})
+        };
+        let o = message_options(&focus(json!({})), "r1").unwrap();
+        let f = o.focus.expect("valid focus accepted");
+        assert_eq!(
+            (
+                f.thread_id.as_deref(),
+                f.surface.as_str(),
+                f.also_visible.len()
+            ),
+            (Some("t1"), "iphone", 3)
+        );
+        assert!(
+            o.call_model_override && o.model.as_deref() == Some("haiku"),
+            "other options untouched"
+        );
+        let long = message_options(&focus(json!({"thread_title":"é".repeat(500)})), "r1").unwrap();
+        assert_eq!(
+            long.focus.unwrap().thread_title.unwrap().chars().count(),
+            200
+        );
+        for bad in [
+            json!({"state":"galaxy"}),
+            json!({"reason":"bored"}),
+            json!({"surface":"toaster"}),
+            json!({"thread_id":"x".repeat(129)}),
+            json!({"captured_at_ms":"now"}),
+        ] {
+            let o = message_options(&focus(bad.clone()), "r1")
+                .expect("the message itself still goes through");
+            assert!(o.focus.is_none(), "{bad}");
+            assert_eq!(o.model.as_deref(), Some("haiku"), "{bad}");
+        }
+        assert!(message_options(&json!({"focus":null}), "r1")
+            .unwrap()
+            .focus
+            .is_none());
+        assert!(message_options(&json!({"focus":7}), "r1")
+            .unwrap()
+            .focus
+            .is_none());
+    }
+    #[test]
+    fn phone_message_options_pass_the_board_through() {
+        let o = message_options(&json!({"board":"b1"}), "r1").unwrap();
+        assert_eq!(o.board.as_deref(), Some("b1"));
+        assert!(message_options(&Value::Null, "r1").unwrap().board.is_none());
+        assert!(
+            message_options(&json!({"retry_failed": true}), "r1")
+                .unwrap()
+                .retry_failed
+        );
+        assert!(!message_options(&json!({}), "r1").unwrap().retry_failed);
+        assert!(!message_options(&Value::Null, "r1").unwrap().retry_failed);
+        assert!(retry_reply_allowed("failed").is_ok());
+        assert!(retry_reply_allowed("done")
+            .unwrap_err()
+            .contains("Only a failed turn"));
+        assert!(retry_reply_allowed("running").is_err());
+        // Non-retry behaviour is unchanged: a failed thread with no provider session still cannot be resumed.
+        assert!(!can_queue_reply(false, "failed"));
+        assert!(message_options(&json!({"board": "x".repeat(201)}), "r1").is_err());
+    }
 }
 // Copy only next-message controls. Remote callers cannot set scheduling, worktrees or host paths.
 fn message_options(value: &Value, request_id: &str) -> Result<LaunchOptions, String> {
@@ -392,15 +570,32 @@ fn message_options(value: &Value, request_id: &str) -> Result<LaunchOptions, Str
         let mut stripped = value.clone();
         let quote = stripped.as_object_mut().and_then(|o| {
             o.remove("reply_quotes");
+            o.remove("callback");
             o.remove("quote")
         });
+        // The call focus is bounded and validated by core (`CallFocus::from_wire`); a bad one is dropped and logged
+        // (`call_focus_rejected`), never failing the message.
+        let focus = stripped.as_object_mut().and_then(|o| o.remove("focus"));
         let requested: LaunchOptions =
             serde_json::from_value(stripped).map_err(|_| "Invalid composer settings")?;
         options.quote = quote.as_ref().and_then(phone_quote);
+        options.focus = focus
+            .filter(|v| !v.is_null())
+            .and_then(|v| match freddai_core::call_focus::CallFocus::from_wire(&v) {
+                Ok(focus) => Some(focus),
+                Err(reason) => {
+                    eprintln!(
+                        "{}",
+                        json!({"event":"call_focus_rejected","level":"warn","reason":reason,"source":"companion"})
+                    );
+                    None
+                }
+            });
         if requested.model.as_ref().is_some_and(|s| s.len() > 200)
             || requested.effort.as_ref().is_some_and(|s| s.len() > 40)
             || requested.speed.as_ref().is_some_and(|s| s.len() > 16)
             || requested.attachments.len() > 20
+            || requested.board.as_ref().is_some_and(|b| b.len() > 200)
         {
             return Err("Composer settings exceed limits".into());
         }
@@ -411,6 +606,12 @@ fn message_options(value: &Value, request_id: &str) -> Result<LaunchOptions, Str
         options.permission_mode = requested.permission_mode;
         options.attachments = requested.attachments;
         options.update_agent_controls = requested.update_agent_controls;
+        options.call_model_override = requested.call_model_override;
+        options.retry_failed = requested.retry_failed;
+        options.board = requested.board.filter(|b| !b.trim().is_empty());
+        // Only the request to start a private thread is taken from the phone. The owner is stamped from the device
+        // session in `/v1/start`; `private_owner` is deliberately not copied.
+        options.private = requested.private;
     }
     Ok(options)
 }
@@ -612,6 +813,19 @@ fn composer(root: &Path, db: &Database, p: &Value) -> Result<Value, String> {
             }
             host::call(root, "save_preferences", json!({"patch":patch}))
         }
+        "save_thread_todo_card" => {
+            let enabled = crate::companion_operations::thread_todo_card_enabled(input)?;
+            let hello = host::call(root, "hello", json!({}))?;
+            if hello["thread_todo_card"].as_u64().is_none_or(|v| v < 1) {
+                return Err("The Mac background engine needs its update before saving the thread to-do card setting. Let active work finish.".into());
+            }
+            host::call(
+                root,
+                "save_preferences",
+                json!({"patch":{"thread_todo_card":enabled}}),
+            )
+        }
+        "skill_catalog" => skill_catalog::run(root, db, input),
         "save_workspaces" => {
             let workspaces: Vec<freddai_core::runtime::Workspace> =
                 serde_json::from_value(input["workspaces"].clone())
@@ -670,7 +884,33 @@ fn composer(root: &Path, db: &Database, p: &Value) -> Result<Value, String> {
                     .ok_or("Project not found")?;
                 resolve(db, project, input["assistant"].as_str().map(str::to_owned))?
             };
-            host::call(root, "account_models", json!({"account":account}))
+            let mut catalog = host::call(root, "account_models", json!({"account":account}))?;
+            if db
+                .accounts
+                .iter()
+                .any(|a| a.id == account && a.provider == "codex")
+            {
+                if let Some(rows) = catalog.as_array_mut() {
+                    for level in ["fast", "normal", "smart"] {
+                        let mapping = freddai_core::model_levels::mapping(
+                            &db.preferences.model_configuration,
+                            "codex",
+                            level,
+                        );
+                        if let Ok(id) = freddai_core::model_levels::resolve_codex(
+                            &mapping.family,
+                            &mapping.effort,
+                            rows,
+                        ) {
+                            let id = id.to_owned();
+                            if let Some(row) = rows.iter_mut().find(|r| r["model"] == id) {
+                                row["callLevels"][level] = json!(mapping.family);
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(catalog)
         }
         "resume_thread" => {
             let session = session.ok_or("Thread unavailable")?;
@@ -701,7 +941,17 @@ fn composer(root: &Path, db: &Database, p: &Value) -> Result<Value, String> {
         "queue" => {
             let session = session.ok_or("Thread unavailable")?;
             let action = text(input, "action")?;
-            if !["pause", "resume", "delete", "clear", "steer", "edit"].contains(&action) {
+            if ![
+                "pause",
+                "resume",
+                "delete",
+                "clear",
+                "steer",
+                "interrupt",
+                "edit",
+            ]
+            .contains(&action)
+            {
                 return Err("Unknown queue action".into());
             }
             host::call(
@@ -719,6 +969,10 @@ fn upload(root: &Path, p: &Value) -> Result<Value, String> {
         io::{Seek, SeekFrom, Write},
         os::unix::fs::DirBuilderExt,
     };
+    // Upload operations no longer queue behind the global gate (snapshots take seconds), so they serialise among
+    // themselves: a retried chunk that races its original must not append twice.
+    static UPLOAD_LOCK: Mutex<()> = Mutex::new(());
+    let _upload = UPLOAD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let base = root.join("companion/uploads");
     fs::DirBuilder::new()
         .recursive(true)
@@ -892,18 +1146,38 @@ fn voice_composer(root: &Path, p: &Value) -> Result<Value, String> {
         .unwrap_or(0);
     let result = crate::voice::ready(root)
         .and_then(|_| voice_prepare_audio(&dir, input))
-        .and_then(|audio| crate::voice::transcribe_file(root, &audio));
+        .and_then(|audio| {
+            if p["input"]["gate"].as_bool().unwrap_or(false) {
+                crate::voice::call_debug::phone_segment(root, &id, &audio, bytes);
+                crate::voice::transcribe_file_gated(root, &audio, &id)
+                    .map(|(t, turn)| (t, Some(turn)))
+            } else {
+                crate::voice::transcribe_file(root, &audio)
+                    .map(|t| (crate::voice::with_dictionary_notice(t), None))
+            }
+        });
     let _ = fs::remove_dir_all(&dir);
     match result {
-        Ok(t) => {
-            eprintln!("companion.transcribe id={id} bytes={bytes} result=ok model={} audio_ms={} elapsed_ms={} chars={}",t.model,t.duration_ms,started.elapsed().as_millis(),t.text.chars().count());
-            Ok(json!({"text":t.text,"durationMs":t.duration_ms,"model":t.model}))
+        Ok((t, turn)) => {
+            eprintln!("companion.transcribe id={id} bytes={bytes} result=ok model={} audio_ms={} elapsed_ms={} raw_chars={} chars={} rms={:.5} peak={:.5}",t.model,t.duration_ms,started.elapsed().as_millis(),t.clip.raw_chars,t.text.chars().count(),t.clip.rms,t.clip.peak);
+            let mut out = json!({"text":t.text,"durationMs":t.duration_ms,"model":t.model});
+            // Call recordings only (`gate: true`): Smart Turn end-of-turn probability, null when the model failed (logged).
+            if let Some(turn) = turn {
+                out["turnComplete"] = json!(turn);
+            }
+            if let Some(notice) = &t.dictionary_notice {
+                out["dictionaryNotice"] = json!(notice);
+            }
+            Ok(out)
         }
         Err(e) => {
             eprintln!(
                 "companion.transcribe id={id} bytes={bytes} result=err elapsed_ms={} error={e}",
                 started.elapsed().as_millis()
             );
+            if p["input"]["gate"].as_bool().unwrap_or(false) {
+                crate::voice::call_debug::phone_transcript_failed(root, &id, &e);
+            }
             Err(e)
         }
     }
@@ -974,6 +1248,66 @@ fn preview_open(
         path,
         transcript.as_deref(),
     )
+}
+/// `preview_open_external {threadId, url}`: opens a granted localhost URL in this Mac's default browser,
+/// exactly as written (a phone cannot reach the Mac's localhost and the user's browser session lives here).
+/// Errors: `preview_not_granted: ..`, `external_open_invalid_url`, `external_open_failed: ..`.
+fn preview_open_external(root: &Path, input: &Value) -> Result<Value, String> {
+    preview_open_external_with(root, input, &|url| {
+        tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| e.to_string())
+    })
+}
+fn preview_open_external_with(
+    root: &Path,
+    input: &Value,
+    open: &dyn Fn(&str) -> Result<(), String>,
+) -> Result<Value, String> {
+    let thread = input["threadId"].as_str().unwrap_or("");
+    let fail = |code: &str, port: Option<u16>, detail: &str| {
+        eprintln!(
+            "{}",
+            json!({"event":"preview.open_external_failed","thread":thread,"port":port,"code":code,"detail":detail})
+        );
+        if detail.is_empty() {
+            code.to_string()
+        } else {
+            format!("{code}: {detail}")
+        }
+    };
+    let (port, url) =
+        match crate::preview_url::parse_external_open_url(input["url"].as_str().unwrap_or("")) {
+            Ok(v) if !thread.is_empty() => v,
+            _ => return Err(fail("external_open_invalid_url", None, "")),
+        };
+    crate::preview_host::import_shared(root);
+    // Same grant rules as preview_open: a project's dev-server port is always granted; otherwise an explicit
+    // share or a localhost URL for the port in the thread's messages.
+    let projects = crate::preview_host::project_dev_servers(root);
+    if let Some(e) = freddai_core::project_server::for_port(&projects, port) {
+        if !crate::preview_host::is_granted(port) {
+            let _ = crate::preview_host::grant_port(port, &format!("project:{}", e.id));
+        }
+    }
+    let transcript = if crate::preview_host::is_granted(port) {
+        None
+    } else {
+        let (db, _, _, _) = snapshot_with_budget(root, true, Some(thread), usize::MAX)
+            .map_err(|e| fail("external_open_failed", Some(port), &e))?;
+        db.sessions
+            .iter()
+            .find(|s| {
+                s.id == thread && !s.archived && s.deleted_at.is_none() && s.status != "archived"
+            })
+            .map(|s| json!(s.messages).to_string())
+    };
+    crate::preview_host::authorize(port, transcript.as_deref())
+        .map_err(|reason| fail("preview_not_granted", Some(port), &reason))?;
+    open(&url).map_err(|e| fail("external_open_failed", Some(port), &e))?;
+    eprintln!(
+        "{}",
+        json!({"event":"preview.open_external","thread":thread,"port":port,"url":url})
+    );
+    Ok(json!({"ok": true}))
 }
 /// Devices may edit schedule content but never host-owned fields: launch options (permission mode,
 /// model, attachments), run history and run-now. Old hosts must also not silently drop routine controls.
@@ -1110,16 +1444,30 @@ fn dispatch_for_device_inner(
     root: &Path,
     device: &crate::companion_pairing::Device,
     route: &str,
-    p: Value,
+    mut p: Value,
 ) -> Result<Value, String> {
+    // The calling device, from the authenticated session only: a value the phone sent is overwritten. Private-thread
+    // visibility and ownership checks read this and nothing else.
+    if p.is_null() {
+        p = json!({});
+    }
+    if let Some(object) = p.as_object_mut() {
+        object.insert("deviceId".into(), json!(device.id));
+    }
     if route == "/v1/desktop" {
         return desktop_command(root, &p);
     }
     if route == "/v1/composer" && p["operation"] == "preview_open" {
         return preview_open(root, device, &p["input"]);
     }
+    if route == "/v1/composer" && p["operation"] == "preview_open_external" {
+        return preview_open_external(root, &p["input"]);
+    }
     if route == "/v1/composer" && p["operation"] == "push_token" {
         return push_token(root, device, &p["input"]);
+    }
+    if route == "/v1/composer" && p["operation"] == "cloud_push" {
+        return cloud_push(root, device, &p["input"]);
     }
     if route == "/v1/composer" && p["operation"] == "client_log" && p["input"]["event"] == "diag" {
         let result = client_diag(&device.name, &p["input"]["detail"]);
@@ -1133,6 +1481,31 @@ fn dispatch_for_device_inner(
     }
     if route == "/v1/composer" && p["operation"] == "client_log" {
         return client_log(&p["input"]);
+    }
+    #[cfg(target_os = "macos")]
+    if route == "/v1/composer" && p["operation"] == "recording_review" {
+        return freddai_core::recording_retention::request(root, &p["input"]);
+    }
+    // Call debug recording: events of the phone's call controller (never rate-limited, never behind the dispatch gate).
+    if route == "/v1/composer" && p["operation"] == "call_debug_events" {
+        return crate::voice::call_debug::ingest_batch(root, "phone", &p["input"]);
+    }
+    // The phone's in-call Debug toggle: persists the preference and starts / ends the session for the current call.
+    if route == "/v1/composer" && p["operation"] == "call_debug_set" {
+        return crate::voice::call_debug::set_from_phone(root, &device.name, &p["input"]);
+    }
+    // Call presence heartbeat / hangup: suppresses duplicate notifications for the thread being called. Never behind the dispatch gate.
+    if route == "/v1/composer" && p["operation"] == "call_presence" {
+        return crate::call_presence::phone_op(root, &device.id, &p["input"]);
+    }
+    // Call start: the Mac answers whether Debug recording is on and under which session the phone sends its events.
+    if route == "/v1/composer" && p["operation"] == "call_prewarm" {
+        let thread = p["input"]["thread"].as_str().map(str::to_string);
+        let mut out = dispatch(root, route, p)?;
+        let session = crate::voice::call_debug::begin_phone(root, &device.name, thread.as_deref());
+        out["debug"] = json!(session.is_some());
+        out["debugSession"] = json!(session);
+        return Ok(out);
     }
     dispatch(root, route, p)
 }
@@ -1291,6 +1664,65 @@ fn push_token(
     })?;
     Ok(json!({"registered":registered}))
 }
+/// Phone → Mac CloudKit push registration (docs/cloudkit-push.md). Device identity comes from the
+/// authenticated channel. `state: active` stores the pair id; any other state clears it.
+fn cloud_push(
+    root: &Path,
+    device: &crate::companion_pairing::Device,
+    input: &Value,
+) -> Result<Value, String> {
+    const STATES: [&str; 5] = [
+        "active",
+        "permissionDenied",
+        "iCloudUnavailable",
+        "cloudKitNotEnabled",
+        "failed",
+    ];
+    let state = input["state"]
+        .as_str()
+        .filter(|s| STATES.contains(s))
+        .ok_or("cloud_push.state must be active, permissionDenied, iCloudUnavailable, cloudKitNotEnabled or failed")?;
+    match input.get("detail") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(d)) if d.chars().count() <= 200 => {}
+        _ => return Err("cloud_push.detail must be a string of at most 200 characters".into()),
+    }
+    let pair = match input.get("pair") {
+        Some(Value::String(p))
+            if p.len() == 32
+                && p.bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) =>
+        {
+            Some(p.clone())
+        }
+        Some(Value::Null) => None,
+        _ => return Err("cloud_push.pair must be 32 lowercase hex".into()),
+    };
+    let registration = if state == "active" {
+        Some(crate::companion_pairing::CloudPushRegistration {
+            pair: pair.ok_or("cloud_push.pair must be 32 lowercase hex when state is active")?,
+            updated_at: crate::companion_crypto::now(),
+        })
+    } else {
+        None
+    };
+    let registered = registration.is_some();
+    crate::companion_pairing::edit(root, |r| {
+        let stored = r
+            .devices
+            .iter_mut()
+            .find(|d| d.id == device.id)
+            .ok_or("Device revoked")?;
+        stored.cloud_push = registration;
+        stored.cloud_push_state = (state != "active").then(|| state.to_string());
+        Ok(())
+    })?;
+    eprintln!(
+        "companion.cloudpush.state device={} state={state}",
+        device.id
+    );
+    Ok(json!({"registered":registered}))
+}
 // Active background hosts upgrade only when idle. Keep their projected metadata intact
 // and never reconstruct tool bodies while serving the new paged companion protocol.
 fn paged_host_snapshot(root: &Path, thread: Option<&str>) -> Result<Value, String> {
@@ -1331,6 +1763,93 @@ fn legacy_history_page(session: &Value, before: Option<&str>) -> Result<Value, S
     Ok(
         json!({"messages":&messages[start..end],"before":if start > 0 {messages[start]["id"].clone()} else {Value::Null}}),
     )
+}
+/// Composer operations that must not take the global dispatch gate: `preview_open` may dial the relay for seconds,
+/// `client_log`/`local_speech` are independent, `thread_reply` is a long poll, `call_prewarm` only starts a background load, and `transcribe`/`upload` only touch their
+/// own upload id (uploads have their own lock, the transcription engine serialises itself) so they cannot queue behind a snapshot.
+pub(crate) fn is_ungated_composer_operation(operation: Option<&str>) -> bool {
+    matches!(
+        operation,
+        Some(
+            "preview_open"
+                | "preview_open_external"
+                | "client_log"
+                | "local_speech"
+                | "thread_reply"
+                | "call_prewarm"
+                | "call_presence"
+                | "call_debug_events"
+                | "call_debug_set"
+                | "transcribe"
+                | "upload"
+        )
+    )
+}
+/// The longest the Mac holds a `thread_reply` request when the phone is on the direct LAN.
+const THREAD_REPLY_MAX_WAIT_MS: u64 = 15_000;
+/// Phone call fast path: only the latest reply text, turn status and a change cursor of one thread (no snapshot).
+/// Input `{thread, cursor?, wait_ms?}`: with a `wait_ms` the Mac holds the request until the thread's assistant text or
+/// status moves past `cursor` (or the wait ends); without one it answers at once. `host` is the host RPC.
+pub(crate) fn thread_reply(
+    input: &Value,
+    host: &dyn Fn(Value) -> Result<Value, String>,
+) -> Result<Value, String> {
+    let thread = input["thread"]
+        .as_str()
+        .filter(|t| !t.is_empty() && t.len() <= 200)
+        .ok_or("thread_reply.thread is required: the id of the thread being called")?;
+    let cursor = match &input["cursor"] {
+        Value::Null => None,
+        Value::String(c) => Some(c.as_str()),
+        _ => {
+            return Err(
+                "thread_reply.cursor must be the cursor string of the previous answer".into(),
+            )
+        }
+    };
+    let wait_ms = match &input["wait_ms"] {
+        Value::Null => 0,
+        v => v
+            .as_u64()
+            .ok_or("thread_reply.wait_ms must be a whole number of milliseconds")?,
+    };
+    host(json!({"thread":thread,"cursor":cursor,"waitMs":wait_ms.min(THREAD_REPLY_MAX_WAIT_MS)})).map_err(|error| {
+        if error.contains("Unknown host command") {
+            "thread_reply: the Mac's background host is too old for live call replies. Reopen Freddai on your Mac to update it.".to_string()
+        } else {
+            error
+        }
+    })
+}
+/// Phone call start: extends the phone-call lease (so the speech model is not idle-unloaded) and kicks off the model
+/// prewarm in the background. Both closures return at once; the model load never blocks this answer. Input: `{}` or
+/// `{thread?}` (a thread id, only for the log line).
+pub(crate) fn call_prewarm(
+    input: &Value,
+    touch_lease: &dyn Fn(),
+    prewarm: &dyn Fn(),
+) -> Result<Value, String> {
+    let thread = match input {
+        Value::Null => None,
+        Value::Object(o) => match o.get("thread") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(t)) if t.len() <= 200 => Some(t.as_str()),
+            Some(_) => {
+                return Err(
+                    "call_prewarm.thread must be a thread id of at most 200 characters".into(),
+                )
+            }
+        },
+        _ => return Err("call_prewarm input must be an object".into()),
+    };
+    touch_lease();
+    prewarm();
+    eprintln!(
+        "companion.call_prewarm ts={} thread={}",
+        epoch_ms(),
+        thread.unwrap_or("-")
+    );
+    Ok(json!({"started":true}))
 }
 fn companion_history(root: &Path, input: Value) -> Result<Value, String> {
     match host::call(root, "thread_history", input.clone()) {
@@ -1398,7 +1917,394 @@ fn companion_scout(root: &Path, operation: &str, input: Value) -> Result<Value, 
         _ => host::call(root, operation, input),
     }
 }
+/// Composer operations that read or drive one thread by id. A private thread answers only its owning device.
+const THREAD_COMPOSER_OPERATIONS: &[&str] = &[
+    "thread_reply",
+    "tool_text",
+    "thread_message",
+    "generated_file",
+];
+fn private_composer_guard(root: &Path, p: &Value) -> Result<(), String> {
+    let Some(operation) = p["operation"]
+        .as_str()
+        .filter(|o| THREAD_COMPOSER_OPERATIONS.contains(o))
+    else {
+        return Ok(());
+    };
+    let input = &p["input"];
+    let Some(thread) = input["thread"].as_str().or_else(|| input["session"].as_str()) else {
+        return Ok(());
+    };
+    match host::call(root, "reply_target", json!({"thread":thread})) {
+        Ok(target) => private_access(
+            target["private"].as_bool() == Some(true),
+            target["privateOwner"].as_str(),
+            p["deviceId"].as_str(),
+        ),
+        // A host that predates `reply_target` also predates private threads; an unknown or archived thread is answered
+        // by the operation itself.
+        Err(error) if error.contains("Unknown host command") || error == "Thread unavailable" => {
+            Ok(())
+        }
+        Err(error) => Err(format!("{operation}: could not check thread access: {error}")),
+    }
+}
+/// What a phone reply turns into once its thread has been looked up.
+enum ReplyPlan {
+    /// The request id was already delivered (retry after a lost answer): nothing to do.
+    Duplicate,
+    Dispatch {
+        command: &'static str,
+        options: LaunchOptions,
+    },
+}
+/// Validates a reply against the narrow thread facts from the host's `reply_target` and picks the host command.
+/// Messages are identical to the former snapshot-based check.
+fn reply_plan(
+    target: &Value,
+    mut options: LaunchOptions,
+    steer: bool,
+    auto_dispatch: Option<bool>,
+) -> Result<ReplyPlan, String> {
+    let status = target["status"].as_str().unwrap_or("");
+    if target["duplicate"].as_bool() == Some(true) && options.request_id.is_some() {
+        return Ok(ReplyPlan::Duplicate);
+    }
+    if target["pending"].as_bool() == Some(true) {
+        return Err("This thread needs a decision on your Mac before continuing.".into());
+    }
+    if options.retry_failed {
+        retry_reply_allowed(status)?;
+    } else if !can_queue_reply(target["resumable"].as_bool() == Some(true), status) {
+        return Err("This conversation cannot be resumed. Start a new thread.".into());
+    }
+    let command = if options.retry_failed {
+        options.queue_if_busy = false;
+        "launch"
+    } else {
+        options.queue_if_busy = true;
+        reply_command(status, steer)
+    };
+    options.auto_dispatch =
+        !options.call_model_override && reply_auto_dispatch(command, auto_dispatch);
+    Ok(ReplyPlan::Dispatch { command, options })
+}
+/// `/v1/reply`: look up just this thread (host `reply_target`), validate, dispatch the user's turn.
+fn reply(root: &Path, p: &Value) -> Result<Value, String> {
+    let reply_arm_started = Instant::now();
+    let prompt = text(p, "prompt")?;
+    let request_id = text(p, "requestId")?;
+    if prompt.len() > 64000 || request_id.len() > 200 {
+        return Err("Message is too long".into());
+    }
+    let mut options = message_options(&p["options"], request_id)?;
+    // A reply never starts a thread: the private flag only applies to `/v1/start`.
+    options.private = false;
+    let thread = p["thread"].as_str().unwrap_or("");
+    let target = host::call(
+        root,
+        "reply_target",
+        json!({"thread":thread,"requestId":options.request_id}),
+    )
+    .map_err(|error| {
+        if error.contains("Unknown host command") {
+            "reply: the Mac's background host is too old for phone replies. Reopen Freddai on your Mac to update it.".to_string()
+        } else {
+            error
+        }
+    })?;
+    private_access(
+        target["private"].as_bool() == Some(true),
+        target["privateOwner"].as_str(),
+        p["deviceId"].as_str(),
+    )?;
+    let status = target["status"].as_str().unwrap_or("").to_string();
+    let (command, options) = match reply_plan(
+        &target,
+        options,
+        p["options"]["steer"].as_bool().unwrap_or(false),
+        p["options"]["auto_dispatch"].as_bool(),
+    )? {
+        ReplyPlan::Duplicate => return Ok(Value::Null),
+        ReplyPlan::Dispatch { command, options } => (command, options),
+    };
+    // Voice-call turns: time the validation above and the host call, so the pre-model delay can be split (no text logged).
+    let call_turn = prompt.contains("<voice-call>");
+    if call_turn {
+        crate::voice::call_debug::turn_received(thread, &prompt);
+    }
+    let validated_ms = reply_arm_started.elapsed().as_millis();
+    let host_started = Instant::now();
+    let result = host::call(root, command, json!({"session":thread,"project":target["project"],"existing":thread,"account":null,"prompt":prompt,"options":options})).map(|_| Value::Null);
+    if call_turn {
+        eprintln!("companion.reply.phase ts={} thread={thread} command={command} status_before={status} validate_ms={validated_ms} host_call_ms={} ok={}", epoch_ms(), host_started.elapsed().as_millis(), result.is_ok());
+    }
+    result
+}
+/// The saved thread-list preferences (grouping, project order) every snapshot carries.
+fn attach_thread_list(root: &Path, result: &mut Value) -> Result<(), String> {
+    if let Ok(bytes) = fs::read(root.join("companion/thread-list.json")) {
+        if let Ok(settings) = serde_json::from_slice::<ThreadListSettings>(&bytes) {
+            result["threadList"] = json!(settings);
+        }
+    }
+    if let Some(order) = crate::thread_list_settings::project_order(root)? {
+        if !result["threadList"].is_object() {
+            result["threadList"] = json!({});
+        }
+        result["threadList"]["projectOrder"] = json!(order);
+    }
+    Ok(())
+}
+/// Most threads one synced request may name as open or held: a bound on what a phone can ask the host to load.
+const SYNC_MAX_THREADS: usize = 64;
+fn id_list(p: &Value, key: &str) -> Result<Option<Vec<String>>, String> {
+    let Some(value) = p.get(key).filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let ids = value
+        .as_array()
+        .filter(|a| a.len() <= SYNC_MAX_THREADS && a.iter().all(Value::is_string))
+        .ok_or_else(|| format!("Invalid {key}: expected at most {SYNC_MAX_THREADS} thread ids"))?;
+    let mut out: Vec<String> = Vec::new();
+    for id in ids.iter().filter_map(Value::as_str) {
+        if !out.iter().any(|o| o == id) {
+            out.push(id.to_owned());
+        }
+    }
+    Ok(Some(out))
+}
+/// Fingerprint of what per-thread fields (`canReply`, `provider`) derive from the agent accounts. A delta only re-sends changed
+/// threads, so when this differs from the phone's copy the answer is a full snapshot.
+fn accounts_key(accounts: &[freddai_core::runtime::Account]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    for a in accounts {
+        hash.update([a.disabled as u8]);
+        hash.update(a.id.as_bytes());
+        hash.update([0]);
+        hash.update(a.provider.as_bytes());
+        hash.update([1]);
+    }
+    format!("{:x}", hash.finalize())[..16].to_owned()
+}
+static LAST_ACCOUNTS: Mutex<
+    Option<std::collections::HashMap<PathBuf, Vec<freddai_core::runtime::Account>>>,
+> = Mutex::new(None);
+/// The Mac-side parts of a snapshot that do not come from the host's revisioned database: sent on every kind of response, `unchanged` included.
+fn attach_ambient(
+    root: &Path,
+    result: &mut Value,
+    accounts: Option<&[freddai_core::runtime::Account]>,
+) -> Result<(), String> {
+    attach_thread_list(root, result)?;
+    let known = match accounts {
+        Some(accounts) => {
+            if let Ok(mut cache) = LAST_ACCOUNTS.lock() {
+                cache
+                    .get_or_insert_with(Default::default)
+                    .insert(root.to_path_buf(), accounts.to_vec());
+            }
+            Some(accounts.to_vec())
+        }
+        None => LAST_ACCOUNTS
+            .lock()
+            .ok()
+            .and_then(|c| c.as_ref()?.get(root).cloned()),
+    };
+    if let Some(accounts) = known {
+        result["productUsage"] = companion_product_usage_for(root, &accounts);
+    }
+    result["canReorderProjects"] = json!(true);
+    if let Ok(status) = host::call(root, "whatsapp_control", json!({"action":"status"})) {
+        result["whatsapp"] =
+            json!({"state":status["state"],"number":status["number"],"error":status["error"]});
+    }
+    let capabilities = crate::companion_operations::host_capabilities(root);
+    if !capabilities.is_null() {
+        result["hostCapabilities"] = capabilities;
+    }
+    Ok(())
+}
+/// Synced snapshot protocol (request carries a numeric `revision`).
+///
+/// Request: `{revision, hostId?, openThreads?, thread?, loadedThreads?, accountsKey?}`.
+/// Response: the usual companion snapshot plus `sync: {kind: unchanged|delta|full, revision, hostId, accountsKey}`.
+/// * `unchanged`: only `sync` and the ambient fields (thread list settings, usage, capabilities, WhatsApp).
+/// * `delta`: `threads` holds only the changed threads, `threadIds` every thread in display order, `messageIds`
+///   (open threads whose changed messages are sent) lists the full ordered ids so the phone can merge, and every other
+///   top-level field is sent in full. `queueByThread` is sent on every non-unchanged response: queues live in the host's
+///   database next to, not inside, the sessions, so a queue change does not mark its thread changed.
+/// * `full`: every thread; the phone replaces its state.
+fn synced_snapshot(root: &Path, p: &Value) -> Result<Value, String> {
+    let mut revision = p["revision"].as_u64().unwrap_or(0);
+    let mut host_id = p["hostId"].as_str();
+    let mut open = id_list(p, "openThreads")?.unwrap_or_default();
+    if let Some(thread) = p["thread"].as_str() {
+        if !open.iter().any(|o| o == thread) {
+            open.push(thread.to_owned());
+        }
+    }
+    let loaded = id_list(p, "loadedThreads")?;
+    let viewer = p["deviceId"].as_str();
+    let client_key = p["accountsKey"].as_str();
+    let mut attempt = 0;
+    loop {
+        let mut raw = host::call(
+            root,
+            "snapshot_since",
+            json!({"revision":revision,"hostId":host_id,"openThreads":open,"loadedThreads":loaded}),
+        )?;
+        let current = raw["revision"]
+            .as_u64()
+            .ok_or("Host snapshot_since reply has no revision")?;
+        let host = raw["hostId"]
+            .as_str()
+            .ok_or("Host snapshot_since reply has no hostId")?
+            .to_owned();
+        if raw["unchanged"] == true {
+            let mut result = json!({"sync":{"kind":"unchanged","revision":current,"hostId":host}});
+            attach_ambient(root, &mut result, None)?;
+            return Ok(result);
+        }
+        // An older host sends no `phoneSessionIds`; it cannot say which unchanged threads the phone shows, so answer in full.
+        if !raw["full"].as_bool().unwrap_or(true)
+            && !raw["phoneSessionIds"].is_array()
+            && attempt == 0
+        {
+            eprintln!("ev=companion.snapshot.resync reason=host_without_phone_session_ids revision={revision}");
+            attempt += 1;
+            revision = 0;
+            host_id = None;
+            continue;
+        }
+        let full = raw["full"].as_bool().unwrap_or(true) || !raw["sessionIds"].is_array();
+        let session_ids: Vec<String> = raw["phoneSessionIds"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+        // Private threads this device may not see are dropped from the display order (they stay in the host's ids).
+        let private_owners = raw["privateOwners"].take();
+        let session_ids: Vec<String> = session_ids
+            .into_iter()
+            .filter(|id| match private_owners.get(id.as_str()) {
+                Some(owner) => private_access(true, owner.as_str(), viewer).is_ok(),
+                None => true,
+            })
+            .collect();
+        let message_ids = raw["messageIds"].take();
+        // Open transcripts keep the host's original JSON (tool previews and paging fields); the typed copy needs no messages.
+        let mut open_rows = std::collections::HashMap::<String, (Value, Value)>::new();
+        let mut changed = std::collections::HashSet::<String>::new();
+        if let Some(sessions) = raw["sessions"].as_array_mut() {
+            for session in sessions {
+                let id = session["id"].as_str().unwrap_or("").to_owned();
+                let messages = session["messages"].take();
+                if open.contains(&id) {
+                    open_rows.insert(id.clone(), (messages, session["historyBefore"].take()));
+                }
+                session["messages"] = json!([]);
+                changed.insert(id);
+            }
+        }
+        let mut db: Database =
+            serde_json::from_value(raw).map_err(|e| format!("Invalid host snapshot: {e}"))?;
+        apply_account_order(root, &mut db);
+        let key = accounts_key(&db.accounts);
+        if !full && client_key != Some(key.as_str()) && attempt == 0 {
+            eprintln!("ev=companion.snapshot.resync reason=accounts_changed revision={revision}");
+            attempt += 1;
+            revision = 0;
+            host_id = None;
+            continue;
+        }
+        let open_refs: Vec<&str> = open.iter().map(String::as_str).collect();
+        let mut result = project_snapshot_open_for(&db, &open_refs, true, viewer);
+        let mut row_ids = Vec::<String>::new();
+        if let Some(rows) = result["threads"].as_array_mut() {
+            for row in rows {
+                let id = row["id"].as_str().unwrap_or("").to_owned();
+                if let Some((messages, before)) = open_rows.remove(&id) {
+                    row["messages"] = messages;
+                    row["historyBefore"] = before;
+                }
+                row_ids.push(id);
+            }
+        }
+        // Display order: exactly the threads a fresh full snapshot has rows for. The host lists them (`phoneSessionIds`,
+        // same predicate as the projection above); a changed thread the projection dropped is also skipped, as a guard.
+        let ids: Vec<String> = if full {
+            row_ids
+        } else {
+            let shown: std::collections::HashSet<&String> = row_ids.iter().collect();
+            session_ids
+                .into_iter()
+                .filter(|id| !changed.contains(id) || shown.contains(id))
+                .collect()
+        };
+        result["threadIds"] = json!(ids);
+        let mut queues = serde_json::Map::new();
+        for q in db
+            .queues
+            .iter()
+            .filter(|q| !q.messages.is_empty() || q.error.is_some() || q.notice.is_some())
+        {
+            queues.insert(q.session.clone(), json!({
+                "queue":q.messages.iter().map(|m|json!({"id":m.id,"prompt":m.prompt,"attachments":m.options.attachments.len(),"dispatch":m.dispatch})).collect::<Vec<_>>(),
+                "queued":q.messages.iter().filter(|m| !m.id.starts_with(freddai_core::commander_autonomy::WAKE_ID_PREFIX)).count(),
+                "queuePaused":q.paused && q.messages.iter().any(|m| !m.id.starts_with(freddai_core::commander_autonomy::WAKE_ID_PREFIX)),
+                "queuePauseReason":q.pause_reason.clone(),
+                "queueNotice":q.notice.clone(),
+                "queueError":q.error.clone(),
+            }));
+        }
+        result["queueByThread"] = Value::Object(queues);
+        if !full && message_ids.is_object() {
+            result["messageIds"] = message_ids;
+        }
+        result["sync"] = json!({"kind":if full {"full"} else {"delta"},"revision":current,"hostId":host,"accountsKey":key});
+        attach_ambient(root, &mut result, Some(&db.accounts))?;
+        return Ok(result);
+    }
+}
+/// Entry point for every phone route. Snapshot requests are timed and logged here (one `ev=companion.snapshot` line each);
+/// a request carrying a numeric `revision` speaks the synced protocol, anything else gets today's full snapshot.
 pub(crate) fn dispatch(root: &Path, route: &str, p: Value) -> Result<Value, String> {
+    if route != "/v1/snapshot" {
+        return dispatch_routes(root, route, p);
+    }
+    let started = Instant::now();
+    let result = if p["revision"].is_u64() {
+        synced_snapshot(root, &p)
+    } else {
+        dispatch_routes(root, route, p)
+    };
+    let ms = started.elapsed().as_millis();
+    match &result {
+        Ok(value) => {
+            let kind = value["sync"]["kind"].as_str().unwrap_or("legacy_full");
+            let bytes = serde_json::to_vec(value).map(|b| b.len()).unwrap_or(0);
+            let sessions = value["threads"].as_array().map_or(0, Vec::len);
+            let total = value["threadIds"].as_array().map_or(sessions, Vec::len);
+            // The server cannot tell LAN from relay: the phone logs `ev=companion.request path=...` for that.
+            eprintln!("ev=companion.snapshot kind={kind} bytes={bytes} sessions={sessions} total={total} ms={ms} path=-");
+        }
+        Err(error) => eprintln!(
+            "ev=companion.snapshot kind=error bytes=0 sessions=0 ms={ms} path=- error={}",
+            error
+                .replace(['\n', '\r'], " ")
+                .chars()
+                .take(300)
+                .collect::<String>()
+        ),
+    }
+    result
+}
+fn dispatch_routes(root: &Path, route: &str, p: Value) -> Result<Value, String> {
     if route == "/v1/composer"
         && p["operation"]
             .as_str()
@@ -1417,16 +2323,41 @@ pub(crate) fn dispatch(root: &Path, route: &str, p: Value) -> Result<Value, Stri
             p["input"].clone(),
         );
     }
+    if route == "/v1/composer" {
+        private_composer_guard(root, &p)?;
+    }
     if route == "/v1/composer" && p["operation"] == "thread_history" {
-        return companion_history(root, p["input"].clone());
+        // The host checks that a private thread belongs to this device (`viewer`), in the same call.
+        let mut input = p["input"].clone();
+        if let (Some(object), Some(device)) = (input.as_object_mut(), p["deviceId"].as_str()) {
+            object.insert("viewer".into(), json!(device));
+        }
+        return companion_history(root, input);
+    }
+    if route == "/v1/composer" && p["operation"] == "call_prewarm" {
+        return call_prewarm(
+            &p["input"],
+            &|| {
+                crate::voice::transcribe::touch_phone_call();
+            },
+            &|| crate::voice::prewarm_call(root, "phone"),
+        );
+    }
+    if route == "/v1/composer" && p["operation"] == "thread_reply" {
+        return thread_reply(&p["input"], &|input| {
+            host::call(root, "thread_reply_state", input)
+        });
     }
     if route == "/v1/composer"
         && matches!(
             p["operation"].as_str(),
             Some(
                 "tool_text"
+                    | "thread_message"
                     | "commander_settings_get"
                     | "commander_settings_save"
+                    | "commander_token_maxing_get"
+                    | "commander_token_maxing_save"
                     | "generated_file"
                     | "vanity_stats"
                     | "day_summary"
@@ -1448,7 +2379,6 @@ pub(crate) fn dispatch(root: &Path, route: &str, p: Value) -> Result<Value, Stri
                     | "commander_state"
                     | "commander_proposals"
                     | "commander_proposal_respond"
-                    | "commander_review_action"
                     | "commander_todos"
                     | "commander_todo_save"
                     | "commander_notes"
@@ -1468,6 +2398,8 @@ pub(crate) fn dispatch(root: &Path, route: &str, p: Value) -> Result<Value, Stri
                     | "boards_get"
                     | "boards_refresh"
                     | "boards_action"
+                    | "boards_data"
+                    | "boards_set_scope"
                     | "pages_list"
                     | "pages_get"
                     | "pages_refresh"
@@ -1532,6 +2464,10 @@ pub(crate) fn dispatch(root: &Path, route: &str, p: Value) -> Result<Value, Stri
     if route == "/v1/wake" {
         return crate::wake::mac::collect().map(|w| json!(w));
     }
+    // A reply only needs one thread's status: never load a full snapshot (~3 MB, 100-150 ms) for it.
+    if route == "/v1/reply" {
+        return reply(root, &p);
+    }
     let scoped = route != "/v1/snapshot" || p["scoped"].as_bool().unwrap_or(false);
     let thread = if route == "/v1/snapshot" {
         p["thread"].as_str()
@@ -1540,8 +2476,10 @@ pub(crate) fn dispatch(root: &Path, route: &str, p: Value) -> Result<Value, Stri
     };
     let paged = route == "/v1/snapshot" && p["paged"].as_bool().unwrap_or(false);
     let mut history_page = Value::Null;
+    let mut whatsapp = Value::Null;
     let (db, supports_workspaces, supports_pins, inlining) = if paged {
         let mut value = paged_host_snapshot(root, thread)?;
+        whatsapp = value["whatsapp"].take();
         history_page = value["historyPage"].take();
         let mut db: Database = serde_json::from_value(value).map_err(|e| e.to_string())?;
         apply_account_order(root, &mut db);
@@ -1556,10 +2494,11 @@ pub(crate) fn dispatch(root: &Path, route: &str, p: Value) -> Result<Value, Stri
         return composer(root, &db, &p);
     }
     if route == "/v1/snapshot" {
-        let mut result = project_snapshot_selection(
+        let mut result = project_snapshot_selection_for(
             &db,
             p["thread"].as_str(),
             p["scoped"].as_bool().unwrap_or(false),
+            p["deviceId"].as_str(),
         );
         restore_elided(&mut result, thread, &inlining.elided);
         if !paged && scoped && inlining.inlined > 0 {
@@ -1571,7 +2510,7 @@ pub(crate) fn dispatch(root: &Path, route: &str, p: Value) -> Result<Value, Stri
                     thread.unwrap_or("-")
                 );
                 let (bare, _, _, rebuilt) = snapshot_with_budget(root, scoped, thread, 0)?;
-                result = project_snapshot_selection(&bare, p["thread"].as_str(), true);
+                result = project_snapshot_selection_for(&bare, p["thread"].as_str(), true, p["deviceId"].as_str());
                 restore_elided(&mut result, thread, &rebuilt.elided);
             }
         }
@@ -1584,6 +2523,9 @@ pub(crate) fn dispatch(root: &Path, route: &str, p: Value) -> Result<Value, Stri
                 row["historyBefore"] = history_page["before"].take();
             }
         }
+        if !whatsapp.is_null() {
+            result["whatsapp"] = whatsapp;
+        }
         if !supports_workspaces {
             result.as_object_mut().unwrap().remove("workspaces");
         }
@@ -1592,17 +2534,7 @@ pub(crate) fn dispatch(root: &Path, route: &str, p: Value) -> Result<Value, Stri
                 thread.as_object_mut().unwrap().remove("pinned");
             }
         }
-        if let Ok(bytes) = fs::read(root.join("companion/thread-list.json")) {
-            if let Ok(settings) = serde_json::from_slice::<ThreadListSettings>(&bytes) {
-                result["threadList"] = json!(settings);
-            }
-        }
-        if let Some(order) = crate::thread_list_settings::project_order(root)? {
-            if !result["threadList"].is_object() {
-                result["threadList"] = json!({});
-            }
-            result["threadList"]["projectOrder"] = json!(order);
-        }
+        attach_thread_list(root, &mut result)?;
         result["productUsage"] = companion_product_usage(root, &db);
         result["canReorderProjects"] = json!(true);
         // Gates UI on what the running host (not this app build) supports; omitted when the host cannot be asked.
@@ -1621,9 +2553,47 @@ pub(crate) fn dispatch(root: &Path, route: &str, p: Value) -> Result<Value, Stri
                 s.id == thread && !s.archived && s.deleted_at.is_none() && s.status != "archived"
             })
             .ok_or("Thread unavailable")?;
+        private_access(
+            session.private,
+            session.private_owner.as_deref(),
+            p["deviceId"].as_str(),
+        )?;
         let action = text(&p, "action")?;
-        if !["stop", "archive", "delete", "pin", "unpin", "clear_status"].contains(&action) {
+        if ![
+            "stop",
+            "archive",
+            "delete",
+            "pin",
+            "unpin",
+            "clear_status",
+            "rename",
+            "purge",
+        ]
+        .contains(&action)
+        {
             return Err("Unknown thread action".into());
+        }
+        // `purge` closes a private thread for good; it is accepted for nothing else (the ownership check above
+        // already refused every other device). Archiving or deleting a private thread would keep its content.
+        if action == "purge" && !session.private {
+            return Err("Only a private thread can be closed this way".into());
+        }
+        if session.private && matches!(action, "archive" | "delete") {
+            return Err("Close a private thread to remove it".into());
+        }
+        if action == "rename" {
+            let title = p["title"].as_str().map(str::trim).unwrap_or("");
+            if title.is_empty() {
+                return Err("Rename failed: `title` is required and cannot be empty".into());
+            }
+            if title.chars().count() > 200 {
+                return Err("Rename failed: `title` must be 200 characters or fewer".into());
+            }
+            return host::call(
+                root,
+                "rename_session",
+                json!({"session":thread,"title":title}),
+            );
         }
         if matches!(action, "pin" | "unpin") && !supports_pins {
             return Err("The background host needs an update before pinning threads. Let active work finish and reopen Freddai on your Mac.".into());
@@ -1658,15 +2628,32 @@ pub(crate) fn dispatch(root: &Path, route: &str, p: Value) -> Result<Value, Stri
         let at = p["at"].as_u64().ok_or("Missing read cursor")?;
         return host::call(root, "mark_read", json!({"thread":thread,"at":at}));
     }
+    if route == "/v1/dismiss-callbacks" {
+        // Dismissed update-card ids for one thread; same host op as the desktop. Validation errors name the field.
+        let thread = text(&p, "thread").map_err(|_| "thread: expected a thread id string".to_string())?;
+        let ids = p["ids"]
+            .as_array()
+            .ok_or("ids: expected an array of strings")?;
+        if ids.len() > 5000 {
+            return Err("ids: at most 5000 ids per call".into());
+        }
+        if ids.iter().any(|v| !v.is_string()) {
+            return Err("ids: every id must be a string".into());
+        }
+        return host::call(root, "dismiss_callbacks", json!({"thread":thread,"ids":p["ids"]}));
+    }
     if route == "/v1/respond" {
         let thread = text(&p, "thread")?;
-        if !db
+        let session = db
             .sessions
             .iter()
-            .any(|s| s.id == thread && !s.archived && s.deleted_at.is_none())
-        {
-            return Err("Thread unavailable".into());
-        }
+            .find(|s| s.id == thread && !s.archived && s.deleted_at.is_none())
+            .ok_or("Thread unavailable")?;
+        private_access(
+            session.private,
+            session.private_owner.as_deref(),
+            p["deviceId"].as_str(),
+        )?;
         let request_id = text(&p, "requestId")?;
         let allow = p["allow"].as_bool().ok_or("Missing decision")?;
         // `via` lets the host refuse the phone for requests raised by a Scout thread that read email: only the desktop window may answer those.
@@ -1678,13 +2665,16 @@ pub(crate) fn dispatch(root: &Path, route: &str, p: Value) -> Result<Value, Stri
     }
     if route == "/v1/permission_mode" {
         let thread = text(&p, "thread")?;
-        if !db
+        let session = db
             .sessions
             .iter()
-            .any(|s| s.id == thread && !s.archived && s.deleted_at.is_none())
-        {
-            return Err("Thread unavailable".into());
-        }
+            .find(|s| s.id == thread && !s.archived && s.deleted_at.is_none())
+            .ok_or("Thread unavailable")?;
+        private_access(
+            session.private,
+            session.private_owner.as_deref(),
+            p["deviceId"].as_str(),
+        )?;
         let mode = match p["mode"].as_str() {
             Some(m @ ("ask" | "bypass")) => m,
             _ => return Err("`mode` must be \"ask\" or \"bypass\"".into()),
@@ -1709,54 +2699,31 @@ pub(crate) fn dispatch(root: &Path, route: &str, p: Value) -> Result<Value, Stri
                 .find(|x| Some(x.id.as_str()) == p["project"].as_str())
                 .ok_or("Project not found")?;
             let account = resolve(&db, project, p["assistant"].as_str().map(str::to_owned))?;
+            // The phone names the project's default too, so only another agent is a choice made by hand.
+            let by_default = resolve(&db, project, None).is_ok_and(|default| default == account);
             let provider = &db
                 .accounts
                 .iter()
                 .find(|a| a.id == account)
                 .ok_or("Account not found")?
                 .provider;
-            let options = new_thread_options(provider, db.preferences.use_worktree, options);
-            host::call(
+            let mut options = new_thread_options(provider, db.preferences.use_worktree, options);
+            options.auto_agent = by_default;
+            options.agent_manual = !by_default;
+            if options.private {
+                // The owner is the authenticated calling device, never a value the phone sent.
+                options.private_owner = Some(
+                    p["deviceId"]
+                        .as_str()
+                        .ok_or("A private thread needs a paired device")?
+                        .to_owned(),
+                );
+                options.worktree = false;
+            }
+            crate::companion_operations::launch_checked(
                 root,
-                "launch",
                 json!({"project":project.id,"account":account,"prompt":prompt,"existing":null,"options":options}),
             )
-        }
-        "/v1/reply" => {
-            let s = db
-                .sessions
-                .iter()
-                .find(|s| {
-                    Some(s.id.as_str()) == p["thread"].as_str()
-                        && !s.archived
-                        && s.deleted_at.is_none()
-                        && s.status != "archived"
-                })
-                .ok_or("Thread unavailable")?;
-            if let Some(key) = &options.request_id {
-                if s.requests.contains(key)
-                    || db
-                        .queues
-                        .iter()
-                        .any(|q| q.session == s.id && q.messages.iter().any(|m| &m.id == key))
-                {
-                    return Ok(Value::Null);
-                }
-            }
-            if s.pending.is_some() {
-                return Err("This thread needs a decision on your Mac before continuing.".into());
-            }
-            if !can_queue_reply(
-                s.provider_id.is_some() || !s.agent_history.is_empty(),
-                &s.status,
-            ) {
-                return Err("This conversation cannot be resumed. Start a new thread.".into());
-            }
-            let mut options = options;
-            options.queue_if_busy = true;
-            let command =
-                reply_command(&s.status, p["options"]["steer"].as_bool().unwrap_or(false));
-            host::call(root,command,json!({"session":s.id,"project":s.project,"existing":s.id,"account":null,"prompt":prompt,"options":options})).map(|_| Value::Null)
         }
         _ => Err("Unknown companion operation".into()),
     }
@@ -1798,6 +2765,9 @@ pub fn start(root: PathBuf) -> Result<bool, String> {
         "companion_server.started pid={} identity={identity:?}",
         std::process::id()
     );
+    // Opt-in Tailscale transport: make server.crt cover this Mac's tailnet IP before it is loaded below.
+    crate::companion_tailscale::prepare(&root);
+    crate::companion_tailscale::watch(root.clone());
     let server = Server::https(
         format!("0.0.0.0:{PORT}"),
         SslConfig {
@@ -1810,7 +2780,8 @@ pub fn start(root: PathBuf) -> Result<bool, String> {
     // Serialize dispatch so concurrent retries cannot race across snapshot/launch.
     let gate = Arc::new(Mutex::new(()));
     crate::companion_relay::start(root.clone(), gate.clone());
-    for _ in 0..4 {
+    // A parked `thread_reply` long poll holds a worker, so keep spare workers for snapshots and uploads.
+    for _ in 0..8 {
         let server = server.clone();
         let root = root.clone();
         let gate = gate.clone();
@@ -1844,6 +2815,7 @@ pub fn start(root: PathBuf) -> Result<bool, String> {
                             "/v1/action",
                             "/v1/composer",
                             "/v1/read",
+                            "/v1/dismiss-callbacks",
                             "/v1/wake",
                             "/v1/desktop",
                         ]
@@ -1863,22 +2835,22 @@ pub fn start(root: PathBuf) -> Result<bool, String> {
                         Err("Device is not authorized. Pair this iPhone in Mac settings.".into()),
                     )
                 } else {
+                    let reading = Instant::now();
                     let mut body = Vec::new();
                     let result = req
                         .as_reader()
                         .take(body_limit(&route) + 1)
                         .read_to_end(&mut body);
+                    let read_done = Instant::now();
                     if result.is_err() || body.len() as u64 > body_limit(&route) {
                         reason = "request body unreadable or over limit".into();
                         (413, Err("Request is too large".into()))
                     } else {
                         // preview_open may spend seconds dialing the relay, so it must not hold the global gate; it only reads state.
+                        // thread_reply is a long poll; transcribe and upload touch only their own upload id (and the engine's own lock).
                         let preview = route == "/v1/composer"
                             && serde_json::from_slice::<Value>(&body).is_ok_and(|p| {
-                                matches!(
-                                    p["operation"].as_str(),
-                                    Some("preview_open" | "client_log" | "local_speech")
-                                )
+                                is_ungated_composer_operation(p["operation"].as_str())
                             });
                         // /v1/desktop commands (git push, terminal polls...) may be slow and must not stall snapshot polls.
                         let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -1902,9 +2874,21 @@ pub fn start(root: PathBuf) -> Result<bool, String> {
                                             .to_string();
                                         // The global gate is taken per attempt so it is free while waiting for a swapped host.
                                         with_host_wait(&label, &HOST_WAIT_DELAYS_MS, || {
-                                            let _lock = (!preview && route != "/v1/desktop")
+                                            let waiting = Instant::now();
+                                            let lock = (!preview && route != "/v1/desktop")
                                                 .then(|| gate.lock().unwrap());
-                                            dispatch_for_device(&root, &device, &route, p.clone())
+                                            let entered = Instant::now();
+                                            let result = dispatch_for_device(&root, &device, &route, p.clone());
+                                            drop(lock);
+                                            if matches!(route.as_str(), "/v1/reply" | "/v1/start")
+                                                && p["prompt"].as_str().is_some_and(|v| v.contains("<voice-call>")) {
+                                                eprintln!("ev=call_wire.mac ts={} body_bytes={} before_read_us={} body_read_us={} parse_auth_to_gate_us={} gate_us={} dispatch_us={} ok={}",
+                                                    epoch_ms(), body.len(), reading.duration_since(started).as_micros(),
+                                                    read_done.duration_since(reading).as_micros(),
+                                                    waiting.duration_since(read_done).as_micros(),
+                                                    entered.duration_since(waiting).as_micros(), entered.elapsed().as_micros(), result.is_ok());
+                                            }
+                                            result
                                         })
                                     }
                                 })
@@ -1928,7 +2912,11 @@ pub fn start(root: PathBuf) -> Result<bool, String> {
                 };
                 let payload = match result {
                     Ok(v) => {
-                        json!({"result":v,"relay":crate::companion_pairing::edit(&root,|r|Ok(r.relay.clone())).ok().flatten()})
+                        let (relay, tailscale) = crate::companion_pairing::edit(&root, |r| {
+                            Ok((r.relay.clone(), r.tailscale))
+                        })
+                        .unwrap_or((None, false));
+                        json!({"result":v,"relay":relay,"tailscale":crate::companion_tailscale::advertised(tailscale)})
                     }
                     Err(e) => json!({"error":e}),
                 };
@@ -2024,6 +3012,36 @@ fn lock_holders(path: &Path) -> Vec<u32> {
         .filter(|p| *p != std::process::id())
         .collect()
 }
+/// The recorded server pid when that process predates the current macOS login session (a WindowServer
+/// crash re-logs the user in without ending detached processes, which then lose Keychain access).
+/// The pid is only trusted when it actually holds the listener lock; unknown times never count as stale.
+fn session_stale_server(lock: &Path, recorded_pid: Option<u32>) -> Option<u32> {
+    use crate::login_session::{console_login_started, epoch_ms, predates_login_session, process_started};
+    static UNKNOWN_LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let pid = recorded_pid?;
+    if !lock_holders(lock).contains(&pid) {
+        return None;
+    }
+    let (started, login) = (process_started(pid), console_login_started());
+    let (Some(started), Some(login)) = (started, login) else {
+        if !UNKNOWN_LOGGED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            eprintln!(
+                "companion_session.unknown pid={pid} missing={:?}",
+                if started.is_none() { "process_start" } else { "login_start" }
+            );
+        }
+        return None;
+    };
+    if !predates_login_session(started, login) {
+        return None;
+    }
+    eprintln!(
+        "companion_session.stale pid={pid} process_started_ms={} login_started_ms={}",
+        epoch_ms(started),
+        epoch_ms(login)
+    );
+    Some(pid)
+}
 /// The companion server is a stateless HTTP front end over the host socket (agent work runs in the
 /// separate `--host` process), so terminating it never interrupts agent turns.
 fn replace_stale(dir: &Path, own: &str) {
@@ -2040,7 +3058,17 @@ fn replace_stale(dir: &Path, own: &str) {
                 v["identity"].as_str()?.to_string(),
             ))
         });
-    let ServerState::Stale { pid, old } = server_state(recorded, own) else {
+    let state = match server_state(recorded.clone(), own) {
+        ServerState::Current => match session_stale_server(&lock, recorded.as_ref().map(|r| r.0)) {
+            Some(pid) => ServerState::Stale {
+                pid: Some(pid),
+                old: "started before the current macOS login session".into(),
+            },
+            None => return,
+        },
+        stale => stale,
+    };
+    let ServerState::Stale { pid, old } = state else {
         return;
     };
     let pids = match pid {
@@ -2561,7 +3589,7 @@ mod tests {
         let v = project_snapshot(&db);
         assert_eq!(
             v,
-            json!({"projects":[],"threads":[],"schedules":[],"workspaces":[],"modelConfiguration":{},"taskRouting":{},"accounts":[]})
+            json!({"projects":[],"threads":[],"schedules":[],"workspaces":[],"modelConfiguration":{},"threadTodoCard":false,"taskRouting":{},"accounts":[]})
         );
         assert!(v.get("preferences").is_none());
         let session = json!({"id":"s1","project":"p1","account":"missing","title":"Synthetic thread","status":"waiting","updated":1,"last_user_message_at":7,"provider_id":null,"messages":[],"pending":{"id":7,"method":"item/tool/requestUserInput"},"error":null});
@@ -2668,13 +3696,57 @@ mod snapshot_scale_tests {
         fs::remove_dir_all(root).unwrap();
     }
     #[test]
+    fn a_thread_whose_account_was_removed_cannot_reply_but_can_switch_agent() {
+        let mut db = Database::default();
+        db.accounts.push(
+            serde_json::from_value(
+                json!({"id":"kept","name":"Kept","provider":"claude","color":"#aaa"}),
+            )
+            .unwrap(),
+        );
+        for (id, account, provider_id) in [
+            ("orphaned", "removed", json!("session")),
+            ("healthy", "kept", json!("session")),
+            ("unstarted", "removed", Value::Null),
+        ] {
+            db.sessions.push(serde_json::from_value(json!({"id":id,"project":"p","account":account,"title":id,"status":"done","updated":1,"provider_id":provider_id,"messages":[]})).unwrap());
+        }
+        let snapshot = project_snapshot_selection(&db, None, false);
+        let row = |id: &str| {
+            snapshot["threads"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["id"] == id)
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(
+            (
+                row("orphaned")["canReply"].clone(),
+                row("orphaned")["canSwitchAgent"].clone()
+            ),
+            (json!(false), json!(true))
+        );
+        assert!(row("orphaned")["provider"].is_null());
+        assert_eq!(
+            (
+                row("healthy")["canReply"].clone(),
+                row("healthy")["canSwitchAgent"].clone()
+            ),
+            (json!(true), json!(true))
+        );
+        // The phone reply path refuses a thread with no provider session and no handoff history, so it must not be offered.
+        assert_eq!(row("unstarted")["canSwitchAgent"], false);
+    }
+    #[test]
     fn unopened_threads_carry_only_list_metadata_but_opened_threads_keep_every_detail() {
         let mut db = Database::default();
         db.sessions.push(serde_json::from_value(json!({"id":"thread","project":"p","account":"none","title":"Waiting task","status":"running","updated":9,"read_at":4,"last_user_message_at":7,"provider_id":null,
             "messages":[{"id":"m","role":"assistant","text":"TRANSCRIPT_DETAIL"}],
             "pending":{"id":3,"params":{"command":"APPROVAL_DETAIL"}},"error":"ERROR_DETAIL",
             "options":{"model":"MODEL_DETAIL"},"usage":{"context_tokens":42,"context_window":100}})).unwrap());
-        db.queues.push(serde_json::from_value(json!({"session":"thread","paused":true,"error":"QUEUE_ERROR_DETAIL","messages":[{"id":"q","prompt":"QUEUE_PROMPT_DETAIL","options":{}},{"id":"commander-heartbeat-1","prompt":"Heartbeat","options":{}},{"id":"commander-wake-1","prompt":"Delegated notice","options":{}}]})).unwrap());
+        db.queues.push(serde_json::from_value(json!({"session":"thread","paused":true,"pause_reason":"usage_wait","notice":"QUEUE_NOTICE_DETAIL","error":"QUEUE_ERROR_DETAIL","messages":[{"id":"q","prompt":"QUEUE_PROMPT_DETAIL","options":{}},{"id":"commander-heartbeat-1","prompt":"Heartbeat","options":{}},{"id":"commander-wake-1","prompt":"Delegated notice","options":{}}]})).unwrap());
         let overview = project_snapshot_selection(&db, None, true);
         let row = &overview["threads"][0];
         assert_eq!(row["title"], "Waiting task");
@@ -2688,13 +3760,25 @@ mod snapshot_scale_tests {
         assert_eq!(row["last_user_message_at"], 7);
         assert_eq!(row["messagesLoaded"], false);
         assert_eq!(row["canReply"], false);
-        for field in ["usage", "options", "queue", "queueError", "tasks"] {
+        assert_eq!(row["agent"], "none");
+        assert!(
+            row["provider"].is_null(),
+            "no matching account means no provider, not a guess"
+        );
+        assert_eq!(
+            row["options"]["model"], "MODEL_DETAIL",
+            "a linked thread's card needs its model without opening it"
+        );
+        for field in ["usage", "queue", "queueError", "queuePauseReason", "queueNotice", "tasks"] {
             assert!(
                 row.get(field).is_none(),
                 "{field} belongs to the opened conversation"
             );
         }
-        assert!(!overview.to_string().contains("_DETAIL"));
+        assert!(!overview
+            .to_string()
+            .replace("MODEL_DETAIL", "")
+            .contains("_DETAIL"));
         assert!(
             row["summary"].is_null(),
             "a host without a row summary sends null, not a made-up one"
@@ -2707,6 +3791,8 @@ mod snapshot_scale_tests {
         assert_eq!(full["options"]["model"], "MODEL_DETAIL");
         assert_eq!(full["queue"][0]["prompt"], "QUEUE_PROMPT_DETAIL");
         assert_eq!(full["queueError"], "QUEUE_ERROR_DETAIL");
+        assert_eq!(full["queuePauseReason"], "usage_wait");
+        assert_eq!(full["queueNotice"], "QUEUE_NOTICE_DETAIL");
         assert_eq!(full["messagesLoaded"], true);
     }
     #[test]
@@ -2931,6 +4017,46 @@ mod schedule_guard_tests {
         (root, rx, handle)
     }
     #[test]
+    fn in_call_model_pick_reaches_the_busy_threads_next_turn() {
+        let (root, requests, worker) = fake_host(
+            "call-model-route",
+            vec![
+                (
+                    "reply_target",
+                    json!({"id":"chief","project":"commander","status":"running","pending":false,"resumable":false,"duplicate":false}),
+                ),
+                ("queue_message", Value::Null),
+            ],
+        );
+        dispatch(
+            &root,
+            "/v1/reply",
+            json!({
+                "thread":"chief","requestId":"call-turn","prompt":"Next thought",
+                "options":{"model":"haiku","update_agent_controls":true,"call_model_override":true}
+            }),
+        )
+        .unwrap();
+        let lookup = requests.recv().unwrap();
+        assert_eq!(
+            lookup["method"], "reply_target",
+            "a reply looks up one thread, never a snapshot"
+        );
+        assert_eq!(
+            lookup["params"],
+            json!({"thread":"chief","requestId":"phone:call-turn"})
+        );
+        let queued = requests.recv().unwrap();
+        assert_eq!(queued["method"], "queue_message");
+        assert_eq!(queued["params"]["session"], "chief");
+        assert_eq!(queued["params"]["options"]["model"], "haiku");
+        assert_eq!(queued["params"]["options"]["call_model_override"], true);
+        assert_ne!(queued["params"]["options"]["auto_dispatch"], true);
+        worker.join().unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn companion_model_configuration_only_forwards_validated_mapping() {
         let config = json!({"claude":{"smart":{"family":"opus","effort":"high"}}});
         let (root, rx, worker) = fake_host(
@@ -3132,6 +4258,84 @@ mod schedule_guard_tests {
         let _ = call(&root, json!({"operation":"release"}));
     }
     #[test]
+    fn companion_thread_todo_card_forwards_exactly_the_validated_patch() {
+        for enabled in [true, false] {
+            let (root, rx, worker) = fake_host(
+                "thread-todo-card",
+                vec![
+                    ("hello", json!({"thread_todo_card":1})),
+                    ("save_preferences", Value::Null),
+                ],
+            );
+            composer(
+                &root,
+                &Database::default(),
+                &json!({"operation":"save_thread_todo_card","input":{"enabled":enabled}}),
+            )
+            .unwrap();
+            assert_eq!(rx.recv().unwrap()["method"], "hello");
+            assert_eq!(
+                rx.recv().unwrap()["params"],
+                json!({"patch":{"thread_todo_card":enabled}})
+            );
+            worker.join().unwrap();
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+    #[test]
+    fn companion_thread_todo_card_rejects_invalid_payloads_before_touching_the_host() {
+        let root =
+            std::env::temp_dir().join(format!("freddai-todo-invalid-{}", std::process::id()));
+        for (input, field) in [
+            (json!({"enabled":"yes"}), "enabled"),
+            (json!({"enabled":1}), "enabled"),
+            (json!({}), "enabled"),
+            (
+                json!({"enabled":true,"patch":{"last_selected":"x"}}),
+                "patch",
+            ),
+            (json!(null), "object"),
+        ] {
+            let error = composer(
+                &root,
+                &Database::default(),
+                &json!({"operation":"save_thread_todo_card","input":input}),
+            )
+            .unwrap_err();
+            assert!(
+                error.contains(field) && error.contains("save_thread_todo_card"),
+                "{error}"
+            );
+        }
+    }
+    #[test]
+    fn companion_thread_todo_card_rejects_older_host_loudly() {
+        let (root, rx, worker) = fake_host(
+            "old-todo-card",
+            vec![("hello", json!({"model_configuration":1}))],
+        );
+        let error = composer(
+            &root,
+            &Database::default(),
+            &json!({"operation":"save_thread_todo_card","input":{"enabled":true}}),
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("background engine") && error.contains("thread to-do card"),
+            "{error}"
+        );
+        assert_eq!(rx.recv().unwrap()["method"], "hello");
+        worker.join().unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn snapshot_carries_the_host_wide_thread_todo_card_value() {
+        let mut db = Database::default();
+        assert_eq!(project_snapshot(&db)["threadTodoCard"], json!(false));
+        db.preferences.thread_todo_card = true;
+        assert_eq!(project_snapshot(&db)["threadTodoCard"], json!(true));
+    }
+    #[test]
     fn companion_model_configuration_rejects_older_host() {
         let (root, _rx, worker) =
             fake_host("old-model-config", vec![("hello", json!({"version":"2"}))]);
@@ -3268,6 +4472,8 @@ mod boards_transport_tests {
             "boards_get",
             "boards_refresh",
             "boards_action",
+            "boards_data",
+            "boards_set_scope",
             "pages_list",
             "pages_get",
             "pages_refresh",
@@ -3428,6 +4634,21 @@ mod thread_list_settings_tests {
         assert!(settings.project_name_uppercase);
         assert_eq!(
             serde_json::to_value(settings).unwrap()["projectNameUppercase"],
+            true
+        );
+    }
+
+    #[test]
+    fn show_routine_chief_updates_defaults_false_and_round_trips() {
+        let legacy = json!({"projectOrder":[],"grouped":true,"hideRead":true,"recentFinished":5});
+        let settings: ThreadListSettings = serde_json::from_value(legacy.clone()).unwrap();
+        assert!(!settings.show_routine_chief_updates);
+        let mut enabled = legacy;
+        enabled["showRoutineChiefUpdates"] = json!(true);
+        let settings: ThreadListSettings = serde_json::from_value(enabled).unwrap();
+        assert!(settings.show_routine_chief_updates);
+        assert_eq!(
+            serde_json::to_value(settings).unwrap()["showRoutineChiefUpdates"],
             true
         );
     }
@@ -3705,6 +4926,131 @@ mod workspace_pin_transport_tests {
         host.join().unwrap();
         fs::remove_dir_all(root).unwrap();
     }
+    #[test]
+    fn remote_rename_forwards_trimmed_title_and_rejects_empty_without_calling_host() {
+        let root = std::env::temp_dir().join(format!(
+            "fr-rename-{}",
+            &crate::companion_crypto::random()[..12]
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let socket = UnixListener::bind(root.join("host.sock")).unwrap();
+        let db = serde_json::to_value(database()).unwrap();
+        let host = std::thread::spawn(move || {
+            // Empty title: snapshot only, never rename_session.
+            for step in 0..4 {
+                let (mut connection, _) = socket.accept().unwrap();
+                let mut line = String::new();
+                BufReader::new(connection.try_clone().unwrap())
+                    .read_line(&mut line)
+                    .unwrap();
+                let request: Value = serde_json::from_str(&line).unwrap();
+                let result = if request["method"] == "snapshot_since" {
+                    db.clone()
+                } else {
+                    assert_eq!(step, 3);
+                    assert_eq!(request["method"], "rename_session");
+                    assert_eq!(request["params"], json!({"session":"t","title":"New name"}));
+                    Value::Null
+                };
+                writeln!(connection, "{}", json!({"result":result})).unwrap();
+            }
+        });
+        let empty = dispatch(
+            &root,
+            "/v1/action",
+            json!({"thread":"t","action":"rename","title":"   "}),
+        );
+        assert!(empty.unwrap_err().contains("cannot be empty"));
+        let missing = dispatch(&root, "/v1/action", json!({"thread":"t","action":"rename"}));
+        assert!(missing.unwrap_err().contains("title"));
+        dispatch(
+            &root,
+            "/v1/action",
+            json!({"thread":"t","action":"rename","title":"  New name  "}),
+        )
+        .unwrap();
+        host.join().unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn dismiss_callbacks_route_validates_forwards_and_snapshot_projects_the_ids() {
+        use std::sync::{Arc, Mutex};
+        let root = std::env::temp_dir().join(format!(
+            "fr-dismiss-{}",
+            &crate::companion_crypto::random()[..12]
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let socket = UnixListener::bind(root.join("host.sock")).unwrap();
+        let mut db = serde_json::to_value(database()).unwrap();
+        db["sessions"][0]["dismissed_callbacks"] = json!(["wake-a", "report-b"]);
+        let seen: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
+        let log = seen.clone();
+        // Fake host: answers by method name until a "__stop" request arrives, and records every call it gets.
+        let host = std::thread::spawn(move || loop {
+            let (mut connection, _) = socket.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(connection.try_clone().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            let request: Value = serde_json::from_str(&line).unwrap();
+            let method = request["method"].as_str().unwrap().to_string();
+            log.lock()
+                .unwrap()
+                .push((method.clone(), request["params"].clone()));
+            let reply = match method.as_str() {
+                "__stop" => break,
+                "hello" => json!({"result":{"version":"2"}}),
+                "dismiss_callbacks" if request["params"]["thread"] == "ghost" => {
+                    json!({"error":"thread: Thread not found (ghost)"})
+                }
+                "dismiss_callbacks" => json!({"result":{"added":2}}),
+                _ => json!({"result":db.clone()}),
+            };
+            writeln!(connection, "{reply}").unwrap();
+        });
+        let count = |name: &str| seen.lock().unwrap().iter().filter(|(m, _)| m == name).count();
+        // Validation errors name the field and never reach the host's dismiss_callbacks.
+        let e = dispatch(&root, "/v1/dismiss-callbacks", json!({"ids":["a"]})).unwrap_err();
+        assert!(e.starts_with("thread:"), "{e}");
+        let e = dispatch(&root, "/v1/dismiss-callbacks", json!({"thread":"t","ids":"a"})).unwrap_err();
+        assert!(e.starts_with("ids:") && e.contains("array"), "{e}");
+        let e = dispatch(&root, "/v1/dismiss-callbacks", json!({"thread":"t"})).unwrap_err();
+        assert!(e.starts_with("ids:") && e.contains("array"), "{e}");
+        let e = dispatch(&root, "/v1/dismiss-callbacks", json!({"thread":"t","ids":["a", 1]})).unwrap_err();
+        assert!(e.starts_with("ids:") && e.contains("string"), "{e}");
+        let many: Vec<String> = (0..5001).map(|i| i.to_string()).collect();
+        let e = dispatch(&root, "/v1/dismiss-callbacks", json!({"thread":"t","ids":many})).unwrap_err();
+        assert!(e.starts_with("ids:") && e.contains("5000"), "{e}");
+        assert_eq!(count("dismiss_callbacks"), 0);
+        // A valid call forwards exactly the thread and ids to the host op.
+        let ok = dispatch(
+            &root,
+            "/v1/dismiss-callbacks",
+            json!({"thread":"t","ids":["wake-a","report-b"]}),
+        )
+        .unwrap();
+        assert_eq!(ok, json!({"added":2}));
+        assert_eq!(
+            seen.lock().unwrap().iter().find(|(m, _)| m == "dismiss_callbacks").unwrap().1,
+            json!({"thread":"t","ids":["wake-a","report-b"]})
+        );
+        // The host's own refusal for an unknown thread comes back with its field prefix intact.
+        let e = dispatch(&root, "/v1/dismiss-callbacks", json!({"thread":"ghost","ids":["a"]})).unwrap_err();
+        assert!(e.starts_with("thread:") && e.contains("Thread not found"), "{e}");
+        // The phone snapshot projection carries the thread's dismissed ids.
+        let snapshot = dispatch(&root, "/v1/snapshot", json!({})).unwrap();
+        let thread = snapshot["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == "t")
+            .unwrap();
+        assert_eq!(thread["dismissed_callbacks"], json!(["wake-a", "report-b"]));
+        let mut stop = std::os::unix::net::UnixStream::connect(root.join("host.sock")).unwrap();
+        writeln!(stop, "{}", json!({"version":"2","method":"__stop","params":{}})).unwrap();
+        host.join().unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
 }
 
 #[cfg(test)]
@@ -3827,6 +5173,7 @@ mod scoped_host_transport_tests {
         assert_eq!(row["messages"][0]["text"], "{}");
         crate::companion_operations::validate("thread_history").unwrap();
         crate::companion_operations::validate("tool_text").unwrap();
+        crate::companion_operations::validate("thread_message").unwrap();
         let older = dispatch(
             &root,
             "/v1/composer",
@@ -3967,6 +5314,8 @@ mod desktop_route_tests {
             mailbox: crate::companion_crypto::random(),
             paired_at: 0,
             push: None,
+            cloud_push: None,
+            cloud_push_state: None,
         }
     }
     #[test]
@@ -4052,6 +5401,64 @@ mod desktop_route_tests {
                 .and_then(|d| d.push.clone()))
         })
         .unwrap()
+    }
+    #[test]
+    fn cloud_push_registers_clears_and_validates() {
+        let (root, d) = push_root();
+        assert!(crate::companion_operations::validate("cloud_push").is_ok());
+        let op = |input: Value| {
+            dispatch_for_device(
+                &root,
+                &d,
+                "/v1/composer",
+                json!({"operation":"cloud_push","input":input}),
+            )
+        };
+        let stored = || {
+            crate::companion_pairing::edit(&root, |r| {
+                Ok(r.devices
+                    .iter()
+                    .find(|x| x.id == d.id)
+                    .map(|x| (x.cloud_push.clone(), x.cloud_push_state.clone()))
+                    .unwrap())
+            })
+            .unwrap()
+        };
+        let pair = "0123456789abcdef0123456789abcdef";
+        assert_eq!(
+            op(json!({"pair":pair,"state":"active"})).unwrap(),
+            json!({"registered":true})
+        );
+        assert_eq!(stored().0.unwrap().pair, pair);
+        for bad in [
+            json!({"pair":"ABCDEF","state":"active"}),
+            json!({"pair":"0123456789ABCDEF0123456789ABCDEF","state":"active"}),
+            json!({"state":"active"}),
+            json!({"pair":null,"state":"active"}),
+        ] {
+            let e = op(bad).unwrap_err();
+            assert!(e.contains("cloud_push.pair must be 32 lowercase hex"), "{e}");
+        }
+        assert!(op(json!({"pair":pair,"state":"bogus"}))
+            .unwrap_err()
+            .contains("cloud_push.state"));
+        assert!(op(json!({"pair":pair,"state":"failed","detail":"x".repeat(201)}))
+            .unwrap_err()
+            .contains("cloud_push.detail"));
+        assert!(stored().0.is_some(), "rejected requests change nothing");
+        assert_eq!(
+            op(json!({"pair":null,"state":"permissionDenied","detail":"no"})).unwrap(),
+            json!({"registered":false})
+        );
+        assert_eq!(stored(), (None, Some("permissionDenied".into())));
+        let status = crate::companion_pairing::status(&root).unwrap();
+        assert_eq!(status["devices"][0]["cloudPush"], false);
+        assert_eq!(status["devices"][0]["cloudPushState"], "permissionDenied");
+        op(json!({"pair":pair,"state":"active"})).unwrap();
+        assert_eq!(stored().1, None);
+        let status = crate::companion_pairing::status(&root).unwrap();
+        assert_eq!(status["devices"][0]["cloudPush"], true);
+        fs::remove_dir_all(root).unwrap();
     }
     #[test]
     fn push_token_registers_overwrites_and_unregisters() {
@@ -4340,6 +5747,261 @@ mod host_wait_tests {
         );
     }
     #[test]
+    fn thread_reply_forwards_cursor_and_clamped_wait_and_names_bad_fields() {
+        let seen = std::cell::RefCell::new(vec![]);
+        let host = |input: Value| {
+            seen.borrow_mut().push(input);
+            Ok(json!({"cursor":"c2","held":true}))
+        };
+        let out = thread_reply(
+            &json!({"thread":"t1","cursor":"c1","wait_ms":999999}),
+            &host,
+        )
+        .unwrap();
+        assert_eq!(out["cursor"], "c2");
+        assert_eq!(
+            seen.borrow()[0],
+            json!({"thread":"t1","cursor":"c1","waitMs":15000})
+        );
+        thread_reply(&json!({"thread":"t1"}), &host).unwrap();
+        assert_eq!(
+            seen.borrow()[1],
+            json!({"thread":"t1","cursor":null,"waitMs":0})
+        );
+        let e = thread_reply(&json!({}), &host).unwrap_err();
+        assert!(e.starts_with("thread_reply.thread is required"), "{e}");
+        assert!(thread_reply(&json!({"thread":"t","cursor":5}), &host)
+            .unwrap_err()
+            .contains("thread_reply.cursor"));
+        assert!(thread_reply(&json!({"thread":"t","wait_ms":"soon"}), &host)
+            .unwrap_err()
+            .contains("thread_reply.wait_ms"));
+        assert_eq!(
+            seen.borrow().len(),
+            2,
+            "invalid input never reaches the host"
+        );
+    }
+    #[test]
+    fn thread_reply_surfaces_unknown_thread_and_old_hosts_loudly() {
+        let unknown = thread_reply(&json!({"thread":"nope"}), &|_| {
+            Err("thread_reply.thread: unknown thread \"nope\"".into())
+        })
+        .unwrap_err();
+        assert!(
+            unknown.contains("thread_reply.thread") && unknown.contains("nope"),
+            "{unknown}"
+        );
+        let old = thread_reply(&json!({"thread":"t"}), &|_| {
+            Err("Unknown host command: thread_reply_state".into())
+        })
+        .unwrap_err();
+        assert!(
+            old.contains("too old") && old.contains("Reopen Freddai"),
+            "{old}"
+        );
+    }
+    #[test]
+    fn call_prewarm_validates_input_then_touches_lease_and_prewarms() {
+        let calls = std::cell::RefCell::new(vec![]);
+        let touch = || calls.borrow_mut().push("lease");
+        let warm = || calls.borrow_mut().push("prewarm");
+        assert_eq!(
+            call_prewarm(&json!({}), &touch, &warm),
+            Ok(json!({"started":true}))
+        );
+        assert!(call_prewarm(&Value::Null, &touch, &warm).is_ok());
+        assert!(call_prewarm(&json!({"thread":"t1"}), &touch, &warm).is_ok());
+        assert_eq!(
+            *calls.borrow(),
+            vec!["lease", "prewarm", "lease", "prewarm", "lease", "prewarm"]
+        );
+        for bad in [
+            json!("x"),
+            json!(5),
+            json!({"thread":5}),
+            json!({"thread":"x".repeat(201)}),
+        ] {
+            let e = call_prewarm(&bad, &touch, &warm).unwrap_err();
+            assert!(e.starts_with("call_prewarm"), "{e}");
+        }
+        assert_eq!(
+            calls.borrow().len(),
+            6,
+            "invalid input never starts a prewarm"
+        );
+    }
+    #[test]
+    fn call_prewarm_returns_without_waiting_for_the_model_load() {
+        // The real prewarm on a root with no voice model: the load runs (and fails, loudly, in its own thread) after we return.
+        let root =
+            std::env::temp_dir().join(format!("freddai-call-prewarm-{}", std::process::id()));
+        let started = Instant::now();
+        let out = call_prewarm(&json!({}), &|| {}, &|| {
+            crate::voice::prewarm_call(&root, "phone")
+        })
+        .unwrap();
+        assert_eq!(out, json!({"started":true}));
+        assert!(
+            started.elapsed() < Duration::from_millis(250),
+            "took {:?}",
+            started.elapsed()
+        );
+    }
+    #[test]
+    fn call_debug_events_is_an_ungated_known_operation_with_named_validation_errors() {
+        assert!(is_ungated_composer_operation(Some("call_debug_events")));
+        assert_eq!(
+            crate::companion_operations::validate("call_debug_events"),
+            Ok(())
+        );
+        let root = std::env::temp_dir().join(format!("cde-{}-{}", std::process::id(), epoch_ms()));
+        std::fs::create_dir_all(&root).unwrap();
+        let err = crate::voice::call_debug::ingest_batch(&root, "phone", &json!({"events": []}))
+            .unwrap_err();
+        assert!(err.contains("call_debug_events.session"), "{err}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+    #[test]
+    fn call_debug_set_is_an_ungated_known_operation() {
+        assert!(is_ungated_composer_operation(Some("call_debug_set")));
+        assert_eq!(
+            crate::companion_operations::validate("call_debug_set"),
+            Ok(())
+        );
+    }
+    #[test]
+    fn call_prewarm_is_an_ungated_known_operation() {
+        assert!(is_ungated_composer_operation(Some("call_prewarm")));
+        assert_eq!(
+            crate::companion_operations::validate("call_prewarm"),
+            Ok(())
+        );
+    }
+    #[test]
+    fn reply_plan_keeps_the_former_validation_and_messages() {
+        let opts = || message_options(&Value::Null, "r1").unwrap();
+        let target = |status: &str, pending: bool, resumable: bool, duplicate: bool| json!({"status":status,"pending":pending,"resumable":resumable,"duplicate":duplicate});
+        assert!(matches!(
+            reply_plan(&target("idle", false, true, true), opts(), false, None),
+            Ok(ReplyPlan::Duplicate)
+        ));
+        assert_eq!(
+            reply_plan(&target("idle", true, true, false), opts(), false, None)
+                .err()
+                .unwrap(),
+            "This thread needs a decision on your Mac before continuing."
+        );
+        assert_eq!(
+            reply_plan(&target("done", false, false, false), opts(), false, None)
+                .err()
+                .unwrap(),
+            "This conversation cannot be resumed. Start a new thread."
+        );
+        match reply_plan(&target("running", false, false, false), opts(), false, None).unwrap() {
+            ReplyPlan::Dispatch { command, options } => {
+                assert_eq!(command, "queue_message");
+                assert!(options.queue_if_busy && options.auto_dispatch);
+            }
+            ReplyPlan::Duplicate => panic!("expected a dispatch"),
+        }
+        match reply_plan(&target("running", false, true, false), opts(), true, None).unwrap() {
+            ReplyPlan::Dispatch { command, .. } => assert_eq!(command, "steer_message"),
+            ReplyPlan::Duplicate => panic!("expected a dispatch"),
+        }
+        match reply_plan(&target("done", false, true, false), opts(), false, None).unwrap() {
+            ReplyPlan::Dispatch { command, .. } => assert_eq!(command, "launch"),
+            ReplyPlan::Duplicate => panic!("expected a dispatch"),
+        }
+        let mut retry = opts();
+        retry.retry_failed = true;
+        assert_eq!(
+            reply_plan(&target("done", false, true, false), retry, false, None)
+                .err()
+                .as_deref(),
+            Some("Only a failed turn can be retried in place.")
+        );
+        let mut retry = opts();
+        retry.retry_failed = true;
+        match reply_plan(&target("failed", false, false, false), retry, false, None).unwrap() {
+            ReplyPlan::Dispatch { command, options } => {
+                assert!(command == "launch" && !options.queue_if_busy)
+            }
+            ReplyPlan::Duplicate => panic!("expected a dispatch"),
+        }
+    }
+    #[test]
+    fn reply_validates_the_body_before_any_host_call() {
+        let root =
+            std::env::temp_dir().join(format!("freddai-reply-nohost-{}", std::process::id()));
+        assert_eq!(
+            reply(&root, &json!({"thread":"t"})).unwrap_err(),
+            "Missing prompt"
+        );
+        assert_eq!(
+            reply(&root, &json!({"thread":"t","prompt":"p"})).unwrap_err(),
+            "Missing requestId"
+        );
+        assert_eq!(
+            reply(
+                &root,
+                &json!({"thread":"t","prompt":"x".repeat(64001),"requestId":"r"})
+            )
+            .unwrap_err(),
+            "Message is too long"
+        );
+    }
+    #[test]
+    fn external_open_opens_granted_urls_verbatim_and_refuses_the_rest() {
+        let root = std::env::temp_dir().join(format!("freddai-ext-open-{}", std::process::id()));
+        let opened = std::cell::RefCell::new(Vec::<String>::new());
+        let open = |u: &str| {
+            opened.borrow_mut().push(u.to_string());
+            Ok(())
+        };
+        let bad = preview_open_external_with(
+            &root,
+            &json!({"threadId":"t","url":"http://example.com:45871/"}),
+            &open,
+        );
+        assert_eq!(bad.unwrap_err(), "external_open_invalid_url");
+        let no_thread =
+            preview_open_external_with(&root, &json!({"url":"http://localhost:45871/"}), &open);
+        assert_eq!(no_thread.unwrap_err(), "external_open_invalid_url");
+        crate::preview_host::grant_port(45871, "test").unwrap();
+        let url = "http://0.0.0.0:45871/a?b=1#c";
+        assert_eq!(
+            preview_open_external_with(&root, &json!({"threadId":"t","url":url}), &open).unwrap(),
+            json!({"ok":true})
+        );
+        assert_eq!(*opened.borrow(), vec![url.to_string()]);
+        let failing = |_: &str| Err("no browser".to_string());
+        let e = preview_open_external_with(&root, &json!({"threadId":"t","url":url}), &failing)
+            .unwrap_err();
+        assert_eq!(e, "external_open_failed: no browser");
+    }
+    #[test]
+    fn long_polls_and_uploads_skip_the_global_gate_but_snapshots_do_not() {
+        for op in [
+            "thread_reply",
+            "transcribe",
+            "upload",
+            "preview_open",
+            "client_log",
+            "local_speech",
+        ] {
+            assert!(is_ungated_composer_operation(Some(op)), "{op}");
+        }
+        for op in ["queue", "thread_history", "voice", "start"] {
+            assert!(!is_ungated_composer_operation(Some(op)), "{op}");
+        }
+        assert!(!is_ungated_composer_operation(None));
+        assert_eq!(
+            crate::companion_operations::validate("thread_reply"),
+            Ok(())
+        );
+    }
+    #[test]
     fn client_log_accepts_named_events_and_rejects_bad_names() {
         assert_eq!(
             client_log(&json!({"event":"manager.first_send.begin","detail":{"project":"p1"}})),
@@ -4377,5 +6039,592 @@ mod host_wait_tests {
             client_log(&json!({"event":"perf.loop","detail":{}})),
             Ok(Value::Null)
         );
+    }
+}
+
+#[cfg(test)]
+mod synced_snapshot_tests {
+    use super::*;
+    use std::{
+        io::{BufRead, BufReader, Write},
+        os::unix::net::UnixListener,
+        sync::Arc,
+    };
+    /// A tiny model of the host's `snapshot_since`: sessions with a change revision, messages with a change revision.
+    #[derive(Clone)]
+    struct Model {
+        boot: String,
+        revision: u64,
+        sessions: Vec<(String, u64, Vec<(String, u64)>)>,
+        queue_for: Option<String>,
+        requests: Vec<Value>,
+        archived: Vec<String>,
+        deleted: Vec<String>,
+        /// A host from before `phoneSessionIds` existed.
+        legacy_host: bool,
+        /// Private threads and their owning device (`None` = the Mac).
+        private: Vec<(String, Option<String>)>,
+    }
+    impl Model {
+        fn new() -> Self {
+            let mut m = Model {
+                boot: "boot-1".into(),
+                revision: 1,
+                sessions: vec![],
+                queue_for: None,
+                requests: vec![],
+                archived: vec!["a1".into()],
+                deleted: vec!["d1".into()],
+                legacy_host: false,
+                private: vec![],
+            };
+            // `a1` (archived) and `d1` (soft-deleted) stay unchanged and sit around the visible threads.
+            for id in ["a1", "t1", "d1", "t2", "t3"] {
+                m.sessions
+                    .push((id.into(), 1, vec![(format!("{id}-m1"), 1)]));
+            }
+            m
+        }
+        fn touch(&mut self, id: &str, new_message: Option<&str>) {
+            self.revision += 1;
+            let rev = self.revision;
+            let s = self.sessions.iter_mut().find(|s| s.0 == id).unwrap();
+            s.1 = rev;
+            if let Some(m) = new_message {
+                s.2.push((m.into(), rev));
+            }
+        }
+        fn set_archived(&mut self, id: &str, on: bool) {
+            self.archived.retain(|a| a != id);
+            if on {
+                self.archived.push(id.into());
+            }
+            self.touch(id, None);
+        }
+        fn visible(&self, id: &str) -> bool {
+            !self.archived.iter().any(|a| a == id) && !self.deleted.iter().any(|d| d == id)
+        }
+        fn session(
+            &self,
+            s: &(String, u64, Vec<(String, u64)>),
+            messages: Vec<&(String, u64)>,
+            loaded: bool,
+        ) -> Value {
+            let owner = self.private.iter().find(|p| p.0 == s.0);
+            json!({"private":owner.is_some(),"private_owner":owner.and_then(|p| p.1.clone()),"id":s.0,"archived":self.archived.contains(&s.0),"deleted_at":if self.deleted.contains(&s.0) { json!(5) } else { Value::Null },"project":"p","account":"a","title":format!("Thread {}", s.0),"status":"done","updated":s.1,"transcriptLoaded":loaded,"historyBefore":null,
+                "messages":messages.iter().map(|m|json!({"id":m.0,"role":"assistant","text":format!("text {}", m.0)})).collect::<Vec<_>>()})
+        }
+        fn since(&self, params: &Value) -> Value {
+            let revision = params["revision"].as_u64().unwrap_or(0);
+            let same = params["hostId"].as_str() == Some(self.boot.as_str());
+            let open: Vec<&str> = params["openThreads"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(Value::as_str)
+                .collect();
+            let have: Option<Vec<&str>> = params["loadedThreads"]
+                .as_array()
+                .map(|a| a.iter().filter_map(Value::as_str).collect());
+            let whole: Vec<&str> = open
+                .iter()
+                .copied()
+                .filter(|id| have.as_ref().is_some_and(|h| !h.contains(id)))
+                .collect();
+            if same && revision == self.revision && whole.is_empty() {
+                return json!({"revision":self.revision,"hostId":self.boot,"unchanged":true});
+            }
+            let full = !same || revision == 0 || revision > self.revision;
+            let mut value = serde_json::to_value(Database::default()).unwrap();
+            let mut sessions = vec![];
+            let mut message_ids = serde_json::Map::new();
+            for s in &self.sessions {
+                if !(full || s.1 > revision || whole.contains(&s.0.as_str())) {
+                    continue;
+                }
+                let is_open = open.contains(&s.0.as_str());
+                if is_open && !full && !whole.contains(&s.0.as_str()) {
+                    message_ids.insert(
+                        s.0.clone(),
+                        json!(s.2.iter().map(|m| m.0.clone()).collect::<Vec<_>>()),
+                    );
+                    sessions.push(self.session(
+                        s,
+                        s.2.iter().filter(|m| m.1 > revision).collect(),
+                        true,
+                    ));
+                } else {
+                    sessions.push(self.session(
+                        s,
+                        if is_open {
+                            s.2.iter().collect()
+                        } else {
+                            vec![]
+                        },
+                        is_open,
+                    ));
+                }
+            }
+            value["sessions"] = json!(sessions);
+            if let Some(q) = &self.queue_for {
+                value["queues"] = json!([{"session":q,"paused":false,"error":null,"messages":[{"id":"q1","prompt":"later","options":{},"dispatch":null}]}]);
+            }
+            value["revision"] = json!(self.revision);
+            value["hostId"] = json!(self.boot);
+            value["full"] = json!(full);
+            value["sessionIds"] = json!(self
+                .sessions
+                .iter()
+                .map(|s| s.0.clone())
+                .collect::<Vec<_>>());
+            if !self.legacy_host {
+                value["phoneSessionIds"] = json!(self
+                    .sessions
+                    .iter()
+                    .filter(|s| self.visible(&s.0))
+                    .map(|s| s.0.clone())
+                    .collect::<Vec<_>>());
+            }
+            value["desktopProjection"] = json!(true);
+            if !self.private.is_empty() {
+                value["privateOwners"] = json!(self.private.iter().cloned().collect::<std::collections::BTreeMap<_, _>>());
+            }
+            if !message_ids.is_empty() {
+                value["messageIds"] = Value::Object(message_ids);
+            }
+            value
+        }
+    }
+    fn serve(tag: &str) -> (PathBuf, Arc<Mutex<Model>>) {
+        let root = std::env::temp_dir().join(format!(
+            "fr-{tag}-{}",
+            &crate::companion_crypto::random()[..12]
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let socket = UnixListener::bind(root.join("host.sock")).unwrap();
+        let model = Arc::new(Mutex::new(Model::new()));
+        let shared = model.clone();
+        std::thread::spawn(move || {
+            while let Ok((mut connection, _)) = socket.accept() {
+                let mut line = String::new();
+                BufReader::new(connection.try_clone().unwrap())
+                    .read_line(&mut line)
+                    .unwrap();
+                let request: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+                let reply = match request["method"].as_str() {
+                    Some("snapshot_since") => {
+                        let mut m = shared.lock().unwrap();
+                        m.requests.push(request["params"].clone());
+                        json!({"result":m.since(&request["params"])})
+                    }
+                    Some("hello") => json!({"result":{"schedule_model_sequence":true}}),
+                    other => {
+                        json!({"error":format!("Unknown host command: {}", other.unwrap_or("-"))})
+                    }
+                };
+                let _ = writeln!(connection, "{reply}");
+            }
+        });
+        (root, model)
+    }
+    fn ask(root: &Path, body: Value) -> Value {
+        dispatch(root, "/v1/snapshot", body).unwrap()
+    }
+    fn ids(v: &Value, key: &str) -> Vec<String> {
+        v[key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r.as_str().or(r["id"].as_str()).unwrap().to_owned())
+            .collect()
+    }
+    /// The phone's merge, as the TS engine does it: unchanged rows keep their previous object, `messageIds` orders merged transcripts.
+    fn apply(prev: &Value, delta: &Value) -> Value {
+        let mut next = prev.clone();
+        for (k, v) in delta.as_object().unwrap() {
+            if !["sync", "threads", "threadIds", "messageIds"].contains(&k.as_str()) {
+                next[k] = v.clone();
+            }
+        }
+        let fresh: std::collections::HashMap<String, &Value> = delta["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| (r["id"].as_str().unwrap().to_owned(), r))
+            .collect();
+        let old: std::collections::HashMap<String, &Value> = prev["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| (r["id"].as_str().unwrap().to_owned(), r))
+            .collect();
+        let mut rows = vec![];
+        for id in ids(delta, "threadIds") {
+            let mut row = fresh
+                .get(&id)
+                .or(old.get(&id))
+                .map(|r| (*r).clone())
+                .unwrap();
+            if let (Some(order), Some(previous)) =
+                (delta["messageIds"][&id].as_array(), old.get(&id))
+            {
+                if fresh.contains_key(&id) {
+                    let mut by_id = std::collections::HashMap::new();
+                    for m in previous["messages"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .chain(row["messages"].as_array().unwrap())
+                    {
+                        by_id.insert(m["id"].as_str().unwrap().to_owned(), m.clone());
+                    }
+                    row["messages"] = json!(order
+                        .iter()
+                        .map(|i| by_id[i.as_str().unwrap()].clone())
+                        .collect::<Vec<_>>());
+                }
+            }
+            rows.push(row);
+        }
+        next["threads"] = json!(rows);
+        next
+    }
+    fn cursor(v: &Value) -> Value {
+        json!({"revision":v["sync"]["revision"],"hostId":v["sync"]["hostId"],"accountsKey":v["sync"]["accountsKey"]})
+    }
+    fn request(cursor: &Value, open: &[&str], loaded: &[&str]) -> Value {
+        let mut body = cursor.clone();
+        body["openThreads"] = json!(open);
+        body["loadedThreads"] = json!(loaded);
+        body
+    }
+    fn device() -> crate::companion_pairing::Device {
+        crate::companion_pairing::Device {
+            id: crate::companion_crypto::random(),
+            name: "Synthetic".into(),
+            key: crate::companion_crypto::random(),
+            mailbox: crate::companion_crypto::random(),
+            paired_at: 0,
+            push: None,
+            cloud_push: None,
+            cloud_push_state: None,
+        }
+    }
+    fn with_private(model: &Arc<Mutex<Model>>) {
+        let mut m = model.lock().unwrap();
+        for (id, owner) in [("pv-own", Some("dev-1")), ("pv-other", Some("dev-2")), ("pv-mac", None)] {
+            m.sessions.push((id.into(), 1, vec![(format!("{id}-m1"), 1)]));
+            m.private.push((id.into(), owner.map(str::to_owned)));
+        }
+        m.revision += 1;
+    }
+    #[test]
+    fn a_private_thread_reaches_only_the_device_that_started_it() {
+        let (root, model) = serve("sync-private");
+        // Nothing private yet: the lists are exactly what they were.
+        let plain = ask(&root, json!({"revision":0,"openThreads":[],"deviceId":"dev-1"}));
+        assert_eq!(ids(&plain, "threadIds"), ["t1", "t2", "t3"]);
+        assert!(plain["threads"].as_array().unwrap().iter().all(|r| r.get("private").is_none()));
+        with_private(&model);
+        let owner = ask(&root, json!({"revision":0,"openThreads":["pv-own"],"deviceId":"dev-1"}));
+        assert_eq!(ids(&owner, "threadIds"), ["t1", "t2", "t3", "pv-own"]);
+        let row = owner["threads"].as_array().unwrap().iter().find(|r| r["id"] == "pv-own").unwrap();
+        assert_eq!((row["private"].clone(), row["privateOwner"].clone()), (json!(true), json!("dev-1")));
+        assert_eq!(row["messagesLoaded"], true);
+        for viewer in ["dev-2", "dev-3"] {
+            let other = ask(&root, json!({"revision":0,"openThreads":["pv-own","pv-mac"],"deviceId":viewer}));
+            let rows = ids(&other, "threads");
+            let order = ids(&other, "threadIds");
+            for hidden in ["pv-own", "pv-mac"] {
+                assert!(!rows.iter().any(|r| r == hidden) && !order.iter().any(|r| r == hidden), "{viewer} saw {hidden}");
+            }
+            assert_eq!(order.contains(&"pv-other".to_string()), viewer == "dev-2");
+        }
+        // A delta must not re-add a private thread that did not change.
+        let first = ask(&root, json!({"revision":0,"openThreads":[],"deviceId":"dev-3"}));
+        model.lock().unwrap().touch("t2", None);
+        let mut body = request(&cursor(&first), &[], &[]);
+        body["deviceId"] = json!("dev-3");
+        let delta = ask(&root, body);
+        assert_eq!(delta["sync"]["kind"], "delta");
+        assert_eq!(ids(&delta, "threadIds"), ["t1", "t2", "t3"]);
+        let _ = fs::remove_dir_all(root);
+    }
+    #[test]
+    fn the_device_id_comes_from_the_session_never_from_the_request_body() {
+        let (root, model) = serve("sync-private-spoof");
+        with_private(&model);
+        let mut intruder = device();
+        intruder.id = "dev-2".into();
+        // The body claims to be the owner; the authenticated device is not.
+        let result = dispatch_for_device(&root, &intruder, "/v1/snapshot", json!({"revision":0,"openThreads":["pv-own"],"deviceId":"dev-1"})).unwrap();
+        assert!(!ids(&result, "threadIds").iter().any(|i| i == "pv-own"));
+        let mut owner = device();
+        owner.id = "dev-1".into();
+        let result = dispatch_for_device(&root, &owner, "/v1/snapshot", json!({"revision":0,"openThreads":[],"deviceId":"dev-9"})).unwrap();
+        assert!(ids(&result, "threadIds").iter().any(|i| i == "pv-own"));
+        let _ = fs::remove_dir_all(root);
+    }
+    #[test]
+    fn private_threads_only_answer_actions_replies_decisions_and_modes_from_their_owner() {
+        // The guard every route shares: the owner passes, any other device and a device-less call do not.
+        assert!(private_access(false, None, None).is_ok());
+        assert!(private_access(true, Some("dev-1"), Some("dev-1")).is_ok());
+        for device in [Some("dev-2"), None] {
+            assert_eq!(private_access(true, Some("dev-1"), device).unwrap_err(), "Thread unavailable");
+        }
+        assert!(private_access(true, None, Some("dev-1")).is_err(), "a Mac-owned thread belongs to no phone");
+        assert!(private_access(true, None, None).is_err());
+        // The phone never chooses the owner: `message_options` takes the private request only.
+        let options = message_options(&json!({"private":true,"private_owner":"dev-1"}), "r1").unwrap();
+        assert!(options.private && options.private_owner.is_none());
+        assert!(!message_options(&json!({}), "r2").unwrap().private);
+    }
+    #[test]
+    fn purge_is_accepted_only_from_the_owner_of_a_private_thread() {
+        let (root, model) = serve("sync-private-purge");
+        with_private(&model);
+        // The fake host answers `snapshot_since` (the thread lookup), `reply_target` is unknown to it.
+        let attempt = |device: Option<&str>, thread: &str, action: &str| {
+            let mut body = json!({"thread":thread,"action":action});
+            if let Some(d) = device {
+                body["deviceId"] = json!(d);
+            }
+            dispatch(&root, "/v1/action", body)
+        };
+        assert_eq!(attempt(Some("dev-2"), "pv-own", "purge").unwrap_err(), "Thread unavailable");
+        assert_eq!(attempt(None, "pv-own", "purge").unwrap_err(), "Thread unavailable");
+        assert_eq!(attempt(Some("dev-1"), "pv-mac", "purge").unwrap_err(), "Thread unavailable");
+        assert_eq!(attempt(Some("dev-2"), "pv-own", "stop").unwrap_err(), "Thread unavailable");
+        assert!(attempt(Some("dev-1"), "pv-own", "delete").unwrap_err().contains("Close a private thread"));
+        assert!(attempt(Some("dev-1"), "t1", "purge").unwrap_err().contains("Only a private thread"));
+        let _ = fs::remove_dir_all(root);
+    }
+    #[test]
+    fn without_cursor_fields_the_phone_gets_todays_full_snapshot_without_sync() {
+        let (root, _) = serve("sync-legacy");
+        let result = ask(&root, json!({"scoped":true,"paged":false,"thread":"t1"}));
+        assert!(result.get("sync").is_none() && result.get("threadIds").is_none());
+        assert_eq!(ids(&result, "threads"), ["t1", "t2", "t3"]);
+        let _ = fs::remove_dir_all(root);
+    }
+    #[test]
+    fn server_answers_full_then_unchanged_then_a_delta_with_only_the_changed_thread() {
+        let (root, model) = serve("sync-kinds");
+        let full = ask(&root, json!({"revision":0,"openThreads":["t1"]}));
+        assert_eq!(full["sync"]["kind"], "full");
+        assert_eq!(ids(&full, "threads"), ["t1", "t2", "t3"]);
+        assert_eq!(full["threads"][0]["messagesLoaded"], true);
+        assert_eq!(full["threads"][1]["messagesLoaded"], false);
+        let c = cursor(&full);
+        let same = ask(&root, request(&c, &["t1"], &["t1"]));
+        assert_eq!(same["sync"]["kind"], "unchanged");
+        assert!(same.get("threads").is_none());
+        assert!(
+            same["canReorderProjects"] == true,
+            "ambient fields still travel with unchanged"
+        );
+        model.lock().unwrap().touch("t2", Some("t2-m2"));
+        let delta = ask(&root, request(&c, &["t1"], &["t1"]));
+        assert_eq!(delta["sync"]["kind"], "delta");
+        assert_eq!(ids(&delta, "threads"), ["t2"]);
+        assert_eq!(ids(&delta, "threadIds"), ["t1", "t2", "t3"]);
+        // A revision from the future, or another boot id, is answered in full.
+        let ahead = ask(
+            &root,
+            json!({"revision":99,"hostId":c["hostId"],"accountsKey":c["accountsKey"],"openThreads":[]}),
+        );
+        assert_eq!(ahead["sync"]["kind"], "full");
+        let other = ask(
+            &root,
+            json!({"revision":2,"hostId":"old-boot","accountsKey":c["accountsKey"],"openThreads":[]}),
+        );
+        assert_eq!(other["sync"]["kind"], "full");
+        let _ = fs::remove_dir_all(root);
+    }
+    #[test]
+    fn delta_applied_to_the_previous_full_equals_a_fresh_full() {
+        let (root, model) = serve("sync-equal");
+        model.lock().unwrap().queue_for = Some("t3".into());
+        let first = ask(&root, json!({"revision":0,"openThreads":["t1"]}));
+        let c = cursor(&first);
+        {
+            let mut m = model.lock().unwrap();
+            m.touch("t1", Some("t1-m2"));
+            m.touch("t3", None);
+        }
+        let delta = ask(&root, request(&c, &["t1"], &["t1"]));
+        assert_eq!(delta["sync"]["kind"], "delta");
+        assert_eq!(ids(&delta, "threads"), ["t1", "t3"]);
+        assert_eq!(delta["messageIds"]["t1"], json!(["t1-m1", "t1-m2"]));
+        assert_eq!(
+            delta["threads"][0]["messages"].as_array().unwrap().len(),
+            1,
+            "only the new message travels"
+        );
+        assert_eq!(
+            delta["queueByThread"]["t3"]["queued"], 1,
+            "queues travel in full on every non-unchanged reply"
+        );
+        let fresh = ask(&root, json!({"revision":0,"openThreads":["t1"]}));
+        let merged = apply(&first, &delta);
+        for key in [
+            "threads",
+            "projects",
+            "schedules",
+            "accounts",
+            "queueByThread",
+            "workspaces",
+        ] {
+            assert_eq!(
+                merged[key], fresh[key],
+                "{key} differs between delta-applied and fresh full"
+            );
+        }
+        if let Ok(path) = std::env::var("FREDDAI_RECORD_SYNC_FIXTURE") {
+            fs::write(
+                path,
+                serde_json::to_string_pretty(
+                    &json!({"first":first,"delta":delta,"fresh":fresh,"openThreads":["t1"]}),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        }
+        let _ = fs::remove_dir_all(root);
+    }
+    /// Delta-applied equals a fresh full, where the host has archived and soft-deleted threads that never change.
+    fn assert_delta_equals_fresh(first: &Value, delta: &Value, fresh: &Value) {
+        let merged = apply(first, delta);
+        assert_eq!(
+            ids(delta, "threadIds"),
+            ids(fresh, "threads"),
+            "threadIds must be exactly the rows a fresh full has"
+        );
+        for key in [
+            "threads",
+            "projects",
+            "schedules",
+            "accounts",
+            "queueByThread",
+            "workspaces",
+        ] {
+            assert_eq!(
+                merged[key], fresh[key],
+                "{key} differs between delta-applied and fresh full"
+            );
+        }
+    }
+    #[test]
+    fn archived_and_deleted_threads_never_appear_in_thread_ids_and_changes_move_them() {
+        let (root, model) = serve("sync-archived");
+        let first = ask(&root, json!({"revision":0,"openThreads":[]}));
+        assert_eq!(ids(&first, "threadIds"), ["t1", "t2", "t3"]);
+        let c = cursor(&first);
+        // An unrelated change: the unchanged archived and deleted threads stay out of threadIds.
+        model.lock().unwrap().touch("t2", Some("t2-m2"));
+        let delta = ask(&root, request(&c, &[], &[]));
+        assert_eq!(delta["sync"]["kind"], "delta");
+        assert_eq!(ids(&delta, "threadIds"), ["t1", "t2", "t3"]);
+        assert_delta_equals_fresh(
+            &first,
+            &delta,
+            &ask(&root, json!({"revision":0,"openThreads":[]})),
+        );
+        let state = apply(&first, &delta);
+        // Archiving t2 drops it from the phone through a delta.
+        let c2 = cursor(&delta);
+        model.lock().unwrap().set_archived("t2", true);
+        let archived = ask(&root, request(&c2, &[], &[]));
+        assert_eq!(archived["sync"]["kind"], "delta");
+        assert_eq!(ids(&archived, "threadIds"), ["t1", "t3"]);
+        assert!(
+            ids(&archived, "threads").is_empty(),
+            "the archived row itself is not sent"
+        );
+        assert_delta_equals_fresh(
+            &state,
+            &archived,
+            &ask(&root, json!({"revision":0,"openThreads":[]})),
+        );
+        // Un-archiving brings t2 back as a full row in that delta, in host order.
+        let c3 = cursor(&archived);
+        model.lock().unwrap().set_archived("t2", false);
+        let back = ask(&root, request(&c3, &[], &[]));
+        assert_eq!(ids(&back, "threads"), ["t2"]);
+        assert_eq!(ids(&back, "threadIds"), ["t1", "t2", "t3"]);
+        let state = apply(&state, &archived);
+        assert_delta_equals_fresh(
+            &state,
+            &back,
+            &ask(&root, json!({"revision":0,"openThreads":[]})),
+        );
+        // Un-archiving a thread that was archived from the start also arrives as a row.
+        let c4 = cursor(&back);
+        model.lock().unwrap().set_archived("a1", false);
+        let state = apply(&state, &back);
+        let first_row = ask(&root, request(&c4, &[], &[]));
+        assert_eq!(ids(&first_row, "threadIds"), ["a1", "t1", "t2", "t3"]);
+        assert_eq!(ids(&first_row, "threads"), ["a1"]);
+        assert_delta_equals_fresh(
+            &state,
+            &first_row,
+            &ask(&root, json!({"revision":0,"openThreads":[]})),
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+    #[test]
+    fn a_host_without_phone_session_ids_is_answered_in_full_never_a_wrong_delta() {
+        let (root, model) = serve("sync-legacy-host");
+        let first = ask(&root, json!({"revision":0,"openThreads":[]}));
+        let c = cursor(&first);
+        {
+            let mut m = model.lock().unwrap();
+            m.legacy_host = true;
+            m.touch("t2", Some("t2-m2"));
+        }
+        let reply = ask(&root, request(&c, &[], &[]));
+        assert_eq!(reply["sync"]["kind"], "full");
+        assert_eq!(ids(&reply, "threadIds"), ["t1", "t2", "t3"]);
+        let _ = fs::remove_dir_all(root);
+    }
+    #[test]
+    fn a_thread_the_phone_does_not_hold_is_sent_whole_and_a_stale_accounts_key_forces_full() {
+        let (root, model) = serve("sync-whole");
+        let first = ask(&root, json!({"revision":0,"openThreads":[]}));
+        let c = cursor(&first);
+        model.lock().unwrap().touch("t2", Some("t2-m2"));
+        let opened = ask(&root, request(&c, &["t2"], &[]));
+        assert_eq!(opened["sync"]["kind"], "delta");
+        assert_eq!(
+            opened["threads"][0]["messages"].as_array().unwrap().len(),
+            2,
+            "not held, so every message is sent"
+        );
+        assert!(opened.get("messageIds").is_none());
+        let mut stale = request(&c, &[], &[]);
+        stale["accountsKey"] = json!("not-the-key");
+        let forced = ask(&root, stale);
+        assert_eq!(forced["sync"]["kind"], "full");
+        let _ = fs::remove_dir_all(root);
+    }
+    #[test]
+    fn malformed_scope_fails_loudly_naming_the_field() {
+        let (root, _) = serve("sync-bad");
+        let error = dispatch(
+            &root,
+            "/v1/snapshot",
+            json!({"revision":0,"openThreads":"t1"}),
+        )
+        .unwrap_err();
+        assert!(error.contains("Invalid openThreads"), "{error}");
+        let error = dispatch(
+            &root,
+            "/v1/snapshot",
+            json!({"revision":0,"loadedThreads":[1]}),
+        )
+        .unwrap_err();
+        assert!(error.contains("Invalid loadedThreads"), "{error}");
+        let _ = fs::remove_dir_all(root);
     }
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const fixture = fileURLToPath(new URL('./fixtures/office.html', import.meta.url));
-const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
 try {
   const page = await browser.newPage();
   for (const width of [390, 1440]) for (const variant of ['mini', 'full']) for (const schedules of [0, 1, 4, 12]) {

@@ -199,6 +199,17 @@ describe("suggestedBuckets from the triage run", () => {
     expect(writes.map(w => w.name)).toEqual(["scout-buckets.json"]);
   });
 
+  it("makes alternative rules 'any' by default, 'all' for a single rule, and honours an explicit match", () => {
+    const rules = (extra: Record<string, unknown>, conditions: unknown[]) => mergeSuggestedBuckets({ version: 2, buckets: [], rulesLearned: [] },
+      parseItemsFile(inbox({ suggestedBuckets: [{ ...sug, ...extra, conditions }] })).suggestedBuckets, 5).file.buckets[0]!.conditions.match;
+    const two = [{ field: "subject_body", op: "contains", value: "Run failed" }, { field: "subject_body", op: "contains", value: "needs attention" }];
+    expect(rules({}, two)).toBe("any");
+    expect(rules({}, [two[0]])).toBe("all");
+    expect(rules({ match: "all" }, two)).toBe("all");
+    expect(rules({ match: "any" }, [two[0]])).toBe("any");
+    expect(() => parseItemsFile(inbox({ suggestedBuckets: [{ ...sug, match: "some" }] }))).toThrow(/match/);
+  });
+
   it("is idempotent", () => {
     const parsed = parseItemsFile(inbox());
     const once = mergeSuggestedBuckets({ version: 2, buckets: [], rulesLearned: [] }, parsed.suggestedBuckets, 5);
@@ -258,6 +269,24 @@ describe("suggestedBuckets from the triage run", () => {
     const saved = JSON.parse(writes.find(w => w.name === "scout-inbox.json")!.content);
     expect(saved.items.map((i: { id: string }) => i.id)).toEqual(["i0", "i1"]);
     expect(saved.items[1]).toEqual(noWs);
+  });
+
+  it("an app save keeps what the host wrote to an item since load (autoRun, proposalId, labels, timeline, status) and logs the drift", async () => {
+    const mem = { ...item("i0"), status: "new", labels: ["INBOX", "UNREAD"], timeline: [{ at: 1, label: "Seen" }] };
+    files["scout-inbox.json"] = inbox({ items: [mem], suggestedBuckets: [] });
+    const s = await loadScoutState();
+    // The host executes an approval after the app loaded.
+    const hostCopy = { ...mem, status: "done", autoRun: { at: 5, summary: "Archived", proposalId: "p1" }, proposalId: "p1", labels: ["UNREAD"].slice(1), timeline: [...mem.timeline, { at: 5, label: "Archived by Bucket" }] };
+    files["scout-inbox.json"] = inbox({ items: [hostCopy], suggestedBuckets: [] });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    writes.length = 0;
+    await saveItems({ ...s.items, items: [{ ...s.items.items[0]!, title: "Edited in app" }] }, s.skipped);
+    const saved = JSON.parse(writes.find(w => w.name === "scout-inbox.json")!.content).items[0];
+    expect(saved).toMatchObject({ title: "Edited in app", status: "done", proposalId: "p1", labels: [] });
+    expect(saved.autoRun).toBeTruthy();
+    expect(saved.timeline.map((t: { label: string }) => t.label)).toEqual(["Seen", "Archived by Bucket"]);
+    expect(warn.mock.calls.some(c => String(c[1]).includes("scout.save.host_drift"))).toBe(true);
+    warn.mockRestore();
   });
 
   it("confidence, reasoning and classifier survive an inbox load -> save round trip", async () => {
@@ -337,5 +366,31 @@ describe("use_skill step models", () => {
     expect(a.models?.map(m => m.agent)).toEqual(["a1", "a2", "a3"]);
     expect("models" in b).toBe(false);
     expect("models" in c).toBe(false);
+  });
+});
+
+describe("onlyAfterRead", () => {
+  const raw = { id: "b", name: "B", code: "BB", enabled: true, priority: 1, trigger: "new_message", sourceIds: ["s1"], conditions: { match: "all", rules: [] }, steps: [{ id: "s", kind: "archive", label: "Archive" }] };
+  const file = (b: Record<string, unknown>) => JSON.stringify({ version: 2, buckets: [b], rulesLearned: [] });
+  const saved = async (parsed: ReturnType<typeof parseBucketsFile>) => { writes.length = 0; await saveBuckets(parsed); return JSON.parse(writes.find(w => w.name === "scout-buckets.json")!.content).buckets[0]; };
+  it("loads false when the file has no onlyAfterRead", () => {
+    expect(parseBucketsFile(file(raw)).buckets[0]!.onlyAfterRead).toBe(false);
+  });
+  it("load -> save -> load keeps an old bucket off and changes nothing else", async () => {
+    const out = await saved(parseBucketsFile(file(raw)));
+    expect(out.onlyAfterRead).toBe(false);
+    const { onlyAfterRead: _off, ...rest } = out;
+    expect(rest).toMatchObject(raw);
+    expect(parseBucketsFile(file(out)).buckets[0]!.onlyAfterRead).toBe(false);
+  });
+  it("true round-trips", async () => {
+    const parsed = parseBucketsFile(file({ ...raw, onlyAfterRead: true }));
+    expect(parsed.buckets[0]!.onlyAfterRead).toBe(true);
+    const out = await saved(parsed);
+    expect(out.onlyAfterRead).toBe(true);
+    expect(parseBucketsFile(file(out)).buckets[0]!.onlyAfterRead).toBe(true);
+  });
+  it("a non-boolean value fails loudly with the field path", () => {
+    for (const v of ["yes", 1, null]) expect(() => parseBucketsFile(file({ ...raw, onlyAfterRead: v }))).toThrow(/buckets\[0\]\.onlyAfterRead must be true or false/);
   });
 });

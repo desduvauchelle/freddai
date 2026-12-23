@@ -1,0 +1,6583 @@
+{
+ "variant": "Y-react-home0",
+ "desc": "Y-react-home0",
+ "query": "view=home&call=0&scale=live&x=react",
+ "scrollers": ".studio-chief-thread .chat-transcript,.studio-right",
+ "runs": [
+  {
+   "capture": {
+    "method": "off (--no-capture)"
+   },
+   "config": {
+    "capture": false,
+    "flicks": 5,
+    "scrollers": [
+     ".studio-chief-thread .chat-transcript",
+     ".studio-right"
+    ],
+    "size": [
+     1440,
+     900
+    ],
+    "tickHz": 120,
+    "url": "http://127.0.0.1:14731/@fs/Users/denisduvauchelle/Documents/code/freddai/scripts/tests/scroll-repro/fixture.html?view=home&call=0&scale=live&x=react"
+   },
+   "eventDiagnostics": [],
+   "eventsDelivered": 0,
+   "occlusionDetection": "disabled",
+   "page": {
+    "dpr": 1,
+    "errors": [],
+    "fixture": {
+     "call": false,
+     "errors": [],
+     "msgsN": 1200,
+     "projectsN": 72,
+     "stage": "ready",
+     "view": "home"
+    },
+    "hasFocus": false,
+    "unmockedIpc": {
+     "account_usage": 1,
+     "boards_list": 6,
+     "call_focus_clear": 1,
+     "call_presence_threads": 1,
+     "companion_devices": 9,
+     "dashboard_take_recovery": 1,
+     "deep_link_take": 1,
+     "host_session_restart_notice": 6,
+     "load_project_order": 13,
+     "notifications_settings": 1,
+     "perf_probe_enabled": 1,
+     "perf_probe_log": 41,
+     "plugin:window|get_all_windows": 1,
+     "satellite_mode": 1,
+     "save_thread_list": 1,
+     "scout_file_read": 1,
+     "set_drag_regions": 1,
+     "show_and_tell_orphans": 1,
+     "show_and_tell_settings_get": 1,
+     "storage_start_failure": 26,
+     "storage_upgrade_status": 26,
+     "view_cache_identity": 1,
+     "voice_local_status": 3
+    },
+    "viewport": [
+     1440,
+     900
+    ],
+    "visibility": "visible",
+    "warnings": []
+   },
+   "probe": {
+    "animations": {
+     "atEnd": 146,
+     "atStart": 140,
+     "infiniteElements": 73
+    },
+    "census": {
+     "canvas": 2,
+     "inbCheck": 0,
+     "inbRows": 0,
+     "scoutElements": 14,
+     "svg": 679,
+     "total": 16634
+    },
+    "domElements": 16634,
+    "durationMs": 21101,
+    "frames": {
+     "max": 80,
+     "n": 2542,
+     "over50": 14,
+     "over100": 0,
+     "p50": 7,
+     "p95": 13,
+     "p99": 36
+    },
+    "ipcCounts": {
+     "account_usage": 1,
+     "boards_list": 6,
+     "call_focus_clear": 1,
+     "call_focus_current": 1,
+     "call_focus_report": 1,
+     "call_presence_threads": 1,
+     "commander_proposals": 9,
+     "commander_state": 9,
+     "companion_devices": 9,
+     "dashboard_take_recovery": 1,
+     "day_summary": 3,
+     "deep_link_take": 1,
+     "host_session_restart_notice": 6,
+     "load_project_order": 13,
+     "notifications_settings": 1,
+     "perf_probe_enabled": 1,
+     "perf_probe_log": 41,
+     "plugin:event|listen": 21,
+     "plugin:event|unlisten": 4,
+     "plugin:window|get_all_windows": 1,
+     "satellite_mode": 1,
+     "save_thread_list": 1,
+     "scout_auto_proposals": 6,
+     "scout_file_read": 1,
+     "set_drag_regions": 1,
+     "show_and_tell_orphans": 1,
+     "show_and_tell_settings_get": 1,
+     "snapshot_since": 37,
+     "storage_start_failure": 26,
+     "storage_upgrade_status": 26,
+     "updater_state": 1,
+     "vanity_stats": 1,
+     "view_cache_identity": 1,
+     "voice_local_status": 3,
+     "voice_status": 1,
+     "whatsapp_control": 6
+    },
+    "mutations": {
+     "attrNames": {},
+     "byTarget": {
+      "canvas.office7-canvas:attributes:aria-label": 3,
+      "header.app-titlebar:attributes:data-density": 28,
+      "span:characterData": 14,
+      "span.office7-sr:characterData": 3,
+      "span.state-dot:attributes:aria-label": 2,
+      "span.state-dot:attributes:title": 2,
+      "span.studio-panel-note:characterData": 3,
+      "ul.home-recent:childList": 8,
+      "ul.office7-sr:childList": 18,
+      "ul.studio-feed:childList": 3
+     },
+     "inbCheck": 0,
+     "scout": 0,
+     "scoutAttr": 0,
+     "total": 88,
+     "transcript": 0
+    },
+    "rafBySite": {
+     "@rive-app_react-canvas.js:427:50": {
+      "calls": 2542,
+      "callsPerSec": 120.5,
+      "msPerSec": 35.8
+     },
+     "native-drag-regions.ts:97:43": {
+      "calls": 18,
+      "callsPerSec": 0.9,
+      "msPerSec": 2
+     },
+     "useCampus.ts:190:34": {
+      "calls": 2542,
+      "callsPerSec": 120.5,
+      "msPerSec": 114.7
+     },
+     "useTitlebarDensity.ts:39:40": {
+      "calls": 14,
+      "callsPerSec": 0.7,
+      "msPerSec": 0
+     }
+    },
+    "rafCallers": {
+     "@rive-app_react-canvas.js:427:50": 2543,
+     "native-drag-regions.ts:97:43": 18,
+     "useCampus.ts:190:34": 2543,
+     "useTitlebarDensity.ts:39:40": 14
+    },
+    "react": {
+     "commits": 49,
+     "commitsPerSec": 2.32,
+     "namedExecPerSec": {
+      "ConversationPane": 1.18,
+      "DashboardCall": 1.18,
+      "DesktopWorkspace": 1.18,
+      "HomeView": 1.18,
+      "HomeViewInner": 1.18,
+      "HomeViewMenu": 1.18,
+      "MessageComposer": 1.18,
+      "MessageInput": 1.18,
+      "ProjectTile2": 1,
+      "ScoutApp": 1,
+      "ScoutPane2": 1,
+      "StudioHome": 1.18,
+      "ThreadCard": 28.43,
+      "ThreadTranscript": 1.18,
+      "ThreadTranscriptView": 1.18
+     },
+     "namedPerSec": {
+      "ConversationPane": 1.18,
+      "DashboardCall": 1.18,
+      "DesktopApp": 2.32,
+      "DesktopWorkspace": 2.32,
+      "HomeView": 1.99,
+      "HomeViewInner": 1.99,
+      "HomeViewMenu": 1.18,
+      "MessageComposer": 1.18,
+      "MessageInput": 1.18,
+      "MessageSquare": 28.43,
+      "ProjectTile2": 1.8,
+      "ScoutApp": 1,
+      "ScoutPane2": 1.18,
+      "StudioHome": 1.99,
+      "ThreadCard": 28.43,
+      "ThreadTranscript": 1.18,
+      "ThreadTranscriptView": 1.18,
+      "ToolActivity": 26.07
+     },
+     "renderedFibersPerSec": 1216,
+     "sanity": {
+      "nowMs": 6342,
+      "rootActualDuration": 0,
+      "sampleActualStartTime": 6336,
+      "seenComposites": 18725
+     },
+     "topExecPerSec": [
+      [
+       "Presence",
+       41.51
+      ],
+      [
+       "ThreadCard",
+       28.43
+      ],
+      [
+       "anon",
+       27.87
+      ],
+      [
+       "MenuProvider",
+       23.79
+      ],
+      [
+       "Dialog",
+       22.51
+      ],
+      [
+       "DialogPortal",
+       22.51
+      ],
+      [
+       "Button",
+       22.51
+      ],
+      [
+       "Primitive.div",
+       20.95
+      ],
+      [
+       "Popper",
+       20.24
+      ],
+      [
+       "PopperProvider",
+       20.24
+      ],
+      [
+       "TooltipProvider",
+       20.14
+      ],
+      [
+       "PopperAnchor",
+       19.05
+      ]
+     ],
+     "topPerSec": [
+      [
+       "TranscriptRow2",
+       180.09
+      ],
+      [
+       "TileView",
+       87.91
+      ],
+      [
+       "ThreadRowView",
+       58.91
+      ],
+      [
+       "BackgroundTasksImpl",
+       53.32
+      ],
+      [
+       "Presence",
+       41.56
+      ],
+      [
+       "ThreadCard",
+       28.43
+      ],
+      [
+       "MessageSquare",
+       28.43
+      ],
+      [
+       "anon",
+       27.87
+      ],
+      [
+       "ToolActivity",
+       26.07
+      ],
+      [
+       "MenuProvider",
+       25.5
+      ],
+      [
+       "Dialog",
+       24.93
+      ],
+      [
+       "Button",
+       23.32
+      ]
+     ],
+     "walkCostMs": {
+      "max": 2,
+      "n": 49,
+      "over50": 0,
+      "over100": 0,
+      "p50": 1,
+      "p95": 2,
+      "p99": 2
+     }
+    },
+    "round2": {
+     "busy": {
+      "longGapCount100": 0,
+      "rafGapSumOver20msExcess": 1403,
+      "rafGapSumOver50ms": 832
+     },
+     "changedByComponent": {
+      "ConversationPane": {
+       "hooks": {
+        "11:useSyncExternalStore:object{tag,create,deps,inst}": 25,
+        "13:useSyncExternalStore:object{tag,create,deps,inst}": 25,
+        "14:useSyncExternalStore:object{tag,create,deps,inst}": 25,
+        "16:useState:object{tag,create,deps,inst}": 25,
+        "32:useCallback:object{tag,create,deps,inst}": 25
+       },
+       "props": {
+        "attachments": 25,
+        "chiefHistory": 25,
+        "onAttachments": 25,
+        "onPermission": 25,
+        "onSelection": 25,
+        "onStartCall": 25,
+        "onToggleSplit": 25,
+        "selection": 25
+       },
+       "renders": 25
+      },
+      "DesktopWorkspace": {
+       "hooks": {
+        "87:useMemo:object{tag,create,deps,inst}": 25,
+        "90:useMemo:object{tag,create,deps,inst}": 25,
+        "96:useState:object{tag,create,deps,inst}": 25,
+        "99:useState:object{tag,create,deps,inst}": 25,
+        "107:useState:object{tag,create,deps,inst}": 25,
+        "111:useMemo:object{tag,create,deps,inst}": 25,
+        "115:useMemo:array(2)": 25,
+        "121:useMemo:object{tag,create,deps,inst}": 25
+       },
+       "props": {},
+       "renders": 25
+      },
+      "HomeView": {
+       "hooks": {},
+       "props": {
+        "boards": 25,
+        "git": 25,
+        "onOpenProjectSettings": 25,
+        "onSetProjectHidden": 25,
+        "onSetProjectPinned": 25,
+        "projectServer": 25,
+        "queuedThreadIds": 25,
+        "sessions": 25
+       },
+       "renders": 25
+      },
+      "ScoutApp": {
+       "hooks": {
+        "201:useMemo:array(2)": 21
+       },
+       "props": {
+        "sessions": 21
+       },
+       "renders": 21
+      },
+      "StudioHome": {
+       "hooks": {
+        "7:useCallback:object{tag,create,deps,inst}": 25,
+        "11:useState:object{tag,create,deps,inst}": 25,
+        "15:useState:object{tag,create,deps,inst}": 25,
+        "21:useSyncExternalStore:object{tag,create,deps,inst}": 25,
+        "24:useMemo:object{tag,create,deps,inst}": 25,
+        "26:useMemo:array(2)": 21,
+        "27:useMemo:array(2)": 21,
+        "38:useState:array(2)": 25
+       },
+       "props": {
+        "boards": 25,
+        "commanderNode": 25,
+        "modelPicker": 25,
+        "now": 25,
+        "office": 25,
+        "onOpenThread": 25,
+        "onShowHiddenChange": 25,
+        "onTogglePin": 25
+       },
+       "renders": 25
+      },
+      "ThreadTranscript": {
+       "hooks": {},
+       "props": {
+        "fetchMessage": 25,
+        "onDismissCallbacks": 25,
+        "onQuote": 25,
+        "readGeneratedFile": 25,
+        "readToolText": 25,
+        "renderAttachment": 25,
+        "renderAttachmentImage": 25,
+        "resolveLocalPage": 25
+       },
+       "renders": 25
+      }
+     },
+     "commitRenderMs": {
+      "max": 29,
+      "n": 49,
+      "p50": 17,
+      "p95": 26
+     },
+     "commitTriggers": {
+      "ipc-done:commander_proposals": 1,
+      "ipc-done:host_session_restart_notice": 2,
+      "ipc-done:perf_probe_log": 17,
+      "ipc-done:whatsapp_control": 1,
+      "raf-cb:@rive-app_react-canvas.js:427:50": 17,
+      "raf-cb:native-drag-regions.ts:97:43": 2,
+      "raf-cb:useCampus.ts:190:34": 9
+     },
+     "gaps": [],
+     "gapSummary": {
+      "coincide": {
+       "commit": 0,
+       "layout": 0,
+       "mo": 0,
+       "raf-cb": 0,
+       "ro": 0,
+       "timer": 0
+      },
+      "count": 0,
+      "medianExplainedFraction": null,
+      "medianOverlapMs": {
+       "commit": null,
+       "layout": null,
+       "mo": null,
+       "raf-cb": null,
+       "ro": null,
+       "timer": null
+      },
+      "primary": {},
+      "unattributed": 0
+     },
+     "layout": {
+      "byApi": {
+       "clientHeight": {
+        "ms": 2,
+        "n": 5086
+       },
+       "clientWidth": {
+        "ms": 0,
+        "n": 14
+       },
+       "getBoundingClientRect": {
+        "ms": 11,
+        "n": 22754
+       },
+       "scrollHeight": {
+        "ms": 3,
+        "n": 10172
+       },
+       "scrollTop(get)": {
+        "ms": 4928,
+        "n": 5086
+       },
+       "scrollWidth": {
+        "ms": 0,
+        "n": 14
+       }
+      },
+      "calls": 43126,
+      "slowReads": 2559,
+      "topSites": {
+       "clientHeight ?": {
+        "ms": 2,
+        "n": 2
+       },
+       "gBCR @native-drag-regions.ts:7:37": {
+        "ms": 11,
+        "n": 11
+       },
+       "scrollHeight ?": {
+        "ms": 3,
+        "n": 3
+       },
+       "scrollTop(get) ?": {
+        "ms": 4928,
+        "n": 2543
+       }
+      },
+      "totalMs": 4944
+     },
+     "longGapsAbs": [],
+     "observers": {
+      "mo @native-drag-regions.ts:116:41": {
+       "ms": 10,
+       "n": 32,
+       "records": 68
+      },
+      "mo @useTitlebarDensity.ts:48:96": {
+       "ms": 0,
+       "n": 14,
+       "records": 14
+      }
+     },
+     "renderMsPerSec": 26.6,
+     "tilesPerHomeViewRender": 0,
+     "timers": {
+      "setInterval @boards-api.ts:139:30": {
+       "delay": 5000,
+       "ms": 0,
+       "n": 4
+      },
+      "setInterval @DesktopApp.tsx:2526:37": {
+       "delay": 2000,
+       "ms": 0,
+       "n": 10
+      },
+      "setInterval @scroll-repro.tsx:646:16": {
+       "delay": 666.6666666666666,
+       "ms": 1,
+       "n": 31
+      },
+      "setInterval @useNotificationEngine.ts:169:30": {
+       "delay": 3000,
+       "ms": 1,
+       "n": 7
+      },
+      "setTimeout @storage-upgrade.ts:48:29": {
+       "delay": 1000,
+       "ms": 0,
+       "n": 21
+      },
+      "setTimeout @storage-upgrade.ts:86:40": {
+       "delay": 1000,
+       "ms": 0,
+       "n": 21
+      },
+      "setTimeout @useCallFocus.ts:79:31": {
+       "delay": 50,
+       "ms": 1,
+       "n": 21
+      },
+      "setTimeout @useCommander.ts:174:27": {
+       "delay": 3000,
+       "ms": 1,
+       "n": 7
+      }
+     }
+    },
+    "scrollers": {
+     ".studio-chief-thread .chat-transcript": {
+      "clientHeight": 674,
+      "end": 66852,
+      "last": 66852,
+      "max": 66852,
+      "min": 66852,
+      "scrollEvents": 0,
+      "scrollHeight": 67526,
+      "scrollHeightEnd": 67526,
+      "sel": ".studio-chief-thread .chat-transcript",
+      "start": 66852,
+      "travel": 0
+     },
+     ".studio-right": {
+      "clientHeight": 806,
+      "end": 0,
+      "last": 0,
+      "max": 0,
+      "min": 0,
+      "scrollEvents": 0,
+      "scrollHeight": 5423,
+      "scrollHeightEnd": 5423,
+      "sel": ".studio-right",
+      "start": 0,
+      "travel": 0
+     }
+    },
+    "scrollEventTargets": {
+     "div.size-full": 1
+    },
+    "scrollWrites": {
+     "blocked": 0,
+     "byTarget": {},
+     "stacks": {},
+     "total": 0
+    },
+    "stalls": {
+     "count": 30,
+     "list": [
+      {
+       "at": 6482,
+       "gap": 89
+      },
+      {
+       "at": 7146,
+       "gap": 86
+      },
+      {
+       "at": 7840,
+       "gap": 46
+      },
+      {
+       "at": 8467,
+       "gap": 62
+      },
+      {
+       "at": 9158,
+       "gap": 80
+      },
+      {
+       "at": 9509,
+       "gap": 45
+      },
+      {
+       "at": 10513,
+       "gap": 83
+      },
+      {
+       "at": 10841,
+       "gap": 48
+      },
+      {
+       "at": 11159,
+       "gap": 65
+      },
+      {
+       "at": 12505,
+       "gap": 54
+      },
+      {
+       "at": 13198,
+       "gap": 72
+      },
+      {
+       "at": 13485,
+       "gap": 46
+      },
+      {
+       "at": 14528,
+       "gap": 52
+      },
+      {
+       "at": 15198,
+       "gap": 66
+      },
+      {
+       "at": 15448,
+       "gap": 43
+      }
+     ],
+     "max": 89
+    },
+    "svgElements": 679,
+    "switches": {
+     "noAnimations": false,
+     "noRafCanvas": false,
+     "noScrollWrites": false
+    },
+    "threadHistoryCalls": 0,
+    "wheel": {
+     "defaultPrevented": 0,
+     "preventDefaultCalls": {},
+     "seen": 0,
+     "targets": {}
+    },
+    "x": {
+     "allAnimationsByName": {
+      "commander-breathe": 1,
+      "mic-swap-in": 73,
+      "session-pulse": 72
+     },
+     "canvases": [
+      {
+       "attrs": [
+        60,
+        62
+       ],
+       "centreHit": "button.commander-header-hit",
+       "centreHitIsOrInsideCanvas": false,
+       "cls": "",
+       "hiddenBy": [],
+       "inViewport": true,
+       "opacity": "1",
+       "parent": "",
+       "rect": [
+        199,
+        84,
+        61,
+        63
+       ]
+      },
+      {
+       "attrs": [
+        962,
+        412
+       ],
+       "centreHit": "canvas.office7-canvas",
+       "centreHitIsOrInsideCanvas": true,
+       "cls": "office7-canvas",
+       "hiddenBy": [],
+       "inViewport": true,
+       "opacity": "1",
+       "parent": "office7-stage",
+       "rect": [
+        461,
+        52,
+        962,
+        412
+       ]
+      }
+     ],
+     "infiniteAnimations": {
+      "commander-breathe | span.commander-avatar-art": {
+       "n": 1,
+       "props": [
+        "transform"
+       ]
+      },
+      "session-pulse | span.state-dot.state-In-progress": {
+       "n": 72,
+       "props": [
+        "boxShadow",
+        "opacity"
+       ]
+      }
+     },
+     "modes": [
+      "react"
+     ],
+     "react": {
+      "classes": {
+       "commander-poll": {
+        "commits": 1,
+        "executedAvg": 466,
+        "rootMs": 19,
+        "rootMsAvg": 19,
+        "sumExecuted": 466,
+        "why": {
+         "Button": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 13,
+          "parentOnly": 0,
+          "perCommit": 13,
+          "perCommitMax": 13,
+          "props": {
+           "children": 10,
+           "onBlur": 6,
+           "onClick": 11,
+           "onContextMenu": 1,
+           "onFocus": 6,
+           "onKeyDown": 4,
+           "onKeyUp": 1,
+           "onLostPointerCapture": 1,
+           "onPointerCancel": 2,
+           "onPointerDown": 9,
+           "onPointerLeave": 6,
+           "onPointerMove": 7,
+           "onPointerUp": 2,
+           "style": 1
+          },
+          "selfMs": 0,
+          "visited": 13,
+          "visitedPerCommit": 13
+         },
+         "ChevronDown": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 5,
+          "parentOnly": 5,
+          "perCommit": 5,
+          "perCommitMax": 5,
+          "props": {},
+          "selfMs": 0,
+          "visited": 5,
+          "visitedPerCommit": 5
+         },
+         "ComposerAgentPickerImpl": {
+          "ctx": {},
+          "hooks": {
+           "6:useSyncExternalStore": 2,
+           "10:useState": 2
+          },
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 2,
+          "perCommitMax": 2,
+          "props": {
+           "onAgentChange": 1,
+           "onChange": 1,
+           "options": 1,
+           "value": 1
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 2
+         },
+         "ConnectionIndicator": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "onRetry": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 1
+         },
+         "ContextMenu": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "children": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 1
+         },
+         "ContextMenuContent": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "children": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 1
+         },
+         "ContextMenuPortal": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "children": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 1
+         },
+         "ContextMenuProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "children": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 1
+         },
+         "ContextMenuTrigger": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "children": 1,
+           "onBlur": 1,
+           "onClick": 1,
+           "onFocus": 1,
+           "onPointerDown": 1,
+           "onPointerLeave": 1,
+           "onPointerMove": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 1
+         },
+         "DashboardCall": {
+          "ctx": {},
+          "hooks": {
+           "9:useSyncExternalStore": 1,
+           "12:useSyncExternalStore": 1
+          },
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "callFocus": 1,
+           "commandCenter": 1,
+           "modelPicker": 1,
+           "onBlocked": 1,
+           "onOpenCall": 1,
+           "purgeVoiceQueue": 1,
+           "sendText": 1,
+           "view": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 1
+         },
+         "DaySection": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 3,
+          "parentOnly": 0,
+          "perCommit": 3,
+          "perCommitMax": 3,
+          "props": {
+           "onOpenThread": 3
+          },
+          "selfMs": 0,
+          "visited": 3,
+          "visitedPerCommit": 3
+         },
+         "DesktopWorkspace": {
+          "ctx": {},
+          "hooks": {
+           "51:useState": 1,
+           "54:useState": 1,
+           "96:useState": 1,
+           "99:useState": 1,
+           "107:useState": 1,
+           "140:useState": 1,
+           "146:useState": 1,
+           "154:useSyncExternalStore": 1,
+           "156:useState": 1,
+           "169:useState": 1,
+           "171:useState": 1,
+           "173:useState": 1,
+           "175:useState": 1,
+           "177:useState": 1,
+           "179:useState": 1,
+           "188:useState": 1,
+           "201:useState": 1,
+           "203:useState": 1,
+           "225:useState": 1,
+           "247:useState": 1,
+           "254:useState": 1,
+           "272:useSyncExternalStore": 1,
+           "289:useState": 1,
+           "314:useState": 1,
+           "329:useState": 1,
+           "357:useState": 1,
+           "389:useSyncExternalStore": 1,
+           "393:useSyncExternalStore": 1,
+           "403:useSyncExternalStore": 1,
+           "404:useSyncExternalStore": 1,
+           "407:useSyncExternalStore": 1,
+           "411:useState": 1,
+           "418:useState": 1,
+           "420:useState": 1,
+           "421:useState": 1,
+           "426:useState": 1
+          },
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {},
+          "selfMs": 2,
+          "visited": 1,
+          "visitedPerCommit": 1
+         },
+         "Dialog": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 19,
+          "parentOnly": 0,
+          "perCommit": 19,
+          "perCommitMax": 19,
+          "props": {
+           "children": 19,
+           "onOpenChange": 15
+          },
+          "selfMs": 0,
+          "visited": 19,
+          "visitedPerCommit": 19
+         },
+         "DialogContent": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 9,
+          "parentOnly": 0,
+          "perCommit": 9,
+          "perCommitMax": 9,
+          "props": {
+           "children": 9,
+           "onCloseAutoFocus": 2,
+           "onOpenAutoFocus": 1,
+           "style": 1
+          },
+          "selfMs": 0,
+          "visited": 9,
+          "visitedPerCommit": 9
+         },
+         "DialogPortal": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 19,
+          "parentOnly": 0,
+          "perCommit": 19,
+          "perCommitMax": 19,
+          "props": {
+           "children": 19
+          },
+          "selfMs": 0,
+          "visited": 19,
+          "visitedPerCommit": 19
+         },
+         "DialogPortalProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 10,
+          "parentOnly": 0,
+          "perCommit": 10,
+          "perCommitMax": 10,
+          "props": {
+           "children": 10
+          },
+          "selfMs": 0,
+          "visited": 10,
+          "visitedPerCommit": 10
+         },
+         "DialogProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 10,
+          "parentOnly": 0,
+          "perCommit": 10,
+          "perCommitMax": 10,
+          "props": {
+           "children": 10
+          },
+          "selfMs": 0,
+          "visited": 10,
+          "visitedPerCommit": 10
+         },
+         "DialogTrigger": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 6,
+          "parentOnly": 0,
+          "perCommit": 6,
+          "perCommitMax": 6,
+          "props": {
+           "children": 6
+          },
+          "selfMs": 0,
+          "visited": 6,
+          "visitedPerCommit": 6
+         },
+         "DropdownMenu": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 8,
+          "parentOnly": 0,
+          "perCommit": 8,
+          "perCommitMax": 8,
+          "props": {
+           "children": 8
+          },
+          "selfMs": 0,
+          "visited": 8,
+          "visitedPerCommit": 8
+         },
+         "DropdownMenuContent": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 4,
+          "parentOnly": 0,
+          "perCommit": 4,
+          "perCommitMax": 4,
+          "props": {
+           "children": 4,
+           "onCloseAutoFocus": 1
+          },
+          "selfMs": 0,
+          "visited": 4,
+          "visitedPerCommit": 4
+         },
+         "DropdownMenuPortal": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 4,
+          "parentOnly": 0,
+          "perCommit": 4,
+          "perCommitMax": 4,
+          "props": {
+           "children": 4
+          },
+          "selfMs": 0,
+          "visited": 4,
+          "visitedPerCommit": 4
+         },
+         "DropdownMenuProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 4,
+          "parentOnly": 0,
+          "perCommit": 4,
+          "perCommitMax": 4,
+          "props": {
+           "children": 4
+          },
+          "selfMs": 0,
+          "visited": 4,
+          "visitedPerCommit": 4
+         },
+         "DropdownMenuTrigger": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 6,
+          "parentOnly": 0,
+          "perCommit": 6,
+          "perCommitMax": 6,
+          "props": {
+           "children": 6,
+           "onBlur": 2,
+           "onClick": 2,
+           "onFocus": 2,
+           "onPointerDown": 2,
+           "onPointerLeave": 2,
+           "onPointerMove": 2
+          },
+          "selfMs": 0,
+          "visited": 6,
+          "visitedPerCommit": 6
+         },
+         "GlobalSearch": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "onSelect": 1
+          },
+          "selfMs": 4,
+          "visited": 1,
+          "visitedPerCommit": 1
+         },
+         "HomeTitlebarControls": {
+          "ctx": {},
+          "hooks": {
+           "4:useSyncExternalStore": 1
+          },
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "onAddProject": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 1
+         },
+         "HomeViewMenu": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "onAddProject": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 1
+         },
+         "IntakeButton": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "onOpen": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 1
+         },
+         "Menu": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 5,
+          "parentOnly": 0,
+          "perCommit": 5,
+          "perCommitMax": 5,
+          "props": {
+           "__scopeMenu": 5,
+           "children": 5
+          },
+          "selfMs": 0,
+          "visited": 5,
+          "visitedPerCommit": 5
+         },
+         "MenuAnchor": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 4,
+          "parentOnly": 0,
+          "perCommit": 4,
+          "perCommitMax": 4,
+          "props": {
+           "__scopeMenu": 4,
+           "children": 3
+          },
+          "selfMs": 0,
+          "visited": 4,
+          "visitedPerCommit": 4
+         },
+         "MenuPortal": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 5,
+          "parentOnly": 0,
+          "perCommit": 5,
+          "perCommitMax": 5,
+          "props": {
+           "__scopeMenu": 5,
+           "children": 5
+          },
+          "selfMs": 0,
+          "visited": 5,
+          "visitedPerCommit": 5
+         },
+         "MenuPortalProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 5,
+          "parentOnly": 0,
+          "perCommit": 5,
+          "perCommitMax": 5,
+          "props": {
+           "children": 5,
+           "scope": 5
+          },
+          "selfMs": 0,
+          "visited": 5,
+          "visitedPerCommit": 5
+         },
+         "MenuProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 10,
+          "parentOnly": 0,
+          "perCommit": 10,
+          "perCommitMax": 10,
+          "props": {
+           "children": 10,
+           "scope": 10
+          },
+          "selfMs": 0,
+          "visited": 10,
+          "visitedPerCommit": 10
+         },
+         "Phone": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 3,
+          "parentOnly": 3,
+          "perCommit": 3,
+          "perCommitMax": 3,
+          "props": {},
+          "selfMs": 0,
+          "visited": 3,
+          "visitedPerCommit": 3
+         },
+         "Plus": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 2,
+          "perCommit": 2,
+          "perCommitMax": 2,
+          "props": {},
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 2
+         },
+         "Popper": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 12,
+          "parentOnly": 0,
+          "perCommit": 12,
+          "perCommitMax": 12,
+          "props": {
+           "__scopePopper": 5,
+           "children": 12
+          },
+          "selfMs": 0,
+          "visited": 12,
+          "visitedPerCommit": 12
+         },
+         "PopperAnchor": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 11,
+          "parentOnly": 0,
+          "perCommit": 11,
+          "perCommitMax": 11,
+          "props": {
+           "__scopePopper": 4,
+           "children": 10
+          },
+          "selfMs": 0,
+          "visited": 11,
+          "visitedPerCommit": 11
+         },
+         "PopperProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 12,
+          "parentOnly": 0,
+          "perCommit": 12,
+          "perCommitMax": 12,
+          "props": {
+           "children": 12,
+           "scope": 5
+          },
+          "selfMs": 0,
+          "visited": 12,
+          "visitedPerCommit": 12
+         },
+         "Presence": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 30,
+          "parentOnly": 0,
+          "perCommit": 30,
+          "perCommitMax": 30,
+          "props": {
+           "children": 30
+          },
+          "selfMs": 0,
+          "visited": 30,
+          "visitedPerCommit": 30
+         },
+         "Primitive.button": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 13,
+          "parentOnly": 0,
+          "perCommit": 13,
+          "perCommitMax": 13,
+          "props": {
+           "children": 13,
+           "onBlur": 8,
+           "onClick": 11,
+           "onFocus": 8,
+           "onKeyDown": 3,
+           "onPointerDown": 10,
+           "onPointerLeave": 8,
+           "onPointerMove": 8
+          },
+          "selfMs": 0,
+          "visited": 13,
+          "visitedPerCommit": 13
+         },
+         "Primitive.button.Slot": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 12,
+          "parentOnly": 0,
+          "perCommit": 12,
+          "perCommitMax": 12,
+          "props": {
+           "children": 12,
+           "onBlur": 8,
+           "onClick": 10,
+           "onFocus": 8,
+           "onKeyDown": 3,
+           "onPointerDown": 10,
+           "onPointerLeave": 8,
+           "onPointerMove": 8
+          },
+          "selfMs": 0,
+          "visited": 12,
+          "visitedPerCommit": 12
+         },
+         "Primitive.div": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 16,
+          "parentOnly": 0,
+          "perCommit": 16,
+          "perCommitMax": 16,
+          "props": {
+           "children": 16,
+           "style": 6
+          },
+          "selfMs": 0,
+          "visited": 16,
+          "visitedPerCommit": 16
+         },
+         "Primitive.div.Slot": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 10,
+          "parentOnly": 0,
+          "perCommit": 10,
+          "perCommitMax": 10,
+          "props": {
+           "children": 10
+          },
+          "selfMs": 1,
+          "visited": 10,
+          "visitedPerCommit": 10
+         },
+         "Primitive.span": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "children": 1,
+           "onBlur": 1,
+           "onClick": 1,
+           "onContextMenu": 1,
+           "onFocus": 1,
+           "onPointerCancel": 1,
+           "onPointerDown": 1,
+           "onPointerLeave": 1,
+           "onPointerMove": 1,
+           "onPointerUp": 1,
+           "style": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 1
+         },
+         "Primitive.span.Slot": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "children": 1,
+           "onBlur": 1,
+           "onClick": 1,
+           "onContextMenu": 1,
+           "onFocus": 1,
+           "onPointerCancel": 1,
+           "onPointerDown": 1,
+           "onPointerLeave": 1,
+           "onPointerMove": 1,
+           "onPointerUp": 1,
+           "style": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 1
+         },
+         "ScrollArea": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 4,
+          "parentOnly": 0,
+          "perCommit": 4,
+          "perCommitMax": 4,
+          "props": {
+           "children": 4,
+           "viewportProps": 2
+          },
+          "selfMs": 0,
+          "visited": 4,
+          "visitedPerCommit": 4
+         },
+         "ScrollAreaContent": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 2,
+          "perCommitMax": 2,
+          "props": {
+           "children": 2
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 2
+         },
+         "ScrollAreaProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 2,
+          "perCommitMax": 2,
+          "props": {
+           "children": 2
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 2
+         },
+         "ScrollAreaViewport": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 2,
+          "perCommitMax": 2,
+          "props": {
+           "children": 2
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 2
+         },
+         "ScrollAreaViewport.Slottable": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 2,
+          "perCommitMax": 2,
+          "props": {
+           "child": 2,
+           "children": 2
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 2
+         },
+         "Search": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 1,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {},
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 1
+         },
+         "Settings": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 1,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {},
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 1
+         },
+         "ShowAndTellButton": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 1,
+          "perCommit": 2,
+          "perCommitMax": 2,
+          "props": {
+           "origin": 1
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 2
+         },
+         "ShowAndTellHost": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "onOpenThread": 1,
+           "onOpenVoiceSettings": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 1
+         },
+         "ShowAndTellToaster": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 1,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {},
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 1
+         },
+         "Terminal": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 2,
+          "perCommit": 2,
+          "perCommitMax": 2,
+          "props": {},
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 2
+         },
+         "ThreadCard": {
+          "ctx": {
+           "ctx#1:undefined": 24
+          },
+          "hooks": {},
+          "mount": 0,
+          "n": 24,
+          "parentOnly": 0,
+          "perCommit": 24,
+          "perCommitMax": 24,
+          "props": {},
+          "selfMs": 0,
+          "visited": 24,
+          "visitedPerCommit": 24
+         },
+         "ThreadStats": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "sessions": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 1
+         },
+         "Tile": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 5,
+          "parentOnly": 5,
+          "perCommit": 5,
+          "perCommitMax": 5,
+          "props": {},
+          "selfMs": 0,
+          "visited": 5,
+          "visitedPerCommit": 5
+         },
+         "TitlebarProcessing": {
+          "ctx": {},
+          "hooks": {
+           "1:useState": 1
+          },
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "onOpenThread": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 1
+         },
+         "TitlebarRecording": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 1,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {},
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 1
+         },
+         "Toaster": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "offset": 1
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 2
+         },
+         "Toaster2": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "offset": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 1
+         },
+         "Tooltip": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 14,
+          "parentOnly": 0,
+          "perCommit": 14,
+          "perCommitMax": 14,
+          "props": {
+           "children": 14
+          },
+          "selfMs": 0,
+          "visited": 16,
+          "visitedPerCommit": 16
+         },
+         "TooltipContent": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 5,
+          "parentOnly": 4,
+          "perCommit": 5,
+          "perCommitMax": 5,
+          "props": {
+           "children": 1
+          },
+          "selfMs": 0,
+          "visited": 7,
+          "visitedPerCommit": 7
+         },
+         "TooltipPortal": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 5,
+          "parentOnly": 0,
+          "perCommit": 5,
+          "perCommitMax": 5,
+          "props": {
+           "children": 5
+          },
+          "selfMs": 0,
+          "visited": 5,
+          "visitedPerCommit": 5
+         },
+         "TooltipPortalProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 5,
+          "parentOnly": 0,
+          "perCommit": 5,
+          "perCommitMax": 5,
+          "props": {
+           "children": 5
+          },
+          "selfMs": 0,
+          "visited": 5,
+          "visitedPerCommit": 5
+         },
+         "TooltipProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 17,
+          "parentOnly": 0,
+          "perCommit": 17,
+          "perCommitMax": 17,
+          "props": {
+           "children": 17
+          },
+          "selfMs": 0,
+          "visited": 17,
+          "visitedPerCommit": 17
+         },
+         "TooltipProviderProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 5,
+          "parentOnly": 0,
+          "perCommit": 5,
+          "perCommitMax": 5,
+          "props": {
+           "children": 5
+          },
+          "selfMs": 0,
+          "visited": 5,
+          "visitedPerCommit": 5
+         },
+         "TooltipTrigger": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 14,
+          "parentOnly": 0,
+          "perCommit": 14,
+          "perCommitMax": 14,
+          "props": {
+           "children": 14
+          },
+          "selfMs": 0,
+          "visited": 14,
+          "visitedPerCommit": 14
+         },
+         "Video": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 2,
+          "perCommit": 2,
+          "perCommitMax": 2,
+          "props": {},
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 2
+         }
+        }
+       },
+       "host-push": {
+        "commits": 44,
+        "executedAvg": 288.9,
+        "rootMs": 487,
+        "rootMsAvg": 11.07,
+        "sumExecuted": 12713,
+        "why": {
+         "BoardChips": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 42,
+          "parentOnly": 0,
+          "perCommit": 0.95,
+          "perCommitMax": 2,
+          "props": {
+           "boards": 42,
+           "onOpen": 42,
+           "onShowAll": 21
+          },
+          "selfMs": 0,
+          "visited": 59,
+          "visitedPerCommit": 1.3
+         },
+         "Button": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 4,
+          "n": 423,
+          "parentOnly": 0,
+          "perCommit": 9.61,
+          "perCommitMax": 21,
+          "props": {
+           "children": 294,
+           "onBlur": 126,
+           "onClick": 335,
+           "onContextMenu": 21,
+           "onFocus": 126,
+           "onKeyDown": 147,
+           "onKeyUp": 42,
+           "onLostPointerCapture": 42,
+           "onPointerCancel": 63,
+           "onPointerDown": 252,
+           "onPointerLeave": 126,
+           "onPointerMove": 168,
+           "onPointerUp": 63,
+           "style": 21
+          },
+          "selfMs": 0,
+          "visited": 440,
+          "visitedPerCommit": 10
+         },
+         "ChevronDown": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 105,
+          "parentOnly": 105,
+          "perCommit": 2.39,
+          "perCommitMax": 5,
+          "props": {},
+          "selfMs": 0,
+          "visited": 105,
+          "visitedPerCommit": 2.4
+         },
+         "ComposerAgentPickerImpl": {
+          "ctx": {},
+          "hooks": {
+           "6:useSyncExternalStore": 42,
+           "10:useState": 42
+          },
+          "mount": 0,
+          "n": 42,
+          "parentOnly": 0,
+          "perCommit": 0.95,
+          "perCommitMax": 2,
+          "props": {
+           "onAgentChange": 21,
+           "onChange": 21,
+           "options": 21,
+           "value": 21
+          },
+          "selfMs": 6,
+          "visited": 42,
+          "visitedPerCommit": 1
+         },
+         "ContextMenu": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 1,
+          "n": 105,
+          "parentOnly": 0,
+          "perCommit": 2.39,
+          "perCommitMax": 5,
+          "props": {
+           "children": 104
+          },
+          "selfMs": 2,
+          "visited": 125,
+          "visitedPerCommit": 2.8
+         },
+         "ContextMenuContent": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 1,
+          "n": 105,
+          "parentOnly": 0,
+          "perCommit": 2.39,
+          "perCommitMax": 5,
+          "props": {
+           "children": 104
+          },
+          "selfMs": 0,
+          "visited": 123,
+          "visitedPerCommit": 2.8
+         },
+         "ContextMenuPortal": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 1,
+          "n": 105,
+          "parentOnly": 0,
+          "perCommit": 2.39,
+          "perCommitMax": 5,
+          "props": {
+           "children": 104
+          },
+          "selfMs": 0,
+          "visited": 106,
+          "visitedPerCommit": 2.4
+         },
+         "ContextMenuProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 1,
+          "n": 105,
+          "parentOnly": 0,
+          "perCommit": 2.39,
+          "perCommitMax": 5,
+          "props": {
+           "children": 104
+          },
+          "selfMs": 0,
+          "visited": 123,
+          "visitedPerCommit": 2.8
+         },
+         "ContextMenuTrigger": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 1,
+          "n": 105,
+          "parentOnly": 0,
+          "perCommit": 2.39,
+          "perCommitMax": 5,
+          "props": {
+           "children": 104,
+           "onBlur": 21,
+           "onClick": 21,
+           "onFocus": 21,
+           "onPointerDown": 21,
+           "onPointerLeave": 21,
+           "onPointerMove": 21
+          },
+          "selfMs": 1,
+          "visited": 123,
+          "visitedPerCommit": 2.8
+         },
+         "DashboardCall": {
+          "ctx": {},
+          "hooks": {
+           "9:useSyncExternalStore": 21,
+           "12:useSyncExternalStore": 21
+          },
+          "mount": 0,
+          "n": 21,
+          "parentOnly": 0,
+          "perCommit": 0.48,
+          "perCommitMax": 1,
+          "props": {
+           "callFocus": 21,
+           "commandCenter": 21,
+           "modelPicker": 21,
+           "onBlocked": 21,
+           "onOpenCall": 21,
+           "purgeVoiceQueue": 21,
+           "sendText": 21,
+           "view": 21
+          },
+          "selfMs": 0,
+          "visited": 21,
+          "visitedPerCommit": 0.5
+         },
+         "DaySection": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 63,
+          "parentOnly": 0,
+          "perCommit": 1.43,
+          "perCommitMax": 3,
+          "props": {
+           "onOpenThread": 63
+          },
+          "selfMs": 0,
+          "visited": 63,
+          "visitedPerCommit": 1.4
+         },
+         "DesktopWorkspace": {
+          "ctx": {},
+          "hooks": {
+           "19:useState": 21,
+           "93:useState": 21,
+           "96:useState": 21,
+           "99:useState": 21,
+           "107:useState": 21,
+           "118:useState": 21,
+           "122:useState": 21,
+           "140:useState": 21,
+           "146:useState": 21,
+           "154:useSyncExternalStore": 21,
+           "156:useState": 21,
+           "169:useState": 21,
+           "171:useState": 21,
+           "173:useState": 21,
+           "175:useState": 21,
+           "177:useState": 21,
+           "179:useState": 21,
+           "188:useState": 21,
+           "196:useState": 21,
+           "201:useState": 21,
+           "203:useState": 21,
+           "225:useState": 21,
+           "247:useState": 21,
+           "254:useState": 21,
+           "272:useSyncExternalStore": 21,
+           "289:useState": 21,
+           "314:useState": 21,
+           "329:useState": 21,
+           "357:useState": 21,
+           "389:useSyncExternalStore": 21,
+           "393:useSyncExternalStore": 21,
+           "403:useSyncExternalStore": 21,
+           "404:useSyncExternalStore": 21,
+           "407:useSyncExternalStore": 21,
+           "411:useState": 21,
+           "418:useState": 21,
+           "420:useState": 21,
+           "421:useState": 21,
+           "426:useState": 21
+          },
+          "mount": 0,
+          "n": 21,
+          "parentOnly": 0,
+          "perCommit": 0.48,
+          "perCommitMax": 1,
+          "props": {},
+          "selfMs": 32,
+          "visited": 44,
+          "visitedPerCommit": 1
+         },
+         "Dialog": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 399,
+          "parentOnly": 0,
+          "perCommit": 9.07,
+          "perCommitMax": 19,
+          "props": {
+           "children": 399,
+           "onOpenChange": 315
+          },
+          "selfMs": 1,
+          "visited": 450,
+          "visitedPerCommit": 10.2
+         },
+         "DialogContent": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 189,
+          "parentOnly": 0,
+          "perCommit": 4.3,
+          "perCommitMax": 9,
+          "props": {
+           "children": 189,
+           "onCloseAutoFocus": 42,
+           "onOpenAutoFocus": 21,
+           "style": 21
+          },
+          "selfMs": 1,
+          "visited": 189,
+          "visitedPerCommit": 4.3
+         },
+         "DialogPortal": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 399,
+          "parentOnly": 0,
+          "perCommit": 9.07,
+          "perCommitMax": 19,
+          "props": {
+           "children": 399
+          },
+          "selfMs": 2,
+          "visited": 399,
+          "visitedPerCommit": 9.1
+         },
+         "DialogPortalProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 210,
+          "parentOnly": 0,
+          "perCommit": 4.77,
+          "perCommitMax": 10,
+          "props": {
+           "children": 210
+          },
+          "selfMs": 1,
+          "visited": 210,
+          "visitedPerCommit": 4.8
+         },
+         "DialogProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 210,
+          "parentOnly": 0,
+          "perCommit": 4.77,
+          "perCommitMax": 10,
+          "props": {
+           "children": 210
+          },
+          "selfMs": 1,
+          "visited": 210,
+          "visitedPerCommit": 4.8
+         },
+         "DialogTrigger": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 126,
+          "parentOnly": 0,
+          "perCommit": 2.86,
+          "perCommitMax": 6,
+          "props": {
+           "children": 126
+          },
+          "selfMs": 0,
+          "visited": 126,
+          "visitedPerCommit": 2.9
+         },
+         "Dot": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 4,
+          "n": 66,
+          "parentOnly": 60,
+          "perCommit": 1.5,
+          "perCommitMax": 4,
+          "props": {
+           "status": 2
+          },
+          "selfMs": 2,
+          "visited": 66,
+          "visitedPerCommit": 1.5
+         },
+         "DropdownMenu": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 252,
+          "parentOnly": 0,
+          "perCommit": 5.73,
+          "perCommitMax": 12,
+          "props": {
+           "children": 252
+          },
+          "selfMs": 2,
+          "visited": 320,
+          "visitedPerCommit": 7.3
+         },
+         "DropdownMenuContent": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 126,
+          "parentOnly": 0,
+          "perCommit": 2.86,
+          "perCommitMax": 6,
+          "props": {
+           "children": 126,
+           "onCloseAutoFocus": 21
+          },
+          "selfMs": 1,
+          "visited": 126,
+          "visitedPerCommit": 2.9
+         },
+         "DropdownMenuPortal": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 126,
+          "parentOnly": 0,
+          "perCommit": 2.86,
+          "perCommitMax": 6,
+          "props": {
+           "children": 126
+          },
+          "selfMs": 0,
+          "visited": 126,
+          "visitedPerCommit": 2.9
+         },
+         "DropdownMenuProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 126,
+          "parentOnly": 0,
+          "perCommit": 2.86,
+          "perCommitMax": 6,
+          "props": {
+           "children": 126
+          },
+          "selfMs": 0,
+          "visited": 126,
+          "visitedPerCommit": 2.9
+         },
+         "DropdownMenuTrigger": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 210,
+          "parentOnly": 0,
+          "perCommit": 4.77,
+          "perCommitMax": 10,
+          "props": {
+           "children": 210,
+           "onBlur": 42,
+           "onClick": 42,
+           "onFocus": 42,
+           "onPointerDown": 42,
+           "onPointerLeave": 42,
+           "onPointerMove": 42
+          },
+          "selfMs": 0,
+          "visited": 210,
+          "visitedPerCommit": 4.8
+         },
+         "Ellipsis": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 42,
+          "parentOnly": 42,
+          "perCommit": 0.95,
+          "perCommitMax": 2,
+          "props": {},
+          "selfMs": 0,
+          "visited": 42,
+          "visitedPerCommit": 1
+         },
+         "GlobalSearch": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 21,
+          "parentOnly": 0,
+          "perCommit": 0.48,
+          "perCommitMax": 1,
+          "props": {
+           "onSelect": 21,
+           "threads": 21
+          },
+          "selfMs": 85,
+          "visited": 38,
+          "visitedPerCommit": 0.9
+         },
+         "IntakeButton": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 21,
+          "parentOnly": 0,
+          "perCommit": 0.48,
+          "perCommitMax": 1,
+          "props": {
+           "onOpen": 21
+          },
+          "selfMs": 1,
+          "visited": 21,
+          "visitedPerCommit": 0.5
+         },
+         "Menu": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 1,
+          "n": 231,
+          "parentOnly": 0,
+          "perCommit": 5.25,
+          "perCommitMax": 11,
+          "props": {
+           "__scopeMenu": 230,
+           "children": 230
+          },
+          "selfMs": 0,
+          "visited": 249,
+          "visitedPerCommit": 5.7
+         },
+         "MenuAnchor": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 1,
+          "n": 210,
+          "parentOnly": 0,
+          "perCommit": 4.77,
+          "perCommitMax": 10,
+          "props": {
+           "__scopeMenu": 209,
+           "children": 105
+          },
+          "selfMs": 0,
+          "visited": 228,
+          "visitedPerCommit": 5.2
+         },
+         "MenuPortal": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 1,
+          "n": 231,
+          "parentOnly": 0,
+          "perCommit": 5.25,
+          "perCommitMax": 11,
+          "props": {
+           "__scopeMenu": 230,
+           "children": 230
+          },
+          "selfMs": 1,
+          "visited": 232,
+          "visitedPerCommit": 5.3
+         },
+         "MenuPortalProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 1,
+          "n": 231,
+          "parentOnly": 0,
+          "perCommit": 5.25,
+          "perCommitMax": 11,
+          "props": {
+           "children": 230,
+           "scope": 230
+          },
+          "selfMs": 1,
+          "visited": 232,
+          "visitedPerCommit": 5.3
+         },
+         "MenuProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 2,
+          "n": 462,
+          "parentOnly": 0,
+          "perCommit": 10.5,
+          "perCommitMax": 22,
+          "props": {
+           "children": 460,
+           "scope": 460
+          },
+          "selfMs": 1,
+          "visited": 498,
+          "visitedPerCommit": 11.3
+         },
+         "Mic": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 42,
+          "parentOnly": 42,
+          "perCommit": 0.95,
+          "perCommitMax": 2,
+          "props": {},
+          "selfMs": 0,
+          "visited": 42,
+          "visitedPerCommit": 1
+         },
+         "MicButton": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 42,
+          "parentOnly": 0,
+          "perCommit": 0.95,
+          "perCommitMax": 2,
+          "props": {
+           "onText": 42
+          },
+          "selfMs": 1,
+          "visited": 59,
+          "visitedPerCommit": 1.3
+         },
+         "Phone": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 63,
+          "parentOnly": 63,
+          "perCommit": 1.43,
+          "perCommitMax": 3,
+          "props": {},
+          "selfMs": 0,
+          "visited": 63,
+          "visitedPerCommit": 1.4
+         },
+         "PinControl": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 4,
+          "n": 87,
+          "parentOnly": 0,
+          "perCommit": 1.98,
+          "perCommitMax": 5,
+          "props": {
+           "onToggle": 83
+          },
+          "selfMs": 0,
+          "visited": 87,
+          "visitedPerCommit": 2
+         },
+         "Plus": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 63,
+          "parentOnly": 63,
+          "perCommit": 1.43,
+          "perCommitMax": 3,
+          "props": {},
+          "selfMs": 0,
+          "visited": 63,
+          "visitedPerCommit": 1.4
+         },
+         "Popper": {
+          "ctx": {},
+          "hooks": {
+           "0:useState": 1
+          },
+          "mount": 1,
+          "n": 379,
+          "parentOnly": 0,
+          "perCommit": 8.61,
+          "perCommitMax": 18,
+          "props": {
+           "__scopePopper": 230,
+           "children": 377
+          },
+          "selfMs": 0,
+          "visited": 396,
+          "visitedPerCommit": 9
+         },
+         "PopperAnchor": {
+          "ctx": {
+           "ctx#2:undefined": 1
+          },
+          "hooks": {},
+          "mount": 1,
+          "n": 358,
+          "parentOnly": 0,
+          "perCommit": 8.14,
+          "perCommitMax": 17,
+          "props": {
+           "__scopePopper": 209,
+           "children": 252
+          },
+          "selfMs": 0,
+          "visited": 358,
+          "visitedPerCommit": 8.1
+         },
+         "PopperProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 1,
+          "n": 379,
+          "parentOnly": 0,
+          "perCommit": 8.61,
+          "perCommitMax": 18,
+          "props": {
+           "anchor": 1,
+           "children": 377,
+           "scope": 230
+          },
+          "selfMs": 0,
+          "visited": 396,
+          "visitedPerCommit": 9
+         },
+         "Presence": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 1,
+          "n": 756,
+          "parentOnly": 0,
+          "perCommit": 17.18,
+          "perCommitMax": 36,
+          "props": {
+           "children": 755
+          },
+          "selfMs": 5,
+          "visited": 757,
+          "visitedPerCommit": 17.2
+         },
+         "Primitive.button": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 315,
+          "parentOnly": 0,
+          "perCommit": 7.16,
+          "perCommitMax": 15,
+          "props": {
+           "children": 315,
+           "onBlur": 168,
+           "onClick": 231,
+           "onFocus": 168,
+           "onKeyDown": 105,
+           "onPointerDown": 252,
+           "onPointerLeave": 168,
+           "onPointerMove": 168
+          },
+          "selfMs": 1,
+          "visited": 315,
+          "visitedPerCommit": 7.2
+         },
+         "Primitive.button.Slot": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 294,
+          "parentOnly": 0,
+          "perCommit": 6.68,
+          "perCommitMax": 14,
+          "props": {
+           "children": 294,
+           "onBlur": 168,
+           "onClick": 210,
+           "onFocus": 168,
+           "onKeyDown": 105,
+           "onPointerDown": 252,
+           "onPointerLeave": 168,
+           "onPointerMove": 168
+          },
+          "selfMs": 4,
+          "visited": 294,
+          "visitedPerCommit": 6.7
+         },
+         "Primitive.div": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 378,
+          "parentOnly": 0,
+          "perCommit": 8.59,
+          "perCommitMax": 18,
+          "props": {
+           "children": 378,
+           "style": 126
+          },
+          "selfMs": 1,
+          "visited": 378,
+          "visitedPerCommit": 8.6
+         },
+         "Primitive.div.Slot": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 252,
+          "parentOnly": 0,
+          "perCommit": 5.73,
+          "perCommitMax": 12,
+          "props": {
+           "children": 252
+          },
+          "selfMs": 3,
+          "visited": 252,
+          "visitedPerCommit": 5.7
+         },
+         "Primitive.span": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 1,
+          "n": 105,
+          "parentOnly": 0,
+          "perCommit": 2.39,
+          "perCommitMax": 5,
+          "props": {
+           "children": 104,
+           "onBlur": 21,
+           "onClick": 21,
+           "onContextMenu": 104,
+           "onFocus": 21,
+           "onPointerCancel": 104,
+           "onPointerDown": 104,
+           "onPointerLeave": 21,
+           "onPointerMove": 104,
+           "onPointerUp": 104,
+           "style": 104
+          },
+          "selfMs": 0,
+          "visited": 123,
+          "visitedPerCommit": 2.8
+         },
+         "Primitive.span.Slot": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 1,
+          "n": 105,
+          "parentOnly": 0,
+          "perCommit": 2.39,
+          "perCommitMax": 5,
+          "props": {
+           "children": 104,
+           "onBlur": 21,
+           "onClick": 21,
+           "onContextMenu": 104,
+           "onFocus": 21,
+           "onPointerCancel": 104,
+           "onPointerDown": 104,
+           "onPointerLeave": 21,
+           "onPointerMove": 104,
+           "onPointerUp": 104,
+           "style": 104
+          },
+          "selfMs": 0,
+          "visited": 122,
+          "visitedPerCommit": 2.8
+         },
+         "ScrollArea": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 84,
+          "parentOnly": 0,
+          "perCommit": 1.91,
+          "perCommitMax": 4,
+          "props": {
+           "children": 84,
+           "viewportProps": 42
+          },
+          "selfMs": 0,
+          "visited": 84,
+          "visitedPerCommit": 1.9
+         },
+         "ScrollAreaContent": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 42,
+          "parentOnly": 0,
+          "perCommit": 0.95,
+          "perCommitMax": 2,
+          "props": {
+           "children": 42
+          },
+          "selfMs": 0,
+          "visited": 42,
+          "visitedPerCommit": 1
+         },
+         "ScrollAreaProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 42,
+          "parentOnly": 0,
+          "perCommit": 0.95,
+          "perCommitMax": 2,
+          "props": {
+           "children": 42
+          },
+          "selfMs": 1,
+          "visited": 42,
+          "visitedPerCommit": 1
+         },
+         "ScrollAreaViewport": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 42,
+          "parentOnly": 0,
+          "perCommit": 0.95,
+          "perCommitMax": 2,
+          "props": {
+           "children": 42
+          },
+          "selfMs": 0,
+          "visited": 42,
+          "visitedPerCommit": 1
+         },
+         "ScrollAreaViewport.Slottable": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 42,
+          "parentOnly": 0,
+          "perCommit": 0.95,
+          "perCommitMax": 2,
+          "props": {
+           "child": 42,
+           "children": 42
+          },
+          "selfMs": 0,
+          "visited": 42,
+          "visitedPerCommit": 1
+         },
+         "Search": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 21,
+          "parentOnly": 21,
+          "perCommit": 0.48,
+          "perCommitMax": 1,
+          "props": {},
+          "selfMs": 0,
+          "visited": 21,
+          "visitedPerCommit": 0.5
+         },
+         "ShowAndTellButton": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 63,
+          "parentOnly": 21,
+          "perCommit": 1.43,
+          "perCommitMax": 3,
+          "props": {
+           "itemLabels": 21,
+           "origin": 42
+          },
+          "selfMs": 0,
+          "visited": 80,
+          "visitedPerCommit": 1.8
+         },
+         "Terminal": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 42,
+          "parentOnly": 42,
+          "perCommit": 0.95,
+          "perCommitMax": 2,
+          "props": {},
+          "selfMs": 0,
+          "visited": 42,
+          "visitedPerCommit": 1
+         },
+         "ThreadCard": {
+          "ctx": {
+           "ctx#1:undefined": 504
+          },
+          "hooks": {},
+          "mount": 0,
+          "n": 504,
+          "parentOnly": 0,
+          "perCommit": 11.45,
+          "perCommitMax": 24,
+          "props": {},
+          "selfMs": 4,
+          "visited": 504,
+          "visitedPerCommit": 11.5
+         },
+         "ThreadRowPin": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 4,
+          "n": 66,
+          "parentOnly": 0,
+          "perCommit": 1.5,
+          "perCommitMax": 4,
+          "props": {
+           "onToggle": 62
+          },
+          "selfMs": 0,
+          "visited": 66,
+          "visitedPerCommit": 1.5
+         },
+         "ThreadStats": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 21,
+          "parentOnly": 0,
+          "perCommit": 0.48,
+          "perCommitMax": 1,
+          "props": {
+           "sessions": 21
+          },
+          "selfMs": 1,
+          "visited": 21,
+          "visitedPerCommit": 0.5
+         },
+         "Tile": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 105,
+          "parentOnly": 105,
+          "perCommit": 2.39,
+          "perCommitMax": 5,
+          "props": {},
+          "selfMs": 0,
+          "visited": 105,
+          "visitedPerCommit": 2.4
+         },
+         "TileView": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 42,
+          "parentOnly": 0,
+          "perCommit": 0.95,
+          "perCommitMax": 2,
+          "props": {
+           "deps": 42,
+           "entry": 42,
+           "footer": 42,
+           "gitActions": 42,
+           "onCreate": 42,
+           "onOpen": 42,
+           "onOpenProjectSettings": 42,
+           "onOpenSchedules": 42,
+           "onOpenThread": 42,
+           "onSetHidden": 42,
+           "onSetPinned": 42,
+           "onToggle": 42,
+           "onTogglePin": 42,
+           "plan": 42,
+           "read": 42,
+           "revealActions": 42,
+           "serverActions": 42,
+           "threadMenu": 42,
+           "workspaceActions": 42
+          },
+          "selfMs": 0,
+          "visited": 1567,
+          "visitedPerCommit": 35.6
+         },
+         "TitlebarProcessing": {
+          "ctx": {},
+          "hooks": {
+           "1:useState": 21
+          },
+          "mount": 0,
+          "n": 21,
+          "parentOnly": 0,
+          "perCommit": 0.48,
+          "perCommitMax": 1,
+          "props": {
+           "db": 21,
+           "onOpenThread": 21
+          },
+          "selfMs": 0,
+          "visited": 21,
+          "visitedPerCommit": 0.5
+         },
+         "TitlebarRecording": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 21,
+          "parentOnly": 21,
+          "perCommit": 0.48,
+          "perCommitMax": 1,
+          "props": {},
+          "selfMs": 1,
+          "visited": 21,
+          "visitedPerCommit": 0.5
+         },
+         "Tooltip": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 294,
+          "parentOnly": 0,
+          "perCommit": 6.68,
+          "perCommitMax": 14,
+          "props": {
+           "children": 294
+          },
+          "selfMs": 2,
+          "visited": 336,
+          "visitedPerCommit": 7.6
+         },
+         "TooltipContent": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 105,
+          "parentOnly": 84,
+          "perCommit": 2.39,
+          "perCommitMax": 5,
+          "props": {
+           "children": 21
+          },
+          "selfMs": 0,
+          "visited": 147,
+          "visitedPerCommit": 3.3
+         },
+         "TooltipPortal": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 105,
+          "parentOnly": 0,
+          "perCommit": 2.39,
+          "perCommitMax": 5,
+          "props": {
+           "children": 105
+          },
+          "selfMs": 1,
+          "visited": 105,
+          "visitedPerCommit": 2.4
+         },
+         "TooltipPortalProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 105,
+          "parentOnly": 0,
+          "perCommit": 2.39,
+          "perCommitMax": 5,
+          "props": {
+           "children": 105
+          },
+          "selfMs": 0,
+          "visited": 105,
+          "visitedPerCommit": 2.4
+         },
+         "TooltipProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 357,
+          "parentOnly": 0,
+          "perCommit": 8.11,
+          "perCommitMax": 17,
+          "props": {
+           "children": 357
+          },
+          "selfMs": 2,
+          "visited": 391,
+          "visitedPerCommit": 8.9
+         },
+         "TooltipProviderProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 105,
+          "parentOnly": 0,
+          "perCommit": 2.39,
+          "perCommitMax": 5,
+          "props": {
+           "children": 105
+          },
+          "selfMs": 0,
+          "visited": 122,
+          "visitedPerCommit": 2.8
+         },
+         "TooltipTrigger": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 294,
+          "parentOnly": 0,
+          "perCommit": 6.68,
+          "perCommitMax": 14,
+          "props": {
+           "children": 294
+          },
+          "selfMs": 1,
+          "visited": 294,
+          "visitedPerCommit": 6.7
+         },
+         "Video": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 42,
+          "parentOnly": 42,
+          "perCommit": 0.95,
+          "perCommitMax": 2,
+          "props": {},
+          "selfMs": 0,
+          "visited": 42,
+          "visitedPerCommit": 1
+         }
+        }
+       },
+       "other(ipc-done:host_session_restart_notice)": {
+        "commits": 2,
+        "executedAvg": 466,
+        "rootMs": 38,
+        "rootMsAvg": 19,
+        "sumExecuted": 932,
+        "why": {
+         "Button": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 26,
+          "parentOnly": 0,
+          "perCommit": 13,
+          "perCommitMax": 13,
+          "props": {
+           "children": 20,
+           "onBlur": 12,
+           "onClick": 22,
+           "onContextMenu": 2,
+           "onFocus": 12,
+           "onKeyDown": 8,
+           "onKeyUp": 2,
+           "onLostPointerCapture": 2,
+           "onPointerCancel": 4,
+           "onPointerDown": 18,
+           "onPointerLeave": 12,
+           "onPointerMove": 14,
+           "onPointerUp": 4,
+           "style": 2
+          },
+          "selfMs": 0,
+          "visited": 26,
+          "visitedPerCommit": 13
+         },
+         "ChevronDown": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 10,
+          "parentOnly": 10,
+          "perCommit": 5,
+          "perCommitMax": 5,
+          "props": {},
+          "selfMs": 0,
+          "visited": 10,
+          "visitedPerCommit": 5
+         },
+         "ComposerAgentPickerImpl": {
+          "ctx": {},
+          "hooks": {
+           "6:useSyncExternalStore": 4,
+           "10:useState": 4
+          },
+          "mount": 0,
+          "n": 4,
+          "parentOnly": 0,
+          "perCommit": 2,
+          "perCommitMax": 2,
+          "props": {
+           "onAgentChange": 2,
+           "onChange": 2,
+           "options": 2,
+           "value": 2
+          },
+          "selfMs": 1,
+          "visited": 4,
+          "visitedPerCommit": 2
+         },
+         "ConnectionIndicator": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "onRetry": 2
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "ContextMenu": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "children": 2
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "ContextMenuContent": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "children": 2
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "ContextMenuPortal": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "children": 2
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "ContextMenuProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "children": 2
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "ContextMenuTrigger": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "children": 2,
+           "onBlur": 2,
+           "onClick": 2,
+           "onFocus": 2,
+           "onPointerDown": 2,
+           "onPointerLeave": 2,
+           "onPointerMove": 2
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "DashboardCall": {
+          "ctx": {},
+          "hooks": {
+           "9:useSyncExternalStore": 2,
+           "12:useSyncExternalStore": 2
+          },
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "callFocus": 2,
+           "commandCenter": 2,
+           "modelPicker": 2,
+           "onBlocked": 2,
+           "onOpenCall": 2,
+           "purgeVoiceQueue": 2,
+           "sendText": 2,
+           "view": 2
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "DaySection": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 6,
+          "parentOnly": 0,
+          "perCommit": 3,
+          "perCommitMax": 3,
+          "props": {
+           "onOpenThread": 6
+          },
+          "selfMs": 0,
+          "visited": 6,
+          "visitedPerCommit": 3
+         },
+         "DesktopWorkspace": {
+          "ctx": {},
+          "hooks": {
+           "51:useState": 2,
+           "54:useState": 2,
+           "96:useState": 2,
+           "99:useState": 2,
+           "107:useState": 2,
+           "140:useState": 2,
+           "146:useState": 2,
+           "154:useSyncExternalStore": 2,
+           "156:useState": 2,
+           "169:useState": 2,
+           "171:useState": 2,
+           "173:useState": 2,
+           "175:useState": 2,
+           "177:useState": 2,
+           "179:useState": 2,
+           "188:useState": 2,
+           "201:useState": 2,
+           "203:useState": 2,
+           "225:useState": 2,
+           "247:useState": 2,
+           "254:useState": 2,
+           "272:useSyncExternalStore": 2,
+           "289:useState": 2,
+           "314:useState": 2,
+           "329:useState": 2,
+           "357:useState": 2,
+           "389:useSyncExternalStore": 2,
+           "393:useSyncExternalStore": 2,
+           "403:useSyncExternalStore": 2,
+           "404:useSyncExternalStore": 2,
+           "407:useSyncExternalStore": 2,
+           "411:useState": 2,
+           "418:useState": 2,
+           "420:useState": 2,
+           "421:useState": 2,
+           "426:useState": 2
+          },
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {},
+          "selfMs": 4,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "Dialog": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 38,
+          "parentOnly": 0,
+          "perCommit": 19,
+          "perCommitMax": 19,
+          "props": {
+           "children": 38,
+           "onOpenChange": 30
+          },
+          "selfMs": 0,
+          "visited": 38,
+          "visitedPerCommit": 19
+         },
+         "DialogContent": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 18,
+          "parentOnly": 0,
+          "perCommit": 9,
+          "perCommitMax": 9,
+          "props": {
+           "children": 18,
+           "onCloseAutoFocus": 4,
+           "onOpenAutoFocus": 2,
+           "style": 2
+          },
+          "selfMs": 0,
+          "visited": 18,
+          "visitedPerCommit": 9
+         },
+         "DialogPortal": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 38,
+          "parentOnly": 0,
+          "perCommit": 19,
+          "perCommitMax": 19,
+          "props": {
+           "children": 38
+          },
+          "selfMs": 0,
+          "visited": 38,
+          "visitedPerCommit": 19
+         },
+         "DialogPortalProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 20,
+          "parentOnly": 0,
+          "perCommit": 10,
+          "perCommitMax": 10,
+          "props": {
+           "children": 20
+          },
+          "selfMs": 0,
+          "visited": 20,
+          "visitedPerCommit": 10
+         },
+         "DialogProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 20,
+          "parentOnly": 0,
+          "perCommit": 10,
+          "perCommitMax": 10,
+          "props": {
+           "children": 20
+          },
+          "selfMs": 1,
+          "visited": 20,
+          "visitedPerCommit": 10
+         },
+         "DialogTrigger": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 12,
+          "parentOnly": 0,
+          "perCommit": 6,
+          "perCommitMax": 6,
+          "props": {
+           "children": 12
+          },
+          "selfMs": 0,
+          "visited": 12,
+          "visitedPerCommit": 6
+         },
+         "DropdownMenu": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 16,
+          "parentOnly": 0,
+          "perCommit": 8,
+          "perCommitMax": 8,
+          "props": {
+           "children": 16
+          },
+          "selfMs": 0,
+          "visited": 16,
+          "visitedPerCommit": 8
+         },
+         "DropdownMenuContent": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 8,
+          "parentOnly": 0,
+          "perCommit": 4,
+          "perCommitMax": 4,
+          "props": {
+           "children": 8,
+           "onCloseAutoFocus": 2
+          },
+          "selfMs": 0,
+          "visited": 8,
+          "visitedPerCommit": 4
+         },
+         "DropdownMenuPortal": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 8,
+          "parentOnly": 0,
+          "perCommit": 4,
+          "perCommitMax": 4,
+          "props": {
+           "children": 8
+          },
+          "selfMs": 0,
+          "visited": 8,
+          "visitedPerCommit": 4
+         },
+         "DropdownMenuProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 8,
+          "parentOnly": 0,
+          "perCommit": 4,
+          "perCommitMax": 4,
+          "props": {
+           "children": 8
+          },
+          "selfMs": 0,
+          "visited": 8,
+          "visitedPerCommit": 4
+         },
+         "DropdownMenuTrigger": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 12,
+          "parentOnly": 0,
+          "perCommit": 6,
+          "perCommitMax": 6,
+          "props": {
+           "children": 12,
+           "onBlur": 4,
+           "onClick": 4,
+           "onFocus": 4,
+           "onPointerDown": 4,
+           "onPointerLeave": 4,
+           "onPointerMove": 4
+          },
+          "selfMs": 0,
+          "visited": 12,
+          "visitedPerCommit": 6
+         },
+         "GlobalSearch": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "onSelect": 2
+          },
+          "selfMs": 7,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "HomeTitlebarControls": {
+          "ctx": {},
+          "hooks": {
+           "4:useSyncExternalStore": 2
+          },
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "onAddProject": 2
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "HomeViewMenu": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "onAddProject": 2
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "IntakeButton": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "onOpen": 2
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "Menu": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 10,
+          "parentOnly": 0,
+          "perCommit": 5,
+          "perCommitMax": 5,
+          "props": {
+           "__scopeMenu": 10,
+           "children": 10
+          },
+          "selfMs": 0,
+          "visited": 10,
+          "visitedPerCommit": 5
+         },
+         "MenuAnchor": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 8,
+          "parentOnly": 0,
+          "perCommit": 4,
+          "perCommitMax": 4,
+          "props": {
+           "__scopeMenu": 8,
+           "children": 6
+          },
+          "selfMs": 0,
+          "visited": 8,
+          "visitedPerCommit": 4
+         },
+         "MenuPortal": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 10,
+          "parentOnly": 0,
+          "perCommit": 5,
+          "perCommitMax": 5,
+          "props": {
+           "__scopeMenu": 10,
+           "children": 10
+          },
+          "selfMs": 0,
+          "visited": 10,
+          "visitedPerCommit": 5
+         },
+         "MenuPortalProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 10,
+          "parentOnly": 0,
+          "perCommit": 5,
+          "perCommitMax": 5,
+          "props": {
+           "children": 10,
+           "scope": 10
+          },
+          "selfMs": 0,
+          "visited": 10,
+          "visitedPerCommit": 5
+         },
+         "MenuProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 20,
+          "parentOnly": 0,
+          "perCommit": 10,
+          "perCommitMax": 10,
+          "props": {
+           "children": 20,
+           "scope": 20
+          },
+          "selfMs": 0,
+          "visited": 20,
+          "visitedPerCommit": 10
+         },
+         "Phone": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 6,
+          "parentOnly": 6,
+          "perCommit": 3,
+          "perCommitMax": 3,
+          "props": {},
+          "selfMs": 0,
+          "visited": 6,
+          "visitedPerCommit": 3
+         },
+         "Plus": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 4,
+          "parentOnly": 4,
+          "perCommit": 2,
+          "perCommitMax": 2,
+          "props": {},
+          "selfMs": 0,
+          "visited": 4,
+          "visitedPerCommit": 2
+         },
+         "Popper": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 24,
+          "parentOnly": 0,
+          "perCommit": 12,
+          "perCommitMax": 12,
+          "props": {
+           "__scopePopper": 10,
+           "children": 24
+          },
+          "selfMs": 0,
+          "visited": 24,
+          "visitedPerCommit": 12
+         },
+         "PopperAnchor": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 22,
+          "parentOnly": 0,
+          "perCommit": 11,
+          "perCommitMax": 11,
+          "props": {
+           "__scopePopper": 8,
+           "children": 20
+          },
+          "selfMs": 0,
+          "visited": 22,
+          "visitedPerCommit": 11
+         },
+         "PopperProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 24,
+          "parentOnly": 0,
+          "perCommit": 12,
+          "perCommitMax": 12,
+          "props": {
+           "children": 24,
+           "scope": 10
+          },
+          "selfMs": 0,
+          "visited": 24,
+          "visitedPerCommit": 12
+         },
+         "Presence": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 60,
+          "parentOnly": 0,
+          "perCommit": 30,
+          "perCommitMax": 30,
+          "props": {
+           "children": 60
+          },
+          "selfMs": 0,
+          "visited": 60,
+          "visitedPerCommit": 30
+         },
+         "Primitive.button": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 26,
+          "parentOnly": 0,
+          "perCommit": 13,
+          "perCommitMax": 13,
+          "props": {
+           "children": 26,
+           "onBlur": 16,
+           "onClick": 22,
+           "onFocus": 16,
+           "onKeyDown": 6,
+           "onPointerDown": 20,
+           "onPointerLeave": 16,
+           "onPointerMove": 16
+          },
+          "selfMs": 0,
+          "visited": 26,
+          "visitedPerCommit": 13
+         },
+         "Primitive.button.Slot": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 24,
+          "parentOnly": 0,
+          "perCommit": 12,
+          "perCommitMax": 12,
+          "props": {
+           "children": 24,
+           "onBlur": 16,
+           "onClick": 20,
+           "onFocus": 16,
+           "onKeyDown": 6,
+           "onPointerDown": 20,
+           "onPointerLeave": 16,
+           "onPointerMove": 16
+          },
+          "selfMs": 2,
+          "visited": 24,
+          "visitedPerCommit": 12
+         },
+         "Primitive.div": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 32,
+          "parentOnly": 0,
+          "perCommit": 16,
+          "perCommitMax": 16,
+          "props": {
+           "children": 32,
+           "style": 12
+          },
+          "selfMs": 0,
+          "visited": 32,
+          "visitedPerCommit": 16
+         },
+         "Primitive.div.Slot": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 20,
+          "parentOnly": 0,
+          "perCommit": 10,
+          "perCommitMax": 10,
+          "props": {
+           "children": 20
+          },
+          "selfMs": 0,
+          "visited": 20,
+          "visitedPerCommit": 10
+         },
+         "Primitive.span": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "children": 2,
+           "onBlur": 2,
+           "onClick": 2,
+           "onContextMenu": 2,
+           "onFocus": 2,
+           "onPointerCancel": 2,
+           "onPointerDown": 2,
+           "onPointerLeave": 2,
+           "onPointerMove": 2,
+           "onPointerUp": 2,
+           "style": 2
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "Primitive.span.Slot": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "children": 2,
+           "onBlur": 2,
+           "onClick": 2,
+           "onContextMenu": 2,
+           "onFocus": 2,
+           "onPointerCancel": 2,
+           "onPointerDown": 2,
+           "onPointerLeave": 2,
+           "onPointerMove": 2,
+           "onPointerUp": 2,
+           "style": 2
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "ScrollArea": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 8,
+          "parentOnly": 0,
+          "perCommit": 4,
+          "perCommitMax": 4,
+          "props": {
+           "children": 8,
+           "viewportProps": 4
+          },
+          "selfMs": 0,
+          "visited": 8,
+          "visitedPerCommit": 4
+         },
+         "ScrollAreaContent": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 4,
+          "parentOnly": 0,
+          "perCommit": 2,
+          "perCommitMax": 2,
+          "props": {
+           "children": 4
+          },
+          "selfMs": 0,
+          "visited": 4,
+          "visitedPerCommit": 2
+         },
+         "ScrollAreaProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 4,
+          "parentOnly": 0,
+          "perCommit": 2,
+          "perCommitMax": 2,
+          "props": {
+           "children": 4
+          },
+          "selfMs": 0,
+          "visited": 4,
+          "visitedPerCommit": 2
+         },
+         "ScrollAreaViewport": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 4,
+          "parentOnly": 0,
+          "perCommit": 2,
+          "perCommitMax": 2,
+          "props": {
+           "children": 4
+          },
+          "selfMs": 0,
+          "visited": 4,
+          "visitedPerCommit": 2
+         },
+         "ScrollAreaViewport.Slottable": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 4,
+          "parentOnly": 0,
+          "perCommit": 2,
+          "perCommitMax": 2,
+          "props": {
+           "child": 4,
+           "children": 4
+          },
+          "selfMs": 0,
+          "visited": 4,
+          "visitedPerCommit": 2
+         },
+         "Search": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 2,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {},
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "Settings": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 2,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {},
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "ShowAndTellButton": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 4,
+          "parentOnly": 2,
+          "perCommit": 2,
+          "perCommitMax": 2,
+          "props": {
+           "origin": 2
+          },
+          "selfMs": 0,
+          "visited": 4,
+          "visitedPerCommit": 2
+         },
+         "ShowAndTellHost": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "onOpenThread": 2,
+           "onOpenVoiceSettings": 2
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "ShowAndTellToaster": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 2,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {},
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "Terminal": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 4,
+          "parentOnly": 4,
+          "perCommit": 2,
+          "perCommitMax": 2,
+          "props": {},
+          "selfMs": 0,
+          "visited": 4,
+          "visitedPerCommit": 2
+         },
+         "ThreadCard": {
+          "ctx": {
+           "ctx#1:undefined": 48
+          },
+          "hooks": {},
+          "mount": 0,
+          "n": 48,
+          "parentOnly": 0,
+          "perCommit": 24,
+          "perCommitMax": 24,
+          "props": {},
+          "selfMs": 0,
+          "visited": 48,
+          "visitedPerCommit": 24
+         },
+         "ThreadStats": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "sessions": 2
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "Tile": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 10,
+          "parentOnly": 10,
+          "perCommit": 5,
+          "perCommitMax": 5,
+          "props": {},
+          "selfMs": 0,
+          "visited": 10,
+          "visitedPerCommit": 5
+         },
+         "TitlebarProcessing": {
+          "ctx": {},
+          "hooks": {
+           "1:useState": 2
+          },
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "onOpenThread": 2
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "TitlebarRecording": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 2,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {},
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "Toaster": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "offset": 2
+          },
+          "selfMs": 0,
+          "visited": 4,
+          "visitedPerCommit": 2
+         },
+         "Toaster2": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 1,
+          "props": {
+           "offset": 2
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "Tooltip": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 28,
+          "parentOnly": 0,
+          "perCommit": 14,
+          "perCommitMax": 14,
+          "props": {
+           "children": 28
+          },
+          "selfMs": 0,
+          "visited": 32,
+          "visitedPerCommit": 16
+         },
+         "TooltipContent": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 10,
+          "parentOnly": 8,
+          "perCommit": 5,
+          "perCommitMax": 5,
+          "props": {
+           "children": 2
+          },
+          "selfMs": 0,
+          "visited": 14,
+          "visitedPerCommit": 7
+         },
+         "TooltipPortal": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 10,
+          "parentOnly": 0,
+          "perCommit": 5,
+          "perCommitMax": 5,
+          "props": {
+           "children": 10
+          },
+          "selfMs": 0,
+          "visited": 10,
+          "visitedPerCommit": 5
+         },
+         "TooltipPortalProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 10,
+          "parentOnly": 0,
+          "perCommit": 5,
+          "perCommitMax": 5,
+          "props": {
+           "children": 10
+          },
+          "selfMs": 0,
+          "visited": 10,
+          "visitedPerCommit": 5
+         },
+         "TooltipProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 34,
+          "parentOnly": 0,
+          "perCommit": 17,
+          "perCommitMax": 17,
+          "props": {
+           "children": 34
+          },
+          "selfMs": 1,
+          "visited": 34,
+          "visitedPerCommit": 17
+         },
+         "TooltipProviderProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 10,
+          "parentOnly": 0,
+          "perCommit": 5,
+          "perCommitMax": 5,
+          "props": {
+           "children": 10
+          },
+          "selfMs": 0,
+          "visited": 10,
+          "visitedPerCommit": 5
+         },
+         "TooltipTrigger": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 28,
+          "parentOnly": 0,
+          "perCommit": 14,
+          "perCommitMax": 14,
+          "props": {
+           "children": 28
+          },
+          "selfMs": 0,
+          "visited": 28,
+          "visitedPerCommit": 14
+         },
+         "Video": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 4,
+          "parentOnly": 4,
+          "perCommit": 2,
+          "perCommitMax": 2,
+          "props": {},
+          "selfMs": 0,
+          "visited": 4,
+          "visitedPerCommit": 2
+         }
+        }
+       },
+       "other(raf-cb:@rive-app_react-canvas.js:427:50)": {
+        "commits": 2,
+        "executedAvg": 233,
+        "rootMs": 17,
+        "rootMsAvg": 8.5,
+        "sumExecuted": 466,
+        "why": {
+         "Button": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 13,
+          "parentOnly": 0,
+          "perCommit": 6.5,
+          "perCommitMax": 13,
+          "props": {
+           "children": 10,
+           "onBlur": 6,
+           "onClick": 11,
+           "onContextMenu": 1,
+           "onFocus": 6,
+           "onKeyDown": 4,
+           "onKeyUp": 1,
+           "onLostPointerCapture": 1,
+           "onPointerCancel": 2,
+           "onPointerDown": 9,
+           "onPointerLeave": 6,
+           "onPointerMove": 7,
+           "onPointerUp": 2,
+           "style": 1
+          },
+          "selfMs": 0,
+          "visited": 13,
+          "visitedPerCommit": 6.5
+         },
+         "ChevronDown": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 5,
+          "parentOnly": 5,
+          "perCommit": 2.5,
+          "perCommitMax": 5,
+          "props": {},
+          "selfMs": 0,
+          "visited": 5,
+          "visitedPerCommit": 2.5
+         },
+         "ComposerAgentPickerImpl": {
+          "ctx": {},
+          "hooks": {
+           "6:useSyncExternalStore": 2,
+           "10:useState": 2
+          },
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 2,
+          "props": {
+           "onAgentChange": 1,
+           "onChange": 1,
+           "options": 1,
+           "value": 1
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "ConnectionIndicator": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 0.5,
+          "perCommitMax": 1,
+          "props": {
+           "onRetry": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 0.5
+         },
+         "ContextMenu": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 0.5,
+          "perCommitMax": 1,
+          "props": {
+           "children": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 0.5
+         },
+         "ContextMenuContent": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 0.5,
+          "perCommitMax": 1,
+          "props": {
+           "children": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 0.5
+         },
+         "ContextMenuPortal": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 0.5,
+          "perCommitMax": 1,
+          "props": {
+           "children": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 0.5
+         },
+         "ContextMenuProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 0.5,
+          "perCommitMax": 1,
+          "props": {
+           "children": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 0.5
+         },
+         "ContextMenuTrigger": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 0.5,
+          "perCommitMax": 1,
+          "props": {
+           "children": 1,
+           "onBlur": 1,
+           "onClick": 1,
+           "onFocus": 1,
+           "onPointerDown": 1,
+           "onPointerLeave": 1,
+           "onPointerMove": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 0.5
+         },
+         "DashboardCall": {
+          "ctx": {},
+          "hooks": {
+           "9:useSyncExternalStore": 1,
+           "12:useSyncExternalStore": 1
+          },
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 0.5,
+          "perCommitMax": 1,
+          "props": {
+           "callFocus": 1,
+           "commandCenter": 1,
+           "modelPicker": 1,
+           "onBlocked": 1,
+           "onOpenCall": 1,
+           "purgeVoiceQueue": 1,
+           "sendText": 1,
+           "view": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 0.5
+         },
+         "DaySection": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 3,
+          "parentOnly": 0,
+          "perCommit": 1.5,
+          "perCommitMax": 3,
+          "props": {
+           "onOpenThread": 3
+          },
+          "selfMs": 0,
+          "visited": 3,
+          "visitedPerCommit": 1.5
+         },
+         "DesktopWorkspace": {
+          "ctx": {},
+          "hooks": {
+           "51:useState": 1,
+           "54:useState": 1,
+           "96:useState": 1,
+           "99:useState": 1,
+           "107:useState": 1,
+           "140:useState": 1,
+           "146:useState": 1,
+           "154:useSyncExternalStore": 1,
+           "156:useState": 1,
+           "169:useState": 1,
+           "171:useState": 1,
+           "173:useState": 1,
+           "175:useState": 1,
+           "177:useState": 1,
+           "179:useState": 1,
+           "188:useState": 1,
+           "201:useState": 1,
+           "203:useState": 1,
+           "225:useState": 1,
+           "247:useState": 1,
+           "254:useState": 1,
+           "272:useSyncExternalStore": 1,
+           "289:useState": 1,
+           "314:useState": 1,
+           "329:useState": 1,
+           "357:useState": 1,
+           "389:useSyncExternalStore": 1,
+           "393:useSyncExternalStore": 1,
+           "403:useSyncExternalStore": 1,
+           "404:useSyncExternalStore": 1,
+           "407:useSyncExternalStore": 1,
+           "411:useState": 1,
+           "418:useState": 1,
+           "420:useState": 1,
+           "421:useState": 1,
+           "426:useState": 1
+          },
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 0.5,
+          "perCommitMax": 1,
+          "props": {},
+          "selfMs": 1,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "Dialog": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 19,
+          "parentOnly": 0,
+          "perCommit": 9.5,
+          "perCommitMax": 19,
+          "props": {
+           "children": 19,
+           "onOpenChange": 15
+          },
+          "selfMs": 0,
+          "visited": 19,
+          "visitedPerCommit": 9.5
+         },
+         "DialogContent": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 9,
+          "parentOnly": 0,
+          "perCommit": 4.5,
+          "perCommitMax": 9,
+          "props": {
+           "children": 9,
+           "onCloseAutoFocus": 2,
+           "onOpenAutoFocus": 1,
+           "style": 1
+          },
+          "selfMs": 0,
+          "visited": 9,
+          "visitedPerCommit": 4.5
+         },
+         "DialogPortal": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 19,
+          "parentOnly": 0,
+          "perCommit": 9.5,
+          "perCommitMax": 19,
+          "props": {
+           "children": 19
+          },
+          "selfMs": 0,
+          "visited": 19,
+          "visitedPerCommit": 9.5
+         },
+         "DialogPortalProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 10,
+          "parentOnly": 0,
+          "perCommit": 5,
+          "perCommitMax": 10,
+          "props": {
+           "children": 10
+          },
+          "selfMs": 0,
+          "visited": 10,
+          "visitedPerCommit": 5
+         },
+         "DialogProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 10,
+          "parentOnly": 0,
+          "perCommit": 5,
+          "perCommitMax": 10,
+          "props": {
+           "children": 10
+          },
+          "selfMs": 0,
+          "visited": 10,
+          "visitedPerCommit": 5
+         },
+         "DialogTrigger": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 6,
+          "parentOnly": 0,
+          "perCommit": 3,
+          "perCommitMax": 6,
+          "props": {
+           "children": 6
+          },
+          "selfMs": 0,
+          "visited": 6,
+          "visitedPerCommit": 3
+         },
+         "DropdownMenu": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 8,
+          "parentOnly": 0,
+          "perCommit": 4,
+          "perCommitMax": 8,
+          "props": {
+           "children": 8
+          },
+          "selfMs": 0,
+          "visited": 8,
+          "visitedPerCommit": 4
+         },
+         "DropdownMenuContent": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 4,
+          "parentOnly": 0,
+          "perCommit": 2,
+          "perCommitMax": 4,
+          "props": {
+           "children": 4,
+           "onCloseAutoFocus": 1
+          },
+          "selfMs": 0,
+          "visited": 4,
+          "visitedPerCommit": 2
+         },
+         "DropdownMenuPortal": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 4,
+          "parentOnly": 0,
+          "perCommit": 2,
+          "perCommitMax": 4,
+          "props": {
+           "children": 4
+          },
+          "selfMs": 0,
+          "visited": 4,
+          "visitedPerCommit": 2
+         },
+         "DropdownMenuProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 4,
+          "parentOnly": 0,
+          "perCommit": 2,
+          "perCommitMax": 4,
+          "props": {
+           "children": 4
+          },
+          "selfMs": 0,
+          "visited": 4,
+          "visitedPerCommit": 2
+         },
+         "DropdownMenuTrigger": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 6,
+          "parentOnly": 0,
+          "perCommit": 3,
+          "perCommitMax": 6,
+          "props": {
+           "children": 6,
+           "onBlur": 2,
+           "onClick": 2,
+           "onFocus": 2,
+           "onPointerDown": 2,
+           "onPointerLeave": 2,
+           "onPointerMove": 2
+          },
+          "selfMs": 0,
+          "visited": 6,
+          "visitedPerCommit": 3
+         },
+         "GlobalSearch": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 0.5,
+          "perCommitMax": 1,
+          "props": {
+           "onSelect": 1
+          },
+          "selfMs": 3,
+          "visited": 1,
+          "visitedPerCommit": 0.5
+         },
+         "HomeTitlebarControls": {
+          "ctx": {},
+          "hooks": {
+           "4:useSyncExternalStore": 1
+          },
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 0.5,
+          "perCommitMax": 1,
+          "props": {
+           "onAddProject": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 0.5
+         },
+         "HomeViewMenu": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 0.5,
+          "perCommitMax": 1,
+          "props": {
+           "onAddProject": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 0.5
+         },
+         "IntakeButton": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 0.5,
+          "perCommitMax": 1,
+          "props": {
+           "onOpen": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 0.5
+         },
+         "Menu": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 5,
+          "parentOnly": 0,
+          "perCommit": 2.5,
+          "perCommitMax": 5,
+          "props": {
+           "__scopeMenu": 5,
+           "children": 5
+          },
+          "selfMs": 0,
+          "visited": 5,
+          "visitedPerCommit": 2.5
+         },
+         "MenuAnchor": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 4,
+          "parentOnly": 0,
+          "perCommit": 2,
+          "perCommitMax": 4,
+          "props": {
+           "__scopeMenu": 4,
+           "children": 3
+          },
+          "selfMs": 0,
+          "visited": 4,
+          "visitedPerCommit": 2
+         },
+         "MenuPortal": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 5,
+          "parentOnly": 0,
+          "perCommit": 2.5,
+          "perCommitMax": 5,
+          "props": {
+           "__scopeMenu": 5,
+           "children": 5
+          },
+          "selfMs": 0,
+          "visited": 5,
+          "visitedPerCommit": 2.5
+         },
+         "MenuPortalProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 5,
+          "parentOnly": 0,
+          "perCommit": 2.5,
+          "perCommitMax": 5,
+          "props": {
+           "children": 5,
+           "scope": 5
+          },
+          "selfMs": 0,
+          "visited": 5,
+          "visitedPerCommit": 2.5
+         },
+         "MenuProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 10,
+          "parentOnly": 0,
+          "perCommit": 5,
+          "perCommitMax": 10,
+          "props": {
+           "children": 10,
+           "scope": 10
+          },
+          "selfMs": 0,
+          "visited": 10,
+          "visitedPerCommit": 5
+         },
+         "Phone": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 3,
+          "parentOnly": 3,
+          "perCommit": 1.5,
+          "perCommitMax": 3,
+          "props": {},
+          "selfMs": 0,
+          "visited": 3,
+          "visitedPerCommit": 1.5
+         },
+         "Plus": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 2,
+          "perCommit": 1,
+          "perCommitMax": 2,
+          "props": {},
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "Popper": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 12,
+          "parentOnly": 0,
+          "perCommit": 6,
+          "perCommitMax": 12,
+          "props": {
+           "__scopePopper": 5,
+           "children": 12
+          },
+          "selfMs": 0,
+          "visited": 12,
+          "visitedPerCommit": 6
+         },
+         "PopperAnchor": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 11,
+          "parentOnly": 0,
+          "perCommit": 5.5,
+          "perCommitMax": 11,
+          "props": {
+           "__scopePopper": 4,
+           "children": 10
+          },
+          "selfMs": 0,
+          "visited": 11,
+          "visitedPerCommit": 5.5
+         },
+         "PopperProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 12,
+          "parentOnly": 0,
+          "perCommit": 6,
+          "perCommitMax": 12,
+          "props": {
+           "children": 12,
+           "scope": 5
+          },
+          "selfMs": 0,
+          "visited": 12,
+          "visitedPerCommit": 6
+         },
+         "Presence": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 30,
+          "parentOnly": 0,
+          "perCommit": 15,
+          "perCommitMax": 30,
+          "props": {
+           "children": 30
+          },
+          "selfMs": 0,
+          "visited": 30,
+          "visitedPerCommit": 15
+         },
+         "Primitive.button": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 13,
+          "parentOnly": 0,
+          "perCommit": 6.5,
+          "perCommitMax": 13,
+          "props": {
+           "children": 13,
+           "onBlur": 8,
+           "onClick": 11,
+           "onFocus": 8,
+           "onKeyDown": 3,
+           "onPointerDown": 10,
+           "onPointerLeave": 8,
+           "onPointerMove": 8
+          },
+          "selfMs": 0,
+          "visited": 13,
+          "visitedPerCommit": 6.5
+         },
+         "Primitive.button.Slot": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 12,
+          "parentOnly": 0,
+          "perCommit": 6,
+          "perCommitMax": 12,
+          "props": {
+           "children": 12,
+           "onBlur": 8,
+           "onClick": 10,
+           "onFocus": 8,
+           "onKeyDown": 3,
+           "onPointerDown": 10,
+           "onPointerLeave": 8,
+           "onPointerMove": 8
+          },
+          "selfMs": 0,
+          "visited": 12,
+          "visitedPerCommit": 6
+         },
+         "Primitive.div": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 16,
+          "parentOnly": 0,
+          "perCommit": 8,
+          "perCommitMax": 16,
+          "props": {
+           "children": 16,
+           "style": 6
+          },
+          "selfMs": 0,
+          "visited": 16,
+          "visitedPerCommit": 8
+         },
+         "Primitive.div.Slot": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 10,
+          "parentOnly": 0,
+          "perCommit": 5,
+          "perCommitMax": 10,
+          "props": {
+           "children": 10
+          },
+          "selfMs": 1,
+          "visited": 10,
+          "visitedPerCommit": 5
+         },
+         "Primitive.span": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 0.5,
+          "perCommitMax": 1,
+          "props": {
+           "children": 1,
+           "onBlur": 1,
+           "onClick": 1,
+           "onContextMenu": 1,
+           "onFocus": 1,
+           "onPointerCancel": 1,
+           "onPointerDown": 1,
+           "onPointerLeave": 1,
+           "onPointerMove": 1,
+           "onPointerUp": 1,
+           "style": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 0.5
+         },
+         "Primitive.span.Slot": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 0.5,
+          "perCommitMax": 1,
+          "props": {
+           "children": 1,
+           "onBlur": 1,
+           "onClick": 1,
+           "onContextMenu": 1,
+           "onFocus": 1,
+           "onPointerCancel": 1,
+           "onPointerDown": 1,
+           "onPointerLeave": 1,
+           "onPointerMove": 1,
+           "onPointerUp": 1,
+           "style": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 0.5
+         },
+         "ScrollArea": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 4,
+          "parentOnly": 0,
+          "perCommit": 2,
+          "perCommitMax": 4,
+          "props": {
+           "children": 4,
+           "viewportProps": 2
+          },
+          "selfMs": 0,
+          "visited": 4,
+          "visitedPerCommit": 2
+         },
+         "ScrollAreaContent": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 2,
+          "props": {
+           "children": 2
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "ScrollAreaProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 2,
+          "props": {
+           "children": 2
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "ScrollAreaViewport": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 2,
+          "props": {
+           "children": 2
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "ScrollAreaViewport.Slottable": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 0,
+          "perCommit": 1,
+          "perCommitMax": 2,
+          "props": {
+           "child": 2,
+           "children": 2
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "Search": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 1,
+          "perCommit": 0.5,
+          "perCommitMax": 1,
+          "props": {},
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 0.5
+         },
+         "Settings": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 1,
+          "perCommit": 0.5,
+          "perCommitMax": 1,
+          "props": {},
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 0.5
+         },
+         "ShowAndTellButton": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 1,
+          "perCommit": 1,
+          "perCommitMax": 2,
+          "props": {
+           "origin": 1
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "ShowAndTellHost": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 0.5,
+          "perCommitMax": 1,
+          "props": {
+           "onOpenThread": 1,
+           "onOpenVoiceSettings": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 0.5
+         },
+         "ShowAndTellToaster": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 1,
+          "perCommit": 0.5,
+          "perCommitMax": 1,
+          "props": {},
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 0.5
+         },
+         "Terminal": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 2,
+          "perCommit": 1,
+          "perCommitMax": 2,
+          "props": {},
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "ThreadCard": {
+          "ctx": {
+           "ctx#1:undefined": 24
+          },
+          "hooks": {},
+          "mount": 0,
+          "n": 24,
+          "parentOnly": 0,
+          "perCommit": 12,
+          "perCommitMax": 24,
+          "props": {},
+          "selfMs": 0,
+          "visited": 24,
+          "visitedPerCommit": 12
+         },
+         "ThreadStats": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 0.5,
+          "perCommitMax": 1,
+          "props": {
+           "sessions": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 0.5
+         },
+         "Tile": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 5,
+          "parentOnly": 5,
+          "perCommit": 2.5,
+          "perCommitMax": 5,
+          "props": {},
+          "selfMs": 0,
+          "visited": 5,
+          "visitedPerCommit": 2.5
+         },
+         "TitlebarProcessing": {
+          "ctx": {},
+          "hooks": {
+           "1:useState": 1
+          },
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 0.5,
+          "perCommitMax": 1,
+          "props": {
+           "onOpenThread": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 0.5
+         },
+         "TitlebarRecording": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 1,
+          "perCommit": 0.5,
+          "perCommitMax": 1,
+          "props": {},
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 0.5
+         },
+         "Toaster": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 0.5,
+          "perCommitMax": 1,
+          "props": {
+           "offset": 1
+          },
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         },
+         "Toaster2": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 1,
+          "parentOnly": 0,
+          "perCommit": 0.5,
+          "perCommitMax": 1,
+          "props": {
+           "offset": 1
+          },
+          "selfMs": 0,
+          "visited": 1,
+          "visitedPerCommit": 0.5
+         },
+         "Tooltip": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 14,
+          "parentOnly": 0,
+          "perCommit": 7,
+          "perCommitMax": 14,
+          "props": {
+           "children": 14
+          },
+          "selfMs": 0,
+          "visited": 16,
+          "visitedPerCommit": 8
+         },
+         "TooltipContent": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 5,
+          "parentOnly": 4,
+          "perCommit": 2.5,
+          "perCommitMax": 5,
+          "props": {
+           "children": 1
+          },
+          "selfMs": 0,
+          "visited": 7,
+          "visitedPerCommit": 3.5
+         },
+         "TooltipPortal": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 5,
+          "parentOnly": 0,
+          "perCommit": 2.5,
+          "perCommitMax": 5,
+          "props": {
+           "children": 5
+          },
+          "selfMs": 0,
+          "visited": 5,
+          "visitedPerCommit": 2.5
+         },
+         "TooltipPortalProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 5,
+          "parentOnly": 0,
+          "perCommit": 2.5,
+          "perCommitMax": 5,
+          "props": {
+           "children": 5
+          },
+          "selfMs": 0,
+          "visited": 5,
+          "visitedPerCommit": 2.5
+         },
+         "TooltipProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 17,
+          "parentOnly": 0,
+          "perCommit": 8.5,
+          "perCommitMax": 17,
+          "props": {
+           "children": 17
+          },
+          "selfMs": 0,
+          "visited": 17,
+          "visitedPerCommit": 8.5
+         },
+         "TooltipProviderProvider": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 5,
+          "parentOnly": 0,
+          "perCommit": 2.5,
+          "perCommitMax": 5,
+          "props": {
+           "children": 5
+          },
+          "selfMs": 0,
+          "visited": 5,
+          "visitedPerCommit": 2.5
+         },
+         "TooltipTrigger": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 14,
+          "parentOnly": 0,
+          "perCommit": 7,
+          "perCommitMax": 14,
+          "props": {
+           "children": 14
+          },
+          "selfMs": 0,
+          "visited": 14,
+          "visitedPerCommit": 7
+         },
+         "Video": {
+          "ctx": {},
+          "hooks": {},
+          "mount": 0,
+          "n": 2,
+          "parentOnly": 2,
+          "perCommit": 1,
+          "perCommitMax": 2,
+          "props": {},
+          "selfMs": 0,
+          "visited": 2,
+          "visitedPerCommit": 1
+         }
+        }
+       }
+      },
+      "commits": [
+       {
+        "cls": "other(raf-cb:@rive-app_react-canvas.js:427:50)",
+        "executed": 0,
+        "rootMs": 0,
+        "t": 6339,
+        "top": ""
+       },
+       {
+        "cls": "host-push",
+        "executed": 604,
+        "rootMs": 27,
+        "t": 6430,
+        "top": "Presence×36 ThreadCard×24 MenuProvider×22 Button×20 Dialog×19 DialogPortal×19 Popper×18 PopperProvider×18"
+       },
+       {
+        "cls": "host-push",
+        "executed": 0,
+        "rootMs": 0,
+        "t": 6449,
+        "top": ""
+       },
+       {
+        "cls": "host-push",
+        "executed": 604,
+        "rootMs": 26,
+        "t": 7109,
+        "top": "Presence×36 ThreadCard×24 MenuProvider×22 Button×20 Dialog×19 DialogPortal×19 Popper×18 PopperProvider×18"
+       },
+       {
+        "cls": "host-push",
+        "executed": 0,
+        "rootMs": 0,
+        "t": 7125,
+        "top": ""
+       },
+       {
+        "cls": "host-push",
+        "executed": 604,
+        "rootMs": 25,
+        "t": 8448,
+        "top": "Presence×36 ThreadCard×24 MenuProvider×22 Button×20 Dialog×19 DialogPortal×19 Popper×18 PopperProvider×18"
+       },
+       {
+        "cls": "host-push",
+        "executed": 0,
+        "rootMs": 0,
+        "t": 8462,
+        "top": ""
+       },
+       {
+        "cls": "host-push",
+        "executed": 604,
+        "rootMs": 23,
+        "t": 9126,
+        "top": "Presence×36 ThreadCard×24 MenuProvider×22 Button×20 Dialog×19 DialogPortal×19 Popper×18 PopperProvider×18"
+       },
+       {
+        "cls": "host-push",
+        "executed": 0,
+        "rootMs": 0,
+        "t": 9139,
+        "top": ""
+       },
+       {
+        "cls": "host-push",
+        "executed": 614,
+        "rootMs": 25,
+        "t": 10465,
+        "top": "Presence×36 ThreadCard×24 MenuProvider×22 Button×21 Dialog×19 DialogPortal×19 Popper×18 PopperProvider×18"
+       },
+       {
+        "cls": "host-push",
+        "executed": 3,
+        "rootMs": 0,
+        "t": 10482,
+        "top": "Popper×1 PopperProvider×1 PopperAnchor×1"
+       },
+       {
+        "cls": "other(raf-cb:@rive-app_react-canvas.js:427:50)",
+        "executed": 466,
+        "rootMs": 17,
+        "t": 10825,
+        "top": "Presence×30 ThreadCard×24 Dialog×19 DialogPortal×19 TooltipProvider×17 Primitive.div×16 Tooltip×14 TooltipTrigger×14"
+       },
+       {
+        "cls": "host-push",
+        "executed": 604,
+        "rootMs": 19,
+        "t": 11130,
+        "top": "Presence×36 ThreadCard×24 MenuProvider×22 Button×20 Dialog×19 DialogPortal×19 Popper×18 PopperProvider×18"
+       },
+       {
+        "cls": "host-push",
+        "executed": 0,
+        "rootMs": 0,
+        "t": 11145,
+        "top": ""
+       },
+       {
+        "cls": "host-push",
+        "executed": 604,
+        "rootMs": 29,
+        "t": 12483,
+        "top": "Presence×36 ThreadCard×24 MenuProvider×22 Button×20 Dialog×19 DialogPortal×19 Popper×18 PopperProvider×18"
+       },
+       {
+        "cls": "host-push",
+        "executed": 0,
+        "rootMs": 0,
+        "t": 12515,
+        "top": ""
+       },
+       {
+        "cls": "host-push",
+        "executed": 604,
+        "rootMs": 23,
+        "t": 13165,
+        "top": "Presence×36 ThreadCard×24 MenuProvider×22 Button×20 Dialog×19 DialogPortal×19 Popper×18 PopperProvider×18"
+       },
+       {
+        "cls": "host-push",
+        "executed": 0,
+        "rootMs": 0,
+        "t": 13181,
+        "top": ""
+       },
+       {
+        "cls": "host-push",
+        "executed": 604,
+        "rootMs": 22,
+        "t": 14500,
+        "top": "Presence×36 ThreadCard×24 MenuProvider×22 Button×20 Dialog×19 DialogPortal×19 Popper×18 PopperProvider×18"
+       },
+       {
+        "cls": "host-push",
+        "executed": 0,
+        "rootMs": 0,
+        "t": 14513,
+        "top": ""
+       },
+       {
+        "cls": "host-push",
+        "executed": 604,
+        "rootMs": 20,
+        "t": 15167,
+        "top": "Presence×36 ThreadCard×24 MenuProvider×22 Button×20 Dialog×19 DialogPortal×19 Popper×18 PopperProvider×18"
+       },
+       {
+        "cls": "host-push",
+        "executed": 0,
+        "rootMs": 0,
+        "t": 15183,
+        "top": ""
+       },
+       {
+        "cls": "commander-poll",
+        "executed": 466,
+        "rootMs": 19,
+        "t": 15831,
+        "top": "Presence×30 ThreadCard×24 Dialog×19 DialogPortal×19 TooltipProvider×17 Primitive.div×16 Tooltip×14 TooltipTrigger×14"
+       },
+       {
+        "cls": "host-push",
+        "executed": 0,
+        "rootMs": 0,
+        "t": 15872,
+        "top": ""
+       },
+       {
+        "cls": "host-push",
+        "executed": 612,
+        "rootMs": 21,
+        "t": 16551,
+        "top": "Presence×36 ThreadCard×24 MenuProvider×22 Button×21 Dialog×19 DialogPortal×19 Popper×18 PopperProvider×18"
+       },
+       {
+        "cls": "host-push",
+        "executed": 0,
+        "rootMs": 0,
+        "t": 16566,
+        "top": ""
+       },
+       {
+        "cls": "host-push",
+        "executed": 604,
+        "rootMs": 23,
+        "t": 17234,
+        "top": "Presence×36 ThreadCard×24 MenuProvider×22 Button×20 Dialog×19 DialogPortal×19 Popper×18 PopperProvider×18"
+       },
+       {
+        "cls": "host-push",
+        "executed": 0,
+        "rootMs": 0,
+        "t": 17248,
+        "top": ""
+       },
+       {
+        "cls": "host-push",
+        "executed": 604,
+        "rootMs": 25,
+        "t": 18580,
+        "top": "Presence×36 ThreadCard×24 MenuProvider×22 Button×20 Dialog×19 DialogPortal×19 Popper×18 PopperProvider×18"
+       },
+       {
+        "cls": "host-push",
+        "executed": 0,
+        "rootMs": 1,
+        "t": 18595,
+        "top": ""
+       },
+       {
+        "cls": "host-push",
+        "executed": 604,
+        "rootMs": 22,
+        "t": 19244,
+        "top": "Presence×36 ThreadCard×24 MenuProvider×22 Button×20 Dialog×19 DialogPortal×19 Popper×18 PopperProvider×18"
+       },
+       {
+        "cls": "host-push",
+        "executed": 0,
+        "rootMs": 0,
+        "t": 19280,
+        "top": ""
+       },
+       {
+        "cls": "host-push",
+        "executed": 604,
+        "rootMs": 22,
+        "t": 20606,
+        "top": "Presence×36 ThreadCard×24 MenuProvider×22 Button×20 Dialog×19 DialogPortal×19 Popper×18 PopperProvider×18"
+       },
+       {
+        "cls": "host-push",
+        "executed": 0,
+        "rootMs": 0,
+        "t": 20641,
+        "top": ""
+       },
+       {
+        "cls": "other(ipc-done:host_session_restart_notice)",
+        "executed": 466,
+        "rootMs": 18,
+        "t": 20830,
+        "top": "Presence×30 ThreadCard×24 Dialog×19 DialogPortal×19 TooltipProvider×17 Primitive.div×16 Tooltip×14 TooltipTrigger×14"
+       },
+       {
+        "cls": "host-push",
+        "executed": 604,
+        "rootMs": 22,
+        "t": 21269,
+        "top": "Presence×36 ThreadCard×24 MenuProvider×22 Button×20 Dialog×19 DialogPortal×19 Popper×18 PopperProvider×18"
+       },
+       {
+        "cls": "host-push",
+        "executed": 0,
+        "rootMs": 0,
+        "t": 21282,
+        "top": ""
+       },
+       {
+        "cls": "host-push",
+        "executed": 612,
+        "rootMs": 24,
+        "t": 22616,
+        "top": "Presence×36 ThreadCard×24 MenuProvider×22 Button×21 Dialog×19 DialogPortal×19 Popper×18 PopperProvider×18"
+       },
+       {
+        "cls": "host-push",
+        "executed": 0,
+        "rootMs": 0,
+        "t": 22634,
+        "top": ""
+       },
+       {
+        "cls": "host-push",
+        "executed": 604,
+        "rootMs": 22,
+        "t": 23291,
+        "top": "Presence×36 ThreadCard×24 MenuProvider×22 Button×20 Dialog×19 DialogPortal×19 Popper×18 PopperProvider×18"
+       },
+       {
+        "cls": "host-push",
+        "executed": 0,
+        "rootMs": 0,
+        "t": 23304,
+        "top": ""
+       },
+       {
+        "cls": "host-push",
+        "executed": 604,
+        "rootMs": 24,
+        "t": 24634,
+        "top": "Presence×36 ThreadCard×24 MenuProvider×22 Button×20 Dialog×19 DialogPortal×19 Popper×18 PopperProvider×18"
+       },
+       {
+        "cls": "host-push",
+        "executed": 0,
+        "rootMs": 0,
+        "t": 24647,
+        "top": ""
+       },
+       {
+        "cls": "host-push",
+        "executed": 604,
+        "rootMs": 21,
+        "t": 25307,
+        "top": "Presence×36 ThreadCard×24 MenuProvider×22 Button×20 Dialog×19 DialogPortal×19 Popper×18 PopperProvider×18"
+       },
+       {
+        "cls": "host-push",
+        "executed": 0,
+        "rootMs": 0,
+        "t": 25321,
+        "top": ""
+       },
+       {
+        "cls": "other(ipc-done:host_session_restart_notice)",
+        "executed": 466,
+        "rootMs": 20,
+        "t": 25832,
+        "top": "Presence×30 ThreadCard×24 Dialog×19 DialogPortal×19 TooltipProvider×17 Primitive.div×16 Tooltip×14 TooltipTrigger×14"
+       },
+       {
+        "cls": "host-push",
+        "executed": 0,
+        "rootMs": 0,
+        "t": 25948,
+        "top": ""
+       },
+       {
+        "cls": "host-push",
+        "executed": 604,
+        "rootMs": 21,
+        "t": 26643,
+        "top": "Presence×36 ThreadCard×24 MenuProvider×22 Button×20 Dialog×19 DialogPortal×19 Popper×18 PopperProvider×18"
+       },
+       {
+        "cls": "host-push",
+        "executed": 0,
+        "rootMs": 0,
+        "t": 26677,
+        "top": ""
+       }
+      ],
+      "examples": {
+       "Bot": [],
+       "BrowserWorkspace": [
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store"
+       ],
+       "Button": [
+        "onClick: fn -> fn ",
+        "children: array(2) -> array(2) items 2->2: 0 differ by position, 0 differ by id",
+        "onPointerMove: fn -> fn ",
+        "onPointerLeave: fn -> fn ",
+        "onPointerDown: fn -> fn ",
+        "onFocus: fn -> fn ",
+        "onBlur: fn -> fn ",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store",
+        "children: array(2) -> array(2) items 2->2: 1 differ by position, 0 differ by id",
+        "onKeyDown: fn -> fn ",
+        "style: obj{WebkitTouchCallout} -> obj{WebkitTouchCallout} keys changed: ",
+        "onContextMenu: fn -> fn ",
+        "onPointerCancel: fn -> fn ",
+        "onPointerUp: fn -> fn "
+       ],
+       "ChevronDown": [],
+       "CommanderCluster": [
+        "onOpen: fn -> fn ",
+        "onSend: fn -> fn ",
+        "onCall: fn -> fn ",
+        "showAndTell: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store",
+        "hook 8:useState: obj{tag,create,deps,inst,next} -> obj{tag,create,deps,inst,next} keys changed: create,deps,next",
+        "showAndTell: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store"
+       ],
+       "ComposerAgentPickerImpl": [
+        "options: array(2) -> array(2) items 2->2: 2 differ by position, 2 differ by id",
+        "onAgentChange: fn -> fn ",
+        "onChange: fn -> fn ",
+        "hook 6:useSyncExternalStore: obj{tag,create,deps,inst,next} -> obj{tag,create,deps,inst,next} keys changed: create,deps,next",
+        "hook 10:useState: obj{tag,create,deps,inst,next} -> obj{tag,create,deps,inst,next} keys changed: next",
+        "value: obj{model,effort,speed} -> obj{model,effort,speed} keys changed: "
+       ],
+       "ConnectionIndicator": [
+        "onRetry: fn -> fn "
+       ],
+       "ContextMenu": [
+        "children: array(2) -> array(2) items 2->2: 2 differ by position, 0 differ by id"
+       ],
+       "ContextMenuContent": [
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store",
+        "children: array(10) -> array(10) items 10->10: 8 differ by position, 0 differ by id",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store"
+       ],
+       "ContextMenuPortal": [
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store"
+       ],
+       "ContextMenuProvider": [
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store"
+       ],
+       "ContextMenuTrigger": [
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store",
+        "onPointerMove: fn -> fn ",
+        "onPointerLeave: fn -> fn ",
+        "onPointerDown: fn -> fn ",
+        "onFocus: fn -> fn ",
+        "onBlur: fn -> fn ",
+        "onClick: fn -> fn ",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store"
+       ],
+       "ConversationPane": [
+        "db: obj{accounts,projects,sessions,preferences,queues,disabledAccounts} -> obj{accounts,projects,sessions,preferences,queues,disabledAccounts} keys changed: sessions,queues",
+        "read: obj{} -> obj{} keys changed: ",
+        "onToggleSplit: fn -> fn ",
+        "attachments: array(0) -> array(0) items 0->0: 0 differ by position, 0 differ by id",
+        "onAttachments: fn -> fn ",
+        "onPermission: fn -> fn ",
+        "selection: obj{model,effort,speed} -> obj{model,effort,speed} keys changed: ",
+        "onSelection: fn -> fn ",
+        "onStartCall: fn -> fn ",
+        "chiefHistory: obj{name,onOpen} -> obj{name,onOpen} keys changed: onOpen",
+        "dashboardCall: obj{active,open,slotRef,sideChat,registerSideChat} -> obj{active,open,slotRef,sideChat,registerSideChat} keys changed: open",
+        "onOpenThread: fn -> fn ",
+        "boardLinks: obj{boards,onOpen} -> obj{boards,onOpen} keys changed: onOpen",
+        "onFocus: fn -> fn "
+       ],
+       "DashboardCall": [
+        "modelPicker: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store",
+        "onOpenCall: fn -> fn ",
+        "onBlocked: fn -> fn ",
+        "sendText: fn -> fn ",
+        "callFocus: obj{get,focus,unavailable} -> obj{get,focus,unavailable} keys changed: ",
+        "purgeVoiceQueue: fn -> fn ",
+        "commandCenter: obj{projects,accounts,native,modelConfiguration,homeAccountId,homeSelections,launch} -> obj{projects,accounts,native,modelConfiguration,homeAccountId,homeSelections,launch} keys changed: launch",
+        "view: obj{busy,messages,failed} -> obj{busy,messages,failed} keys changed: ",
+        "hook 9:useSyncExternalStore: obj{tag,create,deps,inst,next} -> obj{tag,create,deps,inst,next} keys changed: create,deps,next",
+        "hook 12:useSyncExternalStore: obj{tag,create,deps,inst,next} -> obj{tag,create,deps,inst,next} keys changed: create,deps,next",
+        "modelPicker: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store"
+       ],
+       "DesktopWorkspace": [
+        "hook 19:useState: obj{accounts,projects,sessions,preferences} -> obj{accounts,projects,sessions,preferences} keys changed: sessions",
+        "hook 93:useState: array(2) -> array(2) items 2->2: 2 differ by position, 0 differ by id",
+        "hook 96:useState: obj{tag,create,deps,inst,next} -> obj{tag,create,deps,inst,next} keys changed: create,deps,next",
+        "hook 99:useState: obj{tag,create,deps,inst,next} -> obj{tag,create,deps,inst,next} keys changed: create,deps,next",
+        "hook 107:useState: obj{tag,create,deps,inst,next} -> obj{tag,create,deps,inst,next} keys changed: create,deps,next",
+        "hook 118:useState: array(2) -> array(2) items 2->2: 2 differ by position, 0 differ by id",
+        "hook 122:useState: array(2) -> array(2) items 2->2: 2 differ by position, 0 differ by id",
+        "hook 140:useState: obj{tag,create,deps,inst,next} -> obj{tag,create,deps,inst,next} keys changed: tag,create,deps,next",
+        "hook 146:useState: obj{tag,create,deps,inst,next} -> obj{tag,create,deps,inst,next} keys changed: create,deps,next",
+        "hook 154:useSyncExternalStore: obj{tag,create,deps,inst,next} -> obj{tag,create,deps,inst,next} keys changed: next",
+        "hook 156:useState: obj{tag,create,deps,inst,next} -> obj{tag,create,deps,inst,next} keys changed: create,deps,next",
+        "hook 169:useState: obj{tag,create,deps,inst,next} -> obj{tag,create,deps,inst,next} keys changed: next",
+        "hook 171:useState: obj{tag,create,deps,inst,next} -> obj{tag,create,deps,inst,next} keys changed: next",
+        "hook 173:useState: obj{tag,create,deps,inst,next} -> obj{tag,create,deps,inst,next} keys changed: next"
+       ],
+       "Dialog": [
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store",
+        "onOpenChange: fn -> fn ",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store",
+        "children: array(2) -> array(2) items 2->2: 2 differ by position, 0 differ by id"
+       ],
+       "DialogContent": [
+        "children: array(6) -> array(6) items 6->6: 2 differ by position, 0 differ by id",
+        "onOpenAutoFocus: fn -> fn ",
+        "children: array(3) -> array(3) items 3->3: 3 differ by position, 0 differ by id",
+        "children: array(4) -> array(4) items 4->4: 3 differ by position, 0 differ by id",
+        "children: array(2) -> array(2) items 2->2: 2 differ by position, 0 differ by id",
+        "children: array(4) -> array(4) items 4->4: 4 differ by position, 0 differ by id",
+        "onCloseAutoFocus: fn -> fn ",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store",
+        "children: array(3) -> array(3) items 3->3: 1 differ by position, 0 differ by id",
+        "style: obj{maxHeight,overflowY} -> obj{maxHeight,overflowY} keys changed: ",
+        "children: array(2) -> array(2) items 2->2: 1 differ by position, 0 differ by id"
+       ],
+       "DialogPortal": [
+        "children: array(2) -> array(2) items 2->2: 1 differ by position, 0 differ by id"
+       ],
+       "DialogPortalProvider": [
+        "children: array(2) -> array(2) items 2->2: 2 differ by position, 0 differ by id"
+       ],
+       "DialogProvider": [
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store",
+        "children: array(2) -> array(2) items 2->2: 2 differ by position, 0 differ by id"
+       ],
+       "DialogTrigger": [
+        "children: array(2) -> array(2) items 2->2: 2 differ by position, 0 differ by id",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store"
+       ],
+       "Dormouse": [
+        "hook 2:useState: obj{tag,create,deps,inst,next} -> obj{tag,create,deps,inst,next} keys changed: create,deps,next",
+        "hook 5:useSyncExternalStore: obj{tag,create,deps,inst,next} -> obj{tag,create,deps,inst,next} keys changed: create,deps,next",
+        "hook 7:useSyncExternalStore: obj{tag,create,deps,inst,next} -> obj{tag,create,deps,inst,next} keys changed: create,deps,next",
+        "hook 8:useSyncExternalStore: obj{tag,create,deps,inst,next} -> obj{tag,create,deps,inst,next} keys changed: next"
+       ],
+       "DropdownMenu": [
+        "children: array(2) -> array(2) items 2->2: 2 differ by position, 0 differ by id",
+        "children: array(2) -> array(2) items 2->2: 1 differ by position, 0 differ by id"
+       ],
+       "DropdownMenuContent": [
+        "children: array(3) -> array(3) items 3->3: 3 differ by position, 0 differ by id",
+        "children: array(12) -> array(12) items 12->12: 1 differ by position, 0 differ by id",
+        "onCloseAutoFocus: fn -> fn ",
+        "children: array(17) -> array(17) items 17->17: 14 differ by position, 0 differ by id",
+        "children: array(11) -> array(11) items 11->11: 9 differ by position, 0 differ by id"
+       ],
+       "DropdownMenuPortal": [
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store"
+       ],
+       "DropdownMenuProvider": [
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store"
+       ],
+       "DropdownMenuTrigger": [
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store",
+        "onPointerMove: fn -> fn ",
+        "onPointerLeave: fn -> fn ",
+        "onPointerDown: fn -> fn ",
+        "onFocus: fn -> fn ",
+        "onBlur: fn -> fn ",
+        "onClick: fn -> fn ",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store"
+       ],
+       "GlobalSearch": [
+        "threads: array(2234) -> array(2234) items 2234->2234: 1 differ by position, 1 differ by id",
+        "onSelect: fn -> fn "
+       ],
+       "Group": [
+        "onLayoutChanged: fn -> fn ",
+        "children: array(14) -> array(14) items 14->14: 2 differ by position, 0 differ by id"
+       ],
+       "HomeTitlebarControls": [
+        "onAddProject: fn -> fn ",
+        "hook 4:useSyncExternalStore: obj{tag,create,deps,inst,next} -> obj{tag,create,deps,inst,next} keys changed: create,deps,next"
+       ],
+       "HomeView": [
+        "boards: obj{boards,onOpen,onOpenHub,client,onChanged} -> obj{boards,onOpen,onOpenHub,client,onChanged} keys changed: onOpen,onOpenHub",
+        "git: obj{client,onShip,onOpenHistory} -> obj{client,onShip,onOpenHistory} keys changed: onShip,onOpenHistory",
+        "onOpenProjectSettings: fn -> fn ",
+        "projectServer: obj{actions,indicator} -> obj{actions,indicator} keys changed: actions,indicator",
+        "onSetProjectHidden: fn -> fn ",
+        "onSetProjectPinned: fn -> fn ",
+        "queuedThreadIds: obj{} -> obj{} keys changed: ",
+        "sessions: array(2233) -> array(2233) items 2233->2233: 1 differ by position, 1 differ by id",
+        "read: obj{} -> obj{} keys changed: ",
+        "projects: array(73) -> array(73) items 73->73: 0 differ by position, 0 differ by id",
+        "renderSchedule: fn -> fn ",
+        "renderProjectSchedules: fn -> fn ",
+        "workspaces: array(0) -> array(0) items 0->0: 0 differ by position, 0 differ by id",
+        "onMoveProjectToWorkspace: fn -> fn "
+       ],
+       "HomeViewInner": [
+        "boards: obj{boards,onOpen,onOpenHub,client,onChanged} -> obj{boards,onOpen,onOpenHub,client,onChanged} keys changed: onOpen,onOpenHub",
+        "git: obj{client,onShip,onOpenHistory} -> obj{client,onShip,onOpenHistory} keys changed: onShip,onOpenHistory",
+        "onOpenProjectSettings: fn -> fn ",
+        "projectServer: obj{actions,indicator} -> obj{actions,indicator} keys changed: actions,indicator",
+        "onSetProjectHidden: fn -> fn ",
+        "onSetProjectPinned: fn -> fn ",
+        "sessions: array(2233) -> array(2233) items 2233->2233: 1 differ by position, 1 differ by id",
+        "read: obj{} -> obj{} keys changed: ",
+        "renderSchedule: fn -> fn ",
+        "renderProjectSchedules: fn -> fn ",
+        "onMoveProjectToWorkspace: fn -> fn ",
+        "onOpenThread: fn -> fn ",
+        "onOpenThreadAsPage: fn -> fn ",
+        "onTogglePin: fn -> fn "
+       ],
+       "HomeViewMenu": [
+        "onAddProject: fn -> fn "
+       ],
+       "IntakeButton": [
+        "onOpen: fn -> fn "
+       ],
+       "Layers": [],
+       "Menu": [
+        "__scopeMenu: obj{Menu,MenuCollectionProvider,Popper,RovingFocusGroup,RovingFocusGroupCollectionProvider} -> obj{Menu,MenuCollectionProvider,Popper,RovingFocusGroup,RovingFocusGroupCollectionProvider} keys changed: ",
+        "children: array(2) -> array(2) items 2->2: 2 differ by position, 0 differ by id",
+        "children: array(2) -> array(2) items 2->2: 1 differ by position, 0 differ by id"
+       ],
+       "MenuAnchor": [
+        "__scopeMenu: obj{Menu,MenuCollectionProvider,Popper,RovingFocusGroup,RovingFocusGroupCollectionProvider} -> obj{Menu,MenuCollectionProvider,Popper,RovingFocusGroup,RovingFocusGroupCollectionProvider} keys changed: ",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store"
+       ],
+       "MenuPortal": [
+        "__scopeMenu: obj{Menu,MenuCollectionProvider,Popper,RovingFocusGroup,RovingFocusGroupCollectionProvider} -> obj{Menu,MenuCollectionProvider,Popper,RovingFocusGroup,RovingFocusGroupCollectionProvider} keys changed: ",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store"
+       ],
+       "MenuPortalProvider": [
+        "scope: obj{Menu,MenuCollectionProvider,Popper,RovingFocusGroup,RovingFocusGroupCollectionProvider} -> obj{Menu,MenuCollectionProvider,Popper,RovingFocusGroup,RovingFocusGroupCollectionProvider} keys changed: ",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store"
+       ],
+       "MenuProvider": [
+        "scope: obj{Menu,MenuCollectionProvider,Popper,RovingFocusGroup,RovingFocusGroupCollectionProvider} -> obj{Menu,MenuCollectionProvider,Popper,RovingFocusGroup,RovingFocusGroupCollectionProvider} keys changed: ",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store",
+        "children: array(2) -> array(2) items 2->2: 2 differ by position, 0 differ by id",
+        "children: array(2) -> array(2) items 2->2: 1 differ by position, 0 differ by id",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store"
+       ],
+       "Mo": [
+        "attributes: obj{data-slot} -> obj{data-slot} keys changed: "
+       ],
+       "Panel": [
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store"
+       ],
+       "Phone": [],
+       "Plus": [],
+       "Popper": [
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store",
+        "__scopePopper: obj{Menu,MenuCollectionProvider,Popper,RovingFocusGroup,RovingFocusGroupCollectionProvider} -> obj{Menu,MenuCollectionProvider,Popper,RovingFocusGroup,RovingFocusGroupCollectionProvider} keys changed: ",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store",
+        "hook 0:useState: null -> obj{getBoundingClientRect} "
+       ],
+       "PopperAnchor": [
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store",
+        "__scopePopper: obj{Menu,MenuCollectionProvider,Popper,RovingFocusGroup,RovingFocusGroupCollectionProvider} -> obj{Menu,MenuCollectionProvider,Popper,RovingFocusGroup,RovingFocusGroupCollectionProvider} keys changed: ",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store",
+        "context ctx#2:undefined: obj{anchor,onAnchorChange,placementState,setPlacementState} -> obj{anchor,onAnchorChange,placementState,setPlacementState} keys changed: anchor"
+       ],
+       "PopperProvider": [
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store",
+        "scope: obj{Menu,MenuCollectionProvider,Popper,RovingFocusGroup,RovingFocusGroupCollectionProvider} -> obj{Menu,MenuCollectionProvider,Popper,RovingFocusGroup,RovingFocusGroupCollectionProvider} keys changed: ",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store",
+        "anchor: null -> obj{getBoundingClientRect} "
+       ],
+       "Presence": [
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store"
+       ],
+       "Primitive.button": [
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store",
+        "onPointerMove: fn -> fn ",
+        "onPointerLeave: fn -> fn ",
+        "onPointerDown: fn -> fn ",
+        "onFocus: fn -> fn ",
+        "onBlur: fn -> fn ",
+        "onClick: fn -> fn ",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store",
+        "onKeyDown: fn -> fn ",
+        "children: array(2) -> array(2) items 2->2: 2 differ by position, 0 differ by id"
+       ],
+       "Primitive.button.Slot": [
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store",
+        "onPointerMove: fn -> fn ",
+        "onPointerLeave: fn -> fn ",
+        "onPointerDown: fn -> fn ",
+        "onFocus: fn -> fn ",
+        "onBlur: fn -> fn ",
+        "onClick: fn -> fn ",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store",
+        "onKeyDown: fn -> fn "
+       ],
+       "Primitive.div": [
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store",
+        "children: array(4) -> array(4) items 4->4: 1 differ by position, 0 differ by id",
+        "style: obj{position,--radix-scroll-area-corner-width,--radix-scroll-area-corner-height} -> obj{position,--radix-scroll-area-corner-width,--radix-scroll-area-corner-height} keys changed: ",
+        "style: obj{overflowX,overflowY} -> obj{overflowX,overflowY} keys changed: ",
+        "style: obj{minWidth,display} -> obj{minWidth,display} keys changed: ",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store"
+       ],
+       "Primitive.div.Slot": [
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store"
+       ],
+       "Primitive.span": [
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store",
+        "onPointerMove: fn -> fn ",
+        "onPointerLeave: fn -> fn ",
+        "onPointerDown: fn -> fn ",
+        "onFocus: fn -> fn ",
+        "onBlur: fn -> fn ",
+        "onClick: fn -> fn ",
+        "style: obj{WebkitTouchCallout} -> obj{WebkitTouchCallout} keys changed: ",
+        "onContextMenu: fn -> fn ",
+        "onPointerCancel: fn -> fn ",
+        "onPointerUp: fn -> fn ",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store"
+       ],
+       "Primitive.span.Slot": [
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store",
+        "onPointerMove: fn -> fn ",
+        "onPointerLeave: fn -> fn ",
+        "onPointerDown: fn -> fn ",
+        "onFocus: fn -> fn ",
+        "onBlur: fn -> fn ",
+        "onClick: fn -> fn ",
+        "style: obj{WebkitTouchCallout} -> obj{WebkitTouchCallout} keys changed: ",
+        "onContextMenu: fn -> fn ",
+        "onPointerCancel: fn -> fn ",
+        "onPointerUp: fn -> fn ",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store"
+       ],
+       "ResizableHandle": [],
+       "ResizablePanel": [
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store"
+       ],
+       "ResizablePanelGroup": [
+        "onLayoutChanged: fn -> fn ",
+        "children: array(14) -> array(14) items 14->14: 2 differ by position, 0 differ by id"
+       ],
+       "Search": [],
+       "Separator": [],
+       "Settings": [],
+       "Sheet": [
+        "onOpenChange: fn -> fn ",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store"
+       ],
+       "SheetContent": [
+        "children: array(2) -> array(2) items 2->2: 2 differ by position, 0 differ by id"
+       ],
+       "SheetPortal": [
+        "children: array(2) -> array(2) items 2->2: 1 differ by position, 0 differ by id"
+       ],
+       "ShowAndTellButton": [
+        "origin: obj{thread,project} -> obj{thread,project} keys changed: ",
+        "origin: obj{project} -> obj{project} keys changed: ",
+        "itemLabels: obj{screen,zone,app} -> obj{screen,zone,app} keys changed: "
+       ],
+       "ShowAndTellHost": [
+        "db: obj{accounts,projects,sessions,preferences,queues,disabledAccounts} -> obj{accounts,projects,sessions,preferences,queues,disabledAccounts} keys changed: sessions,queues",
+        "onOpenThread: fn -> fn ",
+        "onOpenVoiceSettings: fn -> fn "
+       ],
+       "ShowAndTellToaster": [],
+       "StudioHome": [
+        "modelPicker: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store",
+        "sessions: array(2233) -> array(2233) items 2233->2233: 1 differ by position, 1 differ by id",
+        "projects: array(73) -> array(73) items 73->73: 0 differ by position, 0 differ by id",
+        "now: number:1797625087113 -> number:1797625087719 ",
+        "entries: array(72) -> array(72) items 72->72: 72 differ by position, 0 differ by id",
+        "read: obj{} -> obj{} keys changed: ",
+        "commanderNode: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store",
+        "office: fn -> fn ",
+        "onShowHiddenChange: fn -> fn ",
+        "boards: obj{boards,onOpen,onOpenHub,client,onChanged} -> obj{boards,onOpen,onOpenHub,client,onChanged} keys changed: onOpen,onOpenHub",
+        "onOpenThread: fn -> fn ",
+        "onTogglePin: fn -> fn ",
+        "renderTile: fn -> fn ",
+        "renderSchedule: fn -> fn "
+       ],
+       "ThreadStats": [
+        "sessions: array(2234) -> array(2234) items 2234->2234: 1 differ by position, 1 differ by id",
+        "sessions: array(2234) -> array(2234) items 2234->2234: 0 differ by position, 0 differ by id"
+       ],
+       "TitlebarProcessing": [
+        "db: obj{accounts,projects,sessions,preferences,queues,disabledAccounts} -> obj{accounts,projects,sessions,preferences,queues,disabledAccounts} keys changed: sessions,queues",
+        "onOpenThread: fn -> fn ",
+        "hook 1:useState: obj{tag,create,deps,inst,next} -> obj{tag,create,deps,inst,next} keys changed: create,deps,next"
+       ],
+       "TitlebarRecording": [],
+       "Toaster": [
+        "offset: obj{top,right} -> obj{top,right} keys changed: "
+       ],
+       "Toaster2": [
+        "offset: obj{top,right} -> obj{top,right} keys changed: "
+       ],
+       "Tooltip": [
+        "children: array(2) -> array(2) items 2->2: 1 differ by position, 0 differ by id",
+        "children: array(2) -> array(2) items 2->2: 2 differ by position, 0 differ by id"
+       ],
+       "TooltipContent": [
+        "children: array(2) -> array(2) items 2->2: 0 differ by position, 0 differ by id"
+       ],
+       "TooltipPortal": [
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store"
+       ],
+       "TooltipPortalProvider": [
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store"
+       ],
+       "TooltipProvider": [
+        "children: array(6) -> array(6) items 6->6: 5 differ by position, 0 differ by id",
+        "children: array(2) -> array(2) items 2->2: 1 differ by position, 0 differ by id",
+        "children: array(2) -> array(2) items 2->2: 2 differ by position, 0 differ by id",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store"
+       ],
+       "TooltipProviderProvider": [
+        "children: array(6) -> array(6) items 6->6: 5 differ by position, 0 differ by id",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store"
+       ],
+       "TooltipTrigger": [
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_owner,_store",
+        "children: obj{$$typeof,type,key,props,_owner,_store} -> obj{$$typeof,type,key,props,_owner,_store} keys changed: props,_store"
+       ],
+       "Video": []
+      },
+      "ids": {},
+      "radix": {
+       "commander-poll": {
+        "DropdownMenu <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 2,
+        "DropdownMenu <- HomeViewMenu<HomeTitlebarControls<DesktopWorkspace<DesktopApp": 2,
+        "DropdownMenu <- ShowAndTellButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 2,
+        "DropdownMenu <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 2,
+        "DropdownMenuProvider <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 1,
+        "DropdownMenuProvider <- HomeViewMenu<HomeTitlebarControls<DesktopWorkspace<DesktopApp": 1,
+        "DropdownMenuProvider <- ShowAndTellButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 1,
+        "DropdownMenuProvider <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 1,
+        "Menu <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 1,
+        "Menu <- DesktopWorkspace<DesktopApp": 1,
+        "Menu <- HomeViewMenu<HomeTitlebarControls<DesktopWorkspace<DesktopApp": 1,
+        "Menu <- ShowAndTellButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 1,
+        "Menu <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 1,
+        "MenuProvider <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 2,
+        "MenuProvider <- DesktopWorkspace<DesktopApp": 2,
+        "MenuProvider <- HomeViewMenu<HomeTitlebarControls<DesktopWorkspace<DesktopApp": 2,
+        "MenuProvider <- ShowAndTellButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 2,
+        "MenuProvider <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 2,
+        "Popper <- ChiefHistoryButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 1,
+        "Popper <- DashboardCall<DesktopWorkspace<DesktopApp": 1,
+        "Popper <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 1,
+        "Popper <- DesktopWorkspace<DesktopApp": 4,
+        "Popper <- HomeViewMenu<HomeTitlebarControls<DesktopWorkspace<DesktopApp": 1,
+        "Popper <- IntakeButton<DesktopWorkspace<DesktopApp": 1,
+        "Popper <- ShowAndTellButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 1,
+        "Popper <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 2,
+        "PopperProvider <- ChiefHistoryButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 1,
+        "PopperProvider <- DashboardCall<DesktopWorkspace<DesktopApp": 1,
+        "PopperProvider <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 1,
+        "PopperProvider <- DesktopWorkspace<DesktopApp": 4,
+        "PopperProvider <- HomeViewMenu<HomeTitlebarControls<DesktopWorkspace<DesktopApp": 1,
+        "PopperProvider <- IntakeButton<DesktopWorkspace<DesktopApp": 1,
+        "PopperProvider <- ShowAndTellButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 1,
+        "PopperProvider <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 2,
+        "Presence <- ComposerAgentPickerImpl<MessageComposer<ReplyComposer<DesktopPreviewProvider": 2,
+        "Presence <- ComposerAgentPickerImpl<StudioHome<HomeViewInner<HomeView": 2,
+        "Presence <- DashboardCall<DesktopWorkspace<DesktopApp": 1,
+        "Presence <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 2,
+        "Presence <- DesktopWorkspace<DesktopApp": 9,
+        "Presence <- GlobalSearch<DesktopWorkspace<DesktopApp": 2,
+        "Presence <- MenuPortalProvider<MenuPortal<DesktopPreviewProvider<BrowserWorkspace": 1,
+        "Presence <- MenuPortalProvider<MenuPortal<DesktopWorkspace<DesktopApp": 1,
+        "Presence <- MenuPortalProvider<MenuPortal<HomeViewMenu<HomeTitlebarControls": 1,
+        "Presence <- MenuPortalProvider<MenuPortal<ShowAndTellButton<DesktopPreviewProvider": 1,
+        "Presence <- MenuPortalProvider<MenuPortal<ShowAndTellButton<DesktopWorkspace": 1,
+        "Presence <- SettingsPanel<DesktopWorkspace<DesktopApp": 2,
+        "Presence <- SheetPortal<SheetContent<Sheet<Group": 2,
+        "Presence <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 1,
+        "Presence <- StudioHome<HomeViewInner<HomeView<Panel": 2,
+        "Tooltip <- ChiefHistoryButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 2,
+        "Tooltip <- DashboardCall<DesktopWorkspace<DesktopApp": 2,
+        "Tooltip <- DesktopWorkspace<DesktopApp": 6,
+        "Tooltip <- IntakeButton<DesktopWorkspace<DesktopApp": 2,
+        "Tooltip <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 2,
+        "TooltipProvider <- ChiefHistoryButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 3,
+        "TooltipProvider <- DashboardCall<DesktopWorkspace<DesktopApp": 3,
+        "TooltipProvider <- DesktopWorkspace<DesktopApp": 5,
+        "TooltipProvider <- HomeTitlebarControls<DesktopWorkspace<DesktopApp": 2,
+        "TooltipProvider <- IntakeButton<DesktopWorkspace<DesktopApp": 1,
+        "TooltipProvider <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 1,
+        "TooltipProvider <- StudioHome<HomeViewInner<HomeView<Panel": 2
+       },
+       "host-push": {
+        "DropdownMenu <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 42,
+        "DropdownMenu <- HomeViewMenu<HomeTitlebarControls<DesktopWorkspace<DesktopApp": 42,
+        "DropdownMenu <- ProjectTile2<TileView<TileView<StudioHome": 42,
+        "DropdownMenu <- ShowAndTellButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 42,
+        "DropdownMenu <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 42,
+        "DropdownMenu <- ShowAndTellButton<ProjectTile2<TileView<TileView": 42,
+        "DropdownMenuProvider <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 21,
+        "DropdownMenuProvider <- HomeViewMenu<HomeTitlebarControls<DesktopWorkspace<DesktopApp": 21,
+        "DropdownMenuProvider <- ProjectTile2<TileView<TileView<StudioHome": 21,
+        "DropdownMenuProvider <- ShowAndTellButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 21,
+        "DropdownMenuProvider <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 21,
+        "DropdownMenuProvider <- ShowAndTellButton<ProjectTile2<TileView<TileView": 21,
+        "Menu <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 21,
+        "Menu <- DesktopWorkspace<DesktopApp": 21,
+        "Menu <- HomeViewMenu<HomeTitlebarControls<DesktopWorkspace<DesktopApp": 21,
+        "Menu <- ProjectTile2<TileView<TileView<StudioHome": 105,
+        "Menu <- ShowAndTellButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 21,
+        "Menu <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 21,
+        "Menu <- ShowAndTellButton<ProjectTile2<TileView<TileView": 21,
+        "MenuProvider <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 42,
+        "MenuProvider <- DesktopWorkspace<DesktopApp": 42,
+        "MenuProvider <- HomeViewMenu<HomeTitlebarControls<DesktopWorkspace<DesktopApp": 42,
+        "MenuProvider <- ProjectTile2<TileView<TileView<StudioHome": 210,
+        "MenuProvider <- ShowAndTellButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 42,
+        "MenuProvider <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 42,
+        "MenuProvider <- ShowAndTellButton<ProjectTile2<TileView<TileView": 42,
+        "Popper <- ChiefHistoryButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 21,
+        "Popper <- DashboardCall<DesktopWorkspace<DesktopApp": 21,
+        "Popper <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 21,
+        "Popper <- DesktopWorkspace<DesktopApp": 84,
+        "Popper <- HomeViewMenu<HomeTitlebarControls<DesktopWorkspace<DesktopApp": 21,
+        "Popper <- IntakeButton<DesktopWorkspace<DesktopApp": 21,
+        "Popper <- ProjectTile2<TileView<TileView<StudioHome": 106,
+        "Popper <- ShowAndTellButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 21,
+        "Popper <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 42,
+        "Popper <- ShowAndTellButton<ProjectTile2<TileView<TileView": 21,
+        "PopperProvider <- ChiefHistoryButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 21,
+        "PopperProvider <- DashboardCall<DesktopWorkspace<DesktopApp": 21,
+        "PopperProvider <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 21,
+        "PopperProvider <- DesktopWorkspace<DesktopApp": 84,
+        "PopperProvider <- HomeViewMenu<HomeTitlebarControls<DesktopWorkspace<DesktopApp": 21,
+        "PopperProvider <- IntakeButton<DesktopWorkspace<DesktopApp": 21,
+        "PopperProvider <- ProjectTile2<TileView<TileView<StudioHome": 106,
+        "PopperProvider <- ShowAndTellButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 21,
+        "PopperProvider <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 42,
+        "PopperProvider <- ShowAndTellButton<ProjectTile2<TileView<TileView": 21,
+        "Presence <- ComposerAgentPickerImpl<MessageComposer<ReplyComposer<DesktopPreviewProvider": 42,
+        "Presence <- ComposerAgentPickerImpl<StudioHome<HomeViewInner<HomeView": 42,
+        "Presence <- DashboardCall<DesktopWorkspace<DesktopApp": 21,
+        "Presence <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 42,
+        "Presence <- DesktopWorkspace<DesktopApp": 189,
+        "Presence <- GlobalSearch<DesktopWorkspace<DesktopApp": 42,
+        "Presence <- MenuPortalProvider<MenuPortal<DesktopPreviewProvider<BrowserWorkspace": 21,
+        "Presence <- MenuPortalProvider<MenuPortal<DesktopWorkspace<DesktopApp": 21,
+        "Presence <- MenuPortalProvider<MenuPortal<HomeViewMenu<HomeTitlebarControls": 21,
+        "Presence <- MenuPortalProvider<MenuPortal<ProjectTile2<TileView": 105,
+        "Presence <- MenuPortalProvider<MenuPortal<ShowAndTellButton<DesktopPreviewProvider": 21,
+        "Presence <- MenuPortalProvider<MenuPortal<ShowAndTellButton<DesktopWorkspace": 21,
+        "Presence <- MenuPortalProvider<MenuPortal<ShowAndTellButton<ProjectTile2": 21,
+        "Presence <- SettingsPanel<DesktopWorkspace<DesktopApp": 42,
+        "Presence <- SheetPortal<SheetContent<Sheet<Group": 42,
+        "Presence <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 21,
+        "Presence <- StudioHome<HomeViewInner<HomeView<Panel": 42,
+        "Tooltip <- ChiefHistoryButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 42,
+        "Tooltip <- DashboardCall<DesktopWorkspace<DesktopApp": 42,
+        "Tooltip <- DesktopWorkspace<DesktopApp": 126,
+        "Tooltip <- IntakeButton<DesktopWorkspace<DesktopApp": 42,
+        "Tooltip <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 42,
+        "TooltipProvider <- ChiefHistoryButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 63,
+        "TooltipProvider <- DashboardCall<DesktopWorkspace<DesktopApp": 63,
+        "TooltipProvider <- DesktopWorkspace<DesktopApp": 105,
+        "TooltipProvider <- HomeTitlebarControls<DesktopWorkspace<DesktopApp": 42,
+        "TooltipProvider <- IntakeButton<DesktopWorkspace<DesktopApp": 21,
+        "TooltipProvider <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 21,
+        "TooltipProvider <- StudioHome<HomeViewInner<HomeView<Panel": 42
+       },
+       "other(ipc-done:host_session_restart_notice)": {
+        "DropdownMenu <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 4,
+        "DropdownMenu <- HomeViewMenu<HomeTitlebarControls<DesktopWorkspace<DesktopApp": 4,
+        "DropdownMenu <- ShowAndTellButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 4,
+        "DropdownMenu <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 4,
+        "DropdownMenuProvider <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 2,
+        "DropdownMenuProvider <- HomeViewMenu<HomeTitlebarControls<DesktopWorkspace<DesktopApp": 2,
+        "DropdownMenuProvider <- ShowAndTellButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 2,
+        "DropdownMenuProvider <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 2,
+        "Menu <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 2,
+        "Menu <- DesktopWorkspace<DesktopApp": 2,
+        "Menu <- HomeViewMenu<HomeTitlebarControls<DesktopWorkspace<DesktopApp": 2,
+        "Menu <- ShowAndTellButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 2,
+        "Menu <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 2,
+        "MenuProvider <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 4,
+        "MenuProvider <- DesktopWorkspace<DesktopApp": 4,
+        "MenuProvider <- HomeViewMenu<HomeTitlebarControls<DesktopWorkspace<DesktopApp": 4,
+        "MenuProvider <- ShowAndTellButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 4,
+        "MenuProvider <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 4,
+        "Popper <- ChiefHistoryButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 2,
+        "Popper <- DashboardCall<DesktopWorkspace<DesktopApp": 2,
+        "Popper <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 2,
+        "Popper <- DesktopWorkspace<DesktopApp": 8,
+        "Popper <- HomeViewMenu<HomeTitlebarControls<DesktopWorkspace<DesktopApp": 2,
+        "Popper <- IntakeButton<DesktopWorkspace<DesktopApp": 2,
+        "Popper <- ShowAndTellButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 2,
+        "Popper <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 4,
+        "PopperProvider <- ChiefHistoryButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 2,
+        "PopperProvider <- DashboardCall<DesktopWorkspace<DesktopApp": 2,
+        "PopperProvider <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 2,
+        "PopperProvider <- DesktopWorkspace<DesktopApp": 8,
+        "PopperProvider <- HomeViewMenu<HomeTitlebarControls<DesktopWorkspace<DesktopApp": 2,
+        "PopperProvider <- IntakeButton<DesktopWorkspace<DesktopApp": 2,
+        "PopperProvider <- ShowAndTellButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 2,
+        "PopperProvider <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 4,
+        "Presence <- ComposerAgentPickerImpl<MessageComposer<ReplyComposer<DesktopPreviewProvider": 4,
+        "Presence <- ComposerAgentPickerImpl<StudioHome<HomeViewInner<HomeView": 4,
+        "Presence <- DashboardCall<DesktopWorkspace<DesktopApp": 2,
+        "Presence <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 4,
+        "Presence <- DesktopWorkspace<DesktopApp": 18,
+        "Presence <- GlobalSearch<DesktopWorkspace<DesktopApp": 4,
+        "Presence <- MenuPortalProvider<MenuPortal<DesktopPreviewProvider<BrowserWorkspace": 2,
+        "Presence <- MenuPortalProvider<MenuPortal<DesktopWorkspace<DesktopApp": 2,
+        "Presence <- MenuPortalProvider<MenuPortal<HomeViewMenu<HomeTitlebarControls": 2,
+        "Presence <- MenuPortalProvider<MenuPortal<ShowAndTellButton<DesktopPreviewProvider": 2,
+        "Presence <- MenuPortalProvider<MenuPortal<ShowAndTellButton<DesktopWorkspace": 2,
+        "Presence <- SettingsPanel<DesktopWorkspace<DesktopApp": 4,
+        "Presence <- SheetPortal<SheetContent<Sheet<Group": 4,
+        "Presence <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 2,
+        "Presence <- StudioHome<HomeViewInner<HomeView<Panel": 4,
+        "Tooltip <- ChiefHistoryButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 4,
+        "Tooltip <- DashboardCall<DesktopWorkspace<DesktopApp": 4,
+        "Tooltip <- DesktopWorkspace<DesktopApp": 12,
+        "Tooltip <- IntakeButton<DesktopWorkspace<DesktopApp": 4,
+        "Tooltip <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 4,
+        "TooltipProvider <- ChiefHistoryButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 6,
+        "TooltipProvider <- DashboardCall<DesktopWorkspace<DesktopApp": 6,
+        "TooltipProvider <- DesktopWorkspace<DesktopApp": 10,
+        "TooltipProvider <- HomeTitlebarControls<DesktopWorkspace<DesktopApp": 4,
+        "TooltipProvider <- IntakeButton<DesktopWorkspace<DesktopApp": 2,
+        "TooltipProvider <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 2,
+        "TooltipProvider <- StudioHome<HomeViewInner<HomeView<Panel": 4
+       },
+       "other(raf-cb:@rive-app_react-canvas.js:427:50)": {
+        "DropdownMenu <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 2,
+        "DropdownMenu <- HomeViewMenu<HomeTitlebarControls<DesktopWorkspace<DesktopApp": 2,
+        "DropdownMenu <- ShowAndTellButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 2,
+        "DropdownMenu <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 2,
+        "DropdownMenuProvider <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 1,
+        "DropdownMenuProvider <- HomeViewMenu<HomeTitlebarControls<DesktopWorkspace<DesktopApp": 1,
+        "DropdownMenuProvider <- ShowAndTellButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 1,
+        "DropdownMenuProvider <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 1,
+        "Menu <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 1,
+        "Menu <- DesktopWorkspace<DesktopApp": 1,
+        "Menu <- HomeViewMenu<HomeTitlebarControls<DesktopWorkspace<DesktopApp": 1,
+        "Menu <- ShowAndTellButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 1,
+        "Menu <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 1,
+        "MenuProvider <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 2,
+        "MenuProvider <- DesktopWorkspace<DesktopApp": 2,
+        "MenuProvider <- HomeViewMenu<HomeTitlebarControls<DesktopWorkspace<DesktopApp": 2,
+        "MenuProvider <- ShowAndTellButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 2,
+        "MenuProvider <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 2,
+        "Popper <- ChiefHistoryButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 1,
+        "Popper <- DashboardCall<DesktopWorkspace<DesktopApp": 1,
+        "Popper <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 1,
+        "Popper <- DesktopWorkspace<DesktopApp": 4,
+        "Popper <- HomeViewMenu<HomeTitlebarControls<DesktopWorkspace<DesktopApp": 1,
+        "Popper <- IntakeButton<DesktopWorkspace<DesktopApp": 1,
+        "Popper <- ShowAndTellButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 1,
+        "Popper <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 2,
+        "PopperProvider <- ChiefHistoryButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 1,
+        "PopperProvider <- DashboardCall<DesktopWorkspace<DesktopApp": 1,
+        "PopperProvider <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 1,
+        "PopperProvider <- DesktopWorkspace<DesktopApp": 4,
+        "PopperProvider <- HomeViewMenu<HomeTitlebarControls<DesktopWorkspace<DesktopApp": 1,
+        "PopperProvider <- IntakeButton<DesktopWorkspace<DesktopApp": 1,
+        "PopperProvider <- ShowAndTellButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 1,
+        "PopperProvider <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 2,
+        "Presence <- ComposerAgentPickerImpl<MessageComposer<ReplyComposer<DesktopPreviewProvider": 2,
+        "Presence <- ComposerAgentPickerImpl<StudioHome<HomeViewInner<HomeView": 2,
+        "Presence <- DashboardCall<DesktopWorkspace<DesktopApp": 1,
+        "Presence <- DesktopPreviewProvider<BrowserWorkspace<ConversationPane<StudioHome": 2,
+        "Presence <- DesktopWorkspace<DesktopApp": 9,
+        "Presence <- GlobalSearch<DesktopWorkspace<DesktopApp": 2,
+        "Presence <- MenuPortalProvider<MenuPortal<DesktopPreviewProvider<BrowserWorkspace": 1,
+        "Presence <- MenuPortalProvider<MenuPortal<DesktopWorkspace<DesktopApp": 1,
+        "Presence <- MenuPortalProvider<MenuPortal<HomeViewMenu<HomeTitlebarControls": 1,
+        "Presence <- MenuPortalProvider<MenuPortal<ShowAndTellButton<DesktopPreviewProvider": 1,
+        "Presence <- MenuPortalProvider<MenuPortal<ShowAndTellButton<DesktopWorkspace": 1,
+        "Presence <- SettingsPanel<DesktopWorkspace<DesktopApp": 2,
+        "Presence <- SheetPortal<SheetContent<Sheet<Group": 2,
+        "Presence <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 1,
+        "Presence <- StudioHome<HomeViewInner<HomeView<Panel": 2,
+        "Tooltip <- ChiefHistoryButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 2,
+        "Tooltip <- DashboardCall<DesktopWorkspace<DesktopApp": 2,
+        "Tooltip <- DesktopWorkspace<DesktopApp": 6,
+        "Tooltip <- IntakeButton<DesktopWorkspace<DesktopApp": 2,
+        "Tooltip <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 2,
+        "TooltipProvider <- ChiefHistoryButton<DesktopPreviewProvider<BrowserWorkspace<ConversationPane": 3,
+        "TooltipProvider <- DashboardCall<DesktopWorkspace<DesktopApp": 3,
+        "TooltipProvider <- DesktopWorkspace<DesktopApp": 5,
+        "TooltipProvider <- HomeTitlebarControls<DesktopWorkspace<DesktopApp": 2,
+        "TooltipProvider <- IntakeButton<DesktopWorkspace<DesktopApp": 1,
+        "TooltipProvider <- ShowAndTellButton<DesktopWorkspace<DesktopApp": 1,
+        "TooltipProvider <- StudioHome<HomeViewInner<HomeView<Panel": 2
+       }
+      }
+     }
+    }
+   },
+   "responsiveness": {
+    "appActivePings": 0,
+    "failedPings": 0,
+    "max": 107.66391700599343,
+    "over250ms": 0,
+    "p95": 10.934917023405433,
+    "pings": 211,
+    "roundTripMsP50": 3.354540909640491,
+    "windowNotVisiblePings": 0,
+    "windowOccludedPings": 0
+   },
+   "snapshotSpotChecks": {
+    "count": 0,
+    "errors": 0,
+    "flat": 0
+   },
+   "throttleCheck": {
+    "hasFocus": false,
+    "hidden": false,
+    "rafHz": 127.8,
+    "visibilityState": "visible"
+   },
+   "whiteouts": {
+    "baselineShareOfAllFramesNearLongGap": 0,
+    "episodes": 0,
+    "firstAtSec": null,
+    "frames": 0,
+    "framesNearHeartbeatOver250ms": 0,
+    "framesNearLongRafGap(<=150ms)": 0,
+    "framesWhileWindowNotVisibleOrOccluded": 0,
+    "longRafGapsInRun": 0
+   },
+   "windowOcclusionVisible": true,
+   "worstFrameVerification": [],
+   "exit": 0
+  }
+ ]
+}

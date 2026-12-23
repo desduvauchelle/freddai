@@ -1,54 +1,58 @@
-import { Checkbox } from "@freddai/ui/components/checkbox";
-import type { Bucket, Source } from "../types";
-import { addSource, removeSource } from "../buckets/bucket-model";
+import type { Bucket, Source, Workspace } from "../types";
+import { setInbox } from "../buckets/bucket-model";
 import { sourceOrigin, type AgentAccountRef } from "../sources/sources-model";
 import { sourceDisplayName } from "../source-display";
 
 /**
- * Inboxes of a bucket: a multi-select over the connected sources. The bucket is applied to mail from every ticked inbox;
- * each run acts on the mail's own account. Sources that are Off or removed cannot be newly ticked; a ticked one can always be unticked.
+ * The inbox of a bucket. A bucket belongs to exactly ONE inbox, so this is a single read-only line ("Inbox: Gmail · me@x.com") once the bucket has one.
+ * Only a bucket with no inbox yet (new, draft or suggested) shows a single-choice picker; once it has an inbox that inbox is fixed (to reuse the same rules on
+ * another inbox, create a bucket there). Off or removed sources cannot be picked.
  */
-export function BucketInboxes({ bucket, sources, accounts = [], onChange, onOpenSources }: { bucket: Bucket; sources: Source[]; accounts?: AgentAccountRef[]; onChange(next: Bucket): void; /** Opens Scout's Sources page (offered next to the "no active sources" warning). */ onOpenSources?(): void }) {
-  const known = new Set(sources.map(s => s.id));
-  const choices = sources.filter(s => bucket.sourceIds.includes(s.id) || (!s.paused && !s.removed));
-  const unknown = bucket.sourceIds.filter(id => !known.has(id));
-  const n = bucket.sourceIds.length;
-  const hasActive = sources.some(s => !s.paused && !s.removed);
+export function BucketInboxes({ bucket, sources, workspaces = [], accounts = [], onChange, onOpenSources }: { bucket: Bucket; sources: Source[]; workspaces?: Workspace[]; accounts?: AgentAccountRef[]; onChange(next: Bucket): void; /** Opens Scout's Sources page (offered next to the "no active sources" warning). */ onOpenSources?(): void }) {
+  const id = bucket.sourceIds[0];
+  const source = id ? sources.find(s => s.id === id) : undefined;
+  const choices = sources.filter(s => !s.paused && !s.removed);
+  const workspace = source?.workspaceId ? workspaces.find(w => w.id === source.workspaceId) : undefined;
   return (
-    <section className="rl-card" aria-label="Inboxes" data-testid="bucket-inboxes">
-      <h3 className="rl-section-h">Inboxes</h3>
-      <p className="rl-muted" data-testid="inboxes-summary">{n === 0 ? "Pick the inboxes this bucket applies to." : n === 1 ? "Applies to mail from this inbox." : `Applies to mail from these ${n} inboxes. Each run acts on the mail's own inbox.`}</p>
-      {n === 0 && <p className="rl-warn" role="alert" data-testid="no-account-warning">No email account assigned. This bucket cannot run until you pick one.</p>}
-      <ul className="rl-sources" role="group" aria-label="Inboxes this bucket applies to">
-        {choices.map(s => {
-          const on = bucket.sourceIds.includes(s.id);
-          const name = sourceDisplayName(s);
-          return (
-            <li key={s.id} className="rl-source" data-testid={`source-${s.id}`}>
-              <label className="rl-source-label">
-                <Checkbox aria-label={name} checked={on} onCheckedChange={v => onChange(v === true ? addSource(bucket, s.id) : removeSource(bucket, s.id))} />
+    <section className="rl-card" aria-label="Inbox" data-testid="bucket-inboxes">
+      <h3 className="rl-section-h">Inbox</h3>
+      {id ? (
+        <>
+          <p data-testid="bucket-inbox-line" className="rl-inbox-line">
+            <span className="rl-muted">Inbox: </span>
+            <strong>{source ? sourceDisplayName(source) : `Unknown source (${id})`}{source?.removed ? " (removed)" : source?.paused ? " (off)" : ""}</strong>
+          </p>
+          {(!source || source.paused || source.removed) && (
+            <p className="rl-warn" role="alert" data-testid="no-active-sources">
+              This inbox is {source?.removed ? "removed" : source?.paused ? "off" : "not connected"}, so this bucket cannot run. Turn it on in Sources, in Scout's "…" menu.
+              {onOpenSources && <>{" "}<button type="button" className="rl-link" data-testid="open-sources-from-inboxes" onClick={onOpenSources}>Open Sources</button></>}
+            </p>
+          )}
+          {source && <p className="rl-muted rl-origin" data-testid="bucket-inbox-origin">via {sourceOrigin(source, accounts).label}{workspace ? ` · workspace ${workspace.name}` : ""}</p>}
+          <p className="rl-muted" data-testid="inboxes-summary">A bucket belongs to one inbox. For the same rules on another inbox, create a bucket there.</p>
+        </>
+      ) : (
+        <>
+          <p className="rl-muted" data-testid="inboxes-summary">Pick the one inbox this bucket applies to. It cannot be changed afterwards.</p>
+          <p className="rl-warn" role="alert" data-testid="no-account-warning">No email account assigned. This bucket cannot run until you pick one.</p>
+          <div role="radiogroup" aria-label="Inbox for this bucket" className="rl-sources">
+            {choices.map(s => (
+              <label key={s.id} className="rl-source-label rl-source" data-testid={`source-${s.id}`}>
+                <input type="radio" name={`inbox-${bucket.id}`} aria-label={sourceDisplayName(s)} checked={false} onChange={() => onChange(setInbox(bucket, s.id))} />
                 <span className="rl-source-text">
-                  <span className="rl-source-name">{name}{s.removed ? " (removed)" : s.paused ? " (off)" : ""}</span>
+                  <span className="rl-source-name">{sourceDisplayName(s)}</span>
                   <span className="rl-muted rl-origin">via {sourceOrigin(s, accounts).label}</span>
                 </span>
               </label>
-            </li>
-          );
-        })}
-        {unknown.map(id => (
-          <li key={id} className="rl-source" data-testid={`source-${id}`}>
-            <label className="rl-source-label">
-              <Checkbox aria-label={`Unknown source (${id})`} checked onCheckedChange={() => onChange(removeSource(bucket, id))} />
-              <span className="rl-source-text"><span className="rl-source-name">Unknown source ({id})</span></span>
-            </label>
-          </li>
-        ))}
-      </ul>
-      {!hasActive && (
-        <p className="rl-muted" data-testid="no-active-sources">
-          No active sources. Turn one on in Sources, in Scout's "…" menu.
-          {onOpenSources && <>{" "}<button type="button" className="rl-link" data-testid="open-sources-from-inboxes" onClick={onOpenSources}>Open Sources</button></>}
-        </p>
+            ))}
+          </div>
+          {choices.length === 0 && (
+            <p className="rl-muted" data-testid="no-active-sources">
+              No active sources. Turn one on in Sources, in Scout's "…" menu.
+              {onOpenSources && <>{" "}<button type="button" className="rl-link" data-testid="open-sources-from-inboxes" onClick={onOpenSources}>Open Sources</button></>}
+            </p>
+          )}
+        </>
       )}
     </section>
   );

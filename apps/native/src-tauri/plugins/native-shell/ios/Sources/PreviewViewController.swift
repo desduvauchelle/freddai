@@ -8,6 +8,9 @@ final class PreviewViewController: UIViewController, WKNavigationDelegate, WKUID
   var onDismissed: (() -> Void)?
   /// A `freddai://` link was activated in the page. The host validates it (Rust `deep_link`) and routes it in-app.
   var onDeepLink: ((URL) -> Void)?
+  /// The user asked to open the current page in the Mac's default browser. The argument is the page's
+  /// `path?query#fragment` (loopback host and port are dropped); the host maps it back to the original Mac URL.
+  var onOpenExternal: ((String) -> Void)?
 
   private let webView: WKWebView
   private let bar = UIView()
@@ -15,6 +18,7 @@ final class PreviewViewController: UIViewController, WKNavigationDelegate, WKUID
   private let backButton = UIButton(type: .system)
   private let forwardButton = UIButton(type: .system)
   private let reloadButton = UIButton(type: .system)
+  private let externalButton = UIButton(type: .system)
   private let titleLabel = UILabel()
   private let progress = UIProgressView(progressViewStyle: .bar)
   private let banner = UILabel()
@@ -44,6 +48,11 @@ final class PreviewViewController: UIViewController, WKNavigationDelegate, WKUID
     titleLabel.text = title
     setStatus(message: "", error: false)
     if isViewLoaded { webView.load(URLRequest(url: url)) } else { pendingURL = url }
+  }
+
+  /// Clears the banner only while it still shows `message` (transient confirmations).
+  func clearStatus(ifShowing message: String) {
+    if banner.text == message { setStatus(message: "", error: false) }
   }
 
   func setStatus(message: String, error: Bool) {
@@ -81,6 +90,7 @@ final class PreviewViewController: UIViewController, WKNavigationDelegate, WKUID
     configure(backButton, symbol: "chevron.left", label: "Back", action: #selector(backTapped))
     configure(forwardButton, symbol: "chevron.right", label: "Forward", action: #selector(forwardTapped))
     configure(reloadButton, symbol: "arrow.clockwise", label: "Reload", action: #selector(reloadTapped))
+    configure(externalButton, symbol: "arrow.up.right.square", label: "Open in Mac's default browser", action: #selector(externalTapped))
     titleLabel.text = currentTitle
     titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
     titleLabel.textColor = .label
@@ -90,7 +100,7 @@ final class PreviewViewController: UIViewController, WKNavigationDelegate, WKUID
 
     let nav = UIStackView(arrangedSubviews: [backButton, forwardButton])
     nav.spacing = 0
-    let row = UIStackView(arrangedSubviews: [closeButton, nav, titleLabel, reloadButton])
+    let row = UIStackView(arrangedSubviews: [closeButton, nav, titleLabel, externalButton, reloadButton])
     row.alignment = .center
     row.spacing = 4
     row.translatesAutoresizingMaskIntoConstraints = false
@@ -193,6 +203,22 @@ final class PreviewViewController: UIViewController, WKNavigationDelegate, WKUID
   }
   @objc private func backTapped() { webView.goBack() }
   @objc private func forwardTapped() { webView.goForward() }
+  /// `path?query#fragment` of the page currently shown, in its original percent-encoding.
+  private func currentPathQueryFragment() -> String {
+    guard let url = webView.url, let c = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return "/" }
+    var out = c.percentEncodedPath.isEmpty ? "/" : c.percentEncodedPath
+    if let q = c.percentEncodedQuery { out += "?" + q }
+    if let f = c.percentEncodedFragment { out += "#" + f }
+    return out
+  }
+  @objc private func externalTapped() {
+    guard let onOpenExternal else {
+      setStatus(message: "Could not open on your Mac: not available", error: true)
+      return
+    }
+    setStatus(message: "Opening on your Mac...", error: false)
+    onOpenExternal(currentPathQueryFragment())
+  }
   @objc private func reloadTapped() {
     setStatus(message: "", error: false)
     if webView.url != nil { webView.reload() } else if let url = URL(string: "about:blank") { webView.load(URLRequest(url: url)) }

@@ -105,6 +105,12 @@ fn shape(root: &Path, e: &Entry, status: &ServerStatus) -> Value {
     };
     v.insert("state".into(), json!(state));
     v.insert("managed".into(), json!(managed));
+    // Additive supervisor facts: supervised, restarts, last_exit, last_used, failed.
+    if let Some(Value::Object(info)) = pg::server_info(root, d.port) {
+        for (k, val) in info {
+            v.entry(k).or_insert(val);
+        }
+    }
     Value::Object(v)
 }
 

@@ -1,8 +1,10 @@
+import { McpCatalog, entryForUrl } from "../McpCatalog";
 import { agentDisplayName } from "./types";
 import { Plug, Server, Webhook } from "lucide-react";
 import type { ReactNode } from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { Button } from "@freddai/ui/components/button";
 import { Input } from "@freddai/ui/components/input";
 import { Textarea } from "@freddai/ui/components/textarea";
@@ -11,8 +13,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@freddai/ui/components
 import type { Account, Project } from "./types";
 
 type Pair = { key: string; value: string };
-export type McpServer = { name: string; scope: "user" | "project"; type: "stdio" | "http" | "sse"; command: string; args: string[]; env: Record<string, string>; url: string; headers: Record<string, string>; enabled: boolean | null; source: string };
+export type McpServer = { name: string; scope: "user" | "project" | "freddai"; type: "stdio" | "http" | "sse"; command: string; args: string[]; env: Record<string, string>; url: string; headers: Record<string, string>; enabled: boolean | null; source: string };
 type McpList = { servers: McpServer[]; scopes: { id: string; label: string; path: string }[]; notes: string[] };
+type McpStatus = { state: "connected" | "needs_auth" | "not_applicable" | "error" | "unknown"; message: string | null };
+type McpLoginState = { status: "pending" | "ready" | "failed" | "cancelled"; error: string | null; url: string | null } | null;
 type Hook = { scope: string; event: string; matcher: string; type: string; command: string; timeout: number | null; editable: boolean; locator: Record<string, unknown> };
 type HookList = { hooks: Hook[]; events: string[]; scopes: { id: string; path: string }[] };
 type Plugin = { id: string; name: string; marketplace: string; installed: boolean; enabled: boolean; version: string | null };
@@ -33,7 +37,10 @@ const call = async <T,>(request: Record<string, unknown>): Promise<T> => {
   const { server: _s, content: _c, hook: _h, ...inputs } = request;
   try {
     const out = await invoke<T>("agent_config", { request });
-    console.info("[agent-config] ok", summarize({ ...inputs, result: out && typeof out === "object" && !("content" in out) ? out : "(text)" }));
+    const result = out && typeof out === "object" && !("content" in out)
+      ? "servers" in out ? { serverCount: Array.isArray(out.servers) ? out.servers.length : null } : out
+      : "(text)";
+    console.info("[agent-config] ok", summarize({ ...inputs, result }));
     return out;
   } catch (e) {
     console.error("[agent-config] FAILED", summarize({ ...inputs, error: String(e instanceof Error ? e.message : e) }));
@@ -42,57 +49,56 @@ const call = async <T,>(request: Record<string, unknown>): Promise<T> => {
 };
 const fail = (e: unknown) => String(e instanceof Error ? e.message : e);
 
-export function AgentConfigSettings({ native, accounts, projects }: { native: boolean; accounts: Account[]; projects: Project[] }) {
+export function AgentConfigSettings({ native, accounts, projects, connectionsOnly, onAccounts, onOpenMcp }: { connectionsOnly?: boolean; onAccounts?: () => void; /** Opens Settings > MCP connections, the single owner of MCP servers. */ onOpenMcp?: () => void; native: boolean; accounts: Account[]; projects: Project[] }) {
   const eligible = useMemo(() => accounts.filter(a => a.provider === "claude" || a.provider === "codex"), [accounts]);
   const [accountId, setAccountId] = useState(eligible[0]?.id ?? "");
   const [projectId, setProjectId] = useState("");
-  const [tabState, setTabState] = useState("mcp");
+  const [tabState, setTabState] = useState("hooks");
   useEffect(() => { if (!eligible.some(a => a.id === accountId)) setAccountId(eligible[0]?.id ?? ""); }, [eligible, accountId]);
   const account = eligible.find(a => a.id === accountId);
   const project = projects.find(p => p.id === projectId);
   const base = useMemo(() => account ? { provider: account.provider, accountId: account.id, configHome: account.config_home ?? null, project: project?.path ?? null } : null, [account, project]);
-  if (!native) return <p>Agent configuration needs the Mac app.</p>;
-  if (!account || !base) return <p>Connect Claude Code or Codex in Accounts first. Other agents do not have editable configuration here.</p>;
+  if (!native) return <><p>Agent configuration needs the Mac app.</p>{connectionsOnly && <McpCatalog />}</>;
+  if (!account || !base) return <><p>Connect Claude Code or Codex in Accounts first. Other agents do not have editable configuration here.</p>{connectionsOnly && <McpCatalog onAccounts={onAccounts} />}</>;
   const claude = account.provider === "claude";
-  // Hooks/Plugins only exist for Claude: fall back to MCP when switching to a Codex profile, so the panel is never blank.
-  const tab = !claude && (tabState === "hooks" || tabState === "plugins") ? "mcp" : tabState;
+  // Hooks/Plugins only exist for Claude: fall back to Memory when switching to a Codex profile, so the panel is never blank.
+  const tab = !claude && (tabState === "hooks" || tabState === "plugins") ? "memory" : tabState;
   const setTab = setTabState;
   // Panels are keyed by profile+project so open forms and loaded lists never leak into another config.
   const panelKey = JSON.stringify(base);
-  return <section className="space-y-5">
-    <div className="space-y-3">
-      <p className="text-sm">Edit the config files Claude Code and Codex read when a new agent session starts.</p>
+  return <section className={connectionsOnly ? "" : "space-y-5"}>
+    {!connectionsOnly && <div className="space-y-3">
+      <p className="text-sm">Edit the hooks, plugins and memory files Claude Code and Codex read when a new agent session starts.</p>
       <ul className="grid gap-2 text-sm sm:grid-cols-2">
-        <li className="rounded-md border p-3"><strong>MCP servers</strong><span className="block text-muted-foreground">Extra tools the agent can call, like a database or a browser.</span></li>
         <li className="rounded-md border p-3"><strong>Hooks</strong> <span className="text-xs text-muted-foreground">Claude only</span><span className="block text-muted-foreground">Shell commands that run automatically on agent events, like before a tool call.</span></li>
         <li className="rounded-md border p-3"><strong>Plugins</strong> <span className="text-xs text-muted-foreground">Claude only</span><span className="block text-muted-foreground">Turn installed Claude Code plugins on or off.</span></li>
         <li className="rounded-md border p-3"><strong>Memory</strong><span className="block text-muted-foreground">Standing instructions the agent reads every session (CLAUDE.md / AGENTS.md).</span></li>
       </ul>
       <p className="text-xs text-muted-foreground">Changes apply to new sessions, not running ones. Freddai backs up every file before changing it.</p>
-    </div>
+      <p className="text-sm text-muted-foreground">MCP servers are managed in {onOpenMcp ? <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={onOpenMcp}>MCP connections</button> : "MCP connections"}.</p>
+    </div>}
     <div className="rounded-md border p-4 space-y-4">
-      <h3 className="font-medium">Which config are you editing?</h3>
+      {!connectionsOnly && <h3 className="font-medium">Which config are you editing?</h3>}
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="grid content-start gap-1 text-sm font-medium">Account profile
           <select aria-label="Account profile" className="rounded-md border bg-background px-2 py-1.5 font-normal" value={accountId} onChange={e => setAccountId(e.target.value)}>
             {eligible.map(a => <option key={a.id} value={a.id}>{agentDisplayName(a)}</option>)}
           </select>
-          <span className="text-xs font-normal text-muted-foreground">Each agent account has its own config folder.</span></label>
+          {!connectionsOnly && <span className="text-xs font-normal text-muted-foreground">Each agent account has its own config folder.</span>}</label>
         <label className="grid content-start gap-1 text-sm font-medium">Project
           <select aria-label="Config project" className="rounded-md border bg-background px-2 py-1.5 font-normal" value={projectId} onChange={e => setProjectId(e.target.value)}>
             <option value="">All projects (user level)</option>
             {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
-          <span className="text-xs font-normal text-muted-foreground">User level edits settings for every project. Picking a project also shows that project's own files.</span></label>
+          {!connectionsOnly && <span className="text-xs font-normal text-muted-foreground">User level edits settings for every project. Picking a project also shows that project's own files.</span>}</label>
       </div>
     </div>
-    <Tabs value={tab} onValueChange={setTab}>
-      <TabsList><TabsTrigger value="mcp">MCP servers</TabsTrigger>{claude && <TabsTrigger value="hooks">Hooks</TabsTrigger>}{claude && <TabsTrigger value="plugins">Plugins</TabsTrigger>}<TabsTrigger value="memory">Memory</TabsTrigger></TabsList>
-      <TabsContent value="mcp"><McpPanel key={panelKey} base={base} claude={claude} /></TabsContent>
+    {connectionsOnly ? <McpPanel key={panelKey} base={base} claude={claude} onAccounts={onAccounts} /> : <Tabs value={tab} onValueChange={setTab}>
+      <TabsList>{claude && <TabsTrigger value="hooks">Hooks</TabsTrigger>}{claude && <TabsTrigger value="plugins">Plugins</TabsTrigger>}<TabsTrigger value="memory">Memory</TabsTrigger></TabsList>
       {claude && <TabsContent value="hooks"><HooksPanel key={panelKey} base={base} /></TabsContent>}
       {claude && <TabsContent value="plugins"><PluginsPanel key={panelKey} base={base} /></TabsContent>}
       <TabsContent value="memory"><MemoryPanel key={panelKey} base={base} /></TabsContent>
-    </Tabs>
+    </Tabs>}
   </section>;
 }
 
@@ -144,7 +150,7 @@ export function McpForm({ initial, scopes, claude, onSave, onCancel, busy }: { i
     <label className="grid gap-1 text-sm">Name<Input aria-label="Server name" value={name} onChange={e => setName(e.target.value)} /></label>
     <div className="flex gap-4">
       <label className="grid gap-1 text-sm">Type<select aria-label="Server type" className="rounded-md border bg-background px-2 py-1" value={type} onChange={e => setType(e.target.value)}><option value="stdio">stdio (local command)</option><option value="http">http</option>{claude && <option value="sse">sse</option>}</select></label>
-      {claude && !initial && scopes.length > 1 && <label className="grid gap-1 text-sm">Scope<select aria-label="Server scope" className="rounded-md border bg-background px-2 py-1" value={scope} onChange={e => setScope(e.target.value as "user" | "project")}>{scopes.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>}
+      {!initial && scopes.length > 1 && <label className="grid gap-1 text-sm">Scope<select aria-label="Server scope" className="rounded-md border bg-background px-2 py-1" value={scope} onChange={e => setScope(e.target.value as McpServer["scope"])}>{scopes.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>}
     </div>
     {stdio ? <>
       <label className="grid gap-1 text-sm">Command<Input aria-label="Command" className="font-mono" value={command} onChange={e => setCommand(e.target.value)} /></label>
@@ -158,36 +164,145 @@ export function McpForm({ initial, scopes, claude, onSave, onCancel, busy }: { i
   </form>;
 }
 
-function McpPanel({ base, claude }: { base: Base; claude: boolean }) {
+const STATUS_CHIP: Record<string, { label: string; cls: string }> = {
+  connected: { label: "Connected", cls: "text-emerald-700 dark:text-emerald-400" },
+  needs_auth: { label: "Needs sign-in", cls: "text-amber-700 dark:text-amber-400" },
+  error: { label: "Error", cls: "text-destructive" },
+  unknown: { label: "Status unknown", cls: "text-muted-foreground" },
+};
+const POLL_MS = 1500;
+function McpRow({ s, base, busy, autoConnect, onAutoConnectStarted, onEdit, onToggle, onRemove }: { s: McpServer; base: Base; busy: boolean; autoConnect: boolean; onAutoConnectStarted: () => void; onEdit: () => void; onToggle: (enabled: boolean) => void; onRemove: () => void }) {
+  const web = s.type !== "stdio";
+  const isPublic = web && entryForUrl(s.url)?.public;
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (autoConnect) row.current?.focus();
+  }, [autoConnect]);
+  const [status, setStatus] = useState<McpStatus | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [login, setLogin] = useState<{ url: string | null } | null>(null);
+  const [loginError, setLoginError] = useState("");
+  const args = { account: base.accountId, name: s.name, project: base.project ?? null };
+  const checkStatus = useCallback(async (): Promise<McpStatus | null> => {
+    setChecking(true);
+    try { const st = await invoke<McpStatus>("mcp_status", args); setStatus(st); return st; }
+    catch (e) { console.error("[agent-config] mcp_status FAILED", s.name, fail(e)); const st: McpStatus = { state: "error", message: fail(e) }; setStatus(st); return st; }
+    finally { setChecking(false); }
+  }, [s.name, base.accountId, base.project]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [starting, setStarting] = useState(false);
+  const connect = useCallback(async () => {
+    setStarting(true);
+    setLoginError("");
+    try { await invoke("mcp_login", args); setLogin({ url: null }); }
+    catch (e) { console.error("[agent-config] mcp_login FAILED", s.name, fail(e)); setLoginError(fail(e)); }
+    finally { setStarting(false); }
+  }, [s.name, base.accountId, base.project]); // eslint-disable-line react-hooks/exhaustive-deps
+  const connectRef = useRef(connect); connectRef.current = connect;
+  const autoRef = useRef({ autoConnect, onAutoConnectStarted }); autoRef.current = { autoConnect, onAutoConnectStarted };
+  const configKey = `${s.type}|${s.url}|${s.enabled}`;
+  useEffect(() => {
+    if (!web) { setStatus(null); return; }
+    let live = true;
+    void checkStatus().then(st => {
+      if (!live || !st || !autoRef.current.autoConnect) return;
+      autoRef.current.onAutoConnectStarted();
+      if (!isPublic && st.state === "needs_auth") void connectRef.current();
+    });
+    return () => { live = false; };
+  }, [web, configKey, checkStatus, isPublic]);
+  const running = login !== null;
+  useEffect(() => {
+    if (!running) return;
+    let live = true; let inFlight = false;
+    const timer = setInterval(async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const st = await invoke<McpLoginState>("mcp_login_state", { account: base.accountId, name: s.name });
+        if (!live) return;
+        if (!st) { clearInterval(timer); setLogin(null); setLoginError("Sign-in stopped without a result. Try Connect again."); return; }
+        if (st.status === "pending") { setLogin(cur => cur && cur.url === st.url ? cur : { url: st.url }); return; }
+        clearInterval(timer); setLogin(null);
+        if (st.status === "ready") await checkStatus();
+        else { if (st.status === "failed") console.error("[agent-config] mcp login FAILED", s.name, st.error); setLoginError(st.status === "cancelled" ? "Sign-in cancelled. Server saved. Use Connect to try again." : st.error || "Sign-in did not finish. Try again."); await checkStatus(); }
+      } catch (e) { if (!live) return; clearInterval(timer); setLogin(null); setLoginError(fail(e)); }
+      finally { inFlight = false; }
+    }, POLL_MS);
+    return () => { live = false; clearInterval(timer); };
+  }, [running, s.name, base.accountId, checkStatus]);
+  const cancel = async () => {
+    try { await invoke("mcp_login_cancel", { account: base.accountId, name: s.name }); } catch (e) { setLoginError(fail(e)); }
+  };
+  const chip = web && status ? STATUS_CHIP[status.state] : null;
+  return <li ref={row} tabIndex={-1} className="rounded-md border p-3 space-y-1">
+    <div className="flex flex-wrap items-center gap-2">
+      <strong>{s.name}</strong><span className="text-xs text-muted-foreground">{s.type} · {s.scope === "project" ? "project" : s.scope === "freddai" ? "all agents" : "user"}</span>
+      {web && !status && checking && <span className="text-xs text-muted-foreground">Checking…</span>}
+      {web && status?.state === "not_applicable" && <span className="text-xs text-muted-foreground">{isPublic ? "Added · No sign-in" : "Configured · Browser sign-in unavailable"}</span>}
+      {chip && <span className={`text-xs font-medium ${chip.cls}`} aria-label={`${s.name} status`}>{chip.label}</span>}
+      <span className="ml-auto flex items-center gap-2">
+        {web && !isPublic && status && !running && status.state !== "not_applicable" && <Button variant={status.state === "needs_auth" ? "default" : "outline"} size="sm" disabled={busy || starting} onClick={() => void connect()}>{status.state === "needs_auth" ? "Connect" : "Reconnect"}</Button>}
+        {s.enabled !== null && <Switch aria-label={`Enable ${s.name}`} checked={s.enabled} disabled={busy || starting || running} onCheckedChange={onToggle} />}
+        <Button variant="outline" size="sm" disabled={busy || starting || running} onClick={onEdit}>Edit</Button>
+        <Button variant="outline" size="sm" disabled={busy || starting || running} onClick={onRemove}>Remove</Button>
+      </span>
+    </div>
+    <p className="font-mono text-xs break-all">{s.type === "stdio" ? [s.command, ...s.args.map(a => maskValue("arg", a))].join(" ") : s.url}</p>
+    {[...Object.entries(s.env), ...Object.entries(s.headers)].map(([k, v]) => <p key={k} className="font-mono text-xs">{k}={maskValue(k, v)}</p>)}
+    {web && status && (status.state === "error" || status.state === "unknown") && status.message && <p className="text-xs text-muted-foreground whitespace-pre-wrap break-words">{status.message}</p>}
+    {running && <div role="status" className="flex flex-wrap items-center gap-2 pt-1">
+      <span className="text-sm">Waiting for you to authorise in the browser…</span>
+      {login?.url && <Button variant="outline" size="sm" onClick={() => void openUrl(login.url!).catch(e => setLoginError(`Could not open your browser: ${fail(e)}`))}>Open link</Button>}
+      <Button variant="ghost" size="sm" onClick={() => void cancel()}>Cancel</Button>
+    </div>}
+    {loginError && <p role="alert" className="text-sm text-destructive whitespace-pre-wrap break-words">{loginError}</p>}
+  </li>;
+}
+
+function McpPanel({ base, claude, onAccounts }: { base: Base; claude: boolean; onAccounts?: () => void }) {
   const { data, setData, error, setError } = useLoaded<McpList>(base, "mcp_list");
   const [editing, setEditing] = useState<McpServer | "new" | null>(null);
   const [busy, setBusy] = useState(false);
+  const [scope, setScope] = useState(base.project && claude ? "project" : "user");
+  const feedback = useRef<HTMLDivElement>(null);
+  // "scope:name" of a web server that was just saved: once its row sees it needs sign-in, sign-in starts by itself.
+  const [autoConnect, setAutoConnect] = useState("");
   const run = async (request: Record<string, unknown>, done = false) => {
     setBusy(true);
-    try { setData(await call<McpList>({ ...base, ...request })); setError(""); if (done) setEditing(null); } catch (e) { setError(fail(e)); } finally { setBusy(false); }
+    try {
+      setData(await call<McpList>({ ...base, ...request })); setError(""); if (done) setEditing(null);
+      const saved = request.op === "mcp_save" ? request.server as { name?: string; type?: string } | undefined : undefined;
+      if (saved?.name && (saved.type === "http" || saved.type === "sse")) setAutoConnect(`${String(request.scope ?? "user")}:${saved.name.trim()}`);
+    } catch (e) { setError(fail(e)); requestAnimationFrame(() => feedback.current?.focus()); } finally { setBusy(false); }
   };
-  return <div className="space-y-3 pt-3">
-    <Desc>Extra tools your agent can call, such as a database or a browser. Add one when the agent needs access to something it can't reach by default.</Desc>
-    <Err error={error} />
+  const browse = useRef<HTMLDivElement>(null);
+  return <div className="space-y-3">
+    <div className="empty:hidden" ref={feedback} tabIndex={-1}><Err error={error} /></div>
     {!data && !error && <p>Loading…</p>}
     {data && <>
-      {data.notes.map(n => <p key={n} className="capture-help">{n}</p>)}
-      <ul className="space-y-2">{data.servers.map(s => <li key={`${s.scope}:${s.name}`} className="rounded-md border p-3 space-y-1">
-        <div className="flex items-center gap-2">
-          <strong>{s.name}</strong><span className="text-xs text-muted-foreground">{s.type} · {s.scope === "project" ? "project" : "user"}</span>
-          <span className="ml-auto flex items-center gap-2">
-            {s.enabled !== null && <Switch aria-label={`Enable ${s.name}`} checked={s.enabled} disabled={busy} onCheckedChange={enabled => void run({ op: "mcp_set_enabled", scope: s.scope, name: s.name, enabled })} />}
-            <Button variant="outline" size="sm" onClick={() => setEditing(s)}>Edit</Button>
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => { if (window.confirm(`Remove MCP server "${s.name}" from ${s.source}?`)) void run({ op: "mcp_delete", scope: s.scope, name: s.name }); }}>Remove</Button>
-          </span>
-        </div>
-        <p className="font-mono text-xs break-all">{s.type === "stdio" ? [s.command, ...s.args.map(a => maskValue("arg", a))].join(" ") : s.url}</p>
-        {[...Object.entries(s.env), ...Object.entries(s.headers)].map(([k, v]) => <p key={k} className="font-mono text-xs">{k}={maskValue(k, v)}</p>)}
-      </li>)}</ul>
-      {!data.servers.length && editing !== "new" && <EmptyState icon={Server} title="No MCP servers yet" text="MCP servers give your agent extra tools. Add one to get started." path={data.scopes.map(s => s.path).join(" or ")}><Button className="mt-2" onClick={() => setEditing("new")}>Add MCP server</Button></EmptyState>}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3>Configured servers ({data.servers.length})</h3>
+        {!editing && <div className="flex flex-wrap gap-2">
+          {data.servers.length > 1 && <Button size="sm" onClick={() => browse.current?.querySelector("input")?.focus()}>Browse integrations</Button>}
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => setEditing("new")}>Add MCP server</Button>
+        </div>}
+      </div>
+      {data.servers.length > 0 && data.notes.map(n => <p key={n} className="capture-help">{n}</p>)}
+      <ul className="space-y-2">{data.servers.map(s => <McpRow key={`${s.scope}:${s.name}`} s={s} base={base} busy={busy} autoConnect={autoConnect === `${s.scope}:${s.name}`} onAutoConnectStarted={() => setAutoConnect("")}
+        onEdit={() => setEditing(s)} onToggle={enabled => void run({ op: "mcp_set_enabled", scope: s.scope, name: s.name, enabled })}
+        onRemove={() => { if (window.confirm(`Remove MCP server "${s.name}" from ${s.source}?`)) void run({ op: "mcp_delete", scope: s.scope, name: s.name }); }} />)}</ul>
       {editing ? <McpForm key={editing === "new" ? "new" : editing.name} initial={editing === "new" ? null : editing} scopes={data.scopes} claude={claude} busy={busy} onCancel={() => setEditing(null)}
         onSave={(server, scope) => void run({ op: "mcp_save", scope, originalName: editing === "new" ? null : editing.name, server }, true)} />
-        : data.servers.length > 0 && <Button variant="outline" onClick={() => setEditing("new")}>Add MCP server</Button>}
+        : <>
+          <div className="flex flex-wrap items-center gap-2">
+            {data.scopes.some(x => x.id === "project") && <label className="text-sm">Add to <select className="rounded-md border bg-background px-2 py-1" value={scope} disabled={busy} onChange={e => setScope(e.target.value)}>
+              <option value="user">Account profile</option><option value="project">Project</option>
+            </select></label>}
+            <Desc>{scope === "project" ? "Connect saves to the shared project file (.mcp.json)." : "Connect saves to this profile across all projects."} Sign-in opens in your browser when required.</Desc>
+          </div>
+          <div ref={browse}><McpCatalog servers={data.servers} busy={busy} onAccounts={onAccounts}
+            onConnect={({ name, url }) => void run({ op: "mcp_save", scope, originalName: null, server: { name, url, type: "http", catalog: true } })} /></div>
+        </>}
     </>}
   </div>;
 }

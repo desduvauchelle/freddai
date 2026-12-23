@@ -1,13 +1,14 @@
 import { orderHomeRecent } from '../desktop/home-state';
 import { VanityStats } from "../desktop/VanityStats";
 import { Eye, EyeOff } from 'lucide-react';
+import { type HomeScope, parseScope, resolveScope, scopeHomeSnapshot, scopeOptions, serializeScope, useHomeScope } from './home-scope';
 import { ProjectThreadList } from './ProjectThreadList';
 import { orderProjectThreads } from '../projectThreads';
 import { ComposerAgentPicker } from '../desktop/ComposerAgentPicker';
 import { ProjectWorkspaceActions, removeFromWorkspaceRequest } from "../desktop/ProjectWorkspaceActions";
 import { ProjectTile } from "../desktop/ProjectTile";
 import { dashboardAssistantFor, dashboardControlKey, recentThreads } from './native-dashboard';
-import { dashboardProjectGroups, PINNED_GROUP_ID } from './dashboard-projects';
+import { dashboardProjectGroups, orderDashboardProjects, PINNED_GROUP_ID } from './dashboard-projects';
 import { companionStatusRead, listableSnapshot } from "./companion";
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { OfficeOrder } from '../office/OfficeOrder';
@@ -19,11 +20,10 @@ import { CommanderCluster } from './commander/CommanderCluster';
 import './commander/commander-mobile.css';
 import { useCommanderData } from './commander/useCommanderData';
 import { formatProjectName } from '../projectName';
-import { ProjectPill } from '../ProjectPill';
 import type { CompanionClient, CompanionProject, CompanionSnapshot } from './companion';
 import { Button } from '@freddai/ui/components/button';
 import { labelStatus } from '../desktop/ThreadStatus';
-import { compareThreadRecency, threadListStatus } from '../desktop/types';
+import { threadListStatus } from '../desktop/types';
 import { assistantLabel } from './native-home';
 import { companionThreadFaded, nativeRunState, pendingThreads } from './native-threads';
 import type { Outgoing } from './outbox';
@@ -43,6 +43,8 @@ function readDashboardView(): DashboardView {
 type Props = {
   justCompleted?: ReadonlyMap<string, number>;
   showHiddenProjects?: boolean;
+  /** Which workspace/project the whole page shows; the dashboard keeps and saves its own choice when the owner does not control it. */
+  scope?: HomeScope; onScopeChange?: (scope: HomeScope) => void;
   /** Recent-thread rows per project card (0 to 10); 3 when omitted. */
   threadsPerProject?: number;
   onShowHiddenProjects?: (show: boolean) => void;
@@ -116,7 +118,16 @@ function ProjectPanel(props: Props & { project: CompanionProject }) {
 
 /** Overview uses the same privacy-limited snapshot as the companion's thread menu. */
 export function CompanionDashboard(props: Props) {
-  const { snapshot, connected, onOpen, client, now = Date.now() } = props;
+  const { connected, onOpen, client, now = Date.now() } = props;
+  const [ownScope, setOwnScope] = useHomeScope();
+  const requestedScope = props.scope ?? ownScope;
+  const setScope = props.onScopeChange ?? setOwnScope;
+  /** What the scope menu may name: the projects the page lists (no Master Chief or managers, hidden ones only when shown). */
+  const scopable = props.snapshot.projects.filter(p => !p.kind && (props.showHiddenProjects || !p.dashboard_hidden));
+  const scope = resolveScope(requestedScope, scopable, props.snapshot.workspaces);
+  /** Master Chief, the model picker and the project list in the picker stay global; everything else on the page follows the scope. */
+  const everything = props.snapshot;
+  const snapshot = scopeHomeSnapshot(everything, scope, scopable);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const host = root.current;
@@ -147,20 +158,18 @@ export function CompanionDashboard(props: Props) {
   const [localGlobalAssistant, setLocalGlobalAssistant] = useState('');
   const globalAssistant = props.globalAssistant ?? localGlobalAssistant;
   const [globalSelections, setGlobalSelections] = useState<Record<string, AgentSelection>>({});
-  const assistants = [...new Map(snapshot.projects.flatMap(p => p.assistants ?? []).map(a => [a.id, a])).values()];
-  const selections = Object.fromEntries(snapshot.projects.map(p => [p.id,
+  const assistants = [...new Map(everything.projects.flatMap(p => p.assistants ?? []).map(a => [a.id, a])).values()];
+  const selections = Object.fromEntries(everything.projects.map(p => [p.id,
     dashboardAssistantFor(p, globalAssistant)?.id ?? '']));
-  const controlProject = snapshot.projects.find(p => p.kind !== 'commander' && (!globalAssistant || p.assistants?.some(a => a.id === globalAssistant)));
+  const controlProject = everything.projects.find(p => p.kind !== 'commander' && (!globalAssistant || p.assistants?.some(a => a.id === globalAssistant)));
   const controlAssistant = controlProject ? dashboardAssistantFor(controlProject, globalAssistant) : undefined;
   const controlProvider = controlAssistant?.provider ?? controlProject?.provider;
   const controlKey = controlProject ? dashboardControlKey(controlProject, globalAssistant) : '';
   const globalSelection = globalSelections[globalAssistant] ?? props.controls?.[controlKey]?.selection ?? defaultSelection;
   const loadDashboardModels = useCallback(() => client!.models!({ project: controlProject!.id, assistant: controlAssistant?.id }), [client, controlProject?.id, controlAssistant?.id]);
   const activeProject = snapshot.projects.find(p => p.id === openProject);
-  const attention = snapshot.threads.filter(t => !!t.pending).sort(compareThreadRecency);
-  const commanderProject = snapshot.projects.find(p => p.kind === 'commander');
-  const attentionIds = new Set(attention.map(t => t.id));
-  const recent = props.nativeContent ? [] : recentThreads(listableSnapshot(snapshot), props.read ?? {}).filter(t => !attentionIds.has(t.id));
+  const commanderProject = everything.projects.find(p => p.kind === 'commander');
+  const recent = props.nativeContent ? [] : recentThreads(listableSnapshot(snapshot), props.read ?? {});
   const showCommander = !props.nativeCards && !!commanderProject && !!client?.commander && !!props.onOpenCommander && !!props.onSendCommander;
   const commander = useCommanderData(client, showCommander && connected);
   const [storedView, setStoredView] = useState<DashboardView>(readDashboardView);
@@ -168,22 +177,49 @@ export function CompanionDashboard(props: Props) {
   // Without a Master Chief there is nothing to switch to, so the dashboard stays the plain overview.
   const view: DashboardView = showCommander ? storedView : 'overview';
   const chiefView = view === 'chief';
-  const needsYouSection = !props.nativeCards && !!attention.length && <section aria-label="Needs you"><h3>Needs you · {attention.length}</h3>
-      {attention.map(t => <button key={t.id} className="companion-row" onClick={() => onOpen(t.id)}><span><strong>{t.title}</strong><small><ProjectPill name={snapshot.projects.find(p => p.id === t.project)?.name} color={snapshot.projects.find(p => p.id === t.project)?.color} uppercase={snapshot.threadList?.projectNameUppercase} /> Review decision</small></span></button>)}
-    </section>;
   const chiefName = commanderProject ? formatProjectName(commanderProject.name, snapshot.threadList?.projectNameUppercase) : '';
+  const scopeChoices = scopeOptions(scopable, everything.workspaces);
+  const topBar = !props.nativeCards && <div className="dashboard-project-toolbar companion-dashboard-topbar" role="toolbar" aria-label="Dashboard filters">
+    <label className="companion-dashboard-scope"><span className="sr-only">Show</span>
+      <select aria-label="Scope" value={serializeScope(scope)} onChange={e => setScope(parseScope(e.target.value))}>
+        {scopeChoices.filter(o => o.kind === 'all').map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+        {scopeChoices.some(o => o.kind === 'workspace') && <optgroup label="Workspaces">{scopeChoices.filter(o => o.kind === 'workspace').map(o => <option key={o.id} value={o.id}>{o.label}</option>)}</optgroup>}
+        {scopeChoices.some(o => o.kind === 'project') && <optgroup label="Projects">{scopeChoices.filter(o => o.kind === 'project').map(o => <option key={o.id} value={o.id}>{formatProjectName(o.label, snapshot.threadList?.projectNameUppercase)}</option>)}</optgroup>}
+      </select>
+    </label>
+    <Button variant="ghost" size="icon" aria-label={props.showHiddenProjects ? 'Hide hidden projects' : 'Show hidden projects'} title={props.showHiddenProjects ? 'Hide hidden projects' : 'Show hidden projects'} aria-pressed={!!props.showHiddenProjects} onClick={() => props.onShowHiddenProjects?.(!props.showHiddenProjects)}>{props.showHiddenProjects ? <EyeOff size={16}/> : <Eye size={16}/>}</Button>
+    <div className="dashboard-launch-controls" role="group" aria-label="Dashboard task agent">
+      {!!assistants.length && <ComposerAgentPicker displayLabel={controlAssistant ? assistantLabel(controlAssistant) : undefined} agent={globalAssistant} disabled={!connected}
+        options={[{ id: '', label: 'Automatic' }, ...assistants.map(a => ({ id: a.id, label: assistantLabel(a), provider: a.provider, color: a.color }))]}
+        onAgentChange={(value, model) => {
+          setGlobalSelections(old => ({ ...old, [value]: { model, effort: "default" } }));
+          setLocalGlobalAssistant(value); props.onGlobalAssistantChange?.(value);
+          for (const project of everything.projects) {
+            const assistant = project.assistants?.find(a => a.id === value);
+            props.onSelectionChange?.(dashboardControlKey(project, value), { model, effort: "default" });
+            props.onAssistantChange?.(project.id, assistant?.id ?? project.resolvedAssistant ?? project.assistants?.[0]?.id ?? '');
+          }
+        }} provider={controlProvider} modelConfiguration={snapshot.modelConfiguration} native={!!client?.models} loadModels={client?.models ? loadDashboardModels : undefined}
+        value={globalSelection} onChange={selection => {
+          setGlobalSelections(old => ({ ...old, [globalAssistant]: selection }));
+          for (const project of everything.projects) {
+            const assistant = project.assistants?.find(a => a.id === selections[project.id]);
+            if ((assistant?.provider ?? project.provider) === controlProvider) props.onSelectionChange?.(`new:${project.id}:${assistant?.id || ''}:${controlProvider}`, selection);
+          }
+        }} />}
+    </div>
+  </div>;
   if (showCommander && chiefView) return <div ref={root} className="companion-dashboard" data-native-content={props.nativeContent || undefined} data-dashboard-view="chief">
     <DashboardViewSwitch view={view} onChange={chooseView} />
-    <CommanderCluster client={client!} name={commanderProject!.name} status={commander.state?.status ?? null} error={commander.error} connected={connected}
+    <CommanderCluster client={client!} name={commanderProject!.name} status={commander.state ? { ...commander.state.status, needs_you: 0 } : null} error={commander.error} connected={connected}
       onOpen={props.onOpenCommander!} onSend={props.onSendCommander!} />
     <Button className="companion-chief-open" disabled={!connected} onClick={props.onOpenCommander}>Chat with {chiefName || 'Master Chief'}</Button>
-    {needsYouSection}
     {!connected && <p>Connect to your Mac to talk to {chiefName || 'Master Chief'}.</p>}
   </div>;
   return <div ref={root} className="companion-dashboard" data-native-content={props.nativeContent || undefined} data-dashboard-view={showCommander ? 'overview' : undefined}>
     {showCommander && <DashboardViewSwitch view={view} onChange={chooseView} />}
-    {!showCommander && needsYouSection}
-    <OfficeSwitch projectNameUppercase={snapshot.threadList?.projectNameUppercase} proposals={showCommander ? commander.proposals : undefined} onProposalRespond={showCommander && client?.commander ? async (id, approve) => { await client.commander!.respond({ id, approve }); await commander.refresh(); } : undefined} onOpenCommander={props.onOpenCommander} renderTaskControls={client ? (projectId, onListening) => {
+    {topBar}
+    <OfficeSwitch projectNameUppercase={snapshot.threadList?.projectNameUppercase} onOpenCommander={props.onOpenCommander} renderTaskControls={client ? (projectId, onListening) => {
       const project = snapshot.projects.find(p => p.id === projectId)!;
       const assistant = project.assistants?.find(a => a.id === selections[projectId]) ?? project.assistants?.[0];
       const controlKey = `new:${projectId}:${assistant?.id || ''}:${assistant?.provider || project.provider || ''}`;
@@ -198,36 +234,21 @@ export function CompanionDashboard(props: Props) {
       sessions={snapshot.threads.map(t => ({ ...t, account: '', provider_id: null, pending: t.pending ?? null }))}
       schedules={snapshot.schedules}
       queuedThreadIds={new Set(snapshot.threads.filter(t => t.queued > 0).map(t => t.id))} />
+    {!props.nativeContent && (recent.length > 0 || snapshot.threads.some(t => t.pinned)) && <div className="dashboard-thread-panels">
+      {[recent, recentThreads(listableSnapshot(snapshot), props.read ?? {}, true)].map((items, i) =>
+        <section key={i} aria-label={i ? "Pinned conversations" : "Recent conversations"}>
+          <h3>{i ? "Pinned" : "Recent"}</h3>
+          {items.map(t => <button key={t.id} className="companion-row" onClick={() => onOpen(t.id)}><span><strong>{t.status === 'running' && '● '}{t.title}</strong><small>{t.projectName}{t.status === 'waiting' ? ' · Waiting' : ''}</small></span></button>)}
+          {!items.length && <small>{i ? "No pinned threads" : "No recent threads"}</small>}
+        </section>)}
+    </div>}
     {!props.nativeCards && props.boardsUnavailable && !props.boards && <BoardsUnavailableNotice />}
     {!props.nativeCards && props.boardsError && <p className="board-inline-error" role="alert">Could not load boards: {props.boardsError}</p>}
     {!props.nativeCards && props.boards && <BoardChips variant="strip" label="Global boards" boards={scopedLiveBoards(props.boards, 'global')} onOpen={id => props.onOpenBoard?.(id)}
       onShowAll={props.onShowBoards && props.boards.some(p => !p.archived) ? () => props.onShowBoards!() : undefined} />}
     {!props.nativeCards && <>
-    <div className="dashboard-project-toolbar">
-    <div className="companion-dashboard-heading"><h2>Your projects</h2><Button variant="ghost" size="icon" aria-label={props.showHiddenProjects ? 'Hide hidden projects' : 'Show hidden projects'} title={props.showHiddenProjects ? 'Hide hidden projects' : 'Show hidden projects'} aria-pressed={!!props.showHiddenProjects} onClick={() => props.onShowHiddenProjects?.(!props.showHiddenProjects)}>{props.showHiddenProjects ? <EyeOff size={16}/> : <Eye size={16}/>}</Button></div>
-    <div className="dashboard-launch-controls" role="group" aria-label="Dashboard task agent">
-      {!!assistants.length && <ComposerAgentPicker displayLabel={controlAssistant ? assistantLabel(controlAssistant) : undefined} agent={globalAssistant} disabled={!connected}
-        options={[{ id: '', label: 'Automatic' }, ...assistants.map(a => ({ id: a.id, label: assistantLabel(a), provider: a.provider, color: a.color }))]}
-        onAgentChange={(value, model) => {
-          setGlobalSelections(old => ({ ...old, [value]: { model, effort: "default" } }));
-          setLocalGlobalAssistant(value); props.onGlobalAssistantChange?.(value);
-          for (const project of snapshot.projects) {
-            const assistant = project.assistants?.find(a => a.id === value);
-            props.onSelectionChange?.(dashboardControlKey(project, value), { model, effort: "default" });
-            props.onAssistantChange?.(project.id, assistant?.id ?? project.resolvedAssistant ?? project.assistants?.[0]?.id ?? '');
-          }
-        }} provider={controlProvider} modelConfiguration={snapshot.modelConfiguration} native={!!client?.models} loadModels={client?.models ? loadDashboardModels : undefined}
-        value={globalSelection} onChange={selection => {
-          setGlobalSelections(old => ({ ...old, [globalAssistant]: selection }));
-          for (const project of snapshot.projects) {
-            const assistant = project.assistants?.find(a => a.id === selections[project.id]);
-            if ((assistant?.provider ?? project.provider) === controlProvider) props.onSelectionChange?.(`new:${project.id}:${assistant?.id || ''}:${controlProvider}`, selection);
-          }
-        }} />}
-    </div>
-    </div>
     {!connected && <p>Connect to your Mac to refresh project activity.</p>}
-    {dashboardProjectGroups({ ...snapshot, projects: snapshot.projects.filter(p => props.showHiddenProjects || !p.dashboard_hidden) }).map(group => <section key={group.id} aria-label={group.name ?? undefined}>
+    {dashboardProjectGroups({ ...snapshot, projects: orderDashboardProjects(snapshot.projects, snapshot.threads.filter(t => t.status !== 'archived'), snapshot.threadList?.projectOrder).filter(p => props.showHiddenProjects || !p.dashboard_hidden) }).map(group => <section key={group.id} aria-label={group.name ?? undefined}>
       {group.name && <h3 className="companion-workspace-heading">{group.name}</h3>}
       {group.id && group.id !== PINNED_GROUP_ID && props.boards && <BoardChips variant="strip" label={`Boards in ${group.name}`} boards={scopedLiveBoards(props.boards, { kind: 'workspace', id: group.id })} onOpen={id => props.onOpenBoard?.(id)} />}
       <div className="companion-project-grid">{group.projects.map(project => <ProjectCard source={group.id === PINNED_GROUP_ID ? null : group.id || null} key={project.id} {...props} assistantSelections={selections} project={project} now={now} onProject={() => props.onProject ? props.onProject(project.id) : setOpenProject(project.id)} />)}</div>
@@ -240,11 +261,8 @@ export function CompanionDashboard(props: Props) {
       </SheetContent>
     </Sheet>
     </>}
-    {!props.nativeContent && !!recent.length && <section aria-label="Recent conversations"><h3>Recent</h3>
-      {recent.map(t => <button key={t.id} className="companion-row" onClick={() => onOpen(t.id)}><span><strong>{t.title}</strong><small>{t.projectName}</small></span></button>)}
-    </section>}
     {!props.nativeContent && client?.stats && connected && <section className="companion-native-stats" aria-label="Stats"><VanityStats sessions={snapshot.threads} now={now} client={client.stats} /></section>}
-    {!props.nativeContent && client?.summaries && connected && <section aria-label="Daily summaries"><h2>Daily summaries</h2><DaySummaries client={client.summaries} /></section>}
-    {!props.nativeCards && !snapshot.projects.length && <p>Your projects will appear when your Mac is connected.</p>}
+    {!props.nativeContent && client?.summaries && connected && <section aria-label="Daily summaries"><h2>Daily summaries</h2><DaySummaries client={client.summaries} onOpenThread={onOpen} /></section>}
+    {!props.nativeCards && !everything.projects.length && <p>Your projects will appear when your Mac is connected.</p>}
   </div>;
 }

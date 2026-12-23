@@ -146,3 +146,21 @@ it("short commands have no toggle", () => {
   render(<Permission pending={bash("ls")} provider="claude" onReply={vi.fn()} />);
   expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
 });
+it("labels the session grant as a schedule grant on a scheduled run and says it covers later runs", async () => {
+  const onReply = vi.fn();
+  const request = { type: "control_request", request_id: "s-1", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "ls" } }, freddai: { session_scope_unavailable: null, schedule_scope: true } };
+  render(<Permission pending={request} provider="claude" onReply={onReply} />);
+  expect(screen.queryByRole("button", { name: "Allow for this session" })).toBeNull();
+  const button = screen.getByRole("button", { name: "Allow for this schedule" });
+  expect(button.getAttribute("title")).toContain("future runs");
+  expect(button.getAttribute("title")).toContain("prompt changes");
+  fireEvent.click(button);
+  expect(onReply).toHaveBeenCalledWith(true, {}, "session");
+  expect((await screen.findByRole("status")).textContent).toContain("Allowed for this schedule");
+});
+it("keeps the session wording when the thread is not a schedule run", () => {
+  const request = { type: "control_request", request_id: "s-2", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "ls" } }, freddai: { session_scope_unavailable: null } };
+  render(<Permission pending={request} provider="claude" onReply={vi.fn()} />);
+  expect(screen.getByRole("button", { name: "Allow for this session" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Allow for this schedule" })).toBeNull();
+});

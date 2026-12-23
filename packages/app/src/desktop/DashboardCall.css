@@ -1,23 +1,36 @@
-.dashboard-call-start { position: fixed; top: max(12px, env(safe-area-inset-top)); right: 18px; z-index: 45; display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 24px; border: 1px solid var(--border); background: var(--background, #24242a); color: var(--foreground, white); font: inherit; font-size: 13px; cursor: pointer; }
+.dashboard-call-start { position: fixed; top: max(12px, env(safe-area-inset-top)); right: 18px; z-index: 45; display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 24px; border: 1px solid var(--border); background: color-mix(in oklab, var(--background, #24242a) 72%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4); color: var(--foreground, white); font: inherit; font-size: 13px; cursor: pointer; }
 .dashboard-call-start:disabled { opacity: .5; cursor: default; }
 .companion .dashboard-call-start { top: 8px; right: 8px; }
 
 /* Active call: a compact pill that takes the launcher's place. It never covers the page centre or blocks scrolling. */
 .dashboard-call-pill-wrap { position: fixed; top: max(8px, env(safe-area-inset-top)); right: 8px; z-index: 45; max-width: calc(100% - 16px); }
 .native-titlebar .dashboard-call-pill-wrap { position: relative; top: auto; right: auto; flex-shrink: 0; -webkit-app-region: no-drag; }
-.dashboard-call-pill { box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 4px 0 10px; border: 1px solid var(--border, #444); border-radius: 16px; background: var(--background, #24242a); color: var(--foreground, #f6f6f8); font-size: 12px; }
+/* A full-screen office pins its Exit button top-right: a live call's pill drops below it instead of covering it. */
+body:has(.office-exit) .dashboard-call-pill-wrap:not(.native-titlebar *) { top: calc(max(8px, env(safe-area-inset-top)) + 52px); }
+.dashboard-call-pill { box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 4px 0 10px; border: 1px solid var(--border, #444); border-radius: 16px; background: color-mix(in oklab, var(--background, #24242a) 72%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4); color: var(--foreground, #f6f6f8); font-size: 12px; }
 .native-titlebar .dashboard-call-pill { height: 32px; }
 .dashboard-call-time { flex: none; width: 4.5ch; font-variant-numeric: tabular-nums; text-align: center; }
 .dashboard-call-return { border: 0; border-radius: 12px; padding: 3px 5px; background: transparent; color: inherit; font: inherit; white-space: nowrap; }
 .dashboard-call-return:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
 .dashboard-call-icon { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; padding: 0; }
-.dashboard-call-icon:hover, .dashboard-call-icon[aria-pressed="true"] { background: color-mix(in srgb, currentColor 14%, transparent); }
+.dashboard-call-icon:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+/* ON (Just listen): a solid foreground disc with a background-coloured glyph, so ON stays clearly different from the translucent hover wash, also while hovered (same look as the call stage). Mute has its own ON look below. */
+.dashboard-call-icon[aria-pressed="true"] { background: var(--foreground, #f6f6f8); color: var(--background, #24242a); }
+.dashboard-call-icon[aria-pressed="true"]:hover { background: color-mix(in srgb, var(--foreground, #f6f6f8) 86%, var(--background, #24242a)); }
+/* Keyboard focus: the shared ring (and several themes' --ring) is a pale colour that vanishes on light surfaces, so the pill draws its own in the text colour. !important on the colour only: theme rules that set outline-color are more specific. */
+.dashboard-call-pill :is(.dashboard-call-icon, .dashboard-call-return):focus-visible { outline: 2px solid var(--foreground, #f6f6f8); outline-color: var(--foreground, #f6f6f8) !important; outline-offset: 1px; }
 .dashboard-call-hangup { background: #d83a3a; color: #fff; }
 .dashboard-call-hangup:hover { background: #ef4a4a; }
 .dashboard-call-status { flex: none; width: 104px; height: 18px; line-height: 18px; overflow: hidden; }
+.dashboard-call-status-return { height: 28px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 
 /* Reserved slots: the wave, label and timer are always laid out at a fixed size, so the pill never changes width between states. */
-.dashboard-call-wave { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 16px; flex: none; }
+.dashboard-call-wave { position: relative; display: block; width: 64px; height: 24px; flex: none; }
+@media (max-width: 360px) {
+  .dashboard-call-wave { width: 32px; }
+}
+/* Mute: white button with a red slashed mic and a red halo while muted (same look as the call stage). */
+.dashboard-call-mute[aria-pressed="true"], .dashboard-call-mute[aria-pressed="true"]:hover { background: #fff; color: #e5484d; box-shadow: 0 0 0 2px #e5484d38, 0 0 10px #e5484d55; }
 .dashboard-call-pill[data-phase="error"] { border-color: #ff6b6b88; }
 .dashboard-call-status-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: dashboard-call-fade-in 150ms ease both; }
 @keyframes dashboard-call-fade-in { from { opacity: 0; } to { opacity: 1; } }
@@ -52,3 +65,9 @@
 .dashboard-call-voice-controls { display: inline-flex; gap: 6px; }
 .dashboard-call-voice-controls button { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border: 1px solid var(--border, #3d3d48); border-radius: 999px; background: transparent; color: inherit; font-size: 12px; cursor: pointer; }
 .dashboard-call-voice-controls button[aria-pressed="false"] { opacity: 0.7; }
+
+/* Files dropped during a call: chips sit right above the call controls. */
+.call-attachments { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 4px 6px; }
+.call-attachments[data-drop-active] { outline: 1px dashed var(--primary, currentColor); outline-offset: 2px; border-radius: 8px; }
+.call-attachments-hint { font-size: 12px; opacity: 0.7; }
+@media (prefers-reduced-transparency: reduce) { .dashboard-call-start, .dashboard-call-pill { background: var(--background, #24242a); -webkit-backdrop-filter: none; backdrop-filter: none; } }

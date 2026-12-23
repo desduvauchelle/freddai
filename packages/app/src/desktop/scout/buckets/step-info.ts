@@ -39,6 +39,11 @@ export const STEP_INFO: Record<StepKind, StepInfo> = {
     where: "You see it in your Gmail drafts and in the item's draft box, where you can edit it.",
     note: "The step needs reply text: that exact text is the body of the draft. Undo deletes the draft.",
   },
+  form_draft: {
+    what: "For a contact-form email from your website: reads the form, picks the case it names from a catalogue you wrote, and saves one plain-text Gmail reply draft to the person who filled it in, with that case's teaching-notes PDF attached when they teach. It is never sent.",
+    where: "You see it in your Gmail drafts, in the original thread, and in the item's timeline.",
+    note: "Needs a skill folder with a form-draft.json (the catalogue, the email template and the PDFs' checksums). Anything unclear, or a mismatch of the addresses, is held for you and no draft is made. An earlier reply or draft to the same person means no second draft. Undo deletes the draft.",
+  },
   send: {
     what: "Replies to the sender of the matched email. The text is the one written on the step. If that is empty, it uses the text of the nearest Draft a reply step above it.",
     where: "The reply leaves your mail account. The run log shows the recipient and the text.",

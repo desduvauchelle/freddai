@@ -1,0 +1,79 @@
+<template>
+  <style>
+    @font-face{font-family:"Space";src:url("assets/fonts/space-grotesk-latin-wght-normal.woff2") format("woff2");font-weight:300 700;font-display:block}
+    #root{position:absolute;inset:0}
+    #s02-ground{position:absolute;inset:0;background:#faf8f0}
+    .s02-h{position:absolute;left:120px;margin:0;font:700 150px/0.98 "Space";letter-spacing:-0.07em;color:#191922;white-space:nowrap}
+    #s02-h1{top:70px}
+    #s02-old{top:290px}
+    .s02-w{display:inline-block;opacity:0}
+    .s02-blue{color:#3436d1}
+    .s02-u{position:relative;display:inline-block}
+    .s02-u svg{position:absolute;left:0;bottom:-26px;width:100%;height:40px;overflow:visible}
+    .s02-card{position:absolute;left:0;top:0;padding:34px 52px;background:#fffefa;border:3px solid #c8c3bb;border-radius:28px;font:500 44px/1.2 "Space";color:#27252d;white-space:nowrap;box-shadow:0 8px 0 #d9d4cb}
+    #s02-win{position:absolute;left:940px;top:450px;width:880px;height:557px;border:6px solid #191922;border-radius:18px;box-shadow:14px 18px 0 #191922;overflow:hidden;background:#fff}
+    #s02-win img{display:block;width:100%;height:100%;object-fit:cover}
+    #s02-mark{position:absolute;left:120px;top:690px;width:150px;height:150px}
+    .s02-logo{position:absolute;left:0;top:0;height:64px;width:auto;display:block}
+    #s02-line{position:absolute;left:120px;top:862px;width:780px;margin:0;font:500 40px/1.2 "Space";color:#191922}
+    #s02-name{position:absolute;left:300px;top:710px;margin:0;font:700 96px/1 "Space";letter-spacing:-0.07em;color:#191922}
+  </style>
+  <div id="root" data-composition-id="s02" data-width="1920" data-height="1080">
+    <div id="s02-ground" class="clip" data-start="0" data-duration="4.4"></div>
+    <div id="s02-cards" class="clip" data-start="0" data-duration="4.4">
+      <div class="s02-card" id="s02-c1">Is it done?</div>
+      <div class="s02-card" id="s02-c2">Where did that task go?</div>
+      <div class="s02-card" id="s02-c3">Show me proof.</div>
+      <div class="s02-card" id="s02-c4">That preview link is dead.</div>
+    </div>
+    <div id="s02-logos" class="clip" data-start="0" data-duration="4.4">
+      <img class="s02-logo" id="s02-lg-claude" src="assets/brand/third-party/claude-logo-slate.svg" alt="Claude">
+      <img class="s02-logo" id="s02-lg-gpt" style="height:93px" src="assets/brand/third-party/chatgpt-lockup-black.svg" alt="ChatGPT">
+    </div>
+    <div id="s02-oldlayer" class="clip" data-start="0" data-duration="4.4">
+      <h1 class="s02-h" id="s02-old">Somehow, I<br>became<br><span class="s02-u">their assistant.<svg viewBox="0 0 400 26" preserveAspectRatio="none" aria-hidden="true"><path d="M6 21 Q184 -3 394 12 Q239 9 134 23" fill="none" stroke="#ff663b" stroke-width="6" stroke-linecap="round"/></svg></span></h1>
+    </div>
+    <div id="s02-text" class="clip" data-start="0" data-duration="4.4">
+      <h1 class="s02-h" id="s02-h1"><span class="s02-w" id="s02-w1">Every AI was</span><br><span class="s02-w" id="s02-w2">missing something.</span><br><span class="s02-w s02-blue s02-u" id="s02-w3">So I built it.<svg viewBox="0 0 400 26" preserveAspectRatio="none" aria-hidden="true"><path id="s02-ink" d="M6 21 Q184 -3 394 12 Q239 9 134 23" fill="none" stroke="#ff663b" stroke-width="6" stroke-linecap="round" pathLength="720" stroke-dasharray="720 864" stroke-dashoffset="792"/></svg></span></h1>
+    </div>
+    <div id="s02-shot" class="clip" data-start="0" data-duration="4.4">
+      <div id="s02-win"><img src="assets/shots/desktop.png" alt=""></div>
+      <img id="s02-mark" src="assets/brand/dormouse.svg" alt="">
+      <p id="s02-name">Freddai</p>
+      <p id="s02-line">Runs Claude Code and Codex<br>on your own computer.</p>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    // exact end positions of s01
+    // exact end positions of s01
+    const P = {
+      "#s02-c1": { x: 1010, y: 200, r: -3 },
+      "#s02-c2": { x: 1130, y: 380, r: 4 },
+      "#s02-c3": { x: 1190, y: 570, r: -2 },
+      "#s02-c4": { x: 1140, y: 760, r: 3 }
+    };
+    Object.keys(P).forEach((id, i) => {
+      const c = P[id];
+      tl.fromTo(id, { x: c.x, y: c.y, rotation: c.r }, { x: c.x + 1500, y: c.y - 40, rotation: c.r + 10, duration: 0.2, ease: "power2.in" }, 0.02 * i);
+    });
+    // logos: rigid translate only, same row as the end of s01
+    tl.fromTo("#s02-lg-claude", { x: 1147, y: 60 }, { x: 1147 + 1500, y: 60, duration: 0.24, ease: "power2.in" }, 0.02);
+    tl.fromTo("#s02-lg-gpt", { x: 1496, y: 46 }, { x: 1496 + 1500, y: 46, duration: 0.24, ease: "power2.in" }, 0);
+    // s01's headline stays for the first beat so the cut is invisible, then is replaced
+    tl.set("#s02-old", { opacity: 0 }, 0.27);
+    tl.set("#s02-w1", { opacity: 1 }, 0.27);
+    tl.set("#s02-w2", { opacity: 1 }, 1.0);
+    tl.set("#s02-w3", { opacity: 1 }, 2.1);
+    tl.fromTo("#s02-w1", { clipPath: "inset(-30px 100% -30px 0)" }, { clipPath: "inset(-30px 0% -30px 0)", duration: 0.3, ease: "power3.out" }, 0.27);
+    tl.fromTo("#s02-w2", { clipPath: "inset(-30px 100% -30px 0)" }, { clipPath: "inset(-30px -2% -30px 0)", duration: 0.5, ease: "power3.out" }, 1.0);
+    tl.fromTo("#s02-w3", { clipPath: "inset(-30px 100% -50px 0)" }, { clipPath: "inset(-30px -2% -50px 0)", duration: 0.35, ease: "power3.out" }, 2.1);
+    tl.fromTo("#s02-ink", { opacity: 0 }, { opacity: 1, duration: 0.02 }, 2.5);
+    tl.fromTo("#s02-ink", { strokeDashoffset: 792 }, { strokeDashoffset: 0, duration: 0.4, ease: "power2.out", immediateRender: false }, 2.5);
+    tl.fromTo("#s02-win", { y: 760, rotation: 2 }, { y: 0, rotation: 2, duration: 0.6, ease: "power3.out" }, 2.1);
+    tl.fromTo("#s02-mark", { scale: 0, opacity: 0, transformOrigin: "50% 60%" }, { scale: 1, opacity: 1, duration: 0.33, ease: "back.out(1.6)" }, 3.0);
+    tl.fromTo("#s02-name", { opacity: 0, x: -20 }, { opacity: 1, x: 0, duration: 0.3, ease: "power3.out" }, 3.1);
+    tl.fromTo("#s02-line", { opacity: 0, x: -30 }, { opacity: 1, x: 0, duration: 0.35, ease: "power3.out" }, 3.4);
+    window.__timelines["s02"] = tl;
+  </script>
+</template>

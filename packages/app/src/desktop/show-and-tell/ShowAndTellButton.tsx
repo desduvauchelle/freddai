@@ -1,17 +1,18 @@
 import type * as React from "react";
-import { AppWindow, Square, SquareDashed, Video } from "lucide-react";
+import { AppWindow, Monitor, Square, SquareDashed, Video } from "lucide-react";
 import { Button } from "@freddai/ui/components/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@freddai/ui/components/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@freddai/ui/components/tooltip";
 import { showAndTell, useShowAndTell, type ShowAndTellMode, type ShowAndTellOrigin, type ShowAndTellStore } from "./showAndTell";
 
 export const SHOW_AND_TELL_MODES: { mode: ShowAndTellMode; label: string; hint: string }[] = [
+  { mode: "screen", label: "Entire Screen", hint: "Record a whole display" },
   { mode: "zone", label: "Zone", hint: "Drag a region of the screen" },
   { mode: "app", label: "App", hint: "Click an app window to record it" },
 ];
 
-/** Entry point for dashboard header and composer toolbars. Opens a Zone / App choice, then starts a walk; from a thread composer pass `origin.thread`. */
-export function ShowAndTellButton({ origin, className, store = showAndTell, label = "Show and tell", labelled = false, tooltip, itemLabels, icon: Icon = Video, iconSize }: { origin?: ShowAndTellOrigin; className?: string; store?: ShowAndTellStore; label?: string; labelled?: boolean; /** When set, shows a Radix tooltip below the button instead of the native title (needs a TooltipProvider ancestor). */ tooltip?: string; /** Overrides the Zone / App menu item titles (the card camera says "Record Zone" / "Record App"). */ itemLabels?: Partial<Record<ShowAndTellMode, string>>; /** Replaces the trigger icon (default Video). */ icon?: React.ComponentType<{ size?: number; "aria-hidden"?: boolean | "true" | "false" }>; iconSize?: number }) {
+/** Entry point for dashboard header and composer toolbars. Opens an Entire Screen / Zone / App choice, then starts a walk; from a thread composer pass `origin.thread`. */
+export function ShowAndTellButton({ origin, className, store = showAndTell, label = "Show and tell", labelled = false, tooltip, itemLabels, icon: Icon = Video, iconSize }: { origin?: ShowAndTellOrigin; className?: string; store?: ShowAndTellStore; label?: string; labelled?: boolean; /** When set, shows a Radix tooltip below the button instead of the native title (needs a TooltipProvider ancestor). */ tooltip?: string; /** Overrides the Entire Screen / Zone / App menu item titles (the card camera says "Record Entire Screen" / "Record Zone" / "Record App"). */ itemLabels?: Partial<Record<ShowAndTellMode, string>>; /** Replaces the trigger icon (default Video). */ icon?: React.ComponentType<{ size?: number; "aria-hidden"?: boolean | "true" | "false" }>; iconSize?: number }) {
   const { walk } = useShowAndTell(store);
   // Only the foreground capture (selecting / recording / stopped) blocks a new walk; processing jobs do not.
   const active = !!walk;
@@ -31,7 +32,7 @@ export function ShowAndTellButton({ origin, className, store = showAndTell, labe
     {tooltip ? <Tooltip><TooltipTrigger asChild><DropdownMenuTrigger asChild>{button}</DropdownMenuTrigger></TooltipTrigger><TooltipContent side="bottom" sideOffset={6}>{tooltip}</TooltipContent></Tooltip> : <DropdownMenuTrigger asChild>{button}</DropdownMenuTrigger>}
     <DropdownMenuContent align="end" className="show-and-tell-mode-menu">
       {SHOW_AND_TELL_MODES.map(m => <DropdownMenuItem key={m.mode} onSelect={() => void store.start(origin, m.mode)}>
-        {m.mode === "zone" ? <SquareDashed aria-hidden="true" /> : <AppWindow aria-hidden="true" />}
+        {m.mode === "screen" ? <Monitor aria-hidden="true" /> : m.mode === "zone" ? <SquareDashed aria-hidden="true" /> : <AppWindow aria-hidden="true" />}
         <span className="show-and-tell-mode-text"><strong>{itemLabels?.[m.mode] ?? m.label}</strong><span>{m.hint}</span></span>
       </DropdownMenuItem>)}
     </DropdownMenuContent>

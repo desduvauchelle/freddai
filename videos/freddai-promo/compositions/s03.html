@@ -1,0 +1,193 @@
+<template>
+  <style>
+    @font-face{font-family:"Space";src:url("assets/fonts/space-grotesk-latin-wght-normal.woff2") format("woff2");font-weight:300 700;font-display:block}
+    #root{position:absolute;inset:0;font-family:"Space",sans-serif;color:#191922}
+    #root .clip{position:absolute;inset:0;overflow:hidden}
+    #s03-before{background:#e2dfda;background-image:radial-gradient(#25212621 2px, transparent 2.5px);background-size:28px 28px}
+    .s03-tag{position:absolute;left:110px;top:96px;padding:10px 18px;border-radius:8px;color:#fff;font:700 28px/1 "JetBrains Mono",monospace;letter-spacing:0.065em;text-transform:uppercase;white-space:nowrap}
+    #s03-t1{background:#50505a}
+    #s03-t2{background:#ffe3dd;color:#912312}
+    #s03-t3{background:#3436d1}
+    .s03-sl{position:absolute;left:110px;top:170px;width:700px;margin:0;font-weight:700;font-size:76px;line-height:1;letter-spacing:-0.06em;color:#191922}
+    #s03-feat{position:absolute;left:110px;top:170px;width:720px;margin:0;font-weight:700;font-size:96px;line-height:0.98;letter-spacing:-0.06em;color:#3436d1}
+    #s03-l3{top:400px}
+    /* before card */
+    #s03-card-b{position:absolute;left:890px;top:150px;width:900px;height:780px;box-sizing:border-box;background:#fffefa;color:#27252d;border:3px solid #c8c3bb;border-radius:28px;box-shadow:0 10px 18px #3d322019}
+    #s03-card-b > *{position:absolute}
+    .s03-ct{left:108px;top:30px;font-weight:700;font-size:38px;letter-spacing:-0.04em;white-space:nowrap}
+    .s03-div{left:36px;width:828px;height:3px;background:#e4dfd3}
+    .s03-chip{padding:6px 18px;border-radius:10px;background:#efe9dc;font-weight:700;font-size:30px;letter-spacing:-0.02em;color:#4b4036;white-space:nowrap}
+    .s03-wave{display:flex;align-items:center;gap:5px;height:110px}
+    .s03-wave i{display:block;flex:1;height:100%;border-radius:10px;transform-origin:50% 50%}
+    #s03-wave-b i{background:#a8452f}
+    .s03-words{margin:0;font-weight:600;font-size:44px;line-height:1.25;letter-spacing:-0.035em}
+    .s03-words i{font-style:normal;display:inline-block}
+    #s03-think{right:36px;top:118px;padding:6px 20px;border-radius:12px;border:3px dashed #a8452f;background:#fff3ec;color:#912312;font-weight:700;font-size:34px;letter-spacing:-0.03em;white-space:nowrap}
+    #s03-think i{font-style:normal;display:inline-block}
+    #s03-aibub{left:36px;top:490px;width:828px;height:92px;box-sizing:border-box;padding:0 28px;display:flex;align-items:center;background:#ffe3dd;color:#912312;border-radius:18px;font-weight:600;font-size:38px;letter-spacing:-0.03em}
+    #s03-track{left:36px;top:596px;width:828px;height:28px;border-radius:14px;background:#e6e1d6;overflow:hidden}
+    #s03-fill{position:absolute;left:0;top:0;width:828px;height:28px;background:#912312;transform-origin:0 50%}
+    #s03-stamp{left:44px;top:650px;width:812px;box-sizing:border-box;padding:12px 0;text-align:center;border:8px solid #c0392b;border-radius:16px;background:rgba(255,254,250,0.94);color:#c0392b;font-weight:700;font-size:48px;line-height:1;letter-spacing:-0.02em;white-space:nowrap}
+    /* after */
+    .s03-ring{position:absolute;left:1345px;top:560px;border:4px solid rgba(255,255,255,0.35);border-radius:50%}
+    #s03-card-a{position:absolute;left:900px;top:170px;width:890px;height:780px;box-sizing:border-box;background:#20202b;border:3px solid #191921;border-radius:28px;box-shadow:0 10px 0 #151521;color:#fff}
+    #s03-card-a > *{position:absolute}
+    #s03-card-a .s03-chip{background:#34344a;color:#fff}
+    .s03-tog{left:36px;top:108px;width:818px;height:104px;box-sizing:border-box;padding:0 24px;display:flex;align-items:center;justify-content:space-between;border-radius:20px;font-weight:700;font-size:46px;letter-spacing:-0.04em}
+    .s03-tog strong{border-radius:40px;padding:8px 24px;font-size:34px;font-weight:700;letter-spacing:-0.02em}
+    #s03-tog-off{background:#3a3a4c;color:#fff}
+    #s03-tog-off strong{background:#20202b;color:#c9c9d6}
+    #s03-tog-on{background:#deff67;color:#191922}
+    #s03-tog-on strong{background:#191922;color:#deff67}
+    #s03-wave-a i{background:#deff67}
+    #s03-words-a{color:#fff}
+    #s03-still{right:36px;top:236px;padding:6px 20px;border-radius:12px;border:3px solid #deff67;color:#deff67;font-weight:700;font-size:34px;letter-spacing:-0.03em;white-space:nowrap}
+    #s03-nothing{left:36px;top:574px;margin:0;font-weight:600;font-size:40px;letter-spacing:-0.035em;color:#deff67}
+    #s03-btn{left:36px;top:656px;width:818px;height:92px;border-radius:16px;background:#deff67;color:#191922;font-weight:700;font-size:42px;letter-spacing:-0.03em}
+    #s03-btn span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;white-space:nowrap}
+    #s03-blade{position:absolute;left:0;top:0;width:40px;height:1080px;background:#3436d1}
+    #s03-cursor{position:absolute;left:0;top:0;width:70px;height:70px}
+  </style>
+  <div id="root" data-composition-id="s03" data-width="1920" data-height="1080">
+    <div id="s03-before" class="clip" data-start="0" data-duration="19.9">
+      <div id="s03-card-b">
+        <svg id="s03-ph-b" style="left:36px;top:22px" width="60" height="60" viewBox="0 0 60 60"><circle cx="30" cy="30" r="28" fill="#3436d1"/><rect x="21" y="12" width="18" height="36" rx="5" fill="none" stroke="#fff" stroke-width="4"/><circle cx="30" cy="42" r="2.5" fill="#fff"/><path d="M44 20 q5 10 0 20" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/></svg>
+        <div class="s03-ct">Voice call with my AI agent</div>
+        <div class="s03-div" style="top:100px"></div>
+        <div class="s03-chip" style="left:36px;top:124px">Me</div>
+        <div id="s03-think">Thinking<i>.</i><i>.</i><i>.</i></div>
+        <div id="s03-wave-b" class="s03-wave" style="left:36px;top:178px;width:828px"></div>
+        <p id="s03-words-b" class="s03-words" style="left:36px;top:306px;width:828px"><i>Draft</i> <i>a</i> <i>note</i> <i>to</i> <i>the</i> <i>team</i> <i>about</i> <i>Friday,</i> <i>and…</i></p>
+        <div class="s03-div" style="top:424px"></div>
+        <div id="s03-aichip" class="s03-chip" style="left:36px;top:440px">AI agent</div>
+        <div id="s03-aibub">Got it. Writing the note now…</div>
+        <div id="s03-track"><div id="s03-fill"></div></div>
+        <div id="s03-stamp">WORKING ON HALF THE IDEA</div>
+      </div>
+    </div>
+    <div id="s03-after" class="clip" data-start="0" data-duration="19.9">
+      <div id="s03-wash" style="position:absolute;inset:0;background:#c7c2ff">
+        <div class="s03-ring" style="width:600px;height:600px;margin:-300px 0 0 -300px"></div>
+        <div class="s03-ring" style="width:960px;height:960px;margin:-480px 0 0 -480px"></div>
+        <div class="s03-ring" style="width:1320px;height:1320px;margin:-660px 0 0 -660px"></div>
+        <div id="s03-card-a">
+          <svg style="left:36px;top:22px" width="60" height="60" viewBox="0 0 60 60"><circle cx="30" cy="30" r="28" fill="#deff67"/><rect x="21" y="12" width="18" height="36" rx="5" fill="none" stroke="#191922" stroke-width="4"/><circle cx="30" cy="42" r="2.5" fill="#191922"/><path d="M44 20 q5 10 0 20" fill="none" stroke="#191922" stroke-width="3.5" stroke-linecap="round"/></svg>
+          <div class="s03-ct">Voice call in Freddai</div>
+          <div id="s03-tog-off" class="s03-tog"><span>Shut Up and Listen</span><strong>OFF</strong></div>
+          <div id="s03-tog-on" class="s03-tog"><span>Shut Up and Listen</span><strong>✓ ON</strong></div>
+          <div class="s03-chip" style="left:36px;top:240px">Me</div>
+          <div id="s03-still">Still listening…</div>
+          <div id="s03-wave-a" class="s03-wave" style="left:36px;top:296px;width:818px"></div>
+          <p id="s03-words-a" class="s03-words" style="left:36px;top:424px;width:818px"><i>Draft</i> <i>a</i> <i>note</i> <i>to</i> <i>the</i> <i>team</i> <i>about</i> <i>Friday,</i> <i>and</i> <i class="s03-late">keep</i> <i class="s03-late">it</i> <i class="s03-late">under</i> <i class="s03-late">three</i> <i class="s03-late">lines.</i></p>
+          <p id="s03-nothing">Nothing is sent until I say so.</p>
+          <div id="s03-btn"><span id="s03-b1">Send full thought ↑</span><span id="s03-b2">✓ Sent</span></div>
+        </div>
+      </div>
+    </div>
+    <div id="s03-left" class="clip" data-start="0" data-duration="19.9" style="pointer-events:none">
+      <div id="s03-t1" class="s03-tag">1 · THE SITUATION</div>
+      <div id="s03-t2" class="s03-tag">2 · WHAT WENT WRONG</div>
+      <div id="s03-t3" class="s03-tag">3 · WITH FREDDAI</div>
+      <p id="s03-l1" class="s03-sl">I talk to my agents out loud, like a phone call.</p>
+      <p id="s03-l2" class="s03-sl">I paused to think. It started without me.</p>
+      <h2 id="s03-feat">Shut Up and Listen</h2>
+      <p id="s03-l3" class="s03-sl">A button that makes Freddai wait for me.</p>
+    </div>
+    <div id="s03-bladelayer" class="clip" data-start="0" data-duration="19.9" style="pointer-events:none">
+      <div id="s03-blade"></div>
+    </div>
+    <div id="s03-curlayer" class="clip" data-start="0" data-duration="19.9" style="pointer-events:none;overflow:visible">
+      <svg id="s03-cursor" data-layout-ignore viewBox="0 0 70 70"><path d="M4 4 L4 52 L16 41 L25 62 L34 58 L25 38 L42 38 Z" fill="#191922" stroke="#fff" stroke-width="4" stroke-linejoin="round"/></svg>
+    </div>
+  </div>
+  <script>
+    window.__timelines = window.__timelines || {};
+    const tl = gsap.timeline({ paused: true });
+    const N = 44;
+    function mk(id){ const el=document.getElementById(id); for(let i=0;i<N;i++){el.appendChild(document.createElement("i"));} return Array.from(el.children); }
+    const wb = mk("s03-wave-b"), wa = mk("s03-wave-a");
+    const base = i => 0.1 + 0.84 * Math.pow(Math.sin(i*0.82),2) * (0.6 + 0.4*Math.cos(i*0.4));
+    const clamp = (x,a,b)=>Math.min(b,Math.max(a,x));
+    const ease = x => x*x*(3-2*x);
+    function paint(bars,t,amp,speed){ bars.forEach((b,i)=>{ const m=0.62+0.38*Math.sin(t*speed - i*0.55); b.style.transform="scaleY("+Math.max(0.04,base(i)*m*amp).toFixed(3)+")"; }); }
+    function ampB(t){ return t<4.4 ? 1 : 0.04 + 0.96*(1-ease(clamp((t-4.4)/0.15,0,1))); }
+    function ampA(t){
+      if(t<14.3) return 0.05;
+      if(t<15.0) return 0.05+0.95*ease(clamp((t-14.3)/0.15,0,1));
+      if(t<16.0) return 1-0.94*ease(clamp((t-15.0)/0.15,0,1));
+      if(t<16.7) return 0.06+0.94*ease(clamp((t-16.0)/0.15,0,1));
+      return 1-0.94*ease(clamp((t-16.7)/0.2,0,1));
+    }
+    const P = {t:0};
+    function render(){ paint(wb,P.t,ampB(P.t),14); paint(wa,P.t,ampA(P.t),11); }
+    render();
+    tl.to(P,{t:19.8,duration:19.8,ease:"none",onUpdate:render},0);
+
+    // ---- Left column: hard cuts
+    tl.set("#s03-t2,#s03-l2,#s03-t3,#s03-feat,#s03-l3",{opacity:0},0);
+    tl.set("#s03-t1,#s03-l1",{opacity:0},3.8);
+    tl.set("#s03-t2,#s03-l2",{opacity:1},3.8);
+    tl.set("#s03-t2,#s03-l2",{opacity:0},10.9);
+    tl.set("#s03-t3,#s03-feat,#s03-l3",{opacity:1},10.9);
+
+    // ---- Step 1: the call
+    tl.fromTo("#s03-card-b",{rotation:-1,y:30,opacity:0},{rotation:-1,y:0,opacity:1,duration:0.4,ease:"power3.out"},0);
+    tl.fromTo("#s03-words-b i",{opacity:0,y:8},{opacity:1,y:0,duration:0.2,stagger:0.27,ease:"power3.out"},0.8);
+
+    // ---- Step 2: what went wrong
+    tl.fromTo("#s03-think",{opacity:0,scale:0.7},{opacity:1,scale:1,duration:0.17,ease:"back.out(1.6)"},4.4);
+    tl.fromTo("#s03-think i",{opacity:0.15},{opacity:1,duration:0.2,stagger:0.5,ease:"none"},4.7);
+    tl.set("#s03-think",{opacity:0},6.1);
+    tl.set("#s03-aichip,#s03-aibub,#s03-track,#s03-stamp",{opacity:0},0);
+    tl.fromTo("#s03-aichip",{opacity:0,x:-30},{opacity:1,x:0,duration:0.2,ease:"power3.out"},6.1);
+    tl.fromTo("#s03-aibub",{y:-90,scale:1.25,opacity:0,rotation:3},{y:0,scale:1,opacity:1,rotation:0,duration:0.22,ease:"power4.out"},6.1);
+    tl.fromTo("#s03-card-b",{x:0},{x:7,duration:0.08,repeat:3,yoyo:true,ease:"sine.inOut"},6.3);
+    tl.fromTo("#s03-track",{opacity:0},{opacity:1,duration:0.2,ease:"none"},6.3);
+    tl.fromTo("#s03-fill",{scaleX:0},{scaleX:0.55,duration:2.8,ease:"none"},6.3);
+    tl.fromTo("#s03-fill",{scaleX:0.55},{scaleX:0.72,duration:1.6,ease:"none",immediateRender:false},9.1);
+    tl.fromTo("#s03-stamp",{opacity:0,scale:1.7,rotation:-14},{opacity:1,scale:1,rotation:-4,duration:0.25,ease:"power4.out"},9.1);
+
+    // ---- Transition: blue blade wipes left to right
+    const T0=10.7, TD=0.5;
+    tl.fromTo("#s03-wash",{clipPath:"inset(0px 1920px 0px 0px)"},{clipPath:"inset(0px 0px 0px 0px)",duration:TD,ease:"power2.inOut"},T0);
+    tl.fromTo("#s03-blade",{x:-40},{x:1880,duration:TD,ease:"power2.inOut"},T0);
+    tl.set("#s03-blade",{x:-100},T0+TD+0.02);
+    tl.set("#s03-before > *",{opacity:0},T0+TD+0.03);
+
+    // ---- Step 3: Freddai
+    tl.fromTo("#s03-card-a",{y:70,rotation:1.2},{y:0,rotation:0,duration:0.5,ease:"power3.out"},T0+0.1);
+    tl.set("#s03-tog-on",{opacity:0},0);
+    tl.set("#s03-still",{opacity:0},0);
+    tl.set("#s03-nothing",{opacity:0},0);
+    tl.set("#s03-b2",{opacity:0},0);
+    tl.set("#s03-words-a i",{opacity:0},0);
+
+    // cursor clicks the toggle
+    const tx=1300, ty=338;
+    tl.fromTo("#s03-cursor",{x:2000,y:1130},{x:tx-4,y:ty-4,duration:0.8,ease:"power2.inOut"},12.0);
+    tl.fromTo("#s03-cursor",{scale:1},{scale:0.84,duration:0.07,repeat:1,yoyo:true,ease:"power2.out",transformOrigin:"6% 6%"},12.78);
+    tl.fromTo("#s03-tog-off",{scale:1},{scale:0.97,duration:0.07,repeat:1,yoyo:true,ease:"power2.out"},12.8);
+    tl.set("#s03-tog-off",{opacity:0},12.8);
+    tl.set("#s03-tog-on",{opacity:1},12.8);
+    tl.fromTo("#s03-tog-on strong",{scale:0.5},{scale:1,duration:0.17,ease:"back.out(1.6)",immediateRender:false},12.8);
+    tl.fromTo("#s03-cursor",{x:tx-4,y:ty-4},{x:1980,y:1100,duration:0.6,ease:"power2.in",immediateRender:false},13.0);
+
+    // speech, pause, resume
+    tl.fromTo("#s03-words-a i:not(.s03-late)",{opacity:0,y:8},{opacity:1,y:0,duration:0.18,stagger:0.08,ease:"power3.out",immediateRender:false},14.3);
+    tl.fromTo("#s03-still",{opacity:0,scale:0.8},{opacity:1,scale:1,duration:0.17,ease:"back.out(1.6)",immediateRender:false},15.0);
+    tl.set("#s03-still",{opacity:0},16.05);
+    tl.fromTo("#s03-words-a .s03-late",{opacity:0,y:8},{opacity:1,y:0,duration:0.18,stagger:0.1,ease:"power3.out",immediateRender:false},16.1);
+    tl.fromTo("#s03-nothing",{opacity:0,y:14},{opacity:1,y:0,duration:0.3,ease:"power3.out",immediateRender:false},16.6);
+
+    // cursor clicks Send
+    const sx=1330, sy=868;
+    tl.fromTo("#s03-cursor",{x:2000,y:1130},{x:sx-4,y:sy-4,duration:0.75,ease:"power2.inOut",immediateRender:false},17.0);
+    tl.fromTo("#s03-cursor",{scale:1},{scale:0.84,duration:0.07,repeat:1,yoyo:true,ease:"power2.out",transformOrigin:"6% 6%",immediateRender:false},17.78);
+    tl.fromTo("#s03-btn",{scale:1},{scale:0.96,duration:0.07,repeat:1,yoyo:true,ease:"power2.out",immediateRender:false},17.8);
+    tl.set("#s03-b1",{opacity:0},17.8);
+    tl.set("#s03-b2",{opacity:1},17.8);
+    tl.fromTo("#s03-btn",{backgroundColor:"#deff67"},{backgroundColor:"#ffffff",duration:0.2,ease:"power2.out",immediateRender:false},17.8);
+    tl.fromTo("#s03-cursor",{x:sx-4,y:sy-4},{x:sx+120,y:sy+120,duration:0.35,ease:"power2.out",immediateRender:false},17.95);
+    window.__timelines["s03"] = tl;
+  </script>
+</template>

@@ -26,7 +26,7 @@ const snapshot: Database = {
 };
 let launches: { args: Record<string, unknown>; resolve: (id: string) => void; reject: (error: Error) => void }[] = [];
 beforeEach(() => {
-  localStorage.clear(); localStorage.setItem('freddai.home.layout', 'classic'); resetDrafts(); launches = [];
+  localStorage.clear(); resetDrafts(); launches = [];
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   bridge.invoke.mockReset().mockImplementation(async (command: string, args: Record<string, unknown>) => {
@@ -78,8 +78,8 @@ it('starts a second composer thread for project B while project A is still launc
   fireEvent.click(screen.getByRole('button', { name: 'Start thread' }));
   await waitFor(() => expect(launchCalls()).toHaveLength(1));
   expect((screen.getByRole('textbox', { name: 'Task prompt' }) as HTMLTextAreaElement).disabled).toBe(true);
-  // The new-thread sheet is modal; the sidebar plus for B opens a fresh composer even though A has not been acknowledged.
-  fireEvent.click(screen.getByRole('button', { name: 'New task in Beta project', hidden: true }));
+  // The new-thread sheet is modal; the card plus for B opens a fresh composer even though A has not been acknowledged.
+  fireEvent.click(screen.getByRole('button', { name: 'New thread in Beta project', hidden: true }));
   const prompt = await screen.findByRole('textbox', { name: 'Task prompt' });
   await waitFor(() => expect((screen.getByRole('textbox', { name: 'Task prompt' }) as HTMLTextAreaElement).disabled).toBe(false));
   fireEvent.change(prompt, { target: { value: 'Second task' } });

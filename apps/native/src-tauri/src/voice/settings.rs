@@ -1,15 +1,14 @@
 //! Voice settings persisted at `<root>/voice/settings.json`. Read from disk on
 //! every call because the GUI and companion-server processes share the file.
 
+use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::Mutex,
 };
 
 pub const SHORTCUTS: &[&str] = &["AltRight", "MetaRight", "ControlRight", "AltLeft", "None"];
-static WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -22,6 +21,8 @@ pub struct VoiceSettings {
     /// Opt-in local text-to-speech (MLX helper). Strictly off until the user enables it.
     pub local_voice_enabled: bool,
     pub local_voice_id: Option<String>,
+    /// "Call debug recording": keep every voice call's audio, transcripts, replies and timings in `<data>/call-debug/`. Off by default.
+    pub call_debug: bool,
 }
 
 impl Default for VoiceSettings {
@@ -34,6 +35,7 @@ impl Default for VoiceSettings {
             remove_filler_words: true,
             local_voice_enabled: false,
             local_voice_id: None,
+            call_debug: false,
         }
     }
 }
@@ -48,6 +50,7 @@ pub struct SettingsPatch {
     pub remove_filler_words: Option<bool>,
     pub local_voice_enabled: Option<bool>,
     pub local_voice_id: Option<String>,
+    pub call_debug: Option<bool>,
 }
 
 pub fn voice_dir(root: &Path) -> PathBuf {
@@ -92,7 +95,7 @@ pub fn load(root: &Path) -> Result<VoiceSettings, String> {
 
 #[cfg(test)]
 pub fn save(root: &Path, s: &VoiceSettings) -> Result<(), String> {
-    let _g = WRITE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let _lock = lock_for_write(root)?;
     save_locked(root, s)
 }
 
@@ -105,12 +108,26 @@ fn save_locked(root: &Path, s: &VoiceSettings) -> Result<(), String> {
     fs::rename(&tmp, path(root)).map_err(|e| format!("Could not save voice settings: {e}"))
 }
 
-/// Read-modify-write under the in-process lock.
+fn lock_for_write(root: &Path) -> Result<fs::File, String> {
+    let dir = voice_dir(root);
+    fs::create_dir_all(&dir).map_err(|e| format!("Could not create voice directory: {e}"))?;
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("settings.lock"))
+        .map_err(|e| format!("Could not open voice settings lock: {e}"))?;
+    lock.lock_exclusive()
+        .map_err(|e| format!("Could not lock voice settings: {e}"))?;
+    Ok(lock)
+}
+
+/// Read-modify-write under a lock shared by the GUI and companion listener.
 pub fn modify(
     root: &Path,
     f: impl FnOnce(&mut VoiceSettings) -> Result<(), String>,
 ) -> Result<VoiceSettings, String> {
-    let _g = WRITE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let _lock = lock_for_write(root)?;
     let mut s = load(root)?;
     f(&mut s)?;
     save_locked(root, &s)?;

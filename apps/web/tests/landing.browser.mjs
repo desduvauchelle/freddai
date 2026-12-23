@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 const { chromium } = await import(
   process.env.PLAYWRIGHT_MODULE || "playwright"
 );
-const browser = await chromium.launch({ channel: "chrome", headless: true });
+const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined, headless: true });
 const url = process.env.WEB_TEST_URL || "http://127.0.0.1:3000";
 try {
   for (const theme of ["light", "dark"])
@@ -56,7 +56,7 @@ try {
 }
 
 const demoBrowser = await chromium.launch({
-  channel: "chrome",
+  channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
   headless: true,
 });
 try {
@@ -73,7 +73,40 @@ try {
         .first()
         .evaluate((el) => el.getBoundingClientRect().bottom < innerHeight),
     );
-    assert.equal(await page.locator(".comparison").count(), 7);
+    assert.equal(await page.locator(".comparison").count(), 8);
+    assert.match(await page.locator(".pingpong h2").innerText(), /^Every month, a different AI is “the best”\.$/);
+    assert.match(await page.locator(".pingpong p").innerText(), /I was getting a neck injury just watching/);
+    assert.equal(await page.locator(".pingart").getAttribute("aria-hidden"), "true");
+    assert.ok(
+      await page.evaluate(() => {
+        const a = document.querySelector(".pingpong"), b = document.querySelector(".whatis"), h = document.querySelector(".signal");
+        return !!(h.compareDocumentPosition(a) & 4) && !!(a.compareDocumentPosition(b) & 4);
+      }),
+      "ping-pong sits between hero and What Freddai is",
+    );
+    assert.match(await page.locator(".whatis").textContent(), /Local models through Ollama too\./);
+    assert.match(await page.locator("#computer-use .fineprint").innerText(), /macOS 14 or later\. Needs Screen Recording and Accessibility permission\. It won’t type into password fields and stops if the Mac is locked\. Results depend on the AI model you use\./);
+    assert.match(await page.locator("#computer-use .cuform").innerText(), /✓ Saved/);
+    assert.match(await page.locator("#agents .agentlist").innerText(), /Agents I can switch to: Claude Code · Codex · Local model \(Ollama\) · Gemini \(experimental\)/);
+    assert.match(await page.locator("#cloud-title").innerText(), /Cloud or your own computer\? Huge difference\./);
+    assert.match(await page.locator(".lockin h2").innerText(), /I hate being locked into one company’s system\./);
+    assert.match(await page.locator(".lockin").innerText(), /Gemini support is experimental\./);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no horizontal scroll");
+    assert.match(
+      await page.locator(".definition").innerText(),
+      /^Freddai is a free app for your Mac that runs your Claude Code and Codex agents in one place, and keeps track of the work\.$/,
+    );
+    assert.equal(await page.locator(".whatis li").count(), 3);
+    assert.match(await page.locator(".whatis").textContent(), /What Freddai is/);
+    assert.match(await page.locator(".whatis").textContent(), /It keeps track of the work\./);
+    assert.match(await page.locator(".whatlead").textContent(), /Eight things it fixes/);
+    for (const label of ["The situation", "What went wrong", "With Freddai"])
+      assert.equal(
+        await page.locator(".comparison h3, .comparison h4").filter({ hasText: new RegExp("^" + label + "$") }).count(),
+        8,
+        label + " appears eight times",
+      );
+    assert.equal(await page.locator(".comparison .featurename").count(), 8);
     for (const item of await page.locator(".comparison").all()) {
       const past = item.locator(".past"),
         present = item.locator(".present");
@@ -91,7 +124,7 @@ try {
           "overlap clears the content",
         );
         assert.ok(await item.locator(".pairarrow").isVisible());
-        if (width === 375) assert.ok(after.y + after.height - before.y < 812);
+        // Each pair now carries the full context (situation, what went wrong, feature), so it is taller than one screen.
       } else {
         assert.equal(before.y, after.y);
         assert.ok(before.x + before.width <= after.x);
@@ -142,12 +175,12 @@ try {
     );
     await activate(".actions button:first-child", "Pinned widget", ".sales");
     await activate(".actions button:last-child", "16", ".graph");
-    await activate(".phonemock button", "Revising", ".laptop");
+    await activate(".phonemock button", "Working on it", ".laptop");
     assert.equal(await page.evaluate(() => document.getAnimations().length), 0);
     console.log(
       "PASS",
       width,
-      "reduced motion, keyboard activation and seven demos",
+      "reduced motion, keyboard activation and eight demos",
     );
     await page.close();
   }

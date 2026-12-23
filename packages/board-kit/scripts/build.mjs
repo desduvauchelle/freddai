@@ -12,6 +12,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { createRequire } from "node:module"
+import { generateComponentCss, validateKitCss } from "./shadcn.mjs"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const pkgRoot = resolve(here, "..")
@@ -48,12 +49,15 @@ function block(css, header, file) {
   return fail(`block "${header}" not found in ${file}`)
 }
 
+const ind = (lines, n = 2) => lines.map((l) => " ".repeat(n) + l).join("\n")
 const decls = (body) => body.split("\n").map((l) => l.trim()).filter(Boolean)
 
 const uiFile = "packages/ui/src/styles.css"
 const appFile = "packages/app/src/appearance/appearance.css"
 const ui = readFileSync(resolve(repo, uiFile), "utf8")
 const app = readFileSync(resolve(repo, appFile), "utf8")
+const themesFile = "packages/app/src/desktop/themes.css"
+const themesCss = readFileSync(resolve(repo, themesFile), "utf8")
 
 const theme = block(ui, "@theme inline", uiFile)
 const uiRoot = block(ui, ":root", uiFile)
@@ -71,15 +75,56 @@ const mapping = decls(
   ),
 ).filter((l) => /^--[a-z-]+:\s*var\(--app-/.test(l))
 
+// Theme palettes: every `html[data-freddai-appearance="light"][data-freddai-theme="x"]` block (the app has no dark theme
+// variants) keeps its `--app-*` overrides; `html[data-freddai-theme="x"]` blocks keep `--radius`.
+function themeBlocks(css) {
+  const found = []
+  const re = /(?:^|[}\n;])\s*(html\[data-freddai-appearance="light"\]\[data-freddai-theme="([a-z0-9-]+)"\]|html\[data-freddai-theme="([a-z0-9-]+)"\])\s*\{([^}]*)\}/g
+  let m
+  while ((m = re.exec(css))) {
+    const light = Boolean(m[2])
+    const lines = decls(m[4].replace(/;\s*/g, ";\n")).filter((l) => (light ? l.startsWith("--app-") : l.startsWith("--radius")))
+    if (lines.length) found.push(`${m[1]} {\n${ind(lines)}\n}`)
+  }
+  return found
+}
 for (const [name, list, min] of [["light vars", lightVars, 8], ["dark vars", darkVars, 8], ["mapping", mapping, 15]]) {
   if (list.length < min) fail(`only ${list.length} ${name} extracted from appearance.css (expected >= ${min})`)
 }
 if (!theme.includes("--color-background")) fail("@theme inline lost --color-background")
 
-const ind = (lines, n = 2) => lines.map((l) => " ".repeat(n) + l).join("\n")
+const themePalettes = themeBlocks(app)
+if (themePalettes.length < 5) fail(`only ${themePalettes.length} data-freddai-theme blocks extracted from appearance.css (expected >= 5)`)
+
+// Dark theme palettes (themes.css): `html[data-freddai-theme="x"] { --theme-*: ... }` plus ONE shared rule
+// `html[data-freddai-appearance="dark"]:is([data-freddai-theme="a"], ...)` that maps --theme-* onto the semantic tokens.
+// The app applies that rule at specificity (0,2,1); we emit it per theme with the same specificity (and for `html.dark`),
+// so it beats the kit's `:root` / dark-token mapping exactly as it beats appearance.css in the app.
+function darkThemeBlocks(css) {
+  const palettes = new Map()
+  const re = /(?:^|[}\n;])\s*html\[data-freddai-theme="([a-z0-9-]+)"\]\s*\{([^}]*)\}/g
+  let m
+  while ((m = re.exec(css))) {
+    const lines = decls(m[2].replace(/;\s*/g, ";\n")).filter((l) => l.startsWith("--theme-"))
+    if (lines.length) palettes.set(m[1], lines)
+  }
+  const list = /html\[data-freddai-appearance="dark"\]:is\(((?:\[data-freddai-theme="[a-z0-9-]+"\](?:,\s*)?)+)\)\s*,/.exec(css)
+  if (!list) fail(`dark theme :is() rule not found in ${themesFile}`)
+  const names = [...list[1].matchAll(/"([a-z0-9-]+)"/g)].map((x) => x[1])
+  const head = `html[data-freddai-appearance="dark"]:is(${list[1]}),\nhtml[data-freddai-appearance="dark"]:is(${list[1]}) :is(.dev-app, .capture-panel, .dev-popup, .thread-context-menu, [data-slot="sheet-content"])`
+  const body = decls(block(css, head, themesFile).replace(/;\s*/g, ";\n")).filter((l) => /^--[a-z-]+:/.test(l) || l.startsWith("color-scheme"))
+  for (const need of ["--background:", "--foreground:", "--primary:"]) if (!body.some((l) => l.startsWith(need))) fail(`dark theme rule in ${themesFile} lost ${need}`)
+  if (names.length < 5) fail(`only ${names.length} dark themes listed in ${themesFile} (expected >= 5)`)
+  return names.map((n) => {
+    const pal = palettes.get(n) ?? fail(`--theme-* palette for "${n}" not found in ${themesFile}`)
+    if (pal.length < 5) fail(`palette for "${n}" has only ${pal.length} --theme-* vars in ${themesFile}`)
+    return `html[data-freddai-appearance="dark"][data-freddai-theme="${n}"], html.dark[data-freddai-theme="${n}"] {\n${ind([...pal, ...body])}\n}`
+  })
+}
+const darkThemePalettes = darkThemeBlocks(themesCss)
 const themeBody = theme.replace(/^\n+|\s+$/g, "")
 
-const tokens = `/* tokens: generated from ${uiFile} + ${appFile}. Do not edit. */
+const tokens = `/* tokens: generated from ${uiFile} + ${appFile} + ${themesFile}. Do not edit. */
 @theme inline {
 ${themeBody}
 }
@@ -99,6 +144,10 @@ ${ind(darkVars, 4)}
     color-scheme: dark;
   }
 }
+/* app palettes (data-freddai-theme), extracted from appearance.css */
+${themePalettes.join("\n")}
+/* dark app palettes (data-freddai-theme + dark), extracted from themes.css; after the light blocks, same specificity as the app. */
+${darkThemePalettes.join("\n")}
 /* dark: variant follows the same three signals as the tokens above. */
 @custom-variant dark {
   &:where(.dark, .dark *, [data-freddai-appearance="dark"], [data-freddai-appearance="dark"] *) { @slot; }
@@ -107,14 +156,22 @@ ${ind(darkVars, 4)}
   }
 }`
 
-const components = readFileSync(resolve(pkgRoot, "src/components.css"), "utf8")
+const kitCss = readFileSync(resolve(pkgRoot, "src/kit.css"), "utf8")
+const generated = generateComponentCss(repo)
+const components = `${generated.css}\n${kitCss}`
+// Compile with the runtime's Tailwind version: an unappliable class fails the build instead of shipping a broken kit.
+await validateKitCss(`${tokens}\n${components}`, pkgRoot)
+// Behaviour layer (tabs, dialog, switch/checkbox, tooltip): plain inline script, indentation stripped.
+const behavior = readFileSync(resolve(pkgRoot, "src/behavior.js"), "utf8")
+  .split("\n").map((l) => l.trim()).filter(Boolean).reduce((a, l) => a + (/[;{,(]$/.test(a) ? "" : "\n") + l, "")
+if (/<\/script|<!--/i.test(behavior)) fail("behavior.js contains </script or <!--")
 const runtimePath = resolve(dirname(require.resolve("@tailwindcss/browser/package.json", { paths: [pkgRoot] })), "dist/index.global.js")
 let runtime = readFileSync(runtimePath, "utf8").trim()
 // The runtime is already minified. Keep it from ever closing the host <script> (or opening a comment).
 runtime = runtime.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--")
 if (/<\/script/i.test(runtime)) fail("</script found in runtime after escaping")
 
-const html = `<style type="text/tailwindcss">\n${tokens}\n${components.trim()}\n</style>\n<script>${runtime}</script>\n`
+const html = `<style type="text/tailwindcss">\n${tokens}\n${components.trim()}\n</style>\n<script>${runtime}</script>\n<script>${behavior}</script>\n`
 if (/(?:src|href)\s*=\s*["']?https?:|@import\s+url|url\(\s*["']?https?:/i.test(html.replace(runtime, ""))) {
   fail("kit style block contains an external reference")
 }
@@ -129,5 +186,6 @@ if (process.argv.includes("--check")) {
 } else {
   mkdirSync(dirname(out), { recursive: true })
   writeFileSync(out, html)
-  console.log(`board-kit: wrote ${out} (${Buffer.byteLength(html)} bytes)`)
+  console.log(`board-kit: wrote ${out} (${Buffer.byteLength(html)} bytes; behavior ${behavior.length} bytes)`)
+  for (const k of generated.skipped) console.log(`board-kit: skipped (not applicable to plain HTML): ${k}`)
 }

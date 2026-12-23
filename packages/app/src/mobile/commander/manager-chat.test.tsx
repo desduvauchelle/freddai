@@ -15,14 +15,15 @@ async function openProjectManagerTab(client: ReturnType<typeof createFixtureClie
   fireEvent.click(await screen.findByRole('tab', { name: 'Manager' }));
 }
 
-it('shows a compact entry card for a project with a manager, with its needs-you items, and never lists the manager as a project or thread', async () => {
+it('shows a compact entry card for a project with a manager, with a status line and no approval list, and never lists the manager as a project or thread', async () => {
   const client = createFixtureClient();
   await openProjectManagerTab(client, 'Freddai');
   const card = await screen.findByRole('region', { name: 'Freddai manager' });
-  expect(await within(card).findByText('2 need you, 1 running')).toBeTruthy();
+  expect(await within(card).findByText('1 running')).toBeTruthy();
   expect(within(card).getByRole('button', { name: 'Open chat' })).toBeTruthy();
-  const needs = within(card).getByRole('group', { name: 'Needs you' });
-  expect(within(needs).getAllByRole('listitem').map(li => li.textContent)).toEqual(['Install the latest build on the paired iPhone', 'Confirm the unread badge fix on device']);
+  expect(within(card).queryByRole('group', { name: 'Needs you' })).toBeNull();
+  expect(card.textContent).not.toMatch(/need you|needs you/i);
+  expect(within(card).queryByText('Install the latest build on the paired iPhone')).toBeNull();
   // The manager's project and conversation never show up in the project list of the sheet.
   expect(screen.queryByText('Freddai manager chat')).toBeNull();
 });
@@ -42,12 +43,14 @@ it('opens the manager chat with the project identity, then Board and Activity fr
   expect(header.textContent).toContain('Freddai');
   expect(within(header).getByText('Manager')).toBeTruthy();
   expect(await screen.findByText(/Two things are moving/)).toBeTruthy();
-  fireEvent.click(await within(header).findByRole('button', { name: /Freddai manager: open Needs you, Board, Activity, Threads and Notes/ }));
+  fireEvent.click(await within(header).findByRole('button', { name: /Freddai manager: open Board, Activity, Threads and Notes/ }));
   const dialog = await screen.findByRole('dialog', { name: 'Freddai manager' });
-  expect(within(dialog).getAllByRole('tab').map(t => t.textContent?.replace(/\d+$/, ''))).toEqual(['Needs you', 'Board', 'Activity', 'Threads', 'Notes']);
-  // Needs you: the manager's own approval, not Master Chief's.
-  expect(await within(dialog).findByRole('article', { name: /Proposal: Install the latest build/ })).toBeTruthy();
-  expect(within(dialog).queryByRole('article', { name: /pricing FAQ/ })).toBeNull();
+  expect(within(dialog).getAllByRole('tab').map(t => t.textContent?.replace(/\d+$/, ''))).toEqual(['Board', 'Activity', 'Threads', 'Notes']);
+  // The manager's own approval is asked inline in its chat, not in the sheet, and Master Chief's is not asked here.
+  expect(within(dialog).queryByRole('article')).toBeNull();
+  const inline = await screen.findByRole('group', { name: 'Needs your answer' });
+  expect(within(inline).getByRole('article', { name: /Proposal: Install the latest build/ })).toBeTruthy();
+  expect(screen.queryByRole('article', { name: /pricing FAQ/ })).toBeNull();
   fireEvent.click(within(dialog).getByRole('tab', { name: 'Board' }));
   expect(await within(dialog).findByRole('region', { name: 'In progress' })).toBeTruthy();
   expect(within(dialog).getByText('Fix flaky unread badge test')).toBeTruthy();
@@ -69,7 +72,7 @@ it("Master Chief's Threads tab lists what it delegated, not the managers' work, 
   render(<MobileApp client={createFixtureClient()} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Master Chief' }));
   const header = await screen.findByRole('banner', { name: 'Master Chief header' });
-  fireEvent.click(await within(header).findByRole('button', { name: /open Needs you/ }));
+  fireEvent.click(await within(header).findByRole('button', { name: /open Board/ }));
   const dialog = await screen.findByRole('dialog', { name: 'Master Chief' });
   fireEvent.click(within(dialog).getByRole('tab', { name: 'Threads' }));
   expect(await within(dialog).findByRole('button', { name: 'Check the pricing page copy' })).toBeTruthy();

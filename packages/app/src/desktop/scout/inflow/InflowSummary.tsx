@@ -4,6 +4,7 @@ import type { InflowCheck as InflowCheckData, ScoutState } from "../types";
 import type { ProposalView } from "../proposals/proposals-model";
 import { fmtAgo, fmtDuration, fmtEyebrow, pct } from "./inflow-model";
 import { handledCaption, nextMidnight, sortedCaption, sourcesCaption, todaySummary, toCheckCaption } from "./today-model";
+import { retriesScheduled, UnsubscribeStatus, type MutedApi } from "./UnsubscribeStatus";
 import "./inflow.css";
 
 export interface InflowSummaryProps {
@@ -20,10 +21,12 @@ export interface InflowSummaryProps {
   proposalsError?: string;
   /** Opens a bucket's run log (the bucket page). Shown on the failure line when the app can open it. */
   onOpenBucket?(bucketId: string): void;
+  /** Host client for the muted-senders list; defaults to the real host. Not asked in sample mode. */
+  mutedApi?: MutedApi;
 }
 
 /** The inflow headline (today: local midnight to now), "Time saved today" card, five-stage pipeline and progress bar. Shared by the classic check and the inbox view. */
-export function InflowSummary({ state, now, check, earlier = 0, action, proposals, proposalsError, onOpenBucket }: InflowSummaryProps) {
+export function InflowSummary({ state, now, check, earlier = 0, action, proposals, proposalsError, onOpenBucket, mutedApi }: InflowSummaryProps) {
   // `now` can be a value captured when the screen opened: a timer at local midnight moves "today" on without a state change.
   const [clock, setClock] = useState<number | undefined>();
   const effNow = clock !== undefined && clock > now ? clock : now;
@@ -75,6 +78,8 @@ export function InflowSummary({ state, now, check, earlier = 0, action, proposal
           {f.bucketId && onOpenBucket && <button type="button" className="ifs-fail-open" onClick={() => onOpenBucket(f.bucketId!)}>Open run log</button>}
         </div>
       )}
+
+      <UnsubscribeStatus api={mutedApi} sample={state.sample} retries={retriesScheduled(proposals ?? [], t.startOfDay)} />
 
       <section aria-label="Pipeline">
         <div className="ifc-pipeline">

@@ -21,6 +21,12 @@ use std::{
 
 #[path = "scout_newsletter_poll.rs"]
 pub(crate) mod newsletter_poll;
+/// Best-effort unsubscribe: soft outcomes, automatic retries, muted senders, reconcile of old failures and orphaned skill threads.
+#[path = "scout_unsub_soft.rs"]
+pub(crate) mod unsub_soft;
+pub use unsub_soft::{
+    reconcile_skill_proposals, reconcile_soft_unsubscribes, retry_due_unsubscribes, MutedSender,
+};
 /// Host-run steps without a provider write (read_thread, match_issue, snooze, notify), send/forward planning, snooze wake-up.
 #[path = "scout_steps.rs"]
 pub mod steps;
@@ -30,6 +36,17 @@ mod steps_tests;
 /// Host-side inflow: incremental Gmail fetch, deterministic bucket match, proposals without an agent.
 #[path = "scout_sync.rs"]
 pub mod sync;
+/// "Only after marked as read": mailbox steps parked until the thread is read at the provider, revisited by id on every check.
+#[path = "scout_after_read.rs"]
+pub(crate) mod after_read;
+#[cfg(test)]
+#[path = "scout_after_read_tests.rs"]
+mod after_read_tests;
+/// One inbox per bucket: write validation, host-start migration, cleanup of anything from another account, the multi-source guard.
+#[path = "scout_one_inbox.rs"]
+pub mod one_inbox;
+#[path = "chief_scout.rs"]
+pub(crate) mod chief;
 
 type R<T> = Result<T, String>;
 static LOCK: Mutex<()> = Mutex::new(());
@@ -232,6 +249,10 @@ pub struct Bucket {
     pub steps: Vec<Step>,
     pub stop_if: Vec<String>,
     pub follow_through: bool,
+    /// "Only after marked as read" (`onlyAfterRead`): the mailbox steps (`after_read::DEFERRED_KINDS`) wait until the whole
+    /// thread is read at the provider; the other steps run at once. Absent / false = no change. Never serialized when false.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub only_after_read: bool,
 }
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -257,7 +278,7 @@ fn sort_keys(v: &Value) -> Value {
 /// sha256 over the canonical JSON of everything that changes what the bucket *does*.
 /// Name, colour and description are excluded: renaming a bucket must not revoke an approval.
 pub fn revision_hash(b: &Bucket) -> String {
-    let canon = sort_keys(&json!({
+    let mut canon = json!({
         "trigger": b.trigger,
         "sourceIds": b.source_ids,
         "conditions": {"match": b.conditions.match_mode, "rules": b.conditions.rules.iter().map(|r| json!({"field": r.field, "op": r.op, "value": r.value})).collect::<Vec<_>>()},
@@ -276,7 +297,12 @@ pub fn revision_hash(b: &Bucket) -> String {
         // activation's revision hash valid.
         "projectId": Value::Null,
         "workspaceId": b.workspace_id,
-    }));
+    });
+    // Only when set, so every bucket without the condition keeps its exact hash (and its activations stay valid).
+    if b.only_after_read {
+        canon["onlyAfterRead"] = json!(true);
+    }
+    let canon = sort_keys(&canon);
     sha_hex(&[&serde_json::to_string(&canon).unwrap_or_default()])
 }
 /// `scout-v6/scout-inbox.json` format this build reads and writes: Workspace -> Inbox (`sources[]`) -> Item, no projects.
@@ -379,7 +405,8 @@ pub fn step_support(kind: &str) -> StepSupport {
         // Host steps with no provider write. `read_thread` reads mail, so it needs a connector-served mailbox (`step_support_for`).
         "match_issue" | "snooze" | "notify" => (None, StepClass::Internal),
         // Sending needs the host and a connector-served mailbox (`step_support_for`); an agent mailbox never sends.
-        "read_thread" | "send" | "forward" => (None, StepClass::Unsupported),
+        // `form_draft` is a host-run mail step (`scout_form_draft.rs`): it needs a connector-served mailbox too.
+        "read_thread" | "send" | "forward" | "form_draft" => (None, StepClass::Unsupported),
         "label" | "archive" | "delete" => (Some("freddai_gmail_modify"), StepClass::Change),
         "draft_reply" => (Some("freddai_gmail_draft_create"), StepClass::Prepare),
         "log" => (None, StepClass::Internal),
@@ -405,6 +432,7 @@ const MAIL_KINDS: &[&str] = &[
     "send",
     "forward",
     "read_thread",
+    "form_draft",
 ];
 /// Tool prefix of steps the host performs itself through the services connector (never the agent).
 const HOST_TOOL_PREFIX: &str = "services_";
@@ -421,6 +449,8 @@ pub fn step_support_for(kind: &str, services_gmail: bool) -> StepSupport {
     let (tool, class) = match kind {
         "archive" | "label" | "delete" => (Some("services_gmail_modify"), StepClass::Change),
         "draft_reply" => (Some("services_gmail_draft"), StepClass::Prepare),
+        // Prepares one reply draft from a website form; never sends (`scout_form_draft.rs`).
+        "form_draft" => (Some("services_gmail_form_draft"), StepClass::Prepare),
         "unsubscribe" => (Some("services_gmail_unsubscribe"), StepClass::Change),
         // Host-run, and never unattended: `auto_eligible` and the execution guard hold them for the owner's own approval.
         "send" | "forward" => (Some("services_gmail_send"), StepClass::Change),
@@ -489,7 +519,7 @@ pub fn enforcement_for(provider: &str) -> Enforcement {
 fn dir(root: &Path) -> PathBuf {
     root.join("scout-v6/scout-automation")
 }
-fn read_vec<T: DeserializeOwned>(root: &Path, name: &str) -> R<Vec<T>> {
+pub(crate) fn read_vec<T: DeserializeOwned>(root: &Path, name: &str) -> R<Vec<T>> {
     let p = dir(root).join(name);
     match fs::read_to_string(&p) {
         Ok(t) => serde_json::from_str(&t).map_err(|e| {
@@ -502,7 +532,7 @@ fn read_vec<T: DeserializeOwned>(root: &Path, name: &str) -> R<Vec<T>> {
         Err(e) => Err(format!("{}: cannot read: {e}", p.display())),
     }
 }
-fn write_vec<T: Serialize>(root: &Path, name: &str, rows: &[T]) -> R<()> {
+pub(crate) fn write_vec<T: Serialize>(root: &Path, name: &str, rows: &[T]) -> R<()> {
     let d = dir(root);
     fs::create_dir_all(&d).map_err(|e| format!("{}: cannot create: {e}", d.display()))?;
     let bytes = serde_json::to_vec_pretty(rows).map_err(|e| e.to_string())?;
@@ -596,6 +626,11 @@ pub struct Issue {
     pub snoozed_until: Option<i64>,
     pub proposal_id: Option<String>,
     pub note: Option<String>,
+    /// Durable once-per-message marker of auto-started `use_skill` steps: step id -> skill thread id, or
+    /// `SKILL_CLAIMED` while the launch has not returned. Keyed by the issue (bucket + source + message), never by
+    /// a proposal, so a bucket edit (new proposal id) or a replayed delivery cannot start a second thread.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub skill_runs: std::collections::BTreeMap<String, String>,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -726,14 +761,21 @@ pub enum ApprovalOrigin {
     User,
     Automatic,
     Manual,
+    /// Run by the host for a sender whose unsubscribe was unavailable (`unsub_soft`): archive only, Automatic buckets only.
+    #[serde(rename = "sender_mute")]
+    SenderMute,
 }
 impl ApprovalOrigin {
+    fn is_automatic(self) -> bool {
+        matches!(self, ApprovalOrigin::Automatic | ApprovalOrigin::SenderMute)
+    }
     fn as_str(self) -> &'static str {
         match self {
             ApprovalOrigin::None => "none",
             ApprovalOrigin::User => "user",
             ApprovalOrigin::Automatic => "automatic",
             ApprovalOrigin::Manual => "manual",
+            ApprovalOrigin::SenderMute => "sender_mute",
         }
     }
 }
@@ -790,6 +832,11 @@ fn public_proposal_in(p: &Proposal, issues: &[Issue], undo: &[UndoEntry]) -> Val
         .iter()
         .find(|i| i.id == p.issue_id)
         .map_or(1, |i| i.occurrences));
+    // The inbox the item came from, so the UI can filter activity by account.
+    v["source_id"] = json!(issues
+        .iter()
+        .find(|i| i.id == p.issue_id)
+        .map(|i| i.source_id.clone()));
     v["undoable"] = json!(undo
         .iter()
         .find(|u| u.proposal_id == p.id)
@@ -936,6 +983,12 @@ fn activate(rt: &Runtime, p: &Value) -> R<Value> {
         return Err(format!(
             "Bucket changed since you reviewed it (revision {current}); review the current version"
         ));
+    }
+    if bucket.source_ids.len() > 1 {
+        let msg = one_inbox::too_many_error(0, bucket.source_ids.len())
+            .replacen("buckets[0]", &format!("bucket {}", bucket.id), 1);
+        crate::scout_log::event(&json!({"event": one_inbox::WRITE_REJECTED, "level": "error", "where": "activate", "bucket": bucket.id, "bucket_name": bucket.name, "sourceIds": bucket.source_ids.len(), "error": msg}));
+        return Err(msg);
     }
     if mode != "draft" && bucket.source_ids.is_empty() {
         return Err(format!("Bucket \"{}\" has no email account assigned. Assign an email account to it before turning on Baby monitor or Automatic.", bucket.name));
@@ -1148,7 +1201,7 @@ fn notes_for(root: &Path, b: &Bucket) -> R<Vec<Value>> {
 
 // ------------------------------------------------------------------ issues
 
-fn issue_id(bucket_id: &str, source_id: &str, external_id: &str) -> String {
+pub(crate) fn issue_id(bucket_id: &str, source_id: &str, external_id: &str) -> String {
     sha_hex(&[bucket_id, source_id, external_id])[..16].to_owned()
 }
 /// Records an occurrence. `count` is false when the caller is not a new sighting (proposal creation).
@@ -1202,6 +1255,7 @@ pub fn upsert(root: &Path, bucket_id: &str, item: &ItemRef, count: bool) -> R<Up
             snoozed_until: None,
             proposal_id: None,
             note: None,
+            skill_runs: Default::default(),
         };
         issues.push(i.clone());
         Upsert {
@@ -1409,9 +1463,23 @@ fn check_host_args(path: &str, kind: &str, args: &Value) -> R<()> {
             "message_id",
             "the Gmail message id is required",
         ),
+        // Nothing but the four ids: no recipient, text or attachment can ride along.
+        "form_draft" => {
+            if let Some(extra) = args
+                .as_object()
+                .and_then(|o| o.keys().find(|k| !FORM_DRAFT_ARGS.contains(&k.as_str())))
+            {
+                return Err(format!("{path}.args.{extra}: a form_draft step takes only account, thread_id, message_id and skill"));
+            }
+            need(s("thread_id"), "thread_id", "the Gmail thread id is required")?;
+            need(s("message_id"), "message_id", "the Gmail message id is required")?;
+            need(s("skill"), "skill", "the form-draft skill is required")
+        }
         _ => Ok(()),
     }
 }
+/// The only args of a `form_draft` action.
+const FORM_DRAFT_ARGS: [&str; 4] = ["account", "thread_id", "message_id", "skill"];
 fn build_actions(bucket: &Bucket, raw: &Value, services: &mut Services) -> R<Vec<ActionPreview>> {
     let list = raw.as_array().ok_or("actions must be an array")?;
     let mut out = vec![];
@@ -1514,6 +1582,15 @@ fn build_actions(bucket: &Bucket, raw: &Value, services: &mut Services) -> R<Vec
         }
         if is_host_tool(tool.as_deref()) {
             check_host_args(&format!("actions[{n}]"), &step.kind, &args)?;
+            if step.kind == "form_draft" {
+                // The skill is the step's own, and its manifest must load (a broken one is refused here, not at run time).
+                let want = step.skill_name.as_deref().map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| format!("actions[{n}]: step {step_id} is a form_draft step with no skill chosen in the bucket"))?;
+                if args["skill"].as_str() != Some(want) {
+                    return Err(format!("actions[{n}].args.skill: must be \"{want}\" (the skill of step {step_id}), got {}", args["skill"]));
+                }
+                crate::scout_form_draft::load_manifest(services.root, &bucket.id, want)
+                    .map_err(|e| format!("actions[{n}].args.skill: {e}"))?;
+            }
             if steps::is_send_kind(&step.kind) {
                 // The text of a send may be the nearest Draft a reply action's text above it in this same proposal.
                 let prior_draft = list[..n]
@@ -1567,6 +1644,28 @@ fn build_actions(bucket: &Bucket, raw: &Value, services: &mut Services) -> R<Vec
     }
     Ok(out)
 }
+/// A `form_draft` action reads the email of the item it is proposed for, and no other: its ids must be the inbox row's own.
+/// (`build_actions` checks the shape; it has no item, so this runs right after it wherever an item is known.)
+fn check_form_draft_item(root: &Path, item_id: &str, actions: &[ActionPreview]) -> R<()> {
+    if !actions.iter().any(|a| a.kind == "form_draft") {
+        return Ok(());
+    }
+    let inbox = read_file_value(root, "scout-v6/scout-inbox.json")?
+        .ok_or("scout-v6/scout-inbox.json is missing, so the form email cannot be verified")?;
+    let row = inbox["items"]
+        .as_array()
+        .and_then(|a| a.iter().find(|i| i["id"].as_str() == Some(item_id)))
+        .ok_or_else(|| format!("Item {item_id} is not in the inbox; a form_draft step needs the item's own email"))?;
+    for (n, a) in actions.iter().enumerate().filter(|(_, a)| a.kind == "form_draft") {
+        for (arg, field) in [("thread_id", "externalThreadId"), ("message_id", "externalId")] {
+            let want = row[field].as_str().map(str::trim).filter(|s| !s.is_empty());
+            if want.is_none() || a.exec_args[arg].as_str().map(str::trim) != want {
+                return Err(format!("actions[{n}].args.{arg}: must be the item's own {field} ({}), got {}", want.unwrap_or("none"), a.exec_args[arg]));
+            }
+        }
+    }
+    Ok(())
+}
 /// Error for an item whose source is outside the bucket's accounts (an unbound bucket covers no source at all).
 fn scope_error(bucket: &Bucket, source_id: &str, item_id: &str) -> String {
     format!(
@@ -1595,6 +1694,7 @@ fn accounts_added_since_activation(act: &Activation, live_accounts: &[String]) -
 fn added_accounts_warning(added: &[String]) -> Option<String> {
     (!added.is_empty()).then(|| format!("{} {} added to this bucket after it was turned on. Mail from {} is held until you switch the mode off and on again.", added.join(", "), if added.len() == 1 { "was" } else { "were" }, if added.len() == 1 { "that inbox" } else { "those inboxes" }))
 }
+#[cfg(test)]
 fn auto_eligible(
     act: &Activation,
     root: &Path,
@@ -1602,10 +1702,22 @@ fn auto_eligible(
     actions: &[ActionPreview],
     stop: &Option<String>,
 ) -> Result<(), String> {
+    auto_eligible_ex(act, root, item_id, actions, stop, false)
+}
+/// `skill_ok`: the caller (host sync) has proven this item is genuinely new mail of an Automatic bucket
+/// (`skill_auto_start_ok`), so its `use_skill` steps may start without the owner. Everything else is checked as before.
+fn auto_eligible_ex(
+    act: &Activation,
+    root: &Path,
+    item_id: &str,
+    actions: &[ActionPreview],
+    stop: &Option<String>,
+    skill_ok: bool,
+) -> Result<(), String> {
     if act.mode != ActMode::Automatic {
         return Err(TRAINING_HELD.into());
     }
-    if actions.iter().any(|a| a.kind == "use_skill") {
+    if !skill_ok && actions.iter().any(|a| a.kind == "use_skill") {
         return Err("Skill steps always wait for your approval".into());
     }
     if act.enforcement != Enforcement::Enforced {
@@ -1810,6 +1922,34 @@ fn propose_inner(
     stop: Option<String>,
     request_id: Option<String>,
 ) -> R<Value> {
+    propose_inner_ex(
+        rt,
+        root,
+        bucket,
+        act,
+        item,
+        raw_actions,
+        raw_evidence,
+        stop,
+        request_id,
+        false,
+    )
+}
+/// `propose_inner`; `auto_skill` = the host sync proved this is genuinely new mail of an Automatic bucket
+/// (`skill_auto_start_ok`): an otherwise eligible proposal then starts its `use_skill` steps itself.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn propose_inner_ex(
+    rt: &Runtime,
+    root: &Path,
+    bucket: &Bucket,
+    act: &Activation,
+    item: &ItemRef,
+    raw_actions: &Value,
+    raw_evidence: &Value,
+    stop: Option<String>,
+    request_id: Option<String>,
+    auto_skill: bool,
+) -> R<Value> {
     let root = root.to_path_buf();
     if !crate::scout_match::bucket_covers_source(&bucket.source_ids, &item.source_id) {
         return Err(scope_error(bucket, &item.source_id, &item.item_id));
@@ -1820,6 +1960,7 @@ fn propose_inner(
         return Ok(json!({"quiet": true, "issue": up.issue}));
     }
     let actions = build_actions(bucket, raw_actions, &mut Services::new(&root))?;
+    check_form_draft_item(&root, &item.item_id, &actions)?;
     // A send replies to someone already in the conversation; a forward goes to the recipients typed on its step.
     let sends: Vec<ActionPreview> = actions
         .iter()
@@ -1875,13 +2016,24 @@ fn propose_inner(
     let created = {
         let _g = lock();
         let mut props: Vec<Proposal> = read_vec(&root, "proposals.json")?;
-        if let Some(existing) = props
-            .iter()
-            .find(|x| x.id == id || (x.issue_id == up.issue.id && x.state == PropState::Pending))
-        {
+        // A Stale proposal (activation turned off and on, bucket edited and edited back) never ran, and its deterministic id equals
+        // the fresh one's. It must not answer "existing": that made re-proposal a permanent no-op. It is replaced in place below.
+        if let Some(existing) = props.iter().find(|x| {
+            x.state != PropState::Stale
+                && (x.id == id || (x.issue_id == up.issue.id && x.state == PropState::Pending))
+        }) {
             return Ok(json!({"proposal": public_proposal(&root, existing), "existing": true}));
         }
-        let held = auto_eligible(act, &root, &item.item_id, &actions, &stop).err();
+        // A run of this bucket on this email waits for the read: answer it, never file a second one.
+        if let Some(parked) = after_read::parked_for(&props, &bucket.id, &item.item_id) {
+            return Ok(
+                json!({"proposal": public_proposal(&root, parked), "existing": true, "waiting_for_read": true}),
+            );
+        }
+        let stale_pos = props
+            .iter()
+            .position(|x| x.id == id && x.state == PropState::Stale);
+        let held = auto_eligible_ex(act, &root, &item.item_id, &actions, &stop, auto_skill).err();
         let prop = Proposal {
             request_id: request_id.unwrap_or_else(|| format!("scout-prop-{id}")),
             id: id.clone(),
@@ -1904,7 +2056,15 @@ fn propose_inner(
             manual: false,
             approval_origin: ApprovalOrigin::None,
         };
-        props.push(prop.clone());
+        match stale_pos {
+            Some(pos) => {
+                props[pos] = prop.clone();
+                crate::scout_log::event(
+                    &json!({"event": "scout.proposal.revived_from_stale", "proposal": id, "bucket": bucket.id, "item": item.item_id}),
+                );
+            }
+            None => props.push(prop.clone()),
+        }
         write_vec(&root, "proposals.json", &props)?;
         let mut issues: Vec<Issue> = read_vec(&root, "issues.json")?;
         if let Some(i) = issues.iter_mut().find(|i| i.id == up.issue.id) {
@@ -1914,8 +2074,32 @@ fn propose_inner(
         write_vec(&root, "issues.json", &issues)?;
         prop
     };
-    if act.mode == ActMode::Automatic && created.held_reason.is_none() {
-        return respond_inner(rt, &created.id, true, Some("automatic"));
+    // A sender whose unsubscribe was unavailable: archive only, without trying to unsubscribe again (`unsub_soft`), in
+    // Automatic and Training buckets. Everything else that would hold the proposal still holds it.
+    let muted = unsub_soft::sender_mute_applies(&root, bucket, act, &created).filter(|_| {
+        created.held_reason.is_none()
+            || (act.mode == ActMode::Training && {
+                let mut as_auto = act.clone();
+                as_auto.mode = ActMode::Automatic;
+                auto_eligible_ex(&as_auto, &root, &created.item_id, &created.actions, &created.stop_reason, auto_skill).is_ok()
+            })
+    });
+    if muted.is_some() || (act.mode == ActMode::Automatic && created.held_reason.is_none()) {
+        let out = respond_inner_ex(
+            rt,
+            &created.id,
+            true,
+            Some(if muted.is_some() {
+                "sender_mute"
+            } else {
+                "automatic"
+            }),
+            auto_skill,
+        );
+        if let Some(m) = muted {
+            unsub_soft::after_mute_run(&root, &created, &m, &out);
+        }
+        return out;
     }
     Ok(json!({"proposal": public_proposal(&root, &created)}))
 }
@@ -1988,9 +2172,23 @@ fn respond(rt: &Runtime, p: &Value) -> R<Value> {
     }
 }
 fn respond_inner(rt: &Runtime, id: &str, approve: bool, by: Option<&str>) -> R<Value> {
+    respond_inner_ex(rt, id, approve, by, false)
+}
+/// `respond_inner`; `skill_auto_ok` lets the host sync's automatic approval through for a proposal with `use_skill`
+/// steps (only `propose_inner_ex` with a proven-eligible item passes it). Every other approval path keeps refusing.
+fn respond_inner_ex(
+    rt: &Runtime,
+    id: &str,
+    approve: bool,
+    by: Option<&str>,
+    skill_auto_ok: bool,
+) -> R<Value> {
     let root = rt.root_dir();
+    // `sender_mute` is an automatic approval of its own origin (`ApprovalOrigin::SenderMute`); it is stored as decided by `automatic`.
+    let sender_mute = by == Some("sender_mute");
+    let auto_by = by == Some("automatic") || sender_mute;
     mark_stale(&root, None, "")?;
-    if approve && by != Some("automatic") {
+    if approve && !auto_by {
         if let Some(out) = retry_failed(rt, id, "respond")? {
             return Ok(out);
         }
@@ -2011,11 +2209,13 @@ fn respond_inner(rt: &Runtime, id: &str, approve: bool, by: Option<&str>) -> R<V
             }
             PropState::Pending => {
                 if approve {
-                    if by == Some("automatic") && prop.actions.iter().any(|a| a.kind == "use_skill")
+                    if auto_by
+                        && !skill_auto_ok
+                        && prop.actions.iter().any(|a| a.kind == "use_skill")
                     {
                         return Err("Skill steps always wait for your approval".into());
                     }
-                    if by == Some("automatic")
+                    if auto_by
                         && prop.actions.iter().any(|a| steps::is_send_kind(&a.kind))
                     {
                         return Err(format!(
@@ -2051,7 +2251,12 @@ fn respond_inner(rt: &Runtime, id: &str, approve: bool, by: Option<&str>) -> R<V
                     }
                     prop.state = PropState::Approved;
                     prop.approved_revision = Some(prop.bucket_revision.clone());
-                    prop.approval_origin = if by == Some("automatic") {
+                    if sender_mute {
+                        prop.held_reason = None; // the mute rule approves it in a Training bucket too
+                    }
+                    prop.approval_origin = if sender_mute {
+                        ApprovalOrigin::SenderMute
+                    } else if auto_by {
                         ApprovalOrigin::Automatic
                     } else {
                         ApprovalOrigin::User
@@ -2060,7 +2265,7 @@ fn respond_inner(rt: &Runtime, id: &str, approve: bool, by: Option<&str>) -> R<V
                     prop.state = PropState::Rejected;
                 }
                 prop.decided_at = Some(now_ms());
-                prop.decided_by = Some(by.unwrap_or("user").into());
+                prop.decided_by = Some(if sender_mute { "automatic" } else { by.unwrap_or("user") }.into());
                 let out = prop.clone();
                 write_vec(&root, "proposals.json", &props)?;
                 Some(out)
@@ -2198,6 +2403,20 @@ fn execute(rt: &Runtime, proposal_id: &str) -> R<Value> {
     {
         return execute_on_host(rt, &prop, &bucket, &proof);
     }
+    // An agent-run mailbox cannot wait for the read: the agent (and the internal steps below) would act at once.
+    if bucket.only_after_read
+        && prop
+            .actions
+            .iter()
+            .any(|a| after_read::is_deferred_kind(&a.kind))
+    {
+        guard::log_event(
+            "scout.after_read.failed",
+            &proof,
+            json!({"reason": "agent_run_mailbox", "error": after_read::AGENT_MAILBOX}),
+        );
+        return Err(after_read::AGENT_MAILBOX.into());
+    }
     // A skill thread can only be sequenced by the host loop; never run the later agent step first.
     if prop.actions.iter().any(|a| a.kind == "use_skill") {
         return Err("Skill steps need the mailbox connected through the services connector".into());
@@ -2315,9 +2534,11 @@ fn run_item(rt: &Runtime, p: &Value) -> R<Value> {
     let request_id = req(p, "request_id")?;
     let user_approved = p["user_approved"].as_bool().unwrap_or(false);
     let id = sha_hex(&["manual", &bucket.id, &revision, &request_id])[..16].to_owned();
+    // A Stale proposal (its bucket changed, or it was turned off and on) never ran: it must not answer `unchanged` for this request id.
+    // The fresh proposal below replaces it in place (`put_proposal`), as `propose_inner` does.
     if let Some(existing) = read_vec::<Proposal>(&root, "proposals.json")?
         .into_iter()
-        .find(|x| x.id == id)
+        .find(|x| x.id == id && x.state != PropState::Stale)
     {
         if user_approved && existing.state == PropState::Pending {
             // A held proposal from an earlier click: this click is the approval.
@@ -2334,6 +2555,19 @@ fn run_item(rt: &Runtime, p: &Value) -> R<Value> {
             out["held_reason"] = json!(existing.held_reason);
         }
         return Ok(out);
+    }
+    // "Only after marked as read": this email already has a run of this bucket waiting for the read. Running the bucket
+    // again would notify twice and queue its mailbox steps twice; say so instead.
+    if let Some(parked) =
+        after_read::parked_for(&read_vec(&root, "proposals.json")?, &bucket.id, &item_id)
+    {
+        crate::scout_log::event(
+            &json!({"event": "scout.after_read.run_refused", "bucket": bucket.id, "item": item_id, "proposal": parked.id, "reason": "already_waiting_for_read"}),
+        );
+        return Err(format!(
+            "{} already ran on this email and is waiting until it is marked as read (proposal {}); nothing was run again",
+            bucket.name, parked.id
+        ));
     }
     let activation = activation_for(&root, &bucket.id)?;
     if activation.as_ref().is_some_and(|a| a.paused) {
@@ -2462,6 +2696,15 @@ fn run_item(rt: &Runtime, p: &Value) -> R<Value> {
             }
             "unsubscribe" => json!({"account": account, "message_id": external_id}),
             "create_task" => json!({"title": item["title"].as_str().unwrap_or("")}),
+            "form_draft" => {
+                let skill = st.skill_name.as_deref().map(str::trim).filter(|s| !s.is_empty());
+                let (Some(skill), false) = (skill, thread_id.is_empty()) else {
+                    return Ok(
+                        json!({"needs_you": format!("Step \"{}\" needs a form-draft skill and this email's thread id, so Freddai did not run any step on this email", st.label)}),
+                    );
+                };
+                json!({"account": account, "thread_id": thread_id, "message_id": external_id, "skill": skill})
+            }
             "draft_reply" => {
                 let Some(body) = detail else {
                     return Ok(
@@ -2498,6 +2741,7 @@ fn run_item(rt: &Runtime, p: &Value) -> R<Value> {
         return Err("This bucket has no steps to run".into());
     }
     let actions = build_actions(&bucket, &Value::Array(raw), &mut services)?;
+    check_form_draft_item(&root, &item_id, &actions)?;
     // Sending and forwarding always wait for the owner's own approval of the proposal, whatever the mode.
     let has_send = actions.iter().any(|a| steps::is_send_kind(&a.kind));
     if has_send && activation.is_none() {
@@ -2580,9 +2824,12 @@ fn run_item(rt: &Runtime, p: &Value) -> R<Value> {
                 .find(|x| x.issue_id == up.issue.id && x.state == PropState::Pending)
                 .cloned()
             {
+                Some(_) if p["require_new_assignment"] == true => {
+                    return Err("Scout has a pending proposal for this email. Inspect it before approval.".into());
+                }
                 Some(e) => Some(e),
                 None => {
-                    props.push(prop.clone());
+                    put_proposal(&mut props, &prop);
                     write_vec(&root, "proposals.json", &props)?;
                     None
                 }
@@ -2606,12 +2853,28 @@ fn run_item(rt: &Runtime, p: &Value) -> R<Value> {
     {
         let _g = lock();
         let mut props: Vec<Proposal> = read_vec(&root, "proposals.json")?;
-        props.push(prop.clone());
+        put_proposal(&mut props, &prop);
         write_vec(&root, "proposals.json", &props)?;
     }
     set_issue(&root, &up.issue.id, |i| i.proposal_id = Some(id.clone()))?;
     let proof = guard_or_park(&root, &prop)?;
     execute_on_host(rt, &prop, &bucket, &proof)
+}
+
+/// Files `prop`, replacing a Stale proposal with the same id in place (ids are unique in proposals.json); else appends it.
+fn put_proposal(props: &mut Vec<Proposal>, prop: &Proposal) {
+    match props
+        .iter()
+        .position(|x| x.id == prop.id && x.state == PropState::Stale)
+    {
+        Some(pos) => {
+            props[pos] = prop.clone();
+            crate::scout_log::event(
+                &json!({"event": "scout.proposal.revived_from_stale", "proposal": prop.id, "bucket": prop.bucket_id, "item": prop.item_id}),
+            );
+        }
+        None => props.push(prop.clone()),
+    }
 }
 
 /// The owner's explicit Approve click on one item of a Training bucket (`run_item` with `user_approved`): approves the
@@ -2733,7 +2996,9 @@ fn retry_failed(rt: &Runtime, id: &str, via: &str) -> R<Option<Value>> {
     let res = (|| {
         update_proposal(&root, &prop.id, |p| p.state = PropState::Executing)?;
         set_issue(&root, &prop.issue_id, |i| i.state = IssueState::Executing)?;
-        continue_host(rt, &prop, &bucket, &proof, true)
+        // "Only after marked as read": the owner's retry looks at the read state now; unread mail parks again.
+        let read_now = after_read::before_retry(&root, &prop, &bucket)?;
+        continue_host_read(rt, &prop, &bucket, &proof, true, read_now)
     })();
     match res {
         Ok(mut out) => {
@@ -2878,7 +3143,7 @@ fn feed_step(
         (&bucket.id, &bucket.name),
         step.and_then(|s| s.detail.as_deref()),
         || sync::fetch_body(root, &item).map(|f| f.body),
-        |system, user| or.complete_text("feed summary", &model, system, user, 700),
+        |system, user| or.complete_text("feed summary", &model, system, user, 1100),
     );
     entry.model = Some(model.clone());
     let ev = json!({"entry": entry.id, "summary": entry.summary, "model": model, "default_model": is_default});
@@ -2998,6 +3263,8 @@ mod guard {
         Run,
         /// The owner reverses a finished proposal (`scout_auto_undo`).
         Undo,
+        /// The host re-runs ONLY the unsubscribe step of an already executed proposal (`unsub_soft::retry_due_unsubscribes`).
+        Resubscribe,
     }
     /// Proof that the guard passed. Carries what the audit log lines record.
     pub(super) struct ExecProof {
@@ -3011,6 +3278,8 @@ mod guard {
         pub(super) source_account: String,
         /// The bucket's own email accounts (lowercased), resolved when the guard ran: the only accounts a call may act on.
         pub(super) accounts: Vec<String>,
+        /// The host's automatic unsubscribe re-attempt: web routes only, it never sends an email.
+        pub(super) web_only: bool,
     }
     impl ExecProof {
         pub(super) fn allows_account(&self, account: &str) -> bool {
@@ -3036,10 +3305,13 @@ mod guard {
     pub(super) fn origin_ok(mode: Option<ActMode>, origin: ApprovalOrigin) -> bool {
         matches!(
             (mode, origin),
-            (Some(ActMode::Training), ApprovalOrigin::User)
+            (Some(ActMode::Training), ApprovalOrigin::User | ApprovalOrigin::SenderMute)
                 | (
                     Some(ActMode::Automatic),
-                    ApprovalOrigin::Automatic | ApprovalOrigin::User | ApprovalOrigin::Manual
+                    ApprovalOrigin::Automatic
+                        | ApprovalOrigin::User
+                        | ApprovalOrigin::Manual
+                        | ApprovalOrigin::SenderMute
                 )
                 | (None, ApprovalOrigin::Manual)
         )
@@ -3056,6 +3328,7 @@ mod guard {
             item_id: String::new(),
             source_account: String::new(),
             accounts: vec![],
+            web_only: false,
         }
     }
     fn fields(f: &ExecProof) -> Value {
@@ -3091,12 +3364,38 @@ mod guard {
         what: &str,
     ) -> Result<ExecProof, Blocked> {
         let mut f = blank(proposal_id);
-        match evaluate(root, &mut f) {
+        match evaluate(root, &mut f, false) {
             Ok(()) => Ok(f),
             Err((code, message)) => Err(block(&f, what, code, message)),
         }
     }
-    fn evaluate(root: &Path, f: &mut ExecProof) -> Result<(), (&'static str, String)> {
+    /// The unsubscribe-only re-run of an Executed proposal: every other rule of `ensure_may_execute` holds (mode, origin,
+    /// paused, scope); the proposal may be Executed. Any other `what` is refused.
+    pub(super) fn ensure_may_resubscribe(
+        root: &Path,
+        proposal_id: &str,
+        what: &str,
+    ) -> Result<ExecProof, Blocked> {
+        let mut f = blank(proposal_id);
+        if what != "unsubscribe" {
+            return Err(block(
+                &f,
+                what,
+                "resubscribe_only_unsubscribe",
+                "only an unsubscribe step may be re-run on an executed proposal".into(),
+            ));
+        }
+        f.web_only = true;
+        match evaluate(root, &mut f, true) {
+            Ok(()) => Ok(f),
+            Err((code, message)) => Err(block(&f, what, code, message)),
+        }
+    }
+    fn evaluate(
+        root: &Path,
+        f: &mut ExecProof,
+        allow_executed: bool,
+    ) -> Result<(), (&'static str, String)> {
         let prop = read_vec::<Proposal>(root, "proposals.json")
             .map_err(|e| ("unreadable", e))?
             .into_iter()
@@ -3118,7 +3417,9 @@ mod guard {
             Some(ActMode::Training) => "training",
             Some(ActMode::Automatic) => "automatic",
         };
-        if !matches!(prop.state, PropState::Approved | PropState::Executing) {
+        if !matches!(prop.state, PropState::Approved | PropState::Executing)
+            && !(allow_executed && prop.state == PropState::Executed)
+        {
             return Err((
                 "proposal_not_approved",
                 format!("Proposal {} is {:?}, not approved", prop.id, prop.state),
@@ -3173,6 +3474,13 @@ mod guard {
             .map(|s| s.account.clone())
             .unwrap_or_default();
         f.accounts = bucket_accounts(&bucket, &sources);
+        if one_inbox::multi_source_blocked("execute", &bucket.id, &bucket.source_ids) {
+            return Err((
+                "out_of_scope",
+                one_inbox::too_many_error(0, bucket.source_ids.len())
+                    .replacen("buckets[0]", &format!("bucket {}", bucket.id), 1),
+            ));
+        }
         if !crate::scout_match::bucket_covers_source(&bucket.source_ids, &source_id) {
             return Err((
                 "out_of_scope",
@@ -3427,8 +3735,10 @@ mod guard {
             ("services_gmail_draft_delete", _) => {
                 crate::scout_mail::delete_draft(root, account, &text("draft_id"))
             }
+            // Host-run and draft-only: `scout_form_draft::run` validates everything itself. The bucket is the proof's, never the args'.
+            ("services_gmail_form_draft", "form_draft") => form_draft(proof, root, account, args),
             ("services_gmail_unsubscribe", _) => {
-                crate::scout_mail::unsubscribe(root, account, &text("message_id"))
+                crate::scout_mail::unsubscribe_with(root, account, &text("message_id"), !proof.web_only)
             }
             ("services_gmail_send", "send" | "forward") => {
                 let o = crate::scout_mail::parse_outgoing(args, false)?;
@@ -3438,6 +3748,51 @@ mod guard {
             }
             _ => Err(format!("Unknown host mail operation {tool} ({kind})")),
         }
+    }
+    /// `form_draft`: the model is the step's first model, else the Feed default chain (`resolve_feed_model`).
+    fn form_draft(proof: &ExecProof, root: &Path, account: &str, args: &Value) -> R<Value> {
+        let skill = args["skill"].as_str().unwrap_or("");
+        let bucket = load_bucket(root, &proof.bucket_id)?;
+        let step_model = bucket
+            .steps
+            .iter()
+            .find(|s| s.kind == "form_draft" && s.skill_name.as_deref().map(str::trim) == Some(skill))
+            .and_then(|s| s.models.first())
+            .map(|m| m.model.as_str());
+        let (model, is_default) = resolve_feed_model(
+            step_model,
+            read_file_value(root, "scout-v6/scout-buckets.json")?.as_ref(),
+        );
+        if is_default {
+            crate::scout_log::event(
+                &json!({"event": "scout.form_draft.default_model", "model": model, "bucket": proof.bucket_id, "proposal": proof.proposal_id, "why": "neither the step nor settings.openrouterModel names a chat model"}),
+            );
+        }
+        let or = crate::openrouter::OpenRouter::new(root);
+        let job = crate::scout_form_draft::Job {
+            root,
+            account,
+            bucket_id: &proof.bucket_id,
+            skill,
+            thread_id: args["thread_id"].as_str().unwrap_or(""),
+            message_id: args["message_id"].as_str().unwrap_or(""),
+            model: &model,
+        };
+        crate::scout_form_draft::run(&job, &|system, user| {
+            or.complete_text("form draft", &model, system, user, 400)
+        })
+    }
+    /// The only place an interrupted skill thread is continued with a message (one automatic resume per step).
+    pub(super) fn resume_thread(
+        _proof: &ExecProof,
+        rt: &Runtime,
+        project: String,
+        thread: String,
+        prompt: String,
+        options: LaunchOptions,
+    ) -> R<String> {
+        rt.launch_with(project, None, prompt, Some(thread), options)
+            .map_err(|e| e.to_string())
     }
     /// The only place an execution agent thread (agent-run mail steps, `use_skill`) is started.
     pub(super) fn launch(
@@ -3458,6 +3813,7 @@ fn guard_for(root: &Path, proposal_id: &str, purpose: Purpose, what: &str) -> R<
     match purpose {
         Purpose::Run => ensure_may_execute(root, proposal_id, what),
         Purpose::Undo => ensure_may_undo(root, proposal_id, what),
+        Purpose::Resubscribe => guard::ensure_may_resubscribe(root, proposal_id, what),
     }
     .map_err(|b| b.message)
 }
@@ -3563,6 +3919,31 @@ fn run_host_op(
     (out, claim)
 }
 
+/// Request id for the owner's Retry of an `unsubscribe` step, and whether it follows an attempt whose outcome is unknown.
+/// The stable id (`base`) is used while it has no claim or its claim failed (the envelope re-runs a failed claim under the same id). When
+/// the latest attempt ended `uncertain` (or was interrupted mid-request: `claimed`), the next retry takes a fresh `-rN` id and
+/// the second request goes out; a failed `-rN` is reused by the next Retry, so a retry never piles up claims.
+fn unsubscribe_retry_id(root: &Path, base: &str) -> (String, bool) {
+    let exists = |id: &str| operations::by_request_id(root, id).ok().flatten();
+    let mut latest = base.to_owned();
+    let mut n = 0;
+    while exists(&format!("{base}-r{}", n + 1)).is_some() {
+        n += 1;
+        latest = format!("{base}-r{n}");
+    }
+    match exists(&latest) {
+        Some(c)
+            if matches!(
+                c.state,
+                operations::ClaimState::Uncertain | operations::ClaimState::Claimed
+            ) =>
+        {
+            (format!("{base}-r{}", n + 1), true)
+        }
+        _ => (latest, false),
+    }
+}
+
 fn undo_step(a: &ActionPreview, evidence: &Value) -> UndoStep {
     let account = a.exec_args["account"].clone();
     let (reversible, undo, note) = match a.kind.as_str() {
@@ -3592,6 +3973,21 @@ fn undo_step(a: &ActionPreview, evidence: &Value) -> UndoStep {
                 true,
                 Some(json!({"kind": "delete_draft", "account": account, "draft_id": d})),
                 "Draft created".to_owned(),
+            ),
+            None => (
+                false,
+                None,
+                "Draft created; its id was not returned, delete it in Gmail".to_owned(),
+            ),
+        },
+        "form_draft" if evidence["outcome"] == "skipped" => {
+            (true, None, "No draft: already handled".to_owned())
+        }
+        "form_draft" => match evidence["draft_id"].as_str() {
+            Some(d) => (
+                true,
+                Some(json!({"kind": "delete_draft", "account": account, "draft_id": d})),
+                format!("Draft created for {}", evidence["to"].as_str().unwrap_or("the requester")),
             ),
             None => (
                 false,
@@ -3677,6 +4073,13 @@ fn timeline_label(kind: &str, bucket: &str, evidence: &Value) -> String {
         ),
         "notify" => format!("You were notified by {bucket}"),
         "draft_reply" => "Draft reply created".into(),
+        "form_draft" if evidence["outcome"] == "skipped" => {
+            format!("No draft: already handled ({bucket})")
+        }
+        "form_draft" => format!(
+            "Draft reply created for {} ({bucket})",
+            evidence["to"].as_str().unwrap_or("the requester")
+        ),
         "feed" => format!("Posted to the Feed by {bucket}"),
         k => format!("{k} by {bucket}"),
     }
@@ -3695,6 +4098,8 @@ struct HostRun {
     /// A `snooze` step ran: the item is parked until then instead of being marked handled.
     snooze_until: Option<i64>,
     item_id: String,
+    /// An `archive` step executed: the stored item loses `INBOX` from its labels (like Gmail did to the message).
+    archived: bool,
 }
 fn step_label(bucket: &Bucket, a: &ActionPreview) -> String {
     bucket
@@ -3726,6 +4131,9 @@ fn record_host_success(
     if a.kind == "create_task" {
         run.task = true;
     }
+    if a.kind == "archive" {
+        run.archived = true;
+    }
     if a.kind == "snooze" {
         run.snooze_until = evidence["until"].as_i64();
     }
@@ -3748,7 +4156,13 @@ fn record_host_success(
         run.lines
             .push(timeline_label(&a.kind, &bucket.name, &evidence));
     }
-    if a.support == ActionSupport::Enforced {
+    if a.support == ActionSupport::Enforced && after_read::is_already_archived(&evidence) {
+        // Nothing was called, so there is nothing to undo (an undo must not put the user's own archive back in the inbox).
+        run.lines.push(format!(
+            "Already out of the inbox, so {} did not archive it again",
+            bucket.name
+        ));
+    } else if a.support == ActionSupport::Enforced {
         run.ledger.push(undo_step(a, &evidence));
         run.lines
             .push(timeline_label(&a.kind, &bucket.name, &evidence));
@@ -3798,6 +4212,19 @@ fn execute_on_host(
     continue_host(rt, prop, bucket, proof, false)
 }
 
+/// Start of the engine's error when an email offers no way to unsubscribe (see `scout_mail::no_route_message`).
+const NO_UNSUBSCRIBE_ROUTE: &str = "No unsubscribe link in the headers or message";
+/// Step result of an unsubscribe with no route when the proposal archives the email anyway.
+const ARCHIVED_ONLY: &str = "No unsubscribe link \u{2014} archived only";
+
+/// Step result text of an unsubscribe that cannot work (the sender's page said no) when the proposal archives the email anyway.
+const UNSUB_UNAVAILABLE: &str = "Unsubscribe unavailable \u{2014} archived only";
+/// Step result text of an unsubscribe that failed for a passing reason (server or network) and will be retried by the host.
+const UNSUB_RETRY_SCHEDULED: &str = "Unsubscribe will be retried automatically \u{2014} archived";
+
+/// Result text of an archive or delete step skipped because the Feed post of the same proposal failed.
+const KEPT_IN_INBOX: &str = "Kept in inbox: the Feed post failed";
+
 /// Every internal step and note write below needs `proof`, which only the guard can make: callers cannot skip it.
 ///
 /// `quiet_replay`: a retry of an earlier finished pass. Replayed `executed` steps keep their results and undo steps but add
@@ -3809,6 +4236,18 @@ fn continue_host(
     proof: &guard::ExecProof,
     quiet_replay: bool,
 ) -> R<Value> {
+    continue_host_read(rt, prop, bucket, proof, quiet_replay, None)
+}
+/// `continue_host`; `read_now` is the read state a fresh provider lookup of THIS pass found (`after_read::lookup`):
+/// `Some` = read, so the "Only after marked as read" steps may run. `None` = they wait (no earlier lookup is trusted).
+fn continue_host_read(
+    rt: &Runtime,
+    prop: &Proposal,
+    bucket: &Bucket,
+    proof: &guard::ExecProof,
+    quiet_replay: bool,
+    read_now: Option<after_read::ReadNow>,
+) -> R<Value> {
     let root = rt.root_dir();
     debug_assert_eq!(proof.proposal_id, prop.id, "proof of another proposal");
     // Earlier passes: `executed` steps are replayed, a `failed` skill step ends the run.
@@ -3817,12 +4256,23 @@ fn continue_host(
         .find(|x| x.id == prop.id)
         .map(|x| x.results)
         .unwrap_or_default();
+    // "Only after marked as read": mailbox steps wait (parked, see `after_read`) until the thread is read at the provider.
+    let gate = after_read::Gate::new(bucket, prop, &prior, read_now);
+    // An earlier pass parked this run and already wrote the timeline lines of its finished steps.
+    let quiet_lines = quiet_replay || gate.parked_before;
     let mut run = HostRun {
         item_id: prop.item_id.clone(),
         ..Default::default()
     };
     let mut first_err: Option<String> = None;
+    // An email with no unsubscribe mechanism at all is not a failure when the proposal also archives it: the step says so
+    // ("No unsubscribe link — archived only"), the later steps still run, and the proposal ends executed. Steps that need a
+    // clean run (reply drafts, notes to other systems) are still skipped, as after any failure.
+    let mut soft_err: Option<String> = None;
     let mut unsupported = false;
+    // A failed Feed post in this pass keeps the mail in the inbox: archive and delete would otherwise leave it with no Feed record.
+    let mut feed_failed = false;
+    let mut kept_in_inbox = false;
     // The note is written first, then the mail steps in bucket order (stable sort).
     let mut ordered: Vec<&ActionPreview> = prop.actions.iter().collect();
     ordered.sort_by_key(|a| a.kind != "update_note");
@@ -3830,7 +4280,18 @@ fn continue_host(
         let label = step_label(bucket, a);
         // Mailbox-state steps (archive, label) still run after an earlier failure: an approved email must leave the inbox.
         let always_runs = matches!(a.kind.as_str(), "archive" | "label");
-        if first_err.is_some() && !always_runs {
+        if feed_failed && matches!(a.kind.as_str(), "archive" | "delete") {
+            kept_in_inbox = true;
+            crate::scout_log::event(
+                &json!({"event": "scout_auto.kept_in_inbox_feed_failed", "proposal": prop.id, "item": prop.item_id, "step": a.step_id, "kind": a.kind}),
+            );
+            run.results.push(StepResult {
+                error: Some(KEPT_IN_INBOX.into()),
+                ..StepResult::new(&a.step_id, None, "skipped")
+            });
+            continue;
+        }
+        if (first_err.is_some() || soft_err.is_some()) && !always_runs {
             run.results
                 .push(StepResult::new(&a.step_id, None, "skipped"));
             continue;
@@ -3843,10 +4304,21 @@ fn continue_host(
                 }
                 let lines_before = run.lines.len();
                 record_host_success(&mut run, bucket, a, r.claim_id.clone(), evidence);
-                if quiet_replay {
+                if quiet_lines {
                     run.lines.truncate(lines_before);
                 }
                 continue;
+            }
+            // A soft unsubscribe outcome (retry scheduled / unavailable) of an earlier pass stands: the step is not run again here.
+            if r.state == "skipped"
+                && a.kind == "unsubscribe"
+                && r.evidence
+                    .as_ref()
+                    .is_some_and(|e| e.get("unsubscribe").is_some())
+            {
+                run.results.push(r.clone());
+                run.lines.push(r.error.clone().unwrap_or_default());
+                continue; // a soft outcome is not a failure: later steps still run
             }
             if r.state == "failed" && a.kind == "use_skill" {
                 run.results.push(r.clone());
@@ -3859,6 +4331,26 @@ fn continue_host(
                 continue;
             }
         }
+        // "Only after marked as read": a mailbox step waits; the steps around it (notify, ...) run now, in order.
+        if gate.defer && after_read::is_deferred_kind(&a.kind) {
+            run.results.push(after_read::waiting_result(&a.step_id));
+            continue;
+        }
+        // Read after the user archived it: the archive is already done, so no provider call (nothing runs twice).
+        if gate.out_of_inbox && a.kind == "archive" && a.support == ActionSupport::Enforced {
+            record_host_success(&mut run, bucket, a, None, after_read::already_archived());
+            continue;
+        }
+        // A muted sender (earlier unsubscribe unavailable) in this bucket: never attempted again, whoever approved the run.
+        if a.kind == "unsubscribe" && prop.actions.iter().any(|x| x.kind == "archive") {
+            if let Some(r) = unsub_soft::muted_skip(&root, prop, a) {
+                run.lines.push(UNSUB_UNAVAILABLE.to_owned());
+                run.results.push(r);
+                continue;
+            }
+        }
+        // The owner retried an unsubscribe whose earlier attempt ended uncertain: it runs again (see `unsubscribe_retry_id`).
+        let mut retried_after_uncertain = false;
         let (out, claim) = match a.support {
             ActionSupport::Unsupported => {
                 unsupported = true;
@@ -3932,6 +4424,16 @@ fn continue_host(
                         .find(|r| operations::by_request_id(&root, r).ok().flatten().is_none())
                         .unwrap_or(base);
                 }
+                // An explicit owner Retry of an unsubscribe whose attempt ended uncertain (or was interrupted) may run it again: a
+                // second unsubscribe request to the same sender is harmless. Send and forward never do (no double send).
+                if quiet_replay
+                    && a.kind == "unsubscribe"
+                    && matches!(prop.approval_origin.as_str(), "user" | "manual")
+                {
+                    let (id, again) = unsubscribe_retry_id(&root, &request_id);
+                    request_id = id;
+                    retried_after_uncertain = again;
+                }
                 run_host_op(
                     rt,
                     &root,
@@ -3944,8 +4446,46 @@ fn continue_host(
                 )
             }
         };
+        if retried_after_uncertain {
+            crate::scout_log::event(
+                &json!({"event": "scout_auto.unsubscribe_retried_after_uncertain", "proposal": prop.id, "step": a.step_id, "claim": claim}),
+            );
+            run.lines
+                .push("Retried after an uncertain attempt".to_owned());
+        }
         match out {
             Ok(evidence) => record_host_success(&mut run, bucket, a, claim, evidence),
+            Err(e)
+                if a.kind == "unsubscribe"
+                    && e.starts_with(NO_UNSUBSCRIBE_ROUTE)
+                    && prop.actions.iter().any(|x| x.kind == "archive") =>
+            {
+                crate::scout_log::event(
+                    &json!({"event": "scout_auto.unsubscribe_no_route_archived_only", "proposal": prop.id, "step": a.step_id, "item": prop.item_id, "detail": e}),
+                );
+                run.results.push(StepResult {
+                    error: Some(ARCHIVED_ONLY.into()),
+                    evidence: Some(json!({"detail": e})),
+                    ..StepResult::new(&a.step_id, claim, "skipped")
+                });
+                run.lines.push(ARCHIVED_ONLY.to_owned());
+                soft_err.get_or_insert(e);
+            }
+            // Best effort: a failed unsubscribe of a mail that is archived anyway is not a failure (see `unsub_soft`).
+            Err(e)
+                if a.kind == "unsubscribe"
+                    && prop.actions.iter().any(|x| x.kind == "archive")
+                    && unsub_soft::soft_kind(&e).is_some() =>
+            {
+                let kind = unsub_soft::soft_kind(&e).expect("checked");
+                let attempt = unsub_soft::prior_attempt(&prior, &a.step_id) + 1;
+                let (result, line) =
+                    unsub_soft::soft_step(&root, prop, a, claim, &e, kind, attempt, false);
+                run.results.push(result);
+                run.lines.push(line);
+                // Not a failure: later steps still run. (Only the older "no link at all" outcome above still holds back
+                // the steps that need a clean run, which `draft_reply_after_a_failed_step_is_still_skipped` pins.)
+            }
             Err(e) => {
                 crate::scout_log::event(
                     &json!({"event": "scout_auto.host_step_failed", "proposal": prop.id, "step": a.step_id, "kind": a.kind, "error": e}),
@@ -3954,12 +4494,13 @@ fn continue_host(
                     error: Some(e.clone()),
                     ..StepResult::new(&a.step_id, claim, "failed")
                 });
+                feed_failed |= a.kind == "feed";
                 first_err.get_or_insert(format!("{label}: {e}"));
             }
         }
     }
     let HostRun {
-        results,
+        mut results,
         ledger,
         lines,
         labels,
@@ -3967,9 +4508,21 @@ fn continue_host(
         ok,
         snooze_until,
         item_id: _,
+        archived,
     } = run;
+    if results.iter().any(after_read::is_waiting) {
+        if first_err.is_none() && !unsupported {
+            // Everything that may run before the read ran: park the run until a scheduled check sees the thread read.
+            return after_read::park(&root, prop, bucket, results, ledger, lines, ok);
+        }
+        // The run failed anyway: the waiting steps end skipped and the owner's retry checks the read state again.
+        after_read::skip_waiting(&mut results, after_read::SKIPPED_AFTER_FAILURE);
+    }
+    // Senders whose unsubscribe ended unavailable are muted only now that every archive result is known.
+    unsub_soft::finalize_mutes(&root, prop, &mut results);
     let state = match (&first_err, ok) {
         (None, _) if !unsupported => PropState::Executed,
+        _ if kept_in_inbox => PropState::Partial,
         (_, 0) if first_err.is_some() => PropState::Failed,
         _ => PropState::Partial,
     };
@@ -3977,13 +4530,20 @@ fn continue_host(
         p.state = state;
         p.results = results.clone();
     })?;
+    let failure_text = first_err.clone().map(|e| {
+        if kept_in_inbox {
+            format!("{KEPT_IN_INBOX} ({e})")
+        } else {
+            e
+        }
+    });
     set_issue(&root, &prop.issue_id, |i| {
         if state == PropState::Executed {
             i.state = IssueState::Handled;
         } else {
             i.state = IssueState::Open;
             i.note = Some(
-                first_err
+                failure_text
                     .clone()
                     .unwrap_or_else(|| "Some steps are not supported".into()),
             );
@@ -3994,23 +4554,11 @@ fn continue_host(
     }
     let undoable = ledger.iter().any(|s| s.reversible);
     if ok > 0 {
-        let _g = lock();
-        let mut entries: Vec<UndoEntry> = read_vec(&root, UNDO_FILE)?;
-        // One entry per proposal; a retry rebuilds it from the replayed + new steps (no duplicates) and keeps its time.
-        let first_at = entries
-            .iter()
-            .find(|e| e.proposal_id == prop.id)
-            .map(|e| e.at);
-        entries.retain(|e| e.proposal_id != prop.id);
-        entries.push(UndoEntry {
-            proposal_id: prop.id.clone(),
-            item_id: prop.item_id.clone(),
-            bucket_id: bucket.id.clone(),
-            at: first_at.unwrap_or_else(now_ms),
-            undone_at: None,
-            steps: ledger,
-        });
-        write_vec(&root, UNDO_FILE, &entries)?;
+        write_undo(&root, prop, bucket, ledger)?;
+    }
+    // The deferral (if any) is over: the steps ran, failed loudly, or were skipped.
+    if gate.parked_before || bucket.only_after_read {
+        after_read::drop_record_logged(&root, &prop.id);
     }
     let now = now_ms();
     let written = if prop.item_id.starts_with(NOTE_ANCHOR) {
@@ -4018,10 +4566,13 @@ fn continue_host(
     } else {
         patch_item(&root, &prop.item_id, |it| {
             it.insert("proposalId".into(), json!(prop.id));
+            if archived {
+                strip_labels(it, &["INBOX"]);
+            }
             for l in &lines {
                 push_timeline(it, now, l, None);
             }
-            match &first_err {
+            match &failure_text {
                 None if !unsupported => {
                     if let Some(until) = snooze_until {
                         steps::park_item(it, until);
@@ -4057,6 +4608,27 @@ fn continue_host(
         out["item_error"] = json!(e);
     }
     Ok(out)
+}
+
+/// One undo entry per proposal; a retry (or a run resumed after a read) rebuilds it from the replayed + new steps (no
+/// duplicates) and keeps its first time.
+fn write_undo(root: &Path, prop: &Proposal, bucket: &Bucket, ledger: Vec<UndoStep>) -> R<()> {
+    let _g = lock();
+    let mut entries: Vec<UndoEntry> = read_vec(root, UNDO_FILE)?;
+    let first_at = entries
+        .iter()
+        .find(|e| e.proposal_id == prop.id)
+        .map(|e| e.at);
+    entries.retain(|e| e.proposal_id != prop.id);
+    entries.push(UndoEntry {
+        proposal_id: prop.id.clone(),
+        item_id: prop.item_id.clone(),
+        bucket_id: bucket.id.clone(),
+        at: first_at.unwrap_or_else(now_ms),
+        undone_at: None,
+        steps: ledger,
+    });
+    write_vec(root, UNDO_FILE, &entries)
 }
 
 // ------------------------------------------------------------------ skill threads
@@ -4241,6 +4813,151 @@ fn skill_provider_warnings(
     out
 }
 
+/// Marker value while an automatic skill launch has been claimed but not (yet) recorded with its thread.
+pub(crate) const SKILL_CLAIMED: &str = "claimed";
+/// Runtime request key of an auto-started skill thread: the issue (bucket + source + message) and the step, never a proposal id.
+pub(crate) fn auto_skill_request_id(issue_id: &str, step_id: &str) -> String {
+    format!("scout-skill-auto-{issue_id}-{step_id}")
+}
+static SKILL_GATES: std::sync::LazyLock<Mutex<std::collections::HashMap<String, std::sync::Arc<Mutex<()>>>>> =
+    std::sync::LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
+/// One launch at a time per (store, issue, step): claim, launch and record are one critical section, so two syncs racing on the
+/// same message serialize and the second finds the first's thread. Per key, so a launch that ends a turn and starts the next
+/// step cannot deadlock on itself.
+fn skill_gate(root: &Path, issue_id: &str, step_id: &str) -> std::sync::Arc<Mutex<()>> {
+    let key = format!("{}\n{issue_id}\n{step_id}", root.display());
+    SKILL_GATES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(key)
+        .or_default()
+        .clone()
+}
+/// Under the state lock: `Ok(Some(thread))` when this issue's step already has its thread (do not launch); `Ok(None)` after
+/// the step is marked `claimed` (or already was: a crash between claim and launch is completed, the request key dedupes).
+fn claim_skill_run(root: &Path, issue_id: &str, step_id: &str) -> R<Option<String>> {
+    let _g = lock();
+    let mut issues: Vec<Issue> = read_vec(root, "issues.json")?;
+    let i = issues
+        .iter_mut()
+        .find(|i| i.id == issue_id)
+        .ok_or_else(|| format!("Issue {issue_id} not found"))?;
+    match i.skill_runs.get(step_id) {
+        Some(t) if t != SKILL_CLAIMED => return Ok(Some(t.clone())),
+        Some(_) => return Ok(None),
+        None => {}
+    }
+    i.skill_runs
+        .insert(step_id.to_owned(), SKILL_CLAIMED.to_owned());
+    write_vec(root, "issues.json", &issues)?;
+    Ok(None)
+}
+/// The marker of a skill step on this message: `None` = never auto-started, `Some("claimed")` = claimed, `Some(thread)` = ran.
+pub(crate) fn skill_marker(
+    root: &Path,
+    bucket_id: &str,
+    source_id: &str,
+    external_id: &str,
+    step_id: &str,
+) -> R<Option<String>> {
+    let id = issue_id(bucket_id, source_id, external_id);
+    Ok(read_vec::<Issue>(root, "issues.json")?
+        .into_iter()
+        .find(|i| i.id == id)
+        .and_then(|i| i.skill_runs.get(step_id).cloned()))
+}
+/// May the `use_skill` steps of THIS item start without the owner? The one rule: the bucket is enabled, its activation exists, is
+/// Automatic and not paused, and the message was RECEIVED at or after the activation (`received_at` unknown: never).
+/// The caller also has to be the fresh sync path (not backfill, not rematch, not a manual or approved run).
+pub(crate) fn skill_auto_start_ok(
+    bucket: &Bucket,
+    act: &Activation,
+    received_at: Option<i64>,
+) -> Result<(), &'static str> {
+    if !bucket.enabled {
+        return Err("bucket_disabled");
+    }
+    if act.paused {
+        return Err("paused");
+    }
+    if act.mode != ActMode::Automatic {
+        return Err("not_automatic");
+    }
+    match received_at {
+        None => Err("received_date_unknown"),
+        Some(r) if r < act.activated_at => Err("historical_for_skill"),
+        Some(_) => Ok(()),
+    }
+}
+/// Crash recovery for auto-started skill steps: an issue step marked `claimed` whose proposal was approved automatically but has no
+/// result for that step (the process died between claim and launch) is completed here, once. The launch dedupes on the issue's
+/// request key, so a thread that did start is found again, never doubled. A proposal that already failed (or is gone) is NOT
+/// re-run: an owner Retry is the only way back, so this can never become a retry storm. Returns the proposal ids it resumed.
+pub(crate) fn resume_claimed_skills(rt: &Runtime) -> Vec<String> {
+    let root = rt.root_dir();
+    let issues = match read_vec::<Issue>(&root, "issues.json") {
+        Ok(i) => i,
+        Err(e) => {
+            crate::scout_log::event(
+                &json!({"event": "scout.skill.auto_recovery_failed", "level": "error", "error": e}),
+            );
+            return vec![];
+        }
+    };
+    let mut done = vec![];
+    for issue in issues
+        .iter()
+        .filter(|i| i.skill_runs.values().any(|v| v == SKILL_CLAIMED))
+    {
+        let props = match read_vec::<Proposal>(&root, "proposals.json") {
+            Ok(p) => p,
+            Err(e) => {
+                crate::scout_log::event(
+                    &json!({"event": "scout.skill.auto_recovery_failed", "level": "error", "issue": issue.id, "error": e}),
+                );
+                return done;
+            }
+        };
+        let Some(prop) = props.iter().find(|p| {
+            p.issue_id == issue.id
+                && p.origin().is_automatic()
+                && matches!(p.state, PropState::Approved | PropState::Executing)
+        }) else {
+            continue;
+        };
+        for (step, _) in issue.skill_runs.iter().filter(|(_, v)| *v == SKILL_CLAIMED) {
+            // The thread was started and saved on the proposal; only the issue marker is behind: heal it.
+            if let Some(thread) = prop.results.iter().find_map(|r| {
+                (r.step_id == *step && r.state != "failed")
+                    .then(|| r.evidence.as_ref().and_then(|e| e["thread"].as_str()))
+                    .flatten()
+            }) {
+                note_write_failure(
+                    "skill_runs",
+                    set_issue(&root, &issue.id, |i| {
+                        i.skill_runs.insert(step.clone(), thread.to_owned());
+                    }),
+                );
+                continue;
+            }
+            if prop.results.iter().any(|r| r.step_id == *step) {
+                continue; // failed: loud already, owner Retry only
+            }
+            crate::scout_log::event(
+                &json!({"event": "scout.skill.auto_recovering", "bucket": prop.bucket_id, "issue": issue.id, "step": step, "proposal": prop.id}),
+            );
+            match execute(rt, &prop.id) {
+                Ok(_) => done.push(prop.id.clone()),
+                Err(e) => crate::scout_log::event(
+                    &json!({"event": "scout.skill.auto_failed", "level": "error", "bucket": prop.bucket_id, "issue": issue.id, "step": step, "proposal": prop.id, "error": e}),
+                ),
+            }
+            break;
+        }
+    }
+    done
+}
+
 /// Starts the unrestricted thread of a `use_skill` step. No ScoutRun is registered: it is a normal thread.
 fn launch_skill_thread(
     rt: &Runtime,
@@ -4381,8 +5098,28 @@ fn launch_skill_thread(
         }
         .map_err(|e| format!("Could not read the email for the skill: {e}"))?,
     };
+    // An automatic approval (genuinely new mail of an Automatic bucket) is once per MESSAGE, not per proposal: its request id
+    // and its durable marker hang on the issue, so a bucket edit (new proposal id), a replay or a retry never starts a second thread.
+    let auto = prop.origin().is_automatic();
+    let request_id = if auto {
+        auto_skill_request_id(&prop.issue_id, &a.step_id)
+    } else {
+        format!("scout-skill-{}-{}", prop.id, a.step_id)
+    };
+    let gate = auto.then(|| skill_gate(root, &prop.issue_id, &a.step_id));
+    let _held = gate
+        .as_ref()
+        .map(|g| g.lock().unwrap_or_else(|e| e.into_inner()));
+    if auto {
+        if let Some(existing) = claim_skill_run(root, &prop.issue_id, &a.step_id)? {
+            crate::scout_log::event(
+                &json!({"event": "scout.sync.skipped", "code": "skill_already_ran", "bucket": bucket.id, "issue": prop.issue_id, "step": a.step_id, "thread": existing, "reason": "this message's skill step already has a thread"}),
+            );
+            return Ok((existing, None));
+        }
+    }
     let options = LaunchOptions {
-        request_id: Some(format!("scout-skill-{}-{}", prop.id, a.step_id)),
+        request_id: Some(request_id),
         origin: Some(Origin {
             kind: "scout_skill".into(),
             thread: None,
@@ -4393,15 +5130,36 @@ fn launch_skill_thread(
         speed,
         ..Default::default()
     };
-    let thread = guard::launch(
+    let thread = match guard::launch(
         &proof,
         rt,
         project,
         agent,
         skill_prompt(skill_name, &skill, &mail, &prop.item_id),
         options,
-    )
-    .map_err(|e| format!("Could not start the skill thread: {e}"))?;
+    ) {
+        Ok(t) => t,
+        Err(e) => {
+            let msg = format!("Could not start the skill thread: {e}");
+            if auto {
+                crate::scout_log::event(
+                    &json!({"event": "scout.skill.auto_failed", "level": "error", "bucket": bucket.id, "issue": prop.issue_id, "step": a.step_id, "proposal": prop.id, "error": msg}),
+                );
+            }
+            return Err(msg);
+        }
+    };
+    if auto {
+        note_write_failure(
+            "skill_runs",
+            set_issue(root, &prop.issue_id, |i| {
+                i.skill_runs.insert(a.step_id.clone(), thread.clone());
+            }),
+        );
+        crate::scout_log::event(
+            &json!({"event": "scout.skill.auto_started", "bucket": bucket.id, "issue": prop.issue_id, "step": a.step_id, "thread": thread, "proposal": prop.id, "item": prop.item_id}),
+        );
+    }
     guard::log_event(
         "scout.auto.skill_thread_started",
         &proof,
@@ -4409,6 +5167,9 @@ fn launch_skill_thread(
     );
     Ok((thread, note))
 }
+
+/// The one message an interrupted skill thread gets when the host resumes it automatically after a restart.
+const SKILL_AUTO_RESUME: &str = "Freddai restarted while you were working on this Scout step. Check what is already done, then finish the remaining work without repeating completed actions.";
 
 static SKILL_INFLIGHT: std::sync::LazyLock<Mutex<HashSet<String>>> =
     std::sync::LazyLock::new(|| Mutex::new(HashSet::new()));
@@ -4478,26 +5239,125 @@ pub(crate) fn resume_skill_proposal(rt: &Runtime, proposal_id: &str) -> R<()> {
         .sessions
         .into_iter()
         .find(|s| s.id == thread)
-        .map(|s| (s.status, s.error, s.archived || s.deleted_at.is_some()));
-    let failure = match &session {
-        Some((st, _, _)) if st == "done" => None,
-        Some((st, err, archived))
+        .map(|s| (s.status, s.error, s.archived || s.deleted_at.is_some(), s.project));
+    let ev = prop.results[idx].evidence.clone().unwrap_or(Value::Null);
+    let waiting = ev["waiting_for"] == "owner";
+    let reconciled = ev["reconciled"] == json!(true);
+    let step_id = prop.results[idx].step_id.clone();
+    // Where the step goes next. A thread carried over a restart waits for the owner (recoverable); one cut off by a restart
+    // is continued once automatically; every other end is a loud failure (never retried, never replaced by a fallback).
+    enum Next {
+        Done,
+        Fail(String),
+        Wait,
+        Resume(String),
+        Leave,
+    }
+    let next = match &session {
+        Some((st, _, _, _)) if st == "done" => Next::Done,
+        Some((st, err, false, project)) if st == "interrupted" => match err.as_deref() {
+            Some(e) if crate::runtime::is_carried_over_error(e) => Next::Wait,
+            Some(e)
+                if crate::runtime::is_host_restart_error(e)
+                    && ev["auto_resumed"] != json!(true) =>
+            {
+                Next::Resume(project.clone())
+            }
+            _ => Next::Fail(
+                err.clone()
+                    .filter(|e| !e.trim().is_empty())
+                    .unwrap_or_else(|| format!("The skill thread ended as {st}")),
+            ),
+        },
+        Some((st, err, archived, _))
             if matches!(st.as_str(), "failed" | "interrupted" | "archived") || *archived =>
         {
-            Some(
+            Next::Fail(
                 err.clone()
                     .filter(|e| !e.trim().is_empty())
                     .unwrap_or_else(|| format!("The skill thread ended as {st}")),
             )
         }
-        Some(_) => return Ok(()),
-        None => Some(format!("The skill thread {thread} no longer exists")),
+        Some(_) => Next::Leave,
+        None => Next::Fail(format!("The skill thread {thread} no longer exists")),
+    };
+    let set_evidence = |f: &dyn Fn(&mut Value)| {
+        update_proposal(&root, &prop.id, |p| {
+            let r = &mut p.results[idx];
+            let mut e = r.evidence.take().unwrap_or_else(|| json!({}));
+            f(&mut e);
+            r.evidence = Some(e);
+        })
+    };
+    let failure = match next {
+        Next::Leave => {
+            if waiting {
+                // The owner answered: the thread runs again, nothing waits for them any more.
+                set_evidence(&|e| {
+                    if let Some(o) = e.as_object_mut() {
+                        o.remove("waiting_for");
+                    }
+                })?;
+                crate::scout_log::event(
+                    &json!({"event": "scout_auto.skill_thread_resumed_by_owner", "proposal": prop.id, "step": step_id, "thread": thread}),
+                );
+            }
+            return Ok(());
+        }
+        Next::Wait => {
+            if !waiting {
+                set_evidence(&|e| e["waiting_for"] = json!("owner"))?;
+                crate::scout_log::event(
+                    &json!({"event": "scout_auto.skill_thread_waiting_for_owner", "proposal": prop.id, "step": step_id, "thread": thread, "bucket": prop.bucket_id}),
+                );
+            }
+            return Ok(());
+        }
+        Next::Resume(project) => {
+            let proof = ensure_may_execute(&root, &prop.id, "resume_skill").map_err(|b| b.message)?;
+            // Marked before the message goes out: at most one automatic resume per step, even if the host dies right here.
+            set_evidence(&|e| e["auto_resumed"] = json!(true))?;
+            let options = LaunchOptions {
+                request_id: Some(format!("scout-skill-resume-{}-{step_id}", prop.id)),
+                restricted: false,
+                ..Default::default()
+            };
+            match guard::resume_thread(
+                &proof,
+                rt,
+                project,
+                thread.clone(),
+                SKILL_AUTO_RESUME.to_owned(),
+                options,
+            ) {
+                Ok(_) => {
+                    crate::scout_log::event(
+                        &json!({"event": "scout_auto.skill_thread_auto_resumed", "proposal": prop.id, "step": step_id, "thread": thread, "bucket": prop.bucket_id}),
+                    );
+                    return Ok(());
+                }
+                Err(e) => {
+                    crate::scout_log::event(
+                        &json!({"event": "scout_auto.skill_thread_auto_resume_failed", "level": "error", "proposal": prop.id, "step": step_id, "thread": thread, "error": e}),
+                    );
+                    Some(format!("Could not resume the skill thread after the restart: {e}"))
+                }
+            }
+        }
+        Next::Done => None,
+        Next::Fail(e) => Some(e),
     };
     let bucket = load_bucket(&root, &prop.bucket_id)?;
     update_proposal(&root, &prop.id, |p| {
         let r = &mut p.results[idx];
+        if let Some(o) = r.evidence.as_mut().and_then(Value::as_object_mut) {
+            o.remove("waiting_for");
+        }
         match &failure {
-            None => r.state = "executed".into(),
+            None => {
+                r.state = "executed".into();
+                r.error = None;
+            }
             Some(e) => {
                 r.state = "failed".into();
                 r.error = Some(e.clone());
@@ -4529,7 +5389,8 @@ pub(crate) fn resume_skill_proposal(rt: &Runtime, proposal_id: &str) -> R<()> {
             return Err(b.message);
         }
     };
-    continue_host(rt, &cur, &bucket, &proof, false).map(|_| ())
+    // A step healed from an earlier failed pass already wrote its timeline lines: replay quietly.
+    continue_host(rt, &cur, &bucket, &proof, reconciled).map(|_| ())
 }
 
 /// Called when any turn ends (`Runtime::finish_turn`). A finished skill thread resumes its proposal; a finished
@@ -4548,13 +5409,17 @@ pub(crate) fn on_turn_finished(rt: &Runtime, sid: &str) {
                 Ok(v) => v
                     .into_iter()
                     .filter(|p| {
-                        p.state == PropState::Executing
-                            && p.results.iter().any(|r| {
-                                r.state == "running"
-                                    && r.evidence
-                                        .as_ref()
-                                        .is_some_and(|e| e["thread"].as_str() == Some(sid))
-                            })
+                        // Running steps resume the run; a step already marked failed (the thread was cut off, then finished
+                        // after the owner answered) heals the proposal now (`unsub_soft::reconcile_skill_one`).
+                        matches!(
+                            p.state,
+                            PropState::Executing | PropState::Failed | PropState::Partial
+                        ) && p.results.iter().any(|r| {
+                            matches!(r.state.as_str(), "running" | "failed")
+                                && r.evidence
+                                    .as_ref()
+                                    .is_some_and(|e| e["thread"].as_str() == Some(sid))
+                        })
                     })
                     .map(|p| p.id)
                     .collect(),
@@ -4566,7 +5431,7 @@ pub(crate) fn on_turn_finished(rt: &Runtime, sid: &str) {
                 }
             };
             for id in ids {
-                resume_skill_logged(rt, &id);
+                unsub_soft::reconcile_skill_one(rt, &id);
             }
         }
         Some("scout_run") => {
@@ -4747,6 +5612,13 @@ fn undo(rt: &Runtime, p: &Value) -> R<Value> {
         out["item_error"] = json!(e);
     }
     Ok(out)
+}
+
+/// Removes the given Gmail labels from a stored item's `labels` (a missing `labels` stays missing).
+pub(crate) fn strip_labels(it: &mut Map<String, Value>, drop: &[&str]) {
+    if let Some(l) = it.get_mut("labels").and_then(Value::as_array_mut) {
+        l.retain(|x| !x.as_str().is_some_and(|s| drop.contains(&s)));
+    }
 }
 
 pub(crate) static INBOX_LOCK: Mutex<()> = Mutex::new(());
@@ -5203,6 +6075,8 @@ const HOST: &[&str] = &[
     "scout_auto_run_triage",
     "scout_auto_undo",
     "scout_auto_run_item",
+    "scout_auto_muted_senders",
+    "scout_auto_unmute_sender",
     "scout_notes_list",
     "scout_notes_get",
     "scout_notes_restore",
@@ -5212,6 +6086,7 @@ const HOST: &[&str] = &[
     "scout_notes_run_pass",
     "scout_sync_now",
     "scout_feed_list",
+    "scout_feed_mark_read",
     "scout_notify_pending",
     "scout_notify_ack",
 ];
@@ -5235,10 +6110,13 @@ pub fn host_call(rt: &Runtime, method: &str, p: &Value) -> R<Value> {
         "scout_auto_run_triage" => run_triage(rt, p),
         "scout_auto_undo" => undo(rt, p),
         "scout_auto_run_item" => run_item(rt, p),
+        "scout_auto_muted_senders" => unsub_soft::muted_senders_json(&root),
+        "scout_auto_unmute_sender" => unsub_soft::unmute_sender(&root, p),
         "scout_notes_passes" => notes_passes(rt, p),
         "scout_notes_run_pass" => notes_run_pass(rt, p),
         "scout_sync_now" => sync::sync_now(rt),
         "scout_feed_list" => feed_list(&root, p),
+        "scout_feed_mark_read" => crate::scout_feed::mark_read(&root, p),
         "scout_notify_pending" => steps::notify_pending(&root),
         "scout_notify_ack" => steps::notify_ack(&root, p),
         m if crate::scout_notes::HOST_COMMANDS.contains(&m) => {
@@ -5359,7 +6237,8 @@ pub fn validate_inbox(v: &Value) -> R<()> {
         }
     }
     if let Some(sb) = o.get("suggestedBuckets") {
-        validate_suggested(sb, &o["items"])?;
+        // Stored suggestions of older builds have no `account`: they stay valid here (strictness applies to new writes only).
+        validate_suggested(sb, &o["items"], &o["sources"], &|_| false)?;
     }
     Ok(())
 }
@@ -5394,7 +6273,13 @@ const CONDITION_OPS: &[&str] = &[
     "doesnt_contain",
 ];
 /// `suggestedBuckets` (optional, at most 5): every entry is checked, the first problem is returned with its field path.
-fn validate_suggested(sb: &Value, items: &Value) -> R<()> {
+/// `strict(name)`: this entry is new, so it must carry `account` (the one inbox it covers) and every matched item must be from it.
+fn validate_suggested(
+    sb: &Value,
+    items: &Value,
+    sources: &Value,
+    strict: &dyn Fn(&str) -> bool,
+) -> R<()> {
     let arr = sb.as_array().ok_or("suggestedBuckets: must be an array")?;
     if arr.len() > 5 {
         return Err(format!(
@@ -5445,6 +6330,11 @@ fn validate_suggested(sb: &Value, items: &Value) -> R<()> {
         text(o, "code", &p, 2, 2)?;
         text(o, "summary", &p, 0, 300)?;
         text(o, "why", &p, 0, 300)?;
+        if let Some(m) = o.get("match") {
+            if !matches!(m.as_str(), Some("all" | "any")) {
+                return Err(format!("{p}.match: must be \"all\" or \"any\""));
+            }
+        }
         for (j, c) in list(o, "conditions", &p, 5)?.iter().enumerate() {
             let cp = format!("{p}.conditions[{j}]");
             let field = c["field"]
@@ -5484,9 +6374,36 @@ fn validate_suggested(sb: &Value, items: &Value) -> R<()> {
                 return Err(format!("{sp}.label: must be a string"));
             }
         }
+        let mut one_source: Option<String> = None;
+        if strict(o.get("name").and_then(Value::as_str).unwrap_or("")) {
+            let acct = o
+                .get("account")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|a| !a.is_empty())
+                .ok_or_else(|| format!("{p}.account: required; the ONE inbox (its source id or email address) this suggestion covers"))?;
+            let src = sources.as_array().into_iter().flatten().find(|s| {
+                s["id"].as_str() == Some(acct)
+                    || s["account"]
+                        .as_str()
+                        .is_some_and(|a| a.trim().eq_ignore_ascii_case(acct))
+            });
+            one_source = Some(
+                src.and_then(|s| s["id"].as_str())
+                    .ok_or_else(|| format!("{p}.account: {acct:?} is not an inbox (source id or address) in this file"))?
+                    .to_owned(),
+            );
+        }
         for (j, id) in list(o, "matchedItemIds", &p, 50)?.iter().enumerate() {
             match id.as_str() {
-                Some(x) if ids.contains(x) => {}
+                Some(x) if ids.contains(x) => {
+                    if let Some(sid) = &one_source {
+                        let from = items.as_array().into_iter().flatten().find(|i| i["id"].as_str() == Some(x)).and_then(|i| i["sourceId"].as_str());
+                        if from != Some(sid.as_str()) {
+                            return Err(format!("{p}.matchedItemIds[{j}]: {x:?} is from another inbox than {p}.account; a suggestion covers one inbox only"));
+                        }
+                    }
+                }
                 Some(x) => {
                     return Err(format!(
                         "{p}.matchedItemIds[{j}]: {x:?} is not an item in this file"
@@ -5798,6 +6715,25 @@ fn write_inbox(root: &Path, args: &Value) -> R<Value> {
     let v: Value =
         serde_json::from_str(content).map_err(|e| format!("content: not valid JSON ({e})"))?;
     validate_inbox(&v)?;
+    // New suggestions (names the stored file does not already hold) must name their one inbox, like `freddai_scout_suggest_buckets`.
+    if let Some(sb) = v.get("suggestedBuckets") {
+        let old: std::collections::HashSet<String> =
+            read_file_value(root, "scout-v6/scout-inbox.json")
+                .ok()
+                .flatten()
+                .map(|f| {
+                    f["suggestedBuckets"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|e| e["name"].as_str().map(bucket_name_key))
+                        .collect()
+                })
+                .unwrap_or_default();
+        validate_suggested(sb, &v["items"], &v["sources"], &|n| {
+            !old.contains(&bucket_name_key(n))
+        })?;
+    }
     fs::create_dir_all(root).map_err(|e| format!("{}: cannot create: {e}", root.display()))?;
     let path = root.join("scout-v6/scout-inbox.json");
     let mut v = v;
@@ -5892,7 +6828,7 @@ fn suggest_buckets(root: &Path, args: &Value) -> R<Value> {
             format!("scout-v6/scout-inbox.json: version must be {INBOX_VERSION}")
         });
     }
-    validate_suggested(incoming, &file["items"])?;
+    validate_suggested(incoming, &file["items"], &file["sources"], &|_| true)?;
     let mut taken: std::collections::HashSet<String> = std::collections::HashSet::new();
     if let Ok(b) = fs::read_to_string(root.join("scout-v6/scout-buckets.json")) {
         let b: Value = serde_json::from_str(&b)
@@ -5999,7 +6935,7 @@ pub fn tool_specs() -> Vec<Value> {
         crate::mcp::tool("freddai_scout_issue_check", "Scout triage: before handling an item, record the sighting and learn whether it is New, a Repeat, Quiet (already handled or snoozed; skip it) or never Reopened by you. Duplicate events for one source item are one issue. Returns the issue and verdict.", item.clone(), &["bucket_id","item_id","source_id","external_id","source_version"], true),
         crate::mcp::tool("freddai_scout_propose", "Scout triage: file a proposal for the user to review, with the evidence you read and the exact actions the bucket's steps call for (step_id, tool, account, full arguments). The user approves or rejects it in Scout; Freddai then runs exactly the approved actions in a separate restricted run. Do NOT perform the actions yourself in this thread: sends, labels, forwards and archives are held here. Do NOT create Gmail drafts yourself either: drafts, like every other change, are held in this thread and only made from an approved draft_reply step. Returns the proposal, or {quiet:true} for an already handled issue.", propose, &["bucket_id","item_id","source_id","external_id","evidence","actions"], false),
         crate::mcp::tool("freddai_scout_write_inbox", "Scout triage: write the triaged inbox. `content` is the full ItemsFile v3 JSON as a string (version 3; sources, workspaces, items arrays). Workspaces contain inboxes: an inbox is a `sources` entry (a connected email account) whose optional `workspaceId` names the workspace it belongs to. An item belongs to its inbox's workspace: set the item's `workspaceId` to the `workspaceId` of the source named by its `sourceId`. There are no projects: do not write a `projects` array, a source `defaultWorkspaceId` or an item `projectId` (they are rejected with the field path). Each item has string id, sourceId, title, workspaceId (the id of a workspace in this file), type, status, numeric receivedAt and a data object with a string kind. Freddai validates it and replaces scout-v6/scout-inbox.json atomically; invalid content is rejected with the field path. Never write this file directly.", json!({"content":text}), &["content"], false),
-        crate::mcp::tool("freddai_scout_suggest_buckets", "Scout suggestions: add suggested buckets (at most 5 per call; same fields and limits as `suggestedBuckets` of freddai_scout_write_inbox: name, code (2 letters), summary, why, conditions, steps, matchedItemIds = item ids of the current inbox). Freddai validates them, skips names already suggested or already a bucket (including dismissed ones) and saves them atomically. Nothing else in scout-v6/scout-inbox.json changes. Returns {added, skipped:[{name, reason}]}; invalid input is rejected with the field path. Use this, not freddai_scout_write_inbox, when you only suggest buckets.", json!({"suggestedBuckets":{"type":"array","maxItems":5,"items":{"type":"object","properties":{"name":{"type":"string"},"code":{"type":"string"},"summary":{"type":"string"},"why":{"type":"string"},"conditions":{"type":"array","items":{"type":"object"}},"steps":{"type":"array","items":{"type":"object"}},"matchedItemIds":{"type":"array","items":{"type":"string"}}},"required":["name","code","summary","why","conditions","steps","matchedItemIds"]}}}), &["suggestedBuckets"], false),
+        crate::mcp::tool("freddai_scout_suggest_buckets", "Scout suggestions: add suggested buckets (at most 5 per call; same fields and limits as `suggestedBuckets` of freddai_scout_write_inbox: name, code (2 letters), summary, why, match, conditions, steps, matchedItemIds = item ids of the current inbox) plus a REQUIRED `account` (the source id or email address of the ONE inbox the suggestion covers). A suggestion covers one inbox only: every matchedItemIds item must be from that inbox (mixed inboxes are rejected with the field path); suggest one bucket per inbox instead. `match` is \"any\" when the conditions are alternatives (different senders or phrases, a mail needs to match only ONE) and \"all\" only when every condition must hold together; omitted = \"any\" for 2+ conditions, \"all\" for one. Freddai validates them, skips names already suggested or already a bucket (including dismissed ones) and saves them atomically. Nothing else in scout-v6/scout-inbox.json changes. Returns {added, skipped:[{name, reason}]}; invalid input is rejected with the field path. Use this, not freddai_scout_write_inbox, when you only suggest buckets.", json!({"suggestedBuckets":{"type":"array","maxItems":5,"items":{"type":"object","properties":{"name":{"type":"string"},"code":{"type":"string"},"summary":{"type":"string"},"why":{"type":"string"},"match":{"type":"string","enum":["any","all"]},"conditions":{"type":"array","items":{"type":"object"}},"steps":{"type":"array","items":{"type":"object"}},"matchedItemIds":{"type":"array","items":{"type":"string"},"description":"Item ids, ALL from the inbox named in `account`."},"account":{"type":"string","description":"Source id or email address of the one inbox this suggestion covers."}},"required":["name","code","summary","why","conditions","steps","matchedItemIds","account"]}}}), &["suggestedBuckets"], false),
         crate::mcp::tool("freddai_scout_write_note", "Scout notes: write the new FULL markdown of a bucket's \"Keep a note updated\" step (a manual Run now pass over several emails). Freddai saves it with history so the user can restore the previous version. Send `unchanged: true` (and no markdown) when nothing in the emails belongs in the note. `summary` is one line (max 200 chars) on what changed. `item_ids` = the item ids you used (sets the note's workspace when the step has none).", json!({"bucket_id":text,"step_id":text,"markdown":{"type":"string","description":"The complete new note, max 20000 chars."},"unchanged":{"type":"boolean"},"summary":{"type":"string"},"item_ids":{"type":"array","items":{"type":"string"}}}), &["bucket_id","step_id"], false),
         crate::mcp::tool("freddai_scout_edit_note", "Scout notes: replace the FULL markdown of an existing note by its id (note_id), from any chat thread. Freddai saves it with history so the user can restore the previous version. `markdown` is the complete new body (max 20000 chars); an empty string clears the note. `summary` is one line (max 200 chars) on what changed. Unknown note ids are an error.", json!({"note_id":text,"markdown":{"type":"string","description":"The complete new note body; empty string clears it."},"summary":{"type":"string"}}), &["note_id","markdown"], false),
         crate::mcp::tool("freddai_scout_read_mail", "Scout triage: read the recent inbox messages of ONE services-connected Gmail account (the account email from the identity list). Use this, once per Gmail identity, instead of GMAIL_FETCH_EMAILS: the services MCP cannot pick between several Gmail accounts and always reads the same one. Pass thread_id or message_id to read one full thread instead. Read-only. Returns {account, count, messages} (or the thread); a provider error is returned as the tool error, record it in `unreadable`.", json!({"account":text,"query":{"type":"string","description":"Gmail search, default in:inbox newer_than:7d"},"thread_id":{"type":"string","description":"Read this whole thread instead of listing the inbox"},"message_id":{"type":"string","description":"Read the thread this message belongs to"},"max_results":{"type":"integer","minimum":1,"maximum":150}}), &["account"], true),
@@ -7279,7 +8215,7 @@ mod tests {
         )
         .unwrap();
         let inbox = json!({"version":3,"generated":1,"sources":[{"id":"s1","kind":"gmail","account":"me@x.com"}],"workspaces":[],"items":[
-            {"id":"i1","sourceId":"s1","title":"Weekly digest","preview":"This week in widgets","workspaceId":"w","type":"email","status":"new","lane":"backlog","receivedAt":5,"extra":"keep","data":{"kind":"email"}}]});
+            {"id":"i1","sourceId":"s1","title":"Weekly digest","preview":"This week in widgets","workspaceId":"w","type":"email","status":"new","lane":"backlog","receivedAt":5,"extra":"keep","labels":["INBOX","UNREAD"],"data":{"kind":"email"}}]});
         crate::scout_auto::write_creating(
             root.join("scout-v6/scout-inbox.json"),
             inbox.to_string(),
@@ -7479,6 +8415,11 @@ mod tests {
         );
         assert_eq!(it["proposalId"], "p1");
         assert_eq!(it["extra"], "keep");
+        assert_eq!(
+            it["labels"],
+            json!(["UNREAD"]),
+            "a successful archive step drops INBOX from the stored labels"
+        );
         let tl: Vec<&str> = it["timeline"]
             .as_array()
             .unwrap()
@@ -8085,7 +9026,7 @@ mod tests {
     }
 
     #[test]
-    fn feed_step_failure_is_loud_posts_an_error_entry_and_archive_still_runs() {
+    fn feed_step_failure_is_loud_posts_an_error_entry_and_keeps_the_mail_in_the_inbox() {
         let m = mail_mock(false);
         install(m.clone());
         let b = nl_bucket(
@@ -8098,8 +9039,26 @@ mod tests {
         let why = p["results"][0]["error"].as_str().unwrap();
         assert!(why.contains("Feed summary failed"), "{why}");
         assert_eq!(
-            p["results"][1]["state"], "executed",
-            "archive must still run after a failed feed step: {out}"
+            (
+                p["results"][1]["state"].as_str(),
+                p["results"][1]["error"].as_str()
+            ),
+            (Some("skipped"), Some("Kept in inbox: the Feed post failed")),
+            "archive must not run after a failed feed step: {out}"
+        );
+        assert_eq!(p["state"], "partial", "{out}");
+        assert!(
+            !m.slugs().iter().any(|s| s == "GMAIL_ADD_LABEL_TO_EMAIL"),
+            "{:?}",
+            m.slugs()
+        );
+        let it = item(&root);
+        assert_eq!(it["status"], "needs_review");
+        assert!(
+            it["timeline"]
+                .to_string()
+                .contains("Kept in inbox: the Feed post failed"),
+            "{it}"
         );
         let l = host_call(&rt, "scout_feed_list", &json!({})).unwrap();
         let e = &l["entries"][0];
@@ -8236,8 +9195,12 @@ mod tests {
         feed_inbox(&root);
         let first = host_call(&rt, "scout_auto_run_item", &run_args(&b, "r1")).unwrap();
         assert_eq!(first["proposal"]["state"], "partial", "{first}");
-        assert_eq!(step_states(&first), vec!["failed", "executed"]);
-        assert_eq!(archive_calls(&m), 1);
+        assert_eq!(step_states(&first), vec!["failed", "skipped"]);
+        assert_eq!(
+            archive_calls(&m),
+            0,
+            "feed failed: the mail stays in the inbox"
+        );
         // A caller without the user's approval flag still gets the old answer.
         let again = host_call(&rt, "scout_auto_run_item", &run_args(&b, "r1")).unwrap();
         assert_eq!(
@@ -8375,6 +9338,198 @@ mod tests {
             cur[0].state,
             PropState::Failed,
             "the old record is left as it was"
+        );
+        uninstall();
+    }
+
+    /// Unsubscribe double: `mode` 0 = the sender offers a mailto link (works), 1 = a definite connector error, 2 = a timeout.
+    /// Archive label changes are recorded as (connected account id, labels removed).
+    #[allow(clippy::type_complexity)]
+    fn unsub_mock(
+        mode: std::sync::Arc<std::sync::atomic::AtomicU8>,
+    ) -> std::sync::Arc<MockConnector> {
+        MockConnector::new(
+            &["other@x.com", "me@x.com"],
+            Box::new(move |slug, _args| {
+                match slug {
+                "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID" => match mode.load(std::sync::atomic::Ordering::SeqCst) {
+                    1 => Err("composio: POST /tools/execute/GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID -> HTTP 200: tool reported failure: Message not found.".into()),
+                    2 => Err("composio: request timed out".into()),
+                    _ => Ok(json!({"payload":{"headers":[{"name":"List-Unsubscribe","value":"<mailto:bye@n.example?subject=stop>"}]}})),
+                },
+                _ => Ok(json!({})),
+            }
+            }),
+        )
+    }
+    fn count(m: &MockConnector, slug: &str) -> usize {
+        m.slugs().iter().filter(|s| *s == slug).count()
+    }
+    fn claim_state(root: &Path, request_id: &str) -> Option<operations::ClaimState> {
+        operations::by_request_id(root, request_id)
+            .unwrap()
+            .map(|c| c.state)
+    }
+    fn unsub_bucket(steps: Value) -> Bucket {
+        nl_bucket(steps)
+    }
+    const UNSUB_ONLY: &str = r#"[{"id":"st1","kind":"unsubscribe","label":"Unsubscribe"}]"#;
+
+    #[test]
+    fn a_definite_unsubscribe_error_is_failed_not_uncertain_and_the_owner_retry_runs_again() {
+        let mode = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(1));
+        let m = unsub_mock(mode.clone());
+        install(m.clone());
+        let b = unsub_bucket(serde_json::from_str(UNSUB_ONLY).unwrap());
+        let (root, rt) = manual_setup(&b, "gmail");
+        let first = host_call(&rt, "scout_auto_run_item", &run_args(&b, "r1")).unwrap();
+        assert_eq!(first["proposal"]["state"], "failed", "{first}");
+        assert!(
+            first["proposal"]["results"][0]["error"]
+                .as_str()
+                .unwrap()
+                .contains("Message not found"),
+            "{first}"
+        );
+        let rid = run_request_id(first["proposal"]["id"].as_str().unwrap(), "st1");
+        assert_eq!(
+            claim_state(&root, &rid),
+            Some(operations::ClaimState::Failed),
+            "a definite engine error must not be recorded uncertain"
+        );
+        // The owner's Retry: the same failed claim runs again and now succeeds.
+        mode.store(0, std::sync::atomic::Ordering::SeqCst);
+        let out = host_call(&rt, "scout_auto_run_item", &user_approve_args(&b, "r1")).unwrap();
+        assert_eq!(out["proposal"]["state"], "executed", "{out}");
+        assert_eq!(count(&m, "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID"), 2);
+        assert_eq!(
+            claim_state(&root, &rid),
+            Some(operations::ClaimState::Executed)
+        );
+        uninstall();
+    }
+
+    #[test]
+    fn an_uncertain_unsubscribe_runs_once_more_on_an_owner_retry_and_says_so() {
+        let mode = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(2));
+        let m = unsub_mock(mode.clone());
+        install(m.clone());
+        let b = unsub_bucket(serde_json::from_str(UNSUB_ONLY).unwrap());
+        let (root, rt) = manual_setup(&b, "gmail");
+        let first = host_call(&rt, "scout_auto_run_item", &run_args(&b, "r1")).unwrap();
+        assert_eq!(first["proposal"]["state"], "failed", "{first}");
+        let pid = first["proposal"]["id"].as_str().unwrap().to_owned();
+        let rid = run_request_id(&pid, "st1");
+        assert_eq!(
+            claim_state(&root, &rid),
+            Some(operations::ClaimState::Uncertain),
+            "a timeout is a genuinely unknown outcome"
+        );
+        // A caller that is not the owner's click never re-runs it.
+        let again = host_call(&rt, "scout_auto_run_item", &run_args(&b, "r1")).unwrap();
+        assert_eq!(again["unchanged"], true, "{again}");
+        let fetches = count(&m, "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID");
+        // Owner Retry while it still times out: runs again (a fresh claim), stays failed, and a second Retry reuses that claim.
+        let second = host_call(&rt, "scout_auto_run_item", &user_approve_args(&b, "r1")).unwrap();
+        assert_eq!(second["proposal"]["state"], "failed", "{second}");
+        assert!(count(&m, "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID") > fetches);
+        // Then the sender answers: the next Retry succeeds.
+        mode.store(0, std::sync::atomic::Ordering::SeqCst);
+        let third = host_call(&rt, "scout_auto_run_item", &user_approve_args(&b, "r1")).unwrap();
+        assert_eq!(third["proposal"]["state"], "executed", "{third}");
+        assert_eq!(count(&m, "GMAIL_SEND_EMAIL"), 1, "one unsubscribe went out");
+        let tl = item(&root)["timeline"].to_string();
+        assert!(tl.contains("Retried after an uncertain attempt"), "{tl}");
+        assert_eq!(
+            claim_state(&root, &rid),
+            Some(operations::ClaimState::Uncertain),
+            "the original attempt's record is kept"
+        );
+        uninstall();
+    }
+
+    #[test]
+    fn retry_at_an_old_revision_runs_the_buckets_current_steps() {
+        let mode = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(1));
+        let m = unsub_mock(mode.clone());
+        install(m.clone());
+        let b = unsub_bucket(serde_json::from_str(UNSUB_ONLY).unwrap());
+        let (root, rt) = manual_setup(&b, "gmail");
+        let first = host_call(&rt, "scout_auto_run_item", &run_args(&b, "r1")).unwrap();
+        assert_eq!(first["proposal"]["state"], "failed", "{first}");
+        // The owner adds an archive step after the unsubscribe.
+        let b2 = unsub_bucket(serde_json::from_str(NL_STEPS).unwrap());
+        crate::scout_auto::write_creating(
+            root.join("scout-v6/scout-buckets.json"),
+            json!({"version":2,"buckets":[b2]}).to_string(),
+        )
+        .unwrap();
+        // The host refuses to replay the old plan (the UI then runs the item at the current revision).
+        let e = host_call(
+            &rt,
+            "scout_auto_respond",
+            &json!({"id": first["proposal"]["id"], "decision": "approve"}),
+        )
+        .unwrap_err();
+        assert!(e.contains("Bucket changed since this was proposed"), "{e}");
+        assert_eq!(count(&m, "GMAIL_ADD_LABEL_TO_EMAIL"), 0);
+        // What the UI does: runItem at the current revision with user_approved and the stable request id.
+        mode.store(0, std::sync::atomic::Ordering::SeqCst);
+        let out = host_call(&rt, "scout_auto_run_item", &user_approve_args(&b2, "r1")).unwrap();
+        let kinds: Vec<&str> = out["proposal"]["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["kind"].as_str().unwrap())
+            .collect();
+        assert_eq!(kinds, vec!["unsubscribe", "archive"], "{out}");
+        assert_eq!(out["proposal"]["state"], "executed", "{out}");
+        assert_eq!(
+            out["proposal"]["bucket_revision"],
+            json!(revision_hash(&b2))
+        );
+        assert_eq!(count(&m, "GMAIL_ADD_LABEL_TO_EMAIL"), 2);
+        let all: Vec<Proposal> = read_vec(&root, "proposals.json").unwrap();
+        assert_eq!(all.len(), 2, "the old failed record is kept, not rewritten");
+        uninstall();
+    }
+
+    #[test]
+    fn a_failed_unsubscribe_still_archives_and_ends_partial_on_the_right_account() {
+        let mode = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(1));
+        let m = unsub_mock(mode.clone());
+        install(m.clone());
+        let b = unsub_bucket(serde_json::from_str(NL_STEPS).unwrap());
+        let (root, rt) = manual_setup(&b, "gmail");
+        let out = host_call(&rt, "scout_auto_run_item", &run_args(&b, "r1")).unwrap();
+        assert_eq!(out["proposal"]["state"], "partial", "{out}");
+        assert_eq!(step_states(&out), vec!["failed", "executed"]);
+        // INBOX removed on me@x.com (second connected account), nothing trashed.
+        let calls = m.calls.lock().unwrap().clone();
+        let labels: Vec<_> = calls
+            .iter()
+            .filter(|c| c.0 == "GMAIL_ADD_LABEL_TO_EMAIL")
+            .collect();
+        // One call per message of the thread (aa, bb).
+        assert_eq!(labels.len(), 2, "{calls:?}");
+        assert!(labels.iter().all(|c| c.1.as_deref() == Some("ca_1")));
+        assert!(labels
+            .iter()
+            .all(|c| c.2["remove_label_ids"] == json!(["INBOX"])));
+        assert!(labels
+            .iter()
+            .all(|c| c.2["add_label_ids"].as_array().is_none_or(|a| a.is_empty())));
+        assert!(!calls.iter().any(|c| c.0.contains("TRASH")), "{calls:?}");
+        drop(calls);
+        assert_eq!(item(&root)["status"], "needs_review");
+        // The owner's Retry re-runs only the unsubscribe; the archive is not repeated.
+        mode.store(0, std::sync::atomic::Ordering::SeqCst);
+        let again = host_call(&rt, "scout_auto_run_item", &user_approve_args(&b, "r1")).unwrap();
+        assert_eq!(again["proposal"]["state"], "executed", "{again}");
+        assert_eq!(
+            count(&m, "GMAIL_ADD_LABEL_TO_EMAIL"),
+            2,
+            "archive not repeated"
         );
         uninstall();
     }
@@ -8580,18 +9735,23 @@ mod tests {
         let (root, rt) = manual_setup(&b, "gmail");
         let out = host_call(&rt, "scout_auto_run_item", &run_args(&b, "r1")).unwrap();
         let p = &out["proposal"];
-        assert_eq!(p["state"], "partial", "{out}");
-        assert_eq!(p["results"][0]["state"], "failed");
+        // No unsubscribe mechanism at all is not a failure when the proposal archives anyway: the step says so, the archive runs.
+        assert_eq!(p["state"], "executed", "{out}");
+        assert_eq!(p["results"][0]["state"], "skipped");
         assert_eq!(
             p["results"][0]["error"],
-            "No unsubscribe link in the headers or message"
+            "No unsubscribe link \u{2014} archived only"
+        );
+        assert_eq!(
+            p["results"][0]["evidence"]["detail"],
+            "No unsubscribe link in the headers or message (no List-Unsubscribe header; no HTML body to search)"
         );
         assert_eq!(
             p["results"][1]["state"], "executed",
-            "the approved archive runs despite the failed unsubscribe"
+            "the approved archive runs despite the missing unsubscribe link"
         );
         assert_eq!(p["undoable"], true);
-        assert_eq!(item(&root)["status"], "needs_review");
+        assert_eq!(item(&root)["status"], "handled");
         assert!(
             m.slugs().contains(&"GMAIL_ADD_LABEL_TO_EMAIL".to_string()),
             "{:?}",
@@ -8632,11 +9792,11 @@ mod tests {
             .iter()
             .map(|r| r["state"].as_str().unwrap())
             .collect();
-        assert_eq!(st, vec!["failed", "skipped", "executed"], "{out}");
-        assert_eq!(p["state"], "partial");
+        assert_eq!(st, vec!["skipped", "skipped", "executed"], "{out}");
+        assert_eq!(p["state"], "executed");
         assert_eq!(
             p["results"][0]["error"],
-            "No unsubscribe link in the headers or message"
+            "No unsubscribe link \u{2014} archived only"
         );
         assert!(
             !m.slugs().iter().any(|s| s.contains("DRAFT")),
@@ -8702,7 +9862,7 @@ mod tests {
         json!({"content": v.to_string()}).to_string()
     }
     fn sug() -> Value {
-        json!({"name":"Newsletters","code":"NL","summary":"Bulk mail","why":"12 promos this week","conditions":[{"field":"from","op":"contains","value":"news"}],"steps":[{"kind":"unsubscribe","label":"Unsubscribe"},{"kind":"archive","label":"Archive"}],"matchedItemIds":["i1"]})
+        json!({"name":"Newsletters","code":"NL","summary":"Bulk mail","why":"12 promos this week","conditions":[{"field":"from","op":"contains","value":"news"}],"steps":[{"kind":"unsubscribe","label":"Unsubscribe"},{"kind":"archive","label":"Archive"}],"matchedItemIds":["i1"],"account":"s1"})
     }
     fn suggest_root(buckets: Option<Value>) -> PathBuf {
         let root = tmp();
@@ -8804,6 +9964,17 @@ mod tests {
     }
 
     #[test]
+    fn suggest_buckets_accepts_an_explicit_any_match() {
+        let root = suggest_root(None);
+        let mut ok = sug();
+        ok["match"] = json!("any");
+        assert_eq!(
+            suggest_buckets(&root, &json!({"suggestedBuckets":[ok]})).unwrap()["added"],
+            1
+        );
+    }
+
+    #[test]
     fn suggest_buckets_validation_names_the_field_and_writes_nothing() {
         let root = suggest_root(None);
         let before = fs::read_to_string(root.join("scout-v6/scout-inbox.json")).unwrap();
@@ -8812,6 +9983,11 @@ mod tests {
         assert!(suggest_buckets(&root, &json!({"suggestedBuckets":[bad]}))
             .unwrap_err()
             .starts_with("suggestedBuckets[0].steps[0].kind"));
+        let mut bad = sug();
+        bad["match"] = json!("some");
+        assert!(suggest_buckets(&root, &json!({"suggestedBuckets":[bad]}))
+            .unwrap_err()
+            .starts_with("suggestedBuckets[0].match"));
         let mut bad = sug();
         bad["matchedItemIds"] = json!(["ghost"]);
         assert!(suggest_buckets(&root, &json!({"suggestedBuckets":[bad]}))
@@ -9071,6 +10247,65 @@ mod tests {
         assert_eq!(
             read_vec::<Proposal>(&root, "proposals.json").unwrap()[0].state,
             PropState::Pending
+        );
+        // The one exception (host sync, genuinely new mail of an Automatic bucket) only lifts the skill rule: every other
+        // check still applies. Here the activation is Training, so the automatic approval is still refused.
+        assert_ne!(
+            auto_eligible_ex(&auto_act(), &root, "i1", &actions, &None, true).unwrap_err(),
+            "Skill steps always wait for your approval"
+        );
+        let e = respond_inner_ex(&rt, &id, true, Some("automatic"), true).unwrap_err();
+        assert!(e.contains("Only an Automatic bucket approves by itself"), "{e}");
+        assert_eq!(
+            read_vec::<Proposal>(&root, "proposals.json").unwrap()[0].state,
+            PropState::Pending
+        );
+        // A user's approval is not an automatic one: the flag changes nothing for `None`.
+        assert_eq!(skill_launches(&rt), 0);
+    }
+
+    fn skill_launches(rt: &crate::runtime::Runtime) -> usize {
+        rt.snapshot()
+            .sessions
+            .iter()
+            .filter(|s| s.origin.as_ref().is_some_and(|o| o.kind == "scout_skill"))
+            .count()
+    }
+
+    /// The one eligibility rule for starting a skill step without the owner.
+    #[test]
+    fn skill_auto_start_needs_enabled_automatic_unpaused_and_mail_received_since_activation() {
+        let b = nl_bucket(serde_json::from_str(SKILL_STEPS).unwrap());
+        let act = |mode, paused| Activation {
+            mode,
+            paused,
+            activated_at: 1_000,
+            ..auto_act()
+        };
+        let ok = |b: &Bucket, a: &Activation, at| skill_auto_start_ok(b, a, at);
+        assert_eq!(ok(&b, &act(ActMode::Automatic, false), Some(1_000)), Ok(()));
+        assert_eq!(ok(&b, &act(ActMode::Automatic, false), Some(5_000)), Ok(()));
+        assert_eq!(
+            ok(&b, &act(ActMode::Automatic, false), Some(999)),
+            Err("historical_for_skill")
+        );
+        assert_eq!(
+            ok(&b, &act(ActMode::Automatic, false), None),
+            Err("received_date_unknown")
+        );
+        assert_eq!(
+            ok(&b, &act(ActMode::Training, false), Some(5_000)),
+            Err("not_automatic")
+        );
+        assert_eq!(
+            ok(&b, &act(ActMode::Automatic, true), Some(5_000)),
+            Err("paused")
+        );
+        let mut off = b.clone();
+        off.enabled = false;
+        assert_eq!(
+            ok(&off, &act(ActMode::Automatic, false), Some(5_000)),
+            Err("bucket_disabled")
         );
     }
 
@@ -9489,6 +10724,10 @@ mod tests {
     }
 
     // ---- Training never acts without a per-proposal approval; the execution guard ----
+
+    mod chief_scout_tests {
+        include!("chief_scout_tests.rs");
+    }
 
     /// Mailbox for the guard tests: serves a thread and a List-Unsubscribe header, knows one label, accepts every write.
     fn guard_mail() -> std::sync::Arc<MockConnector> {
@@ -10560,6 +11799,7 @@ mod tests {
         let mut rest = outside;
         for h in [
             "fn respond_inner(",
+            "fn respond_inner_ex(",
             "fn run_item(",
             "impl ApprovalOrigin {",
             "fn origin(&self)",
@@ -11101,10 +12341,10 @@ mod tests {
         uninstall();
     }
 
-    // ---- one bucket, several inboxes ----
+    // ---- one bucket, one inbox ----
 
-    fn two_source_bucket(kind: &str) -> Bucket {
-        serde_json::from_value(json!({"id":"nl","name":"Newsletters","enabled":true,"priority":1,"trigger":"new_message","sourceIds":["sa","sb"],
+    fn one_source_bucket(kind: &str) -> Bucket {
+        serde_json::from_value(json!({"id":"nl","name":"Newsletters","enabled":true,"priority":1,"trigger":"new_message","sourceIds":["sa"],
             "conditions":{"match":"all","rules":[{"id":"r1","field":"from","op":"contains","value":"n.example"}]},"steps":[step_of(kind)],"stopIf":[],"followThrough":false})).unwrap()
     }
     /// Sources sa=a@x.com, sb=b@x.com, sc=c@x.com (all Gmail); items ia/ib/ic, one per source; services connector knows a and b.
@@ -11142,7 +12382,7 @@ mod tests {
                 warnings: vec![],
                 account: Some("acct".into()),
                 project: None,
-                source_accounts: vec!["a@x.com".into(), "b@x.com".into()],
+                source_accounts: vec!["a@x.com".into()],
             };
             write_vec(&root, "activations.json", &[act]).unwrap();
         }
@@ -11153,62 +12393,52 @@ mod tests {
     }
 
     #[test]
-    fn a_two_source_bucket_matches_both_inboxes_and_not_a_third() {
-        let b = json!({"id":"b","enabled":true,"priority":1,"trigger":"new_message","sourceIds":["sa","sb"],"conditions":{"match":"all","rules":[{"field":"from","op":"contains","value":"n.example"}]},"steps":[]});
+    fn a_bucket_matches_only_its_one_inbox_and_a_two_inbox_bucket_matches_nothing() {
+        let rules = json!({"match":"all","rules":[{"field":"from","op":"contains","value":"n.example"}]});
+        let one = json!({"id":"b","enabled":true,"priority":1,"trigger":"new_message","sourceIds":["sa"],"conditions":rules,"steps":[]});
+        let two = json!({"id":"b","enabled":true,"priority":1,"trigger":"new_message","sourceIds":["sa","sb"],"conditions":rules,"steps":[]});
         let item = |src: &str| json!({"id":"m","sourceId":src,"type":"email","title":"x","from":{"email":"n@n.example"}});
         assert_eq!(
-            crate::scout_match::matching_buckets(&item("sa"), &[b.clone()], &[]),
+            crate::scout_match::matching_buckets(&item("sa"), &[one.clone()], &[]),
             vec!["b".to_owned()]
         );
-        assert_eq!(
-            crate::scout_match::matching_buckets(&item("sb"), &[b.clone()], &[]),
-            vec!["b".to_owned()]
-        );
-        assert!(crate::scout_match::matching_buckets(&item("sc"), &[b], &[]).is_empty());
+        assert!(crate::scout_match::matching_buckets(&item("sb"), &[one], &[]).is_empty());
+        // Invalid by the product rule: logged (scout_buckets.multi_source_ignored) and never matched, on either inbox.
+        for src in ["sa", "sb", "sc"] {
+            assert!(crate::scout_match::matching_buckets(&item(src), &[two.clone()], &[]).is_empty());
+        }
         let ids = ["sa".to_owned(), "sb".to_owned()];
-        assert!(
-            crate::scout_match::bucket_covers_source(&ids, "sb")
-                && !crate::scout_match::bucket_covers_source(&ids, "sc")
-        );
+        assert!(!crate::scout_match::bucket_covers_source(&ids, "sa"));
     }
 
     #[test]
-    fn a_manual_run_on_a_two_source_bucket_uses_the_account_of_the_items_own_source() {
+    fn a_manual_run_on_a_one_inbox_bucket_uses_that_inboxs_account_and_refuses_every_other_inbox() {
         install(ab_mail());
-        let b = two_source_bucket("archive");
+        let b = one_source_bucket("archive");
         let (root, rt) = multi_setup(&b, Some(ActMode::Training));
-        for (item, want) in [("ia", "a@x.com"), ("ib", "b@x.com")] {
-            let out = host_call(&rt, "scout_auto_run_item", &json!({"bucket_id": b.id, "revision": revision_hash(&b), "item_id": item, "request_id": format!("r-{item}")})).unwrap();
-            assert_eq!(
-                out["proposal"]["actions"][0]["account"], want,
-                "{item}: {out}"
-            );
-        }
+        let out = host_call(&rt, "scout_auto_run_item", &json!({"bucket_id": b.id, "revision": revision_hash(&b), "item_id": "ia", "request_id": "r-ia"})).unwrap();
+        assert_eq!(out["proposal"]["actions"][0]["account"], "a@x.com", "{out}");
         for p in read_vec::<Proposal>(&root, "proposals.json").unwrap() {
-            let want = if p.item_id == "ia" {
-                "a@x.com"
-            } else {
-                "b@x.com"
-            };
             assert!(
-                p.actions
-                    .iter()
-                    .all(|a| a.account.as_deref() == Some(want) && a.exec_args["account"] == want),
+                p.actions.iter().all(|a| a.account.as_deref() == Some("a@x.com") && a.exec_args["account"] == "a@x.com"),
                 "{}: {:?}",
                 p.item_id,
                 p.actions
             );
         }
-        // The third inbox is not the bucket's.
-        let e = host_call(&rt, "scout_auto_run_item", &json!({"bucket_id": b.id, "revision": revision_hash(&b), "item_id": "ic", "request_id": "r-ic"})).unwrap_err();
-        assert!(e.contains("not scoped to source sc"), "{e}");
+        // B and C are other inboxes: not this bucket's, so nothing is filed for them.
+        for (item, src) in [("ib", "sb"), ("ic", "sc")] {
+            let e = host_call(&rt, "scout_auto_run_item", &json!({"bucket_id": b.id, "revision": revision_hash(&b), "item_id": item, "request_id": format!("r-{item}")})).unwrap_err();
+            assert!(e.contains(&format!("not scoped to source {src}")), "{e}");
+        }
+        assert_eq!(read_vec::<Proposal>(&root, "proposals.json").unwrap().len(), 1);
         uninstall();
     }
 
     #[test]
-    fn a_proposal_cannot_act_on_a_sibling_inbox_of_the_same_bucket() {
+    fn a_proposal_cannot_act_on_another_inbox_than_the_buckets_one() {
         install(ab_mail());
-        let b = two_source_bucket("archive");
+        let b = one_source_bucket("archive");
         let (root, rt) = multi_setup(&b, Some(ActMode::Automatic));
         let act = active_activation(&root, &b).unwrap().unwrap();
         let item = |id: &str, src: &str| ItemRef {
@@ -11219,68 +12449,30 @@ mod tests {
         };
         let args =
             |acct: &str| json!([{"step_id":"st1","args":{"account":acct,"message_ids":["aa"]}}]);
-        // Item from B, action on A's mailbox: refused loudly, nothing filed.
-        let e = propose_inner(
-            &rt,
-            &root,
-            &b,
-            &act,
-            &item("ib", "sb"),
-            &args("a@x.com"),
-            &json!([]),
-            None,
-            None,
-        )
-        .unwrap_err();
-        assert!(
-            e.contains("a@x.com") && e.contains("b@x.com") && e.contains("ib"),
-            "{e}"
-        );
-        assert!(read_vec::<Proposal>(&root, "proposals.json")
-            .unwrap()
-            .is_empty());
-        // Item from B on B (stored mixed-case in the source list): accepted, and it is on B.
-        let out = propose_inner(
-            &rt,
-            &root,
-            &b,
-            &act,
-            &item("ib", "sb"),
-            &args("b@x.com"),
-            &json!([]),
-            None,
-            None,
-        )
-        .unwrap();
-        assert_eq!(out["proposal"]["actions"][0]["account"], "b@x.com", "{out}");
-        let out = propose_inner(
-            &rt,
-            &root,
-            &b,
-            &act,
-            &item("ia", "sa"),
-            &args("a@x.com"),
-            &json!([]),
-            None,
-            None,
-        )
-        .unwrap();
+        let file = |id: &str, src: &str, acct: &str| {
+            propose_inner(&rt, &root, &b, &act, &item(id, src), &args(acct), &json!([]), None, None)
+        };
+        // An item from B, whichever mailbox the action names: not this bucket's item, refused, nothing filed.
+        let e = file("ib", "sb", "b@x.com").unwrap_err();
+        assert!(e.contains("not scoped to source sb"), "{e}");
+        // An item from A with an action on B's mailbox: refused loudly, nothing filed.
+        let e = file("ia", "sa", "b@x.com").unwrap_err();
+        assert!(e.contains("a@x.com") && e.contains("b@x.com") && e.contains("ia"), "{e}");
+        assert!(read_vec::<Proposal>(&root, "proposals.json").unwrap().is_empty());
+        let out = file("ia", "sa", "a@x.com").unwrap();
         assert_eq!(out["proposal"]["actions"][0]["account"], "a@x.com", "{out}");
         uninstall();
     }
 
     #[test]
-    fn the_exec_guard_blocks_an_account_that_is_not_one_of_a_two_source_buckets_accounts() {
+    fn the_exec_guard_blocks_an_account_that_is_not_the_one_inboxs_account_and_a_multi_inbox_bucket() {
         let m = ab_mail();
         install(m.clone());
-        let b = two_source_bucket("archive");
+        let b = one_source_bucket("archive");
         let (root, rt) = multi_setup(&b, Some(ActMode::Training));
-        host_call(&rt, "scout_auto_run_item", &json!({"bucket_id": b.id, "revision": revision_hash(&b), "item_id": "ib", "request_id": "r-g"})).unwrap();
+        host_call(&rt, "scout_auto_run_item", &json!({"bucket_id": b.id, "revision": revision_hash(&b), "item_id": "ia", "request_id": "r-g"})).unwrap();
         let sources = load_sources(&root).unwrap();
-        assert_eq!(
-            guard::bucket_accounts(&b, &sources),
-            vec!["a@x.com".to_owned(), "b@x.com".to_owned()]
-        );
+        assert_eq!(guard::bucket_accounts(&b, &sources), vec!["a@x.com".to_owned()]);
         let id = only_proposal(&root).id;
         update_proposal(&root, &id, |p| {
             p.state = PropState::Approved;
@@ -11384,14 +12576,15 @@ mod tests {
             "{why}"
         );
         // The Overview row names the new inbox.
-        let b = two_source_bucket("archive");
+        let b = one_source_bucket("archive");
         let (root, rt) = multi_setup(&b, Some(ActMode::Automatic));
-        set_activation(&root, |a| a.source_accounts = vec!["a@x.com".into()]);
+        // The bucket was moved to A's inbox after it was turned on at B's: A's mail is held until the mode is switched off and on.
+        set_activation(&root, |a| a.source_accounts = vec!["b@x.com".into()]);
         let st = host_call(&rt, "scout_auto_state", &json!({})).unwrap();
         let row = &st["buckets"][0];
         assert_eq!(
             row["accounts_added_since_activation"],
-            json!(["b@x.com"]),
+            json!(["a@x.com"]),
             "{st}"
         );
         assert!(
@@ -11399,12 +12592,10 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|w| w.as_str().unwrap().contains("b@x.com")),
+                .any(|w| w.as_str().unwrap().contains("a@x.com")),
             "{st}"
         );
-        set_activation(&root, |a| {
-            a.source_accounts = vec!["a@x.com".into(), "b@x.com".into()]
-        });
+        set_activation(&root, |a| a.source_accounts = vec!["a@x.com".into()]);
         let st = host_call(&rt, "scout_auto_state", &json!({})).unwrap();
         assert_eq!(
             st["buckets"][0]["accounts_added_since_activation"],
@@ -11451,6 +12642,8 @@ mod tests {
             a.warnings
         );
     }
+
+    include!("scout_unsub_soft_tests.rs");
 }
 
 /// Codex asks a human to approve every MCP tool with `destructiveHint`. A headless Scout run has nobody to ask, and
@@ -11612,5 +12805,93 @@ mod openrouter_triage_tests {
         );
         drop(rt);
         let _ = fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod form_draft_tests {
+    use super::*;
+    use crate::scout_form_draft::harness as fd;
+    use crate::scout_mail::test_support::{install, uninstall};
+
+    fn bucket() -> Bucket {
+        serde_json::from_value(json!({"id": fd::BUCKET, "name": "Forms", "enabled": true, "priority": 1, "trigger": "new_message", "sourceIds": ["s1"],
+            "conditions": {"match": "all", "rules": []}, "stopIf": [], "followThrough": false,
+            "steps": [{"id": "st1", "kind": "form_draft", "label": "Draft", "skillName": fd::SKILL}]}))
+        .unwrap()
+    }
+    fn root_with_item() -> PathBuf {
+        let root = std::env::temp_dir().join(format!("form-draft-auto-{}", uuid::Uuid::new_v4().simple()));
+        fd::write_files(&root, &fd::Cfg::default());
+        let inbox = json!({"version": 3, "generated": 1, "sources": [{"id": "s1", "kind": "gmail", "account": "me@x.com"}], "workspaces": [],
+            "items": [{"id": "i1", "sourceId": "s1", "externalId": fd::MSG, "externalThreadId": fd::THREAD, "title": "Contact", "type": "email", "status": "new", "data": {"kind": "email"}}]});
+        write_creating(root.join("scout-v6/scout-inbox.json"), inbox.to_string()).unwrap();
+        root
+    }
+    fn act(account: &str, args: Value) -> Value {
+        json!([{"step_id": "st1", "kind": "form_draft", "account": account, "args": args}])
+    }
+    fn good() -> Value {
+        json!({"account": "me@x.com", "thread_id": fd::THREAD, "message_id": fd::MSG, "skill": fd::SKILL})
+    }
+
+    #[test]
+    fn form_draft_is_a_services_only_prepare_step() {
+        assert_eq!(step_support("form_draft").class, StepClass::Unsupported);
+        assert_eq!(step_support("form_draft").tool, None);
+        let s = step_support_for("form_draft", true);
+        assert_eq!((s.tool, s.class), (Some("services_gmail_form_draft"), StepClass::Prepare));
+        assert!(!SUGGESTED_STEP_KINDS.contains(&"form_draft"));
+        assert!(MAIL_KINDS.contains(&"form_draft"));
+        assert!(is_host_tool(s.tool));
+    }
+
+    #[test]
+    fn an_agent_proposed_form_draft_may_carry_only_the_four_ids_and_the_items_own() {
+        let root = root_with_item();
+        install(fd::mock(&fd::Cfg::default()));
+        let b = bucket();
+        let build = |a: Value| build_actions(&b, &a, &mut Services::new(&root));
+        let ok = build(act("me@x.com", good())).unwrap();
+        assert_eq!((ok[0].tool.as_deref(), ok[0].support), (Some("services_gmail_form_draft"), ActionSupport::Enforced));
+        check_form_draft_item(&root, "i1", &ok).unwrap();
+        for k in ["to", "body", "attachments", "cc", "bcc", "subject"] {
+            let mut args = good();
+            args[k] = json!("x@evil.example");
+            let e = build(act("me@x.com", args)).unwrap_err();
+            assert!(e.contains(&format!("args.{k}")) && e.contains("takes only"), "{k}: {e}");
+        }
+        let mut other_skill = good();
+        other_skill["skill"] = json!("other");
+        assert!(build(act("me@x.com", other_skill)).unwrap_err().contains("must be \"demo\""));
+        // Ids of another email: the shape is fine, the item check refuses.
+        for (k, v) in [("thread_id", "cc33"), ("message_id", "dd44")] {
+            let mut args = good();
+            args[k] = json!(v);
+            let built = build(act("me@x.com", args)).unwrap();
+            let e = check_form_draft_item(&root, "i1", &built).unwrap_err();
+            assert!(e.contains(&format!("args.{k}")), "{e}");
+        }
+        // A manifest that does not load stops the proposal, with its field path.
+        std::fs::write(root.join("scout-v6/scout-skills").join(fd::BUCKET).join(fd::SKILL).join("form-draft.json"), r#"{"version":1}"#).unwrap();
+        assert!(build(act("me@x.com", good())).unwrap_err().contains("form-draft.json"));
+        uninstall();
+    }
+
+    #[test]
+    fn a_mailbox_that_is_not_services_connected_makes_the_step_unsupported() {
+        let root = root_with_item();
+        install(fd::mock(&fd::Cfg::default()));
+        let mut args = good();
+        args["account"] = json!("agent@x.com");
+        let built = build_actions(&bucket(), &act("agent@x.com", args), &mut Services::new(&root)).unwrap();
+        assert_eq!((built[0].support, built[0].tool.clone()), (ActionSupport::Unsupported, None));
+        let act_ = Activation {
+            bucket_id: fd::BUCKET.into(), revision: "r".into(), mode: ActMode::Automatic, enforcement: Enforcement::Enforced, paused: false, activated_at: 0,
+            warnings: vec![], account: None, project: None, source_accounts: vec!["agent@x.com".into()],
+        };
+        let e = auto_eligible(&act_, &root, "i1", &built, &None).unwrap_err();
+        assert!(e.contains("cannot be enforced"), "{e}");
+        uninstall();
     }
 }

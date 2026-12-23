@@ -1,8 +1,15 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { clearSnapshotCache } from './snapshot-cache';
+import { clearLocalCompanionData } from './local-data';
+import { currentViewScope, OUTBOX_SCOPE_KEY } from './companion-cache';
 import { Button } from '@freddai/ui/components/button';
 import { Input } from '@freddai/ui/components/input';
+/** A new pairing gets a new scope; everything the old one held (view caches, drafts, outbox, old snapshot cache) is cleared, and only the new scope's caches may exist afterwards. */
+function rotateScope() {
+  const old = localStorage.getItem(OUTBOX_SCOPE_KEY);
+  localStorage.setItem(OUTBOX_SCOPE_KEY, crypto.randomUUID());
+  void clearLocalCompanionData({ scope: old, keepViewScope: currentViewScope() }).catch(e => console.error('[pairing] clearing the old pairing data failed', e));
+}
 export function Pairing({ children, footer, deviceKind = "Phone" }: { footer?: ReactNode; deviceKind?: "Phone" | "Mac"; children: (pairAgain: () => void) => ReactNode }) {
   const [paired, setPaired] = useState<boolean>(), [code, setCode] = useState(''), [name, setName] = useState(deviceKind === 'Mac' ? 'My satellite Mac' : /Android/i.test(navigator.userAgent) ? 'My Android' : 'My iPhone');
   const [setup, setSetup] = useState(''), [waiting, setWaiting] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('');
@@ -17,7 +24,7 @@ export function Pairing({ children, footer, deviceKind = "Phone" }: { footer?: R
     if (!waiting) return;
     let active = true; let timer: ReturnType<typeof setTimeout>;
     async function poll() {
-      try { const ready = await invoke<boolean>('companion_pair_claim'); if (!active) return; if (ready) { clearSnapshotCache(); localStorage.setItem('freddai.companion.outboxScope', crypto.randomUUID()); setWaiting(false); setPaired(true); return; } }
+      try { const ready = await invoke<boolean>('companion_pair_claim'); if (!active) return; if (ready) { rotateScope(); setWaiting(false); setPaired(true); return; } }
       catch (e) { if (active) { setWaiting(false); setError(String(e)); } return; }
       if (active) timer = setTimeout(poll, 1500);
     }

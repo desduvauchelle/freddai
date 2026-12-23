@@ -27,8 +27,8 @@ const at = (name: RegExp) => (screen.getByRole("button", { name }).querySelector
 it("mini renders characters as buttons with project, title and state text", () => {
   mini();
   expect(screen.getByRole("button", { name: "Alpha · Title 1 · Working" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Beta · Title 2 · Needs you" })).toBeTruthy();
-  expect(screen.getByText("1 working · 1 needs you")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Beta · Title 2 · Waiting for answer" })).toBeTruthy();
+  expect(screen.getByText("1 working")).toBeTruthy();
 });
 
 it("clicking a character opens its thread", () => {
@@ -46,11 +46,44 @@ it("expand opens the full overlay, Escape closes it and restores focus", () => {
   expect(screen.queryByRole("menu")).toBeNull();
   const dialog = screen.getByRole("dialog", { name: "Office" });
   expect(onExpand).toHaveBeenCalled();
-  expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Close office" }));
+  expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Exit full screen" }));
   fireEvent.keyDown(dialog, { key: "Escape" });
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(onClose).toHaveBeenCalled();
   expect(document.activeElement).toBe(expand);
+});
+
+it("Exit full screen button closes the overlay and calls onClose", () => {
+  const onClose = vi.fn();
+  mini({ onClose });
+  fireEvent.click(menuItem("Fullscreen"));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Exit full screen" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it("Escape exits full screen even when focus is on the body after a background click, and fires onClose once", () => {
+  const onClose = vi.fn();
+  mini({ onClose });
+  fireEvent.click(menuItem("Fullscreen"));
+  (document.activeElement as HTMLElement | null)?.blur();
+  expect(document.activeElement).toBe(document.body);
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it("an Escape that something inside already handled does not exit full screen", () => {
+  const onClose = vi.fn();
+  mini({ onClose });
+  fireEvent.click(menuItem("Fullscreen"));
+  const dialog = screen.getByRole("dialog");
+  const inner = (e: KeyboardEvent) => e.preventDefault();
+  document.body.addEventListener("keydown", inner);
+  fireEvent.keyDown(within(dialog).getByRole("button", { name: "Exit full screen" }), { key: "Escape" });
+  document.body.removeEventListener("keydown", inner);
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  expect(onClose).not.toHaveBeenCalled();
 });
 
 it("opens a labelled options menu with every control and closes on Escape, restoring focus", () => {
@@ -83,7 +116,7 @@ it("full variant renders the overlay directly and traps Tab focus", () => {
   buttons[buttons.length - 1].focus();
   fireEvent.keyDown(dialog, { key: "Tab" });
   expect(document.activeElement).toBe(buttons[0]);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Close office" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Exit full screen" }));
   expect(onClose).toHaveBeenCalled();
 });
 
@@ -106,9 +139,9 @@ it("draws one scaling SVG with a title sign without counters per project plus lo
   expect(document.querySelector(".office-project-plate")?.getAttribute("height")).toBe("28");
   fireEvent.click(menuItem("Fullscreen"));
   expect(document.querySelector(".office-project-scoreboard")).toBeNull();
-  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close office" }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Exit full screen" }));
   for (const name of ["Lobby", "Coffee lounge", "Library", "Your desk"]) expect(screen.getByLabelText(name)).toBeTruthy();
-  expect(screen.getByLabelText("Coffee lounge").textContent).toContain("WAITING FOR YOU · 1");
+  expect(screen.getByLabelText("Coffee lounge").textContent).toContain("WAITING FOR AN ANSWER");
   expect(screen.getByLabelText("Lobby").textContent).toContain("RECEPTION");
 });
 
@@ -215,7 +248,7 @@ it("walks a new task from its project reserve, then to coffee for confirmation a
   act(() => { vi.advanceTimersByTime(60_000); });
   const coffee = at(/Title new/);
   expect(coffee).not.toBe(desk);
-  expect(screen.getByRole('button', { name: /Title new · Needs you/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /Title new · Waiting for answer/ })).toBeTruthy();
   paint(updated);
   act(() => { vi.advanceTimersByTime(60_000); });
   expect(at(/Title new/)).toBe(desk);
@@ -243,33 +276,12 @@ it('excludes Commander from the mini and expanded workplace', () => {
   expect(within(screen.getByRole('dialog')).getByRole('group', { name: 'Alpha room' })).toBeTruthy();
 });
 
-const hold = (id: string, project: string | null, summary = `Task ${id}`) => ({ id, tool: 'freddai_start_task', summary, project, arguments: {}, status: 'pending' });
-
-it('puts a proposal card on an empty desk in the target room and wires Approve and Dismiss', async () => {
-  const respond = vi.fn(async () => ({}));
-  mini({ proposals: [hold('p1', 'beta', 'Fix login')], onProposalRespond: respond });
-  const room = screen.getByRole('group', { name: 'Beta room' });
-  expect(within(room).getByRole('group', { name: 'Proposed task: Fix login' })).toBeTruthy();
-  fireEvent.click(within(room).getByRole('button', { name: 'Approve: Fix login' }));
-  expect(respond).toHaveBeenCalledWith('p1', true);
-  await vi.waitFor(() => expect(within(room).getByRole('button', { name: 'Dismiss: Fix login' }).getAttribute('aria-disabled')).toBeNull());
-  fireEvent.click(within(room).getByRole('button', { name: 'Dismiss: Fix login' }));
-  expect(respond).toHaveBeenCalledWith('p1', false);
-});
-
-it('shows a loud error when answering a proposal fails, and sends unrouted cards to the lobby', async () => {
-  const respond = vi.fn(async () => { throw new Error('boom'); });
-  mini({ proposals: [hold('p2', null, 'Orphan task')], onProposalRespond: respond });
-  const lobby = screen.getByRole('group', { name: 'Lobby' });
-  fireEvent.click(within(lobby).getByRole('button', { name: 'Approve: Orphan task' }));
-  expect((await screen.findByRole('alert')).textContent).toContain('boom');
-});
-
-it('renders cards view-only without a respond handler and omits the Commander desk', () => {
+it('omits the Commander desk and shows no approval notes or Approve/Dismiss controls', () => {
   const boss = { ...project('chief', 'Ada'), kind: 'commander' as const };
-  mini({ projects: [boss, ...projects], sessions: [thread('b1', { project: 'chief' }), ...sessions], proposals: [hold('p3', 'alpha', 'View only')], onOpenCommander: vi.fn() });
-  expect(screen.getByRole('group', { name: 'Proposed task: View only' })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /Approve: View only/ })).toBeNull();
+  mini({ projects: [boss, ...projects], sessions: [thread('b1', { project: 'chief' }), ...sessions], onOpenCommander: vi.fn() });
+  expect(screen.queryByRole('group', { name: /Proposed task/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^(Approve|Dismiss):/ })).toBeNull();
+  expect(document.querySelector('.office-card')).toBeNull();
   expect(document.querySelector('.office-boss-suite')).toBeNull();
 });
 

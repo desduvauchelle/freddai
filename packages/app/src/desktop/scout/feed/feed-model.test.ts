@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { feedBuckets, feedDayLabel, feedDomain, feedHue, feedInitials, feedRelativeTime, filterFeed, groupFeed, mergeFeed, type FeedEntry } from "./feed-model";
+import { feedBuckets, feedChips, feedDayLabel, feedDomain, feedHeadline, feedHue, feedInitials, feedMoney, feedOrderFromSubject, feedRelativeTime, feedUnreadCount, filterFeed, groupFeed, markEntriesRead, mergeFeed, type FeedEntry } from "./feed-model";
 
 const NOW = new Date(2026, 10, 18, 15, 0).getTime(); // Wed 18 Nov 2026, 15:00 local
 const MIN = 60_000, HOUR = 3_600_000, DAY = 86_400_000;
@@ -62,5 +62,30 @@ describe("mergeFeed and avatars", () => {
     expect(feedDomain("Ann@Acme.Example")).toBe("acme.example");
     expect(feedHue("ann@acme.example")).toBe(feedHue("ANN@acme.example"));
     expect(feedHue("ann@acme.example")).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe("feed helpers for the redesigned card", () => {
+  it("feedChips caps at two, drops URLs and restating chips, truncates long ones", () => {
+    expect(feedChips({ highlights: ["Company: acme", "Project: x", "https://a.b/c", "Due Friday", "$12.40", "third", "x".repeat(80)] })).toEqual(["Due Friday", "$12.40"]);
+    expect(feedChips({ highlights: ["x".repeat(80)] })[0]!.length).toBe(40);
+  });
+  it("feedMoney hides zero, negative and missing amounts", () => {
+    expect(feedMoney(0, "USD")).toBeUndefined();
+    expect(feedMoney(undefined)).toBeUndefined();
+    expect(feedMoney(29.99, "USD")).toBe("$29.99");
+  });
+  it("feedOrderFromSubject reads status, count and category", () => {
+    expect(feedOrderFromSubject("Ordered 1 item: Personal Care")).toEqual({ status: "ordered", count: 1, category: "Personal Care" });
+    expect(feedOrderFromSubject("Delivered 2 items: Camera Accessories")?.status).toBe("delivered");
+    expect(feedOrderFromSubject("Your statement")).toBeUndefined();
+  });
+  it("headline falls back to the subject; unread helpers", () => {
+    expect(feedHeadline({ headline: "", subject: "Hi" })).toBe("Hi");
+    expect(feedHeadline({ headline: "Key fact", subject: "Hi" })).toBe("Key fact");
+    const es = [{ id: "a" }, { id: "b", read: true }] as FeedEntry[];
+    expect(feedUnreadCount(es)).toBe(1);
+    expect(feedUnreadCount(markEntriesRead(es))).toBe(0);
+    expect(feedUnreadCount(markEntriesRead(es, new Set(["zzz"])))).toBe(1);
   });
 });

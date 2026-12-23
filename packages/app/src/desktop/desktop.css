@@ -543,46 +543,103 @@ html[data-freddai-appearance="light"] .state-dot.state-Interrupted { background:
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 4px;
+  gap: 8px;
   min-width: 0;
   margin-left: auto;
   flex-shrink: 0;
 }
-/* Grouped quick actions (call, screen recording, new thread): one bordered container, thin dividers. */
-.titlebar-cluster {
+/* Toolbar control system. Every group is one 28px bordered capsule of 26px controls split by 1px dividers; all controls share one
+   hover / pressed / focus treatment. Titlebar density (data-density, set by useTitlebarDensity) hides things in a fixed order so nothing clips. */
+.titlebar-group {
   display: inline-flex;
-  align-items: stretch;
+  align-items: center;
   height: 28px;
-  flex-shrink: 0;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  min-width: 0;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: color-mix(in oklab, var(--popover, var(--background)) 60%, transparent);
   -webkit-app-region: no-drag;
 }
-.titlebar-cluster > * + * { border-left: 1px solid var(--border); }
-.titlebar-cluster > button,
-.titlebar-cluster > .dashboard-call-start,
-.titlebar-cluster > .dashboard-call-pill-wrap { -webkit-app-region: no-drag; }
-.native-titlebar .titlebar-cluster button[data-size="icon"],
-.native-titlebar .titlebar-cluster .dashboard-call-start {
-  width: 30px; height: 26px; min-width: 30px; flex: 0 0 30px; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none;
-  color: inherit; display: inline-flex; align-items: center; justify-content: center; cursor: default;
+.titlebar-group > * + * { border-left: 1px solid var(--border); }
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > .studio-filters { display: flex; align-items: center; flex-wrap: nowrap; gap: 0; margin: 0; min-width: 0; height: 100%; }
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > .studio-filters > .studio-model-picker { display: flex; align-items: center; margin: 0; min-width: 0; height: 100%; border-left: 1px solid var(--border); font: inherit; }
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > .studio-filters > .studio-model-picker > * { min-width: 0; }
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > .studio-filters > .studio-model-picker > .composer-agent-trigger { max-width: var(--tb-select-max, 220px); }
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group .dashboard-call-pill-wrap { display: flex; align-items: center; padding: 0 4px; height: 26px; }
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > button,
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > .studio-filters > button,
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > .studio-filters > .studio-model-picker > button {
+  position: relative; inset: auto; z-index: auto; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: 0 0 auto;
+  height: 26px; min-height: 0; margin: 0; padding: 0 9px; border: 0; border-radius: 0;
+  background-color: transparent; box-shadow: none; outline: none;
+  color: var(--muted-foreground); font-size: 12px; font-weight: 500; line-height: 1; cursor: default;
+  transition: background-color 120ms, color 120ms;
 }
-.native-titlebar .titlebar-cluster > * + button[data-size="icon"] { border-left: 1px solid var(--border); }
-.titlebar-cluster > :first-child, .titlebar-cluster > :first-child button { border-top-left-radius: 7px; border-bottom-left-radius: 7px; }
-.titlebar-cluster > :last-child { border-top-right-radius: 7px; border-bottom-right-radius: 7px; }
-.native-titlebar .titlebar-cluster button[data-size="icon"]:hover,
-.native-titlebar .titlebar-cluster .dashboard-call-start:hover:not(:disabled) { background: color-mix(in oklab, var(--foreground) 8%, transparent); }
-.native-titlebar .titlebar-cluster .dashboard-call-pill-wrap { display: flex; align-items: center; padding: 0 4px; }
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > [data-slot="button"][data-size="icon"],
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > button.dashboard-call-start { width: 30px; min-width: 30px; padding: 0; }
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group svg { width: 16px; height: 16px; flex: none; }
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > .studio-filters > button svg.studio-select-icon,
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group .composer-agent-trigger > svg:first-child { width: 16px; height: 16px; }
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group .composer-agent-trigger > svg:last-child:not(:first-child) { width: 12px; height: 12px; }
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > * + button { border-left: 1px solid var(--border); }
+/* Group ends carry the capsule's inner radius (the group itself does not clip, so focus rings stay inside the controls). */
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > button:first-child,
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > .studio-filters > button:first-child { border-top-left-radius: 7px; border-bottom-left-radius: 7px; }
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > button:last-child,
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > .studio-filters > button:last-child,
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > .studio-filters > .studio-model-picker > button:last-child { border-top-right-radius: 7px; border-bottom-right-radius: 7px; }
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > .studio-filters > .studio-model-picker > button:first-child:not(:only-child) { border-radius: 0; }
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > button:hover:not(:disabled),
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > .studio-filters > button:hover:not(:disabled),
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > .studio-filters > .studio-model-picker > button:hover:not(:disabled),
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > button[aria-pressed="true"],
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > button[aria-expanded="true"],
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > button[data-state="open"],
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > .studio-filters > button[aria-expanded="true"],
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > .studio-filters > .studio-model-picker > button[aria-expanded="true"] {
+  background-color: color-mix(in oklab, var(--foreground) 8%, transparent); color: var(--foreground);
+}
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > button:active:not(:disabled),
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > .studio-filters > button:active:not(:disabled),
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > .studio-filters > .studio-model-picker > button:active:not(:disabled) { background-color: color-mix(in oklab, var(--foreground) 14%, transparent); }
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > button:focus-visible,
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > .studio-filters > button:focus-visible,
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > .studio-filters > .studio-model-picker > button:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > button:disabled,
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > .studio-filters > .studio-model-picker > button:disabled { opacity: .45; }
+/* Scope + agent pickers: label truncates, icon and chevron stay. */
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > .studio-filters > .studio-select {
+  max-width: var(--tb-select-max, 220px); min-width: 0; flex: 0 1 auto; padding: 0 26px 0 9px; justify-content: flex-start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background-position: right 8px center; font-family: inherit;
+}
+.studio-select-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group .composer-agent-trigger { flex: 0 1 auto; justify-content: flex-start; }
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group .composer-agent-trigger-label { overflow: hidden; }
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group .composer-agent-trigger-label > strong { font-weight: 600; }
 
-/* Needs-you indicator: bell with a count badge, left of the cluster. */
-.native-titlebar .titlebar-actions .titlebar-needs-you { position: relative; -webkit-app-region: no-drag; }
-.titlebar-needs-you[data-needs="true"] { color: var(--foreground); }
-.titlebar-needs-you-badge {
-  position: absolute; top: 1px; right: 2px; min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box;
-  border-radius: 7px; background: var(--destructive, #e5484d); color: #fff; font-size: 9px; font-weight: 600; line-height: 14px; text-align: center;
-  pointer-events: none;
+/* Density: stats go first, then Intake's label, then the wordmark, then selector labels. Hidden states are display:none or an sr-only clip. */
+.native-titlebar[data-density="1"] .titlebar-thread-stats,
+.native-titlebar[data-density="2"] .titlebar-thread-stats,
+.native-titlebar[data-density="3"] .titlebar-thread-stats,
+.native-titlebar[data-density="4"] .titlebar-thread-stats { display: none; }
+.native-titlebar[data-density="2"] .titlebar-intake-label, .native-titlebar[data-density="3"] .titlebar-intake-label, .native-titlebar[data-density="4"] .titlebar-intake-label,
+.native-titlebar[data-density="4"] .studio-select-label, .native-titlebar[data-density="4"] .composer-agent-trigger-label {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
 }
+.native-workspace .native-titlebar[data-density="2"] .titlebar-actions .titlebar-group > button.titlebar-intake, .native-workspace .native-titlebar[data-density="3"] .titlebar-actions .titlebar-group > button.titlebar-intake, .native-workspace .native-titlebar[data-density="4"] .titlebar-actions .titlebar-group > button.titlebar-intake { width: 30px; padding: 0; }
+.native-titlebar[data-density="2"] { --tb-select-max: 140px; }
+.native-titlebar[data-density="3"] { --tb-select-max: 96px; }
+.native-titlebar[data-density="4"] { --tb-select-max: none; }
+.native-titlebar[data-density="3"] .titlebar-brand > span, .native-titlebar[data-density="4"] .titlebar-brand > span { display: none; }
+.native-workspace .native-titlebar[data-density="4"] .titlebar-actions .titlebar-group .composer-agent-trigger { padding-right: 8px; padding-left: 8px; }
+.native-workspace .native-titlebar[data-density="4"] .titlebar-actions .titlebar-group .studio-select { padding-right: 24px; }
+.native-titlebar[data-density="3"] .composer-agent-trigger-level, .native-titlebar[data-density="4"] .composer-agent-trigger-level { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .native-workspace .native-titlebar .titlebar-actions .titlebar-group button, .native-titlebar .titlebar-leading button { transition: none; }
+}
+
 @media (max-width: 520px) {
   .native-titlebar .app-brand { display: none; }
 }
@@ -750,6 +807,7 @@ html[data-freddai-appearance="light"] .state-dot.state-Interrupted { background:
 .settings-visible > .app-body,
 .settings-visible > .native-accounts,
 .settings-visible .titlebar-actions { display: none; }
+.native-workspace .native-titlebar .titlebar-actions { flex-shrink: 0; min-width: 0; }
 /* Adapt the registry sidebar tokens to the existing application theme. */
 .settings-page { --sidebar: var(--card); --sidebar-foreground: var(--foreground); --sidebar-primary: var(--primary); --sidebar-primary-foreground: var(--primary-foreground); --sidebar-accent: var(--accent); --sidebar-accent-foreground: var(--accent-foreground); --sidebar-border: var(--border); --sidebar-ring: var(--ring); }
 .settings-form > form, .settings-form > section { display: flex; flex-direction: column; gap: 24px; }
@@ -796,22 +854,28 @@ html[data-freddai-appearance="light"] .state-dot.state-Interrupted { background:
 .conversation-activity {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 52px;
-  padding: 4px 6px 4px 8px;
-  border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--muted) 55%, transparent);
+  gap: 10px;
+  min-height: 44px;
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
   color: var(--muted-foreground);
   font-size: 13px;
   line-height: 1.4;
   box-sizing: border-box;
 }
 .conversation-activity > [role="status"] { color: var(--foreground); font-weight: 500; }
-
-.conversation-activity .activity-pin { margin-inline-start: auto; min-width: 44px; width: 44px; }
-.conversation-activity .activity-pin + .activity-stop { margin-inline-start: 0; }
-.conversation-activity .activity-pin[aria-pressed="true"] { color: var(--foreground); }
+.conversation-activity[data-activity-state="running"] > [role="status"],
+.conversation-activity[data-activity-state="starting"] > [role="status"] {
+  background: linear-gradient(90deg, var(--muted-foreground) 0%, var(--foreground) 50%, var(--muted-foreground) 100%) 0 0 / 200% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: activity-shimmer 2.4s linear infinite;
+}
+@keyframes activity-shimmer { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .conversation-activity[data-activity-state] > [role="status"] { animation: none; background: none; color: var(--foreground); }
+}
+.conversation-activity .activity-control:last-child { margin-inline-start: auto; }
 
 /* Conversation header mascot: sits left of the thread title; its negative vertical margin keeps the heading height unchanged. */
 .detail-title-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -938,7 +1002,7 @@ html[data-freddai-appearance="light"] .state-dot.state-Interrupted { background:
 .new-conversation-options > [data-slot=select-trigger] { width: auto; max-width: 100%; min-width: 0; height: 28px; font-size: 11px; background: transparent; box-shadow: none; }
 .native-workspace .new-conversation-options .agent-controls summary { height: 28px; padding: 0 8px; border: 1px solid var(--input, var(--adaptive-border, #484853)); border-radius: 6px; font-size: 11px; background: transparent; }
 .new-conversation-options .agent-controls-panel { left: 0; right: auto; }
-.native-workspace .chat-composer-tools > .composer-worktree[aria-pressed=true] { background: color-mix(in srgb, var(--primary) 22%, transparent); color: var(--primary); }
+.native-workspace .chat-composer-tools > :is(.composer-worktree, .composer-private)[aria-pressed=true] { background: color-mix(in srgb, var(--primary) 22%, transparent); color: var(--primary); }
 .new-conversation-note { margin: 8px 24px; color: var(--adaptive-muted, #aaa7b4); font-size: 12px; }
 .new-conversation-note button { white-space: normal; height: auto; }
 
@@ -1167,9 +1231,12 @@ html[data-freddai-appearance="light"] .approval-heading { color: #78500d; }
 .titlebar-brand { display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0; font-size: 15px; font-weight: 650; letter-spacing: -.35px; color: var(--foreground); }
 .titlebar-brand > img { width: 28px; height: 28px; object-fit: contain; }
 .titlebar-brand-a { font-size: .8em; opacity: .5; }
-.titlebar-brand-button { background: transparent; border: 0; padding: 0 8px; height: 32px; border-radius: 8px; cursor: default; -webkit-app-region: no-drag; transition: background 120ms; }
+.titlebar-brand-button { background: transparent; border: 0; padding: 0 8px; height: 28px; border-radius: 8px; cursor: default; -webkit-app-region: no-drag; transition: background 120ms; }
 .titlebar-brand-button:hover, .titlebar-brand-button[aria-current="page"] { background: color-mix(in oklab, var(--foreground) 6%, transparent); }
-.titlebar-brand-button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.titlebar-brand-button:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
+.native-titlebar .titlebar-leading [data-slot="button"][data-size="icon"] { border-radius: 8px; transition: background-color 120ms, color 120ms; }
+.native-titlebar .titlebar-leading [data-slot="button"][data-size="icon"]:hover:not(:disabled), .native-titlebar .titlebar-leading [data-slot="button"][data-size="icon"][aria-pressed="true"]:hover { background-color: color-mix(in oklab, var(--foreground) 8%, transparent); color: var(--foreground); }
+.native-titlebar .titlebar-leading [data-slot="button"][data-size="icon"]:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
 /* Window drag affordance: grab cursor and a faint highlight on the draggable strip. */
 .native-workspace .native-titlebar [data-tauri-drag-region] { cursor: grab; }
 .native-workspace .native-titlebar [data-tauri-drag-region]:active { cursor: grabbing; }
@@ -1209,28 +1276,9 @@ html[data-freddai-appearance="light"] .approval-heading { color: #78500d; }
 .attachment-preview-trigger { display:inline-flex; align-items:center; gap:6px; color:inherit; font:inherit; border:0; padding:0; background:none; cursor:zoom-in; min-width:0; }
 .attachment-preview-trigger span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .attachment-preview-trigger:focus-visible { outline:2px solid var(--ring); outline-offset:3px; }
-[data-slot="dialog-content"].attachment-preview { position:fixed; top:50%; left:50%; translate:-50% -50%; width: min(1100px, calc(100vw - 48px)); max-width:calc(100vw - 48px); max-height:calc(100dvh - 48px); overflow:auto; }
-.attachment-preview [data-slot="dialog-title"] { overflow-wrap:anywhere; padding-right:24px; }
-.attachment-preview img { display:block; width:100%; max-height:calc(100dvh - 180px); object-fit:contain; }
 .native-workspace .chat-attachments .attachment-preview-trigger,
 .native-dialog .chat-attachments .attachment-preview-trigger { width:auto; height:auto; max-width:100%; }
 
-
-/* Image preview grows out of its thumbnail and returns to it on close. */
-[data-slot="dialog-content"].attachment-preview[data-state="open"] { animation: lightbox-in var(--motion-slow, 320ms) var(--motion-ease-out, ease-out) both; }
-[data-slot="dialog-content"].attachment-preview[data-state="closed"] { animation: lightbox-out var(--motion-base, 240ms) var(--motion-ease-out, ease-in) both; }
-/* Animate the individual `translate`/`scale` properties: the dialog is centred with the `translate` property (Tailwind v4), and a `transform: translate(-50%,-50%)` here stacked on it and pushed the box half its size off-screen. */
-@keyframes lightbox-in {
-  from { opacity: 0; translate: calc(-50% + var(--lightbox-x, 0px)) calc(-50% + var(--lightbox-y, 0px)); scale: var(--lightbox-scale, .9); }
-  to { opacity: 1; translate: -50% -50%; scale: 1; }
-}
-@keyframes lightbox-out {
-  from { opacity: 1; translate: -50% -50%; scale: 1; }
-  to { opacity: 0; translate: calc(-50% + var(--lightbox-x, 0px)) calc(-50% + var(--lightbox-y, 0px)); scale: var(--lightbox-scale, .9); }
-}
-@media (prefers-reduced-motion: reduce) {
-  [data-slot="dialog-content"].attachment-preview[data-state] { animation: none; }
-}
 
 /* Queue rows, queue menu, and banners ease in instead of popping. */
 .message-queue-menu-panel { animation: motion-pop-in var(--motion-fast, 140ms) var(--motion-ease-out, ease-out) both; transform-origin: bottom right; }
@@ -1341,8 +1389,8 @@ html[data-freddai-appearance="light"] .approval-heading { color: #78500d; }
 .native-workspace .task-row.compact-session > .state-Done { background: transparent; }
 
 .conversation-activity { flex-wrap: wrap; }
-.turn-metrics { display: inline-flex; flex-wrap: wrap; gap: 8px; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
-.turn-metrics > span + span::before { content: "·"; margin-right: 8px; }
+.turn-metrics { display: inline-flex; flex-wrap: wrap; gap: 6px; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
+.turn-metrics > span { padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--muted) 70%, transparent); }
 
 .project-schedules { margin: 2px 8px 10px; padding: 4px 0 8px; border-bottom: 1px solid var(--adaptive-border, #303238); }
 .schedule-thread-row { display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; padding: 9px 10px; border-radius: 6px; }
@@ -1461,7 +1509,7 @@ html[data-freddai-appearance="light"] .approval-heading { color: #78500d; }
 /* Project manager entry: same size and hover as the "+" button; a dot appears when the manager is waiting on the user. */
 .project-group-heading .project-manager-button { position: relative; }
 .project-group-heading .project-manager-button[aria-pressed="true"] { color: var(--adaptive-text, #dedee3); background: var(--adaptive-surface, #34303e); }
-.project-group-heading .project-manager-button[data-needs]::after { content: ""; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--warning, #e0a43c); box-shadow: 0 0 0 1.5px var(--adaptive-bg, var(--background, #1c1a22)); }
+.project-group-heading .project-manager-button[data-waiting]::after { content: ""; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--warning, #e0a43c); box-shadow: 0 0 0 1.5px var(--adaptive-bg, var(--background, #1c1a22)); }
 
 .workspace-card { border: 1px solid var(--border); border-left-width: 4px; border-radius: 8px; padding: 16px; display: grid; gap: 12px; }
 .workspace-drop-ready { outline: 1px dashed var(--muted-foreground); outline-offset: 3px; }
@@ -1470,9 +1518,8 @@ html[data-freddai-appearance="light"] .approval-heading { color: #78500d; }
 .workspace-member > button { width: 22px; height: 22px; }
 
 
-.titlebar-thread-stats { display: flex; align-items: center; gap: 12px; margin-right: 8px; color: var(--muted-foreground); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.titlebar-thread-stats { display: flex; align-items: center; gap: 12px; margin-right: 2px; color: var(--muted-foreground); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .titlebar-thread-stat-detail { border-left: 1px solid var(--border); padding-left: 12px; }
-@media (max-width: 760px) { .titlebar-thread-stats { gap: 6px; margin-right: 4px; } .titlebar-thread-stat-detail { padding-left: 6px; } }
 
 .color-field { display: inline-flex; flex-direction: column; gap: 6px; max-width: 100%; }
 .color-field-controls { display: flex; align-items: center; gap: 6px; }
@@ -1522,18 +1569,21 @@ html[data-freddai-appearance="light"] .approval-heading { color: #78500d; }
 .native-workspace .chat-attachments .attachment-card-pending > svg { color: var(--primary); }
 
 /* Droppable affordance while a file is dragged over the window. */
-.native-workspace .chat-composer { position: relative; transition: transform var(--motion-base, 240ms) var(--ease-out-expo), box-shadow var(--motion-base, 240ms) var(--ease-out-expo), border-color var(--motion-fast, 140ms) ease, background-color var(--motion-base, 240ms) ease; }
-.native-workspace .chat-composer[data-drop-active="true"] { transform: translateY(-2px) rotate(var(--tilt, 0deg)); border-color: transparent; background: color-mix(in oklab, var(--primary) 8%, var(--adaptive-surface, #25262c)); box-shadow: 0 10px 26px #0006, 0 0 0 3px color-mix(in oklab, var(--primary) 10%, transparent); }
-/* Project card under a dragged file: same lift, tint, shadow, marching ants and hint pill as the composer (shared rules below). */
+/* Composer: no lift, no tilt, no layout shift. A subtle primary ring + tint, and a small cue pill on the top edge (always mounted, so it can fade out). */
+.native-workspace .chat-composer { position: relative; transition: border-color 120ms ease-out, background-color 120ms ease-out, box-shadow 120ms ease-out; }
+.native-workspace .chat-composer[data-drop-active="true"] { border-color: color-mix(in oklab, var(--primary) 55%, transparent); background: color-mix(in oklab, var(--primary) 6%, var(--adaptive-surface, #25262c)); box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 14%, transparent); transition-duration: 160ms; }
+.native-workspace .chat-composer .composer-drop-cue { position: absolute; top: 0; left: 50%; z-index: 3; display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: var(--adaptive-surface, #25262c); border: 1px solid color-mix(in oklab, var(--primary) 55%, transparent); color: var(--adaptive-text, #e3dfee); font-size: 12px; font-weight: 500; line-height: 1.4; white-space: nowrap; pointer-events: none; opacity: 0; transform: translate(-50%, -30%); transition: opacity 120ms ease-out, transform 120ms ease-out; }
+.native-workspace .chat-composer[data-drop-active="true"] .composer-drop-cue { opacity: 1; transform: translate(-50%, -50%); transition-duration: 160ms; }
+/* Project card under a dragged file: lift, tint, shadow, marching ants and hint pill. */
 .native-workspace [data-file-drop="true"] { position: relative; --drop-radius: 6px; transform: translateY(-2px); z-index: 1; }
 .native-workspace [data-file-drop="true"] > .home-tile { border-color: transparent; background: color-mix(in oklab, var(--primary) 8%, var(--card, var(--adaptive-surface, #25262c))); box-shadow: 0 10px 26px #0006, 0 0 0 3px color-mix(in oklab, var(--primary) 10%, transparent); }
 /* Marching ants: an SVG rect follows the rounded corners (a gradient border would not). */
-.native-workspace .chat-composer .composer-ants, .native-workspace [data-file-drop="true"] > .composer-ants { position: absolute; inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); z-index: 2; pointer-events: none; overflow: visible; }
-.native-workspace .chat-composer .composer-ants rect, .native-workspace [data-file-drop="true"] > .composer-ants rect { x: 1px; y: 1px; width: calc(100% - 2px); height: calc(100% - 2px); rx: var(--drop-radius, 23px); fill: none; stroke: var(--primary); stroke-opacity: .6; stroke-width: 1.5; stroke-dasharray: 6 4; animation: composer-ants 1.2s linear infinite; }
+.native-workspace [data-file-drop="true"] > .composer-ants { position: absolute; inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); z-index: 2; pointer-events: none; overflow: visible; }
+.native-workspace [data-file-drop="true"] > .composer-ants rect { x: 1px; y: 1px; width: calc(100% - 2px); height: calc(100% - 2px); rx: var(--drop-radius, 23px); fill: none; stroke: var(--primary); stroke-opacity: .6; stroke-width: 1.5; stroke-dasharray: 6 4; animation: composer-ants 1.2s linear infinite; }
 @keyframes composer-ants { to { stroke-dashoffset: -20; } }
-.native-workspace .chat-composer .composer-drop-hint, .native-workspace [data-file-drop="true"] > .composer-drop-hint { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; pointer-events: none; }
-.native-workspace .chat-composer .composer-drop-hint > span, .native-workspace [data-file-drop="true"] > .composer-drop-hint > span { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; background: color-mix(in oklab, var(--adaptive-surface, #25262c) 88%, transparent); border: 1px solid color-mix(in oklab, var(--primary) 50%, transparent); color: var(--adaptive-text, #e3dfee); font-size: 13px; font-weight: 500; box-shadow: 0 4px 16px #0003; animation: composer-drop-in var(--motion-enter, 340ms) var(--ease-spring-pop, var(--motion-ease-spring)) both; }
-.native-workspace .chat-composer .composer-drop-hint, .native-workspace [data-file-drop="true"] > .composer-drop-hint { animation: composer-pill-bob 1.4s ease-in-out var(--motion-enter, 340ms) infinite alternate; }
+.native-workspace [data-file-drop="true"] > .composer-drop-hint { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.native-workspace [data-file-drop="true"] > .composer-drop-hint > span { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; background: color-mix(in oklab, var(--adaptive-surface, #25262c) 88%, transparent); border: 1px solid color-mix(in oklab, var(--primary) 50%, transparent); color: var(--adaptive-text, #e3dfee); font-size: 13px; font-weight: 500; box-shadow: 0 4px 16px #0003; animation: composer-drop-in var(--motion-enter, 340ms) var(--ease-spring-pop, var(--motion-ease-spring)) both; }
+.native-workspace [data-file-drop="true"] > .composer-drop-hint { animation: composer-pill-bob 1.4s ease-in-out var(--motion-enter, 340ms) infinite alternate; }
 @keyframes composer-drop-in { from { opacity: 0; transform: scale(.6); } 30% { opacity: 1; } to { opacity: 1; transform: none; } }
 @keyframes composer-pill-bob { from { transform: translateY(-2px); } to { transform: translateY(2px); } }
 /* Drop applied: ring ripple from the drop point, paperclip wiggle. */
@@ -1542,9 +1592,9 @@ html[data-freddai-appearance="light"] .approval-heading { color: #78500d; }
 .native-workspace .chat-composer-tools .composer-attach.is-wiggling { animation: composer-attach-wiggle 300ms var(--ease-out-expo); }
 @keyframes composer-attach-wiggle { 0% { rotate: 0deg; } 25% { rotate: -12deg; } 60% { rotate: 12deg; } 100% { rotate: 0deg; } }
 @media (prefers-reduced-motion: reduce) {
-  .native-workspace .chat-composer { transition: background-color var(--motion-fast, 140ms) linear; }
-  .native-workspace .chat-composer[data-drop-active="true"], .native-workspace [data-file-drop="true"] { transform: none; }
-  .native-workspace .chat-composer .composer-ants rect, .native-workspace .chat-composer .composer-drop-hint, .native-workspace .chat-composer .composer-drop-hint > span,
+  .native-workspace .chat-composer { transition: none; }
+  .native-workspace .chat-composer .composer-drop-cue, .native-workspace .chat-composer[data-drop-active="true"] .composer-drop-cue { transform: translate(-50%, -50%); transition: opacity 80ms linear; }
+  .native-workspace [data-file-drop="true"] { transform: none; }
   .native-workspace [data-file-drop="true"] > .composer-ants rect, .native-workspace [data-file-drop="true"] > .composer-drop-hint, .native-workspace [data-file-drop="true"] > .composer-drop-hint > span { animation: none; }
   .native-workspace .chat-composer .composer-drop-ripple { display: none; }
   .native-workspace .chat-composer-tools .composer-attach.is-wiggling { animation: none; }
@@ -1573,8 +1623,12 @@ html[data-freddai-appearance="light"] .approval-heading { color: #78500d; }
 .new-conversation-options > .composer-project-trigger { height: 28px; max-width: 100%; min-width: 0; padding: 0 8px; gap: 6px; border: 1px solid var(--input, var(--adaptive-border, #484853)); border-radius: 6px; font-size: 11px; font-weight: 400; background: transparent; }
 .composer-project-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-picker .global-search-results button[data-current] svg:last-child { opacity: 1; }
-/* Project dev server status dot (sidebar heading, dashboard tile): reuses the thread state-dot colours. */
+/* Project dev server status dot (sidebar heading, dashboard tile): own green/yellow colours, independent of the thread state-dot rules. */
 .project-server-dot { margin: 0 2px; }
+.state-dot.state-Server.project-server-running { background: #82ba91; }
+.state-dot.state-Server.project-server-starting { background: #e6bf5a; }
+html[data-freddai-appearance="light"] .state-dot.state-Server.project-server-running { background: #28724c; }
+html[data-freddai-appearance="light"] .state-dot.state-Server.project-server-starting { background: #985c17; }
 .project-server-dot.project-server-starting { animation: session-pulse 1.8s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .project-server-dot.project-server-starting { animation: none; } }
 .project-dev-server { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
@@ -1607,3 +1661,34 @@ html[data-freddai-appearance="light"] .approval-heading { color: #78500d; }
 
 /* Pause every CSS animation while the window is hidden (data-hidden is set at the app root). */
 :root[data-hidden="true"] *, :root[data-hidden="true"] *::before, :root[data-hidden="true"] *::after { animation-play-state: paused !important; }
+
+.native-workspace .transcript-load-older { align-self: center; margin: 0 auto 8px; display: flex; font-size: 12px; color: var(--adaptive-muted, #8e909e); }
+
+/* Project settings form: compact always-visible General block, then independently collapsible sections with a one-line summary. */
+.project-form-general { display: flex; flex-direction: column; gap: 14px; }
+.project-form-general label, .project-form-section-body label { display: flex; flex-direction: column; gap: 8px; }
+.project-form-general-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+.project-form-folder-row { display: flex; gap: 8px; align-items: flex-end; }
+.project-form-folder-row > label { flex: 1 1 auto; min-width: 0; }
+.project-form-folder-row > button { flex-shrink: 0; }
+.project-form-sections { display: flex; flex-direction: column; gap: 8px; }
+.project-form-section { border: 1px solid var(--border); border-radius: var(--radius-lg, 10px); background: var(--card); }
+.project-form-section > summary { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 10px 12px; cursor: pointer; list-style: none; border-radius: inherit; font-size: 13px; }
+.project-form-section > summary::-webkit-details-marker { display: none; }
+.project-form-section > summary:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.project-form-section-chevron { flex-shrink: 0; color: var(--muted-foreground); transition: transform .15s ease; }
+.project-form-section[open] > summary .project-form-section-chevron { transform: rotate(90deg); }
+.project-form-section-title { font-weight: 600; flex-shrink: 0; }
+.project-form-section-summary { color: var(--muted-foreground); min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.project-form-section-body { display: flex; flex-direction: column; gap: 12px; padding: 4px 12px 12px; }
+.project-form-section-body > .capture-help { margin: 0; }
+@media (prefers-reduced-motion: reduce) { .project-form-section-chevron { transition: none; } }
+/* Dashboard model picker, portalled into the titlebar by HomeView. */
+.titlebar-model-picker:empty { display: none; }
+
+/* Persistent connection status: shown only while live updates are degraded or the host is not answering. */
+.connection-indicator { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 60; display: inline-flex; align-items: center; gap: 8px; max-width: calc(100vw - 32px); padding: 4px 12px; border-radius: 14px; background: var(--muted); color: var(--muted-foreground); font-size: 11px; font-weight: 500; box-shadow: 0 1px 6px rgb(0 0 0 / 0.25); }
+.connection-indicator[data-state="offline"] { color: var(--adaptive-text, var(--foreground)); }
+.connection-indicator button { font: inherit; font-weight: 600; text-decoration: underline; background: none; border: 0; padding: 0; cursor: pointer; color: inherit; }
+.native-workspace .transcript-refresh-error { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0 0 8px; font-size: 12px; color: var(--adaptive-muted, #8e909e); }
+.native-empty > button { align-self: flex-start; }

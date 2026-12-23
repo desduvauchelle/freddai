@@ -3,7 +3,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
 import { createShowAndTell } from "./showAndTell";
-import { RecordingCard } from "./RecordingCard";
+import { RecordingCard, TitlebarRecording } from "./RecordingCard";
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 function setup() {
@@ -29,12 +29,12 @@ it("Stop invokes show_and_tell_stop", () => {
 it("Cancel asks inline first, No keeps recording, Yes discards", () => {
   const { store, call } = setup();
   render(<RecordingCard walk={store.getSnapshot().walk!} store={store} />);
-  act(() => { screen.getByRole("button", { name: "Cancel" }).click(); });
+  act(() => { screen.getByRole("button", { name: "Cancel recording" }).click(); });
   expect(screen.getByText("Discard recording?")).toBeTruthy();
   expect(call).not.toHaveBeenCalled();
   act(() => { screen.getByRole("button", { name: "No" }).click(); });
   expect(screen.queryByText("Discard recording?")).toBeNull();
-  act(() => { screen.getByRole("button", { name: "Cancel" }).click(); });
+  act(() => { screen.getByRole("button", { name: "Cancel recording" }).click(); });
   act(() => { screen.getByRole("button", { name: "Yes" }).click(); });
   expect(call).toHaveBeenCalledWith("show_and_tell_cancel", { id: "w1" });
 });
@@ -52,5 +52,18 @@ it("shows the app hint while selecting in app mode, and what is being recorded",
   cleanup();
   store.applyState({ id: "w1", phase: "recording", region: { x: 0, y: 0, width: 900, height: 600, scale: 2, kind: "window", window_id: 7, app_name: "Safari", title: "Inbox" } });
   render(<RecordingCard walk={store.getSnapshot().walk!} store={store} />);
-  expect(screen.getByText("App: Safari — Inbox")).toBeTruthy();
+  expect(screen.getByRole("status", { name: "Show and tell recording" }).getAttribute("title")).toContain("App: Safari — Inbox");
+});
+it("keeps a walk error visible on the pill", () => {
+  const { store } = setup();
+  store.applyState({ id: "w1", phase: "recording", error: "mic lost" });
+  render(<RecordingCard walk={store.getSnapshot().walk!} store={store} />);
+  expect(screen.getByRole("alert").textContent).toContain("mic lost");
+});
+it("TitlebarRecording renders only while enabled and recording", () => {
+  const { store } = setup();
+  const { rerender } = render(<TitlebarRecording enabled store={store} />);
+  expect(screen.getByRole("status", { name: "Show and tell recording" })).toBeTruthy();
+  rerender(<TitlebarRecording enabled={false} store={store} />);
+  expect(screen.queryByRole("status")).toBeNull();
 });

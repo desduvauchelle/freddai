@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fixtureState } from "./fixture";
 import { reduce } from "./scout-reducer";
 import { bucketCoversSource } from "./model";
@@ -75,7 +75,16 @@ describe("move_item", () => {
     expect(reduce(s, { type: "move_item", itemId: item.id, fromBucketId: "", toBucketId: foreign.id, at: 1 })).toBe(s);
     expect(reduce(s, { type: "add_item_to_bucket", itemId: item.id, bucketId: foreign.id, at: 1 })).toBe(s);
   });
-  const pick = () => { const s = base(); const item = s.items.items.find(i => i.ownerBucketId && s.buckets.buckets.some(b => b.id === i.ownerBucketId))!; const to = s.buckets.buckets.find(b => b.id !== item.ownerBucketId && b.enabled && !b.suggested && bucketCoversSource(b, item.sourceId))!; return { s, item, from: item.ownerBucketId!, to }; };
+  const pick = () => {
+    const s = base();
+    // One inbox per bucket: the target is another enabled bucket of the same inbox as the item.
+    for (const item of s.items.items) {
+      if (!item.ownerBucketId || !s.buckets.buckets.some(b => b.id === item.ownerBucketId)) continue;
+      const to = s.buckets.buckets.find(b => b.id !== item.ownerBucketId && b.enabled && !b.suggested && bucketCoversSource(b, item.sourceId));
+      if (to) return { s, item, from: item.ownerBucketId, to };
+    }
+    throw new Error("fixture has no item with two buckets on its inbox");
+  };
   it("teaches both buckets (negative on the old, positive on the new) and changes the owner", () => {
     const { s, item, from, to } = pick();
     const out = reduce(s, { type: "move_item", itemId: item.id, fromBucketId: from, toBucketId: to.id, at: 5 });
@@ -199,16 +208,25 @@ describe("bucket scope change releases out-of-scope owned items", () => {
     expect(s1.items).not.toBe(s0.items);
   });
 
-  it("widening or keeping scope keeps the same items object", () => {
+  it("a patch naming two inboxes is refused: state unchanged and a named error is logged (a bucket belongs to exactly one inbox)", () => {
     const { s0, bucket } = mk();
-    expect(reduce(s0, { type: "bucket_patch", id: bucket.id, patch: { sourceIds: ["A", "B"] }, at: 5 }).items).toBe(s0.items);
-    expect(reduce(s0, { type: "bucket_patch", id: bucket.id, patch: { name: "Renamed" }, at: 5 }).items).toBe(s0.items);
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(reduce(s0, { type: "bucket_patch", id: bucket.id, patch: { sourceIds: ["A", "B"] }, at: 5 })).toBe(s0);
+    expect(err).toHaveBeenCalledWith("scout.bucket.write_refused", expect.objectContaining({ action: "bucket_patch", bucketId: bucket.id, message: "a bucket belongs to exactly one inbox (got 2)" }));
+    expect(reduce(s0, { type: "bucket_save", bucket: { ...bucket, sourceIds: ["A", "B"] }, at: 5 })).toBe(s0);
+    err.mockRestore();
+  });
+
+  it("keeping scope keeps the same items object", () => {
+    const { s0, bucket } = mk();
+    const s1 = reduce(s0, { type: "bucket_patch", id: bucket.id, patch: { sourceIds: ["A"] }, at: 4 }); // the stale two-inbox bucket is narrowed to one first
+    expect(reduce(s1, { type: "bucket_patch", id: bucket.id, patch: { name: "Renamed" }, at: 5 }).items).toBe(s1.items);
   });
 
   it("an unbound bucket (no inbox) owns nothing: unbinding releases every open item, an item with no sourceId is released too", () => {
     const { s0, bucket } = mk();
     const noSource = { ...s0.items.items[0]!, id: "open-none", sourceId: undefined as unknown as string };
-    const s1 = reduce({ ...s0, items: { ...s0.items, items: [...s0.items.items, noSource] } }, { type: "bucket_patch", id: bucket.id, patch: { sourceIds: [] }, at: 5 });
+    const s1 = reduce({ ...s0, items: { ...s0.items, items: [...s0.items.items, noSource] } }, { type: "bucket_patch", id: bucket.id, patch: { sourceIds: [], enabled: false }, at: 5 });
     const by = (id: string) => s1.items.items.find(i => i.id === id)!;
     for (const id of ["open-a", "open-b", "open-none"]) expect(by(id).ownerBucketId).toBeUndefined();
     expect(by("done-b").ownerBucketId).toBe(bucket.id);
@@ -271,3 +289,22 @@ describe("workspaces and inboxes", () => {
   });
 });
 
+describe("onlyAfterRead", () => {
+  const bucketWithInbox = () => { const s0 = fixtureState(); const bucket = s0.buckets.buckets.find(b => b.sourceIds.length === 1)!; return { s0, bucket }; };
+  it("bucket_save keeps the flag, on and off", () => {
+    const { s0, bucket } = bucketWithInbox();
+    const on = reduce(s0, { type: "bucket_save", bucket: { ...bucket, onlyAfterRead: true }, at: 9 });
+    expect(on.buckets.buckets.find(b => b.id === bucket.id)!.onlyAfterRead).toBe(true);
+    const off = reduce(on, { type: "bucket_save", bucket: { ...on.buckets.buckets.find(b => b.id === bucket.id)!, onlyAfterRead: false }, at: 10 });
+    expect(off.buckets.buckets.find(b => b.id === bucket.id)!.onlyAfterRead).toBe(false);
+  });
+  it("bucket_patch sets the flag and leaves the rest alone", () => {
+    const { s0, bucket } = bucketWithInbox();
+    const s1 = reduce(s0, { type: "bucket_patch", id: bucket.id, patch: { onlyAfterRead: true }, at: 9 });
+    expect(s1.buckets.buckets.find(b => b.id === bucket.id)).toEqual({ ...bucket, onlyAfterRead: true, updatedAt: 9 });
+  });
+  it("create_bucket starts with the flag off", () => {
+    const s = reduce(fixtureState(), { type: "create_bucket", name: "New one", at: 77 });
+    expect(s.buckets.buckets.find(b => b.id === "bkt-77")!.onlyAfterRead).toBeFalsy();
+  });
+});

@@ -1,10 +1,7 @@
 import { ArrowRight, CircleAlert } from 'lucide-react';
-import type { Proposal, Todo } from '../../desktop/commander/api';
 import type { CompanionCommanderState } from '../companion';
 import type { ManagerAvatarChoice } from '@freddai/shared/agent/types';
 import { ManagerAvatar } from '../../avatar/ManagerAvatar';
-import { pendingProposals } from './CommanderChrome';
-import { groupReviewTodos } from '../../desktop/commander/reviewGroups';
 import './commander-mobile.css';
 
 export type ProjectSheetTab = 'threads' | 'manager' | 'boards';
@@ -17,26 +14,19 @@ export function ProjectSheetTabs({ tab, onTab, boards = false }: { tab: ProjectS
   </div>;
 }
 
-/** One line for the entry card: "2 need you, 1 running", "All quiet", or "Not started yet" while the manager does not exist. */
+/** One line for the entry card: "1 running", "All quiet", or "Not started yet" while the manager does not exist. */
 export function managerStatusLine(state: Pick<CompanionCommanderState, 'status'> | null, loaded: boolean): string {
   if (!state) return loaded ? 'Not started yet' : 'Checking…';
-  const { needs_you: needs, running } = state.status;
-  const parts = [needs > 0 && `${needs} ${needs === 1 ? 'needs' : 'need'} you`, running > 0 && `${running} running`].filter(Boolean);
-  return parts.length ? parts.join(', ') : 'All quiet';
-}
-
-/** Up to `limit` things the manager is waiting on the owner for: pending proposals first, then to-dos in review. */
-export function needsYouItems(proposals: readonly Proposal[], todos: readonly Todo[], limit = 3): { items: { id: string; text: string }[]; more: number } {
-  const all = [...pendingProposals(proposals).map(p => ({ id: `proposal:${p.id}`, text: p.summary })), ...groupReviewTodos(todos, proposals).map(g => ({ id: `todo:${g.primary.id}`, text: g.primary.title }))];
-  return { items: all.slice(0, limit), more: Math.max(0, all.length - limit) };
+  const { running } = state.status;
+  return running > 0 ? `${running} running` : 'All quiet';
 }
 
 /** The project sheet's Manager tab: a compact entry card. The chat itself is the full conversation screen. */
-export function ManagerEntryCard({ project, state, loaded, proposals, todos, error, busy, disabled, onOpen }: {
-  project: { name: string; color: string; avatar?: ManagerAvatarChoice | null }; state: CompanionCommanderState | null; loaded: boolean; proposals: readonly Proposal[]; todos: readonly Todo[];
+export function ManagerEntryCard({ project, state, loaded, error, busy, disabled, onOpen }: {
+  project: { name: string; color: string; avatar?: ManagerAvatarChoice | null }; state: CompanionCommanderState | null; loaded: boolean;
   error?: string; busy?: boolean; disabled?: boolean; onOpen: () => void;
 }) {
-  const status = managerStatusLine(state, loaded), needs = needsYouItems(proposals, todos);
+  const status = managerStatusLine(state, loaded);
   return <section className="manager-entry" aria-label={`${project.name} manager`}>
     <button type="button" className="manager-entry-head" onClick={onOpen} disabled={disabled || busy}>
       <ManagerAvatar avatar={project.avatar} name={project.name} color={project.color} size={32} />
@@ -45,11 +35,6 @@ export function ManagerEntryCard({ project, state, loaded, proposals, todos, err
     </button>
     <button type="button" className="manager-entry-open" onClick={onOpen} disabled={disabled || busy}>{busy ? 'Opening…' : 'Open chat'}</button>
     {error && <p className="commander-error" role="alert"><CircleAlert size={13} aria-hidden="true" />{error}</p>}
-    {needs.items.length > 0 && <div className="manager-entry-needs" role="group" aria-label="Needs you">
-      <h3>Needs you</h3>
-      <ul>{needs.items.map(item => <li key={item.id}><button type="button" onClick={onOpen} disabled={disabled || busy}>{item.text}</button></li>)}</ul>
-      {needs.more > 0 && <p>+{needs.more} more in the chat sheet</p>}
-    </div>}
   </section>;
 }
 

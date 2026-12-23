@@ -261,3 +261,11 @@
 .ifs-fail-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
 .ifs-fail-list { margin: 0; padding: 0 0 0 16px; font-size: 12px; }
 .ifs-fail-open { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font-size: 12px; white-space: nowrap; }
+
+/* Quiet status line: senders whose unsubscribe could not work (neutral, not the alert look of .ifs-fail). */
+.ifs-note { margin: 0 0 14px; font-size: 12.5px; color: var(--muted-foreground); }
+.ifs-note-toggle { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; text-decoration: underline; text-decoration-color: color-mix(in oklab, currentColor 35%, transparent); text-underline-offset: 3px; }
+.ifs-note-list { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.ifs-note-list li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.ifs-note-act { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.ifs-note-act:disabled { opacity: .5; cursor: default; }

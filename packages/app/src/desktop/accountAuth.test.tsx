@@ -55,14 +55,15 @@ it("valid row: green Signed in with an inline Sign in again and no actions menu"
   check = { state: "valid" };
   setup();
   expect(await screen.findByText("Signed in")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Sign in again" })).toBeTruthy();
+  const btn = screen.getByRole("button", { name: "Sign in again" });
+  expect(btn.textContent).toBe("");
   expect(screen.queryByRole("button", { name: "Actions for LC" })).toBeNull();
 });
 it("expired row: warning status with inline Sign in again", async () => {
   check = { state: "expired", error: "x" };
   setup();
   expect(await screen.findByText("Sign-in expired")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Sign in again" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Sign in again" }).textContent).toBe("Sign in again");
   expect(screen.queryByText("Signed in")).toBeNull();
 });
 it("a stale 'ready' login result does not force Signed in over a failing live check", async () => {
@@ -96,4 +97,28 @@ it("thread error with an old auth failure shows no Reconnect once the live check
   expect(await screen.findByText("Reconnected.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull();
   expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+});
+it("non-auth check failure: shows the host's reason as-is, offers Check again first and keeps Sign in again as a secondary action", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const msg = "Couldn't check this account: Codex could not load its configuration (macOS preferences unavailable). Your sign-in was not changed.";
+  check = { state: "unverified", error: msg };
+  setup();
+  expect(await screen.findByText(msg)).toBeTruthy();
+  expect(screen.queryByText(/Couldn't verify sign-in/)).toBeNull();
+  expect(getAccountAuth("lc").message).toBe(msg);
+  expect(screen.getByRole("button", { name: "Sign in again" }).textContent).toBe("");
+  invoke.mockClear();
+  check = { state: "valid" };
+  await userEvent.click(screen.getByRole("button", { name: "Check again" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("auth_check", { account: "lc" }));
+  expect(await screen.findByText(/^Signed in/)).toBeTruthy();
+});
+it("unverified without the host copy keeps the older wording; real expiry keeps Sign in again as the only action", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  invoke.mockResolvedValueOnce({ state: "unverified", error: "timed out" });
+  expect((await checkAccountAuth("a")).message).toBe("Couldn't verify sign-in: timed out");
+  check = { state: "expired" };
+  setup();
+  expect(await screen.findByText("Sign-in expired")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
 });

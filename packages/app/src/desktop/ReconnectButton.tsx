@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { Loader2, RotateCw } from "lucide-react";
 import { Button } from "@freddai/ui/components/button";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@freddai/ui/components/tooltip";
 import { canReconnect } from "./reconnect";
 import { reportLoginSuccess } from "./accountAuth";
 
@@ -8,8 +10,8 @@ type LoginProgress = { status: string; error: string | null; url?: string | null
 const SIGN_IN_TIMEOUT_MS = 5 * 60_000;
 /** Re-runs the provider sign-in on an existing account (same id, name, colour, default) via the `login` command, then
  * polls `login_state` until it finishes. Failures are shown inline. */
-export function ReconnectButton({ account, provider, label = "Reconnect", size = "sm", variant = "outline", onReconnected }: {
-  account: string; provider: string; label?: string; size?: "sm" | "default"; variant?: "outline" | "default" | "ghost"; onReconnected?: () => void;
+export function ReconnectButton({ account, provider, label = "Reconnect", size = "sm", variant = "outline", iconOnly = false, onReconnected }: {
+  account: string; provider: string; label?: string; size?: "sm" | "default"; variant?: "outline" | "default" | "ghost"; iconOnly?: boolean; onReconnected?: () => void;
 }) {
   const [state, setState] = useState<"idle" | "pending" | "error">("idle");
   const [error, setError] = useState("");
@@ -57,9 +59,16 @@ export function ReconnectButton({ account, provider, label = "Reconnect", size =
     try { await navigator.clipboard.writeText(url); setCopied(true); } catch (e) { console.error("[reconnect] copy failed", e); setError("Could not copy the link."); }
   }
   return <span className="reconnect-action">
-    <Button type="button" size={size} variant={variant} disabled={state === "pending"} onClick={() => void start()}>
+    {iconOnly ? <TooltipProvider><Tooltip>
+      <TooltipTrigger asChild>
+        <Button type="button" size="icon-sm" variant="ghost" disabled={state === "pending"} aria-label={label} onClick={() => void start()}>
+          {state === "pending" ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <RotateCw size={14} aria-hidden="true" />}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="top" sideOffset={6}>{label}</TooltipContent>
+    </Tooltip></TooltipProvider> : <Button type="button" size={size} variant={variant} disabled={state === "pending"} onClick={() => void start()}>
       {state === "pending" ? "Waiting for sign-in…" : label}
-    </Button>
+    </Button>}
     {state === "pending" && <>
       <span role="status" className="capture-help">Complete sign-in in your browser.</span>
       {url && <Button type="button" size={size} variant="ghost" onClick={() => void copyLink()}>{copied ? "Link copied" : "Copy sign-in link"}</Button>}

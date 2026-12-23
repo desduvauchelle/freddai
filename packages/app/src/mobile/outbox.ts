@@ -2,7 +2,7 @@ import type { Attachment } from '../desktop/types';
 import type { ComposerOptions } from './companion';
 import type { NativeFile } from './native-shell';
 export const OUTBOX_KEY = 'freddai.companion.outbox.v1';
-export type Outgoing = { id: string; thread: string; replyTo?: string; project: string; prompt: string; ordinal: number; startsTurn: boolean; acknowledged: boolean; uploadStatus?: string; attachments: Attachment[]; nativeFiles?: NativeFile[]; assistant?: string; manager?: boolean; options?: ComposerOptions; deliveryError?: string; blocked?: boolean; attempts?: number; retryAt?: number };
+export type Outgoing = { id: string; thread: string; replyTo?: string; project: string; prompt: string; ordinal: number; startsTurn: boolean; acknowledged: boolean; /** Belongs to a private thread (or starts one): kept in memory only, never written to storage. */ private?: boolean; uploadStatus?: string; attachments: Attachment[]; nativeFiles?: NativeFile[]; assistant?: string; manager?: boolean; options?: ComposerOptions; deliveryError?: string; blocked?: boolean; attempts?: number; retryAt?: number };
 export function readOutbox(): Outgoing[] {
   try {
     const items: Outgoing[] = JSON.parse(localStorage.getItem(outboxKey()) || '[]');
@@ -15,7 +15,7 @@ export function readOutbox(): Outgoing[] {
     return pending.map(item => ({ ...item, retryAt: undefined }));
   } catch { return []; }
 }
-export function saveOutbox(items: Outgoing[]) { localStorage.setItem(outboxKey(), JSON.stringify(items.filter(item => !item.acknowledged))); }
+export function saveOutbox(items: Outgoing[]) { localStorage.setItem(outboxKey(), JSON.stringify(items.filter(item => !item.acknowledged && !item.private && !item.options?.private))); }
 /** Pairing changes get a new namespace; the old queue stays stored without sending to a different Mac. */
 function outboxKey() { return scopedKey(OUTBOX_KEY); }
 /** Any per-Mac queue (outbox, pending show and tells) uses the same pairing scope. */

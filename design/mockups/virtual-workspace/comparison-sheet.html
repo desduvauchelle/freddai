@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Freddai Virtual Office — Five Visual Playgrounds Comparison</title>
+<style>
+  :root {
+    --bg: #101216;
+    --card: #181c22;
+    --ink: #f4f6f9;
+    --muted: #9ca5b4;
+    --line: rgba(255,255,255,0.1);
+    --gold: #e2be67;
+    --sans: "SF Pro Display", -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+    --mono: "SF Mono", ui-monospace, Menlo, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1800px; height: 1140px; overflow: hidden;
+    background: radial-gradient(ellipse 1400px 620px at 50% 0%, #1d222c 0%, var(--bg) 62%);
+    color: var(--ink); font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  .sheet {
+    width: 1800px; height: 1140px;
+    padding: 28px 34px 26px;
+    display: grid;
+    grid-template-rows: 66px 1fr 1fr;
+    gap: 20px;
+  }
+  .head {
+    display: flex; align-items: flex-end; justify-content: space-between;
+    padding-bottom: 14px; border-bottom: 1px solid var(--line);
+  }
+  .eyebrow { font: 700 11px/1 var(--mono); letter-spacing: 0.14em; color: var(--gold); text-transform: uppercase; margin-bottom: 7px; }
+  h1 { font: 700 28px/1 var(--sans); letter-spacing: -0.025em; }
+  .head-meta { text-align: right; font: 500 13px/1.4 var(--mono); color: var(--muted); }
+
+  .row-top { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; min-height: 0; }
+  .row-bot { display: grid; grid-template-columns: 1fr 1fr 0.92fr; gap: 20px; min-height: 0; }
+  .tile {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    overflow: hidden;
+    display: flex; flex-direction: column;
+    box-shadow: 0 14px 32px rgba(0,0,0,0.38);
+  }
+  .tile.pick { border-color: rgba(226,190,103,0.6); box-shadow: 0 0 0 1px rgba(226,190,103,0.22), 0 14px 32px rgba(0,0,0,0.42); }
+  .shot-wrap {
+    flex: 1; min-height: 0; background: #0c0e13;
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden; border-bottom: 1px solid var(--line);
+    padding: 6px;
+  }
+  .shot-wrap img { width: 100%; height: 100%; object-fit: contain; display: block; border-radius: 7px; }
+  .cap { padding: 12px 15px 13px; display: flex; flex-direction: column; gap: 5px; }
+  .cap-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .cap-title { font: 700 16px/1.1 var(--sans); letter-spacing: -0.015em; }
+  .cap-num { font: 700 10.5px/1 var(--mono); color: var(--gold); letter-spacing: 0.08em; }
+  .cap-sub { font: 500 12px/1.35 var(--sans); color: var(--muted); }
+  .cap-tags { display: flex; gap: 6px; margin-top: 3px; }
+  .tag { font: 600 10px/1 var(--mono); color: #d3dae6; background: rgba(255,255,255,0.06); border: 1px solid var(--line); padding: 4px 7px; border-radius: 5px; }
+
+  .rec-card {
+    background: linear-gradient(160deg, #1d222b 0%, #141820 100%);
+    border: 1px solid rgba(226,190,103,0.4);
+    border-radius: 14px;
+    padding: 20px 20px 18px;
+    display: flex; flex-direction: column; gap: 11px;
+  }
+  .rec-kicker { font: 700 10.5px/1 var(--mono); letter-spacing: 0.12em; color: var(--gold); text-transform: uppercase; }
+  .rec-h { font: 700 19px/1.2 var(--sans); letter-spacing: -0.02em; }
+  .rec-p { font: 450 12.8px/1.46 var(--sans); color: #c4cddb; }
+  .rec-list { display: flex; flex-direction: column; gap: 8px; margin-top: 2px; }
+  .rec-row {
+    background: rgba(255,255,255,0.04); border: 1px solid var(--line);
+    border-radius: 9px; padding: 9px 11px;
+    font: 500 12px/1.38 var(--sans); color: #dce3ee;
+  }
+  .rec-row b { color: var(--gold); font-weight: 700; }
+  .rec-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); font: 500 11px/1.4 var(--mono); color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <header class="head">
+    <div>
+      <div class="eyebrow">Freddai · Pure Visual Playgrounds · Minimal Text (Project Signs + Pure Visual Cues Only · Rich Detail on Hover)</div>
+      <h1>Five Polished Freddai Virtual Office Playgrounds — Side-by-Side</h1>
+    </div>
+    <div class="head-meta">
+      16:9 FULL-BLEED ILLUSTRATED WORLDS<br/>
+      CONCEPTS ONLY · ZERO LIVE APP CHANGES
+    </div>
+  </header>
+
+  <section class="row-top">
+    <article class="tile pick">
+      <div class="shot-wrap"><img src="./renders/01-atelier-house.png" alt="01 Grand Atelier House" /></div>
+      <div class="cap">
+        <div class="cap-top"><span class="cap-title">01 · Grand Atelier House</span><span class="cap-num">TOP PICK · STORYBOOK</span></div>
+        <div class="cap-sub">Hand-painted gouache 3-story cutaway house — Master Chief cupola, smoking red LiveCase crisis (!), Espresso Lounge (#1, #2) &amp; clock belfry.</div>
+        <div class="cap-tags"><span class="tag">Frontal Cutaway</span><span class="tag">Gouache Storybook</span><span class="tag">Espresso Bar #1 #2</span></div>
+      </div>
+    </article>
+
+    <article class="tile pick">
+      <div class="shot-wrap"><img src="./renders/02-lighthouse-archipelago.png" alt="02 Nocturne Lighthouse Archipelago" /></div>
+      <div class="cap">
+        <div class="cap-top"><span class="cap-title">02 · Nocturne Lighthouse Archipelago</span><span class="cap-num">TOP PICK · NIGHT</span></div>
+        <div class="cap-sub">Moonlit 3D maritime diorama — glowing Master Chief lighthouse, emerald-lantern work boats, golden #1/#2 signal balloons &amp; crimson S.O.S. reef.</div>
+        <div class="cap-tags"><span class="tag">3/4 Archipelago</span><span class="tag">Sailing Work Boats</span><span class="tag">S.O.S. Reef !</span></div>
+      </div>
+    </article>
+
+    <article class="tile">
+      <div class="shot-wrap"><img src="./renders/03-sunlit-courtyard.png" alt="03 Sunlit Studio Courtyard" /></div>
+      <div class="cap">
+        <div class="cap-top"><span class="cap-title">03 · Sunlit Studio Courtyard</span><span class="cap-num">TACTILE 3D MAQUETTE</span></div>
+        <div class="cap-sub">Japanese-Nordic hinoki wood architectural diorama — sunlit skylight beams, olive-tree courtyard (#1, #2), smoking desk crisis &amp; grandfather clock.</div>
+        <div class="cap-tags"><span class="tag">30° Isometric 3D</span><span class="tag">Wood &amp; Clay</span><span class="tag">Olive Courtyard</span></div>
+      </div>
+    </article>
+  </section>
+
+  <section class="row-bot">
+    <article class="tile">
+      <div class="shot-wrap"><img src="./renders/04-sky-terraces.png" alt="04 Floating Sky-Garden Terraces" /></div>
+      <div class="cap">
+        <div class="cap-top"><span class="cap-title">04 · Floating Sky-Garden Terraces</span><span class="cap-num">GHIBLI DAYLIGHT</span></div>
+        <div class="cap-sub">Sunlit cloud islands linked by timber footbridges — golden observatory citadel, storm-cloud LiveCase crisis (!), bridge lanterns &amp; sundial rock.</div>
+        <div class="cap-tags"><span class="tag">Floating Islands</span><span class="tag">Painterly Sky</span><span class="tag">Storm Cloud !</span></div>
+      </div>
+    </article>
+
+    <article class="tile">
+      <div class="shot-wrap"><img src="./renders/05-botanical-conservatory.png" alt="05 Botanical Conservatory Pavilion" /></div>
+      <div class="cap">
+        <div class="cap-top"><span class="cap-title">05 · Botanical Conservatory</span><span class="cap-num">TWILIGHT GLASSHOUSE</span></div>
+        <div class="cap-sub">Starlit Victorian glasshouse — fairy-lit alcoves, hanging #1/#2 fountain lanterns, ringing crimson alarm bell (!), bonsai nook &amp; scroll basket.</div>
+        <div class="cap-tags"><span class="tag">Glasshouse Dome</span><span class="tag">Fountain Lanterns</span><span class="tag">Alarm Bell !</span></div>
+      </div>
+    </article>
+
+    <aside class="rec-card">
+      <div class="rec-kicker">Visual Playground Synthesis</div>
+      <div class="rec-h">Pair #01 (Atelier House) for Day + #02 (Lighthouse Sea) for Night</div>
+      <div class="rec-p">
+        Zero text walls, zero dashboard chrome — just project signs and instant visual storytelling (glowing monitors/boats, golden #1/#2 beacons, smoking red ! crises). Hover in HTML for live details.
+      </div>
+      <div class="rec-list">
+        <div class="rec-row"><b>Best everyday light-mode playground:</b> 01 Grand Atelier House — cozy, charming, and flat-elevation rooms stay crisp even in compact viewports.</div>
+        <div class="rec-row"><b>Best dark-mode showstopper:</b> 02 Nocturne Lighthouse Archipelago — volumetric searchlights, glowing emerald boats, and the crimson reef beacon look alive on dark displays.</div>
+        <div class="rec-row"><b>Cleanest minimalist studio:</b> 03 Sunlit Studio Courtyard — ultra-calm hinoki maquette for distraction-free ambient presence.</div>
+      </div>
+      <div class="rec-foot">Same live snapshot across all 5: Master Chief + 6 Projects · 5 Working · 2 Waiting · 1 Blocked · 2 Review</div>
+    </aside>
+  </section>
+</div>
+</body>
+</html>

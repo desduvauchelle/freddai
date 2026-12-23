@@ -125,9 +125,10 @@ it("collapsing the day card shows a recap line; Refresh does not toggle it", asy
 
 it("unparseable markdown falls back to raw rendering with a warning", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  const state = base("2026-05-10", { threads: 1, summary: { date: "2026-05-10", markdown: "Plain prose with no structure.", generated_at: 0, provider: "codex", account: "a", model: "d", threads: 1 } });
+  const state = base("2026-05-10", { threads: 1, summary: { date: "2026-05-10", markdown: "Plain prose with no structure [T7].", generated_at: 0, provider: "codex", account: "a", model: "d", threads: 1 } });
   studioRender({ "2026-05-10": state });
   expect(await today().findByText("Plain prose with no structure.")).toBeTruthy();
+  expect(document.body.textContent).not.toContain("[T7]");
   expect(document.querySelector(".day-stats")).toBeNull();
   expect(warn).toHaveBeenCalledWith("day-summary: unstructured markdown, showing raw", { date: "2026-05-10" });
   warn.mockRestore();
@@ -142,4 +143,91 @@ it("toggle state persists across remounts via localStorage", async () => {
   studioRender(states);
   expect((await today().findByRole("button", { name: /^Alpha/ })).getAttribute("aria-expanded")).toBe("true");
   expect(screen.getByRole("button", { name: /^Yesterday/ }).getAttribute("aria-expanded")).toBe("false");
+});
+
+it("non-studio variant: a collapsed day with a summary keeps its chevron toggle and recap", async () => {
+  window.localStorage.setItem("freddai:day-summaries:open:2026-05-10", "0");
+  render(<DaySummaries client={fake({ "2026-05-10": cached("2026-05-10") })} now={now}/>);
+  const toggle = await screen.findByRole("button", { name: /^Today/ });
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(toggle.querySelector("svg")).toBeTruthy();
+  expect(within(toggle).getByText("1 done · 1 open · 1 project")).toBeTruthy();
+});
+
+// Thread links: items cite refs ([T1]) that the stored summary maps to thread ids.
+const refsFor = [
+  { ref: "T1", thread_id: "thread-uuid-1", title: "Fix login redirect loop", project: "Alpha" },
+  { ref: "T2", thread_id: "thread-uuid-2", title: "Wire push notifications", project: "Alpha" },
+  { ref: "T3", thread_id: "thread-uuid-3", title: "Polish onboarding copy", project: "Beta" },
+];
+const linked = (date: string, markdown: string, refs?: typeof refsFor): DaySummaryState => base(date, { threads: 3, summary: { date, generated_at: 0, provider: "codex", account: "a", model: "d", threads: 3, markdown, ...(refs ? { refs } : {}) } });
+const LINKED_MD = "## Overall\n- Big day\n\n## Alpha\n- Did A1 [T3]\n- Open: finish A2 [T1]\n- Open: finish A3 [T1][T2]\n- Open: finish A4 [T99]\n\n## Beta\n- Did B1 [T3]";
+const renderLinked = (md: string, refs: typeof refsFor | undefined, onOpenThread?: (id: string) => void) =>
+  render(<DaySummaries client={fake({ "2026-05-10": linked("2026-05-10", md, refs) })} now={now} variant="studio" onOpenThread={onOpenThread}/>);
+const stillOpenBody = async () => {
+  const head = await today().findByRole("button", { name: /^Still open/ });
+  return within(document.getElementById(head.getAttribute("aria-controls")!)!);
+};
+
+it("an open item's link opens the mapped thread id", async () => {
+  const open = vi.fn();
+  renderLinked(LINKED_MD, refsFor, open);
+  const body = await stillOpenBody();
+  await userEvent.click(body.getAllByRole("button", { name: "Open thread: Fix login redirect loop" })[0]);
+  expect(open).toHaveBeenCalledWith("thread-uuid-1");
+});
+
+it("a single-ref open item is also clickable on its text; the refs are not shown as text", async () => {
+  const open = vi.fn();
+  renderLinked(LINKED_MD, refsFor, open);
+  const body = await stillOpenBody();
+  await userEvent.click(body.getByText("Finish A2"));
+  expect(open).toHaveBeenCalledWith("thread-uuid-1");
+  expect(document.body.textContent).not.toMatch(/\[T\d+\]/);
+});
+
+it("an item with two refs gets two links and no clickable text", async () => {
+  const open = vi.fn();
+  renderLinked(LINKED_MD, refsFor, open);
+  const body = await stillOpenBody();
+  const item = body.getByText("Finish A3").closest("li") as HTMLElement;
+  expect(within(item).getAllByRole("button").map(b => b.getAttribute("aria-label"))).toEqual(["Open thread: Fix login redirect loop", "Open thread: Wire push notifications"]);
+  await userEvent.click(within(item).getByRole("button", { name: "Open thread: Wire push notifications" }));
+  expect(open).toHaveBeenCalledWith("thread-uuid-2");
+  expect(body.getByText("Finish A3").closest("button")).toBeNull();
+});
+
+it("an unknown ref renders no link and warns once for the summary", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  renderLinked(LINKED_MD, refsFor, vi.fn());
+  const body = await stillOpenBody();
+  const item = body.getByText("Finish A4").closest("li") as HTMLElement;
+  expect(within(item).queryAllByRole("button")).toHaveLength(0);
+  expect(warn.mock.calls.filter(c => c[0] === "day-summary: unknown thread ref")).toEqual([["day-summary: unknown thread ref", { date: "2026-05-10", ref: "T99" }]]);
+  warn.mockRestore();
+});
+
+it("done items inside a project link quietly to their thread", async () => {
+  const open = vi.fn();
+  renderLinked(LINKED_MD, refsFor, open);
+  await userEvent.click(await today().findByRole("button", { name: /^Beta/ }));
+  const item = today().getByText("Did B1").closest("li") as HTMLElement;
+  await userEvent.click(within(item).getByRole("button", { name: "Open thread: Polish onboarding copy" }));
+  expect(open).toHaveBeenCalledWith("thread-uuid-3");
+});
+
+it("a summary without refs renders as before with one hint line and no links", async () => {
+  renderLinked(LINKED_MD, undefined, vi.fn());
+  const body = await stillOpenBody();
+  expect(body.getAllByText("Refresh this summary to get links to each thread.")).toHaveLength(1);
+  expect(body.getByText("Finish A2")).toBeTruthy();
+  expect(document.querySelector(".day-thread-link, .day-item-textlink")).toBeNull();
+  expect(document.body.textContent).not.toMatch(/\[T\d+\]/);
+});
+
+it("without onOpenThread there are no links, no hint and no crash", async () => {
+  renderLinked(LINKED_MD, refsFor);
+  const body = await stillOpenBody();
+  expect(body.getByText("Finish A2")).toBeTruthy();
+  expect(document.querySelector(".day-thread-link, .day-item-textlink, .day-refs-hint")).toBeNull();
 });

@@ -5,7 +5,7 @@ import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from "@dnd-kit/utilities";
 import { stripVoiceCall } from "../conversation/voiceCallMarkup";
 import "./MessageQueue.css";
-import { CornerDownRight, GripVertical, Pencil, CornerUpLeft, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowUp, GripVertical, Loader2, Pencil, Trash2 } from "lucide-react";
 import { ScrollArea } from "@freddai/ui/components/scroll-area";
 import type { ThreadQueue } from "./types";
 
@@ -41,7 +41,7 @@ function SortableRow({ id, dragDisabled, className, leaving, children }: {
   children: (handle: ReactNode) => ReactNode;
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id, disabled: dragDisabled });
-  const handle = dragDisabled ? <CornerDownRight className="message-queue-icon" aria-hidden="true"/>
+  const handle = dragDisabled ? null
     : <button type="button" ref={setActivatorNodeRef} className="message-queue-handle" aria-label="Reorder queued message" title="Drag to reorder" {...attributes} {...listeners}><GripVertical size={14} aria-hidden="true"/></button>;
   const classes = [className, isDragging ? "message-queue-dragging" : null].filter(Boolean).join(" ") || undefined;
   return <li ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform ? { ...transform, x: 0 } : null), transition }} className={classes} aria-hidden={leaving || undefined} inert={leaving || undefined}>
@@ -51,6 +51,34 @@ function SortableRow({ id, dragDisabled, className, leaving, children }: {
 const sameRows = (a: Row[], b: Row[]) => a.length === b.length && a.every((row, i) => row.message === b[i].message && row.leaving === b[i].leaving);
 import { isBackgroundWake } from "../conversation/systemNotice";
 
+/** The auto-dispatch state of a queued entry, shown under its text: deciding, why it stayed queued, or that the decision failed (loud, never silent). */
+export function DispatchLabel({ dispatch }: { dispatch?: QueuedMessage["dispatch"] }) {
+  if (!dispatch) return null;
+  if (dispatch.state === "deciding") return <span className="message-queue-dispatch" role="status"><Loader2 size={11} className="message-queue-spinner" aria-hidden="true"/>Deciding…</span>;
+  if (dispatch.state === "failed") return <span className="message-queue-dispatch message-queue-dispatch-failed" role="alert" title={dispatch.error || "The automatic decision failed"}><AlertTriangle size={11} aria-hidden="true"/>Couldn't decide · left queued</span>;
+  if (dispatch.choice && dispatch.choice !== "queue") return null;
+  return <span className="message-queue-dispatch" title={dispatch.reason || undefined}>Queued{dispatch.reason ? <> · <span className="message-queue-dispatch-reason">{dispatch.reason}</span></> : null}</span>;
+}
+
+/** The state row already says "Waiting for usage": the reason starts with what matters (a phone shows one line of it). */
+export function waitReason(error: string): string {
+  const reason = error.replace(/^Waiting for usage: /, "");
+  return reason.charAt(0).toUpperCase() + reason.slice(1);
+}
+/** Plain-words reason a queue is paused; an unrecorded reason is said out loud, never hidden. */
+export function pausedLabel(reason?: string | null): string {
+  switch (reason) {
+    case "user_stop": return "Paused · you stopped the turn";
+    case "user_pause": return "Paused · you paused it";
+    case "turn_failed": return "Paused · last turn failed";
+    case "launch_error": return "Paused · couldn't send";
+    case "host_restart": return "Paused · app restarted";
+    case "usage_wait": return "Waiting for usage";
+    case "carried_request": return "Paused · request carried over a restart";
+    case "thread_action": return "Paused · thread changed";
+    default: return "Paused · reason not recorded";
+  }
+}
 export function MessageQueue({ queue, active, disabled, canSteer, offline = false, accounts, pendingIds, onAction, onMove }: {
   queue: ThreadQueue;
   active: boolean;
@@ -70,6 +98,11 @@ export function MessageQueue({ queue, active, disabled, canSteer, offline = fals
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [localError, setLocalError] = useState<string | null>(null);
   const [resuming, setResuming] = useState(false);
+  const [waitOpen, setWaitOpen] = useState(false);
+  // Per-row action in flight (tap feedback + double-tap guard) and the last failure per row (loud, shown inline).
+  const [busyRows, setBusyRows] = useState<ReadonlyMap<string, string>>(new Map());
+  const [rowErrors, setRowErrors] = useState<ReadonlyMap<string, string>>(new Map());
+  const busyRef = useRef(new Set<string>());
   const [pendingOrder, setPendingOrder] = useState<string[] | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   const base = queue.messages.filter(message => !isBackgroundWake(message) && !hidden.has(message.id));
@@ -89,6 +122,13 @@ export function MessageQueue({ queue, active, disabled, canSteer, offline = fals
       else if (!row.leaving && timers.current.has(id)) { clearTimeout(timers.current.get(id)); timers.current.delete(id); }
     }
   }, [rows]);
+  // A steer/send that resolved keeps its row pending until the row leaves the queue (the next snapshot), so a slow refresh cannot invite a second tap.
+  const settleTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const live = new Set(queue.messages.map(m => m.id));
+    for (const id of [...busyRef.current]) if (!live.has(id) && settleTimers.current.has(id)) { clearTimeout(settleTimers.current.get(id)); settleTimers.current.delete(id); busyRef.current.delete(id); setBusyRows(old => { const next = new Map(old); next.delete(id); return next; }); }
+  }, [queue.messages]);
+  useEffect(() => () => { for (const timer of settleTimers.current.values()) clearTimeout(timer); settleTimers.current.clear(); }, []);
   useEffect(() => () => { for (const timer of timers.current.values()) clearTimeout(timer); timers.current.clear(); }, []);
   if (!merged.length) return null;
   const sectionLeaving = !visible.length;
@@ -103,6 +143,31 @@ export function MessageQueue({ queue, active, disabled, canSteer, offline = fals
         setHidden(old => { const next = new Set(old); next.delete(id); return next; });
         setLocalError(`Could not delete queued message: ${error instanceof Error ? error.message : String(error)}`);
       }
+    }
+  };
+  /** Run a row action with immediate pending state; a rejection is logged and shown on the row. Returns the action's result (undefined on failure or a repeat tap). */
+  const runRow = async (id: string, kind: string, call: () => Promise<unknown> | void, holdUntilGone = false): Promise<unknown> => {
+    if (busyRef.current.has(id)) return undefined;
+    busyRef.current.add(id);
+    setBusyRows(old => new Map(old).set(id, kind));
+    setRowErrors(old => { if (!old.has(id)) return old; const next = new Map(old); next.delete(id); return next; });
+    console.info(JSON.stringify({ event: "message_queue.action_started", action: kind, id }));
+    const release = () => { settleTimers.current.delete(id); busyRef.current.delete(id); setBusyRows(old => { const next = new Map(old); next.delete(id); return next; }); };
+    try {
+      const result = await call();
+      console.info(JSON.stringify({ event: "message_queue.action_resolved", action: kind, id, result: result === undefined ? "undefined" : String(result) }));
+      if (holdUntilGone) settleTimers.current.set(id, setTimeout(() => {
+        console.warn(JSON.stringify({ event: "message_queue.action_still_queued", action: kind, id }));
+        setRowErrors(old => new Map(old).set(id, `${kind === "steer" ? "Steer" : "Send"} was accepted but the message is still queued. Tap to try again.`));
+        release();
+      }, 8000));
+      else release();
+      return result;
+    } catch (error) {
+      console.error(JSON.stringify({ event: "message_queue.action_failed", action: kind, id, error: String(error) }));
+      setRowErrors(old => new Map(old).set(id, `Could not ${kind} queued message: ${error instanceof Error ? error.message : String(error)}`));
+      release();
+      return undefined;
     }
   };
   const move = async (event: DragEndEvent) => {
@@ -131,33 +196,55 @@ export function MessageQueue({ queue, active, disabled, canSteer, offline = fals
   const count = visible.length;
   const rows_ = merged.map(({ message, leaving }) => {
       const className = leaving ? "message-queue-leaving" : undefined;
+      const rowBusy = busyRows.get(message.id);
+      const rowError = rowErrors.get(message.id);
+      const sendAction = active ? "steer" : "send";
+      const sendPending = rowBusy === sendAction;
+      const sendBlocked = (active && !canSteer) ? "Steering is not supported by this host yet" : pendingIds?.has(message.id) ? "Still sending this message" : disabled ? "Unavailable while offline or busy" : null;
       const content = (handle: ReactNode) => <>
       {handle}
       <div className="message-queue-preview" title={stripVoiceCall(message.prompt).text}>
-        {editing === message.id ? <form onSubmit={async e => { e.preventDefault(); if (await onAction("edit", message.id, draft)) setEditing(null); }}>
+        {editing === message.id ? <form onSubmit={async e => { e.preventDefault(); if (await runRow(message.id, "edit", () => onAction("edit", message.id, draft))) setEditing(null); }}>
           <MessageInput autoFocus aria-label="Edit queued message" value={draft} onValueChange={setDraft} disabled={disabled}/>
-          <button type="submit" aria-label="Save queued message" disabled={disabled || !draft.trim()}>Save</button>
+          <button type="submit" aria-label="Save queued message" disabled={disabled || !draft.trim() || !!rowBusy}>{rowBusy === "edit" ? "Saving…" : "Save"}</button>
           <button type="button" disabled={disabled} onClick={() => setEditing(null)}>Cancel</button>
         </form> : <p>{(() => { const { text, voice } = stripVoiceCall(message.prompt); return <>{voice && <span className="message-queue-badge">voice</span>}{text.trim() || "(empty)"}</>; })()}</p>}
+        {editing !== message.id && <DispatchLabel dispatch={message.dispatch}/>}
+        {rowError && <span className="message-queue-dispatch message-queue-dispatch-failed message-queue-row-error" role="alert" title={rowError}><AlertTriangle size={11} aria-hidden="true"/>{rowError}</span>}
       </div>
       <div className="message-queue-actions">
-        <button type="button" aria-label={active ? "Steer instead" : count === 1 ? "Send now" : "Resume queue"} title={active ? "Send now: steer or interrupt and continue the current turn" : "Send queued messages in order"} disabled={leaving || disabled || pendingIds?.has(message.id) || (active && !canSteer)} onClick={() => void onAction(active ? "steer" : "resume", active ? message.id : undefined)}><CornerUpLeft size={16} aria-hidden="true"/></button>
-        <button type="button" aria-label="Edit queued message" title="Edit queued message" disabled={leaving || disabled || pendingIds?.has(message.id)} onClick={() => { setEditing(message.id); setDraft(message.prompt); }}><Pencil size={16} aria-hidden="true"/></button>
-        <button type="button" disabled={leaving} aria-label={`Delete queued message: ${message.prompt.slice(0, 60)}`} title="Delete queued message" onClick={() => void remove([message.id])}><Trash2 size={16} aria-hidden="true"/></button>
+        <button
+          type="button"
+          className={active ? undefined : "message-queue-send"}
+          data-pending={sendPending || undefined}
+          aria-busy={sendPending || undefined}
+          aria-label={active ? "Steer instead" : count === 1 ? "Send now" : "Send queue in order"}
+          title={sendBlocked ?? (active ? "Steer now" : "Send queued messages in order")}
+          disabled={leaving || !!sendBlocked || !!rowBusy}
+          onClick={() => void runRow(message.id, sendAction, () => onAction(active ? "steer" : "resume", active ? message.id : undefined), true)}
+        >
+          {sendPending ? <><Loader2 size={16} className="message-queue-spinner" aria-hidden="true"/>{!active && "Sending…"}</>
+            : active ? <ArrowUp size={16} aria-hidden="true"/> : "Send"}
+        </button>
+        <button type="button" aria-label="Edit queued message" title="Edit queued message" disabled={leaving || disabled || pendingIds?.has(message.id) || !!rowBusy} onClick={() => { setEditing(message.id); setDraft(message.prompt); }}><Pencil size={16} aria-hidden="true"/></button>
+        <button type="button" disabled={leaving || !!rowBusy} aria-label={`Delete queued message: ${message.prompt.slice(0, 60)}`} title="Delete queued message" onClick={() => void remove([message.id])}><Trash2 size={16} aria-hidden="true"/></button>
       </div>
     </>;
       return onMove
         ? <SortableRow key={message.id} id={message.id} className={className} leaving={leaving} dragDisabled={leaving || editing === message.id}>{handle => content(handle)}</SortableRow>
-        : <li key={message.id} className={className} aria-hidden={leaving || undefined} inert={leaving || undefined}>{content(<CornerDownRight className="message-queue-icon" aria-hidden="true"/>)}</li>;
+        : <li key={message.id} className={className} aria-hidden={leaving || undefined} inert={leaving || undefined}>{content(null)}</li>;
     });
-  const state = queue.paused ? "Paused" : active ? "Waiting for current turn" : "Ready";
+  const state = queue.paused ? pausedLabel(queue.pause_reason) : active ? "Waiting for current turn" : "Ready";
   return <section className={sectionLeaving ? "message-queue message-queue-leaving" : "message-queue"} aria-label="Message queue" aria-hidden={sectionLeaving || undefined}>
     {queue.paused ? <div className="message-queue-header">
       <span className="message-queue-state" role="status">{count} queued · {state}</span>
       {/* Not gated by `disabled` (a transient in-flight UI action): only a running turn blocks it. */}
-      <button type="button" className="message-queue-resume" disabled={active || resuming || offline} title="Resume the queue and send the next message" onClick={() => void resume()}>Resume</button>
+      <button type="button" className="message-queue-resume" disabled={active || resuming || offline} title={queue.pause_reason === "usage_wait" ? "Send now on this thread's own agent, without waiting for usage" : "Resume the queue and send the next message"} onClick={() => void resume()}>Resume</button>
     </div> : <span className="sr-only" role="status">{count} queued · {state}</span>}
-    {(localError || queue.error) && <p role="alert" className="message-queue-error">{localError ?? queue.error}</p>}
+    {/* Waiting for usage is a status, not a failure: two lines at most until tapped, so the queued message and the composer stay in view. */}
+    {(localError || queue.error) && (!localError && queue.pause_reason === "usage_wait"
+      ? <p role="status" className="message-queue-error message-queue-waiting" data-open={waitOpen || undefined} title={queue.error ?? undefined} onClick={() => setWaitOpen(v => !v)}>{waitReason(queue.error ?? "")}</p>
+      : <p role="alert" className="message-queue-error">{localError ?? queue.error}</p>)}
     {queue.paused && queue.error?.includes("Account not found") && !!accounts?.length && <label className="message-queue-account">Try a different account
       <select aria-label="Try a different account" value="" disabled={active || resuming || offline} onChange={e => e.target.value && void resume(e.target.value)}>
         <option value="">Choose account…</option>

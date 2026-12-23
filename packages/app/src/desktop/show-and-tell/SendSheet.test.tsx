@@ -73,6 +73,43 @@ it("hides the Threads toggle when started from a thread", async () => {
   expect(screen.queryByRole("group", { name: "Threads" })).toBeNull();
   expect(screen.queryByRole("button", { name: "One per bug" })).toBeNull();
 });
+it("defaults to This thread and lets the user send to a new thread instead", async () => {
+  const { call } = await setup(walk({ origin: { thread: "t1", project: "p2" } }));
+  expect(screen.getByRole("button", { name: "This thread" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("button", { name: "This thread" }).getAttribute("title")).toBe("Fix header");
+  const project = screen.getByLabelText("Project") as HTMLSelectElement;
+  expect(project.disabled).toBe(true);
+  await userEvent.click(screen.getByRole("button", { name: "New thread" }));
+  expect(project.disabled).toBe(false);
+  expect(project.value).toBe("p2");
+  expect(screen.getByRole("group", { name: "Threads" })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  const opts = call.mock.calls.find(c => c[0] === "show_and_tell_send")![1].opts;
+  expect(opts).toEqual({ project: "p2", account: "a2", model: "gpt-x", effort: "high", speed: null, permission_mode: "ask", split: "single" });
+  expect("reply_to_thread" in opts).toBe(false);
+});
+it("restores the thread's locked values when switching back to This thread", async () => {
+  const { call } = await setup(walk({ origin: { thread: "t1", project: "p2" } }));
+  await userEvent.click(screen.getByRole("button", { name: "New thread" }));
+  await userEvent.selectOptions(screen.getByLabelText("Project"), "p1");
+  await userEvent.click(screen.getByRole("button", { name: "This thread" }));
+  expect((screen.getByLabelText("Project") as HTMLSelectElement).value).toBe("p2");
+  expect((screen.getByLabelText("Project") as HTMLSelectElement).disabled).toBe(true);
+  expect(screen.queryByRole("group", { name: "Threads" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  expect(call).toHaveBeenCalledWith("show_and_tell_send", { id: "w1", opts: { project: "p2", account: "a2", model: "gpt-x", effort: "high", speed: null, permission_mode: "ask", split: "single", reply_to_thread: "t1" } });
+});
+it("says so when the origin thread is unavailable and offers no destination choice", async () => {
+  await setup(walk({ origin: { thread: "gone", project: "p2" } }));
+  expect(screen.getByText("The original thread isn't available, so this will start a new thread.")).toBeTruthy();
+  expect(screen.queryByRole("group", { name: "Send to" })).toBeNull();
+  expect(screen.getByRole("group", { name: "Threads" })).toBeTruthy();
+});
+it("shows no destination choice or note without an origin thread", async () => {
+  await setup(walk({ origin: { project: "p2" } }));
+  expect(screen.queryByRole("group", { name: "Send to" })).toBeNull();
+  expect(screen.queryByText(/original thread/)).toBeNull();
+});
 it("Cancel discards the recording", async () => {
   const { call, store } = await setup(walk());
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));

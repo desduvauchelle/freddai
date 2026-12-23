@@ -8,12 +8,12 @@ import type { Schedule } from "./types";
 
 /** Pure helpers behind the Studio home: search, ordering, grouping and counts. No React state, no host calls. */
 
-export type StudioView = "project" | "overview";
-export const STUDIO_VIEWS: readonly { id: StudioView; label: string }[] = [{ id: "project", label: "By project" }, { id: "overview", label: "Overview" }];
+export type StudioView = "project" | "overview" | "scout";
+export const STUDIO_VIEWS: readonly { id: StudioView; label: string }[] = [{ id: "project", label: "By project" }, { id: "overview", label: "Overview" }, { id: "scout", label: "Scout" }];
 export const STUDIO_VIEW_KEY = "freddai.home.studio.view";
 export const STUDIO_OFFICE_KEY = "freddai.home.studio.office";
 /** "workspace" (a removed view, By project already groups by workspace) and anything unknown fall back to "project". */
-export const parseStudioView = (raw: unknown): StudioView => raw === "overview" ? raw : "project";
+export const parseStudioView = (raw: unknown): StudioView => raw === "overview" || raw === "scout" ? raw : "project";
 
 function usePersisted<T>(key: string, read: (raw: string | null) => T, write: (value: T) => string): [T, (value: T) => void] {
   const [value, setValue] = useState<T>(() => { try { return read(localStorage.getItem(key)); } catch { return read(null); } });
@@ -21,6 +21,11 @@ function usePersisted<T>(key: string, read: (raw: string | null) => T, write: (v
   return [value, setValue];
 }
 export const useStudioView = () => usePersisted<StudioView>(STUDIO_VIEW_KEY, parseStudioView, v => v);
+/** The tab's own persisted state, unless the host owns it (DesktopApp does, so every "open Scout" path can select the Scout tab). */
+export function useControllableStudioView(controlled?: { view: StudioView; onChange: (view: StudioView) => void }): [StudioView, (view: StudioView) => void] {
+  const own = useStudioView();
+  return controlled ? [controlled.view, controlled.onChange] : own;
+}
 /** Virtual Office is open by default. */
 export const useStudioOffice = () => usePersisted<boolean>(STUDIO_OFFICE_KEY, raw => raw !== "closed", v => v ? "open" : "closed");
 

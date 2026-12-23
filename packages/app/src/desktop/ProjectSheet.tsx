@@ -24,6 +24,7 @@ export function relativeTime(at: number, now: number): string {
 /** Side sheet listing one project's threads; a thread opens inside the sheet so the dashboard behind it never changes. */
 export function ProjectSheet({ project, accounts = [], sessions, pending = [], queuedThreadIds, read, now, threadId, composing = false, renderCompose, onSelectThread, onTogglePin, onBack, onClose, onNewThread, onOpenInMain, renderThread, uppercase }: {
   uppercase?: boolean;
+  /** Experimental thread to-do card on: each row shows the one-line status. */
   accounts?: readonly Account[];
   /** Shows the new-thread composer panel instead of the list. */
   composing?: boolean;
@@ -89,7 +90,7 @@ export function ProjectSheet({ project, accounts = [], sessions, pending = [], q
             <p>No threads yet</p>
             {onNewThread && <Button type="button" size="sm" onClick={onNewThread}><Plus size={13} aria-hidden="true" />New thread</Button>}
           </div> : <ul aria-label={`Threads in ${project.name}`} className="flex flex-col">
-            {shown.map(row => { const p = row.draft; if (p) return <li key={p.id} className="flex items-center gap-2 px-3 py-2 text-sm"><Dot status={p.status} /><span className="min-w-0 flex-1 truncate">{p.title}</span><span className="text-xs text-muted-foreground">{labelStatus(p.status)}</span></li>;
+            {shown.map(row => { const p = row.draft; if (p) return <li key={p.id} className="flex items-center gap-2 px-3 py-2 text-sm"><Dot status={p.status} /><span className="min-w-0 flex-1 truncate">{p.title}</span></li>;
               const t = row.session!; const status = threadListStatus(t, read), agent = accounts.find(a => a.id === t.account); return <li key={t.id} className="project-sheet-item flex items-center">
               <button type="button" className="task-row compact-session project-sheet-row min-w-0 flex-1 text-left" onClick={() => onSelectThread(t.id)}>
                 <span className="session-agent" aria-label={agent ? agentDisplayName(agent) : "Agent"} style={{ color: agent?.color }}>{agent?.provider === "codex" ? <Code2 size={14} /> : <Terminal size={14} />}</span>

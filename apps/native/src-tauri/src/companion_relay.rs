@@ -223,6 +223,56 @@ fn reconcile(
         );
     }
 }
+/// One `GET /requests` poll. If a poll that asked for `?wait=` is answered 404 (an older relay
+/// that matched routes against the raw URL), mark long-poll unsupported and retry at once
+/// without it. Returns the batch and the wait that was actually used.
+fn fetch_batch(
+    client: &reqwest::blocking::Client,
+    base: &str,
+    mailbox: &str,
+    wait: u64,
+    probe: &crate::relay_long_poll::Probe,
+) -> (Result<Vec<Value>, String>, u64) {
+    let mut wait = wait;
+    loop {
+        let mut request = client
+            .get(if wait > 0 {
+                format!("{base}/requests?wait={wait}")
+            } else {
+                format!("{base}/requests")
+            })
+            .bearer_auth(mailbox);
+        // The relay may hold the request for up to `wait` seconds; the total timeout must exceed that.
+        if wait > 0 {
+            request = request.timeout(Duration::from_secs(wait + 15));
+        }
+        let response = match request.send() {
+            Ok(r) => r,
+            Err(e) => {
+                return (
+                    Err(format!(
+                        "Relay unavailable ({})",
+                        crate::relay_long_poll::transport_kind(&e)
+                    )),
+                    wait,
+                )
+            }
+        };
+        let status = response.status();
+        if status == reqwest::StatusCode::NOT_FOUND && wait > 0 {
+            probe.mark_unsupported("mac", status.as_u16());
+            wait = 0;
+            continue;
+        }
+        if !status.is_success() {
+            return (
+                Err(format!("Relay unavailable (HTTP {})", status.as_u16())),
+                wait,
+            );
+        }
+        return (read_batch(response), wait);
+    }
+}
 fn poll_device(
     root: &Path,
     gate: &Mutex<()>,
@@ -244,33 +294,17 @@ fn poll_device(
     while !stop.load(Ordering::Relaxed) {
         let wait = PROBE.wait_secs(crate::relay_long_poll::WAIT_SECS);
         let started = std::time::Instant::now();
-        let mut request = client
-            .get(if wait > 0 {
-                format!("{base}/requests?wait={wait}")
-            } else {
-                format!("{base}/requests")
-            })
-            .bearer_auth(&device.mailbox);
-        // The relay may hold the request for up to `wait` seconds; the total timeout must exceed that.
-        if wait > 0 {
-            request = request.timeout(Duration::from_secs(wait + 15));
-        }
-        let batch = request
-            .send()
-            .map_err(|_| "Relay unavailable".to_string())
-            .and_then(|response| {
-                response
-                    .error_for_status()
-                    .map_err(|_| "Relay unavailable".to_string())
-            })
-            .and_then(read_batch);
+        let (batch, wait) = fetch_batch(&client, &base, &device.mailbox, wait, &PROBE);
         let requests = match batch {
             Ok(requests) => {
                 errors = 0;
                 requests
             }
-            Err(_) => {
+            Err(error) => {
                 errors += 1;
+                eprintln!(
+                    "ev=companion.relay.poll_failed side=mac consecutive_errors={errors} error={error:?}"
+                );
                 std::thread::sleep(Duration::from_secs(errors.min(5)));
                 continue;
             }
@@ -301,7 +335,9 @@ fn poll_device(
             } else {
                 let result = process(root, gate, device, id, &request);
                 let plain = match result {
-                    Ok(v) => json!({"result":v,"relay":url}),
+                    Ok(v) => {
+                        json!({"result":v,"relay":url,"tailscale":crate::companion_tailscale::advertised(pairing::read(root).is_ok_and(|r| r.tailscale))})
+                    }
                     Err(e) => json!({"error":e}),
                 };
                 let Ok(envelope) = response_envelope(
@@ -376,7 +412,7 @@ fn process_with(
 ) -> Result<Value, String> {
     let envelope: Envelope =
         serde_json::from_value(request["envelope"].clone()).map_err(|_| "Invalid envelope")?;
-    let value = crypto::open(
+    let mut value = crypto::open(
         &device.key,
         &format!("request:{}:{id}", device.id),
         &envelope,
@@ -386,7 +422,8 @@ fn process_with(
     {
         return Err("Request expired".into());
     }
-    let route = value["route"].as_str().ok_or("Missing route")?;
+    let route = value["route"].as_str().ok_or("Missing route")?.to_string();
+    let route = route.as_str();
     if ![
         "/v1/snapshot",
         "/v1/start",
@@ -396,6 +433,7 @@ fn process_with(
         "/v1/action",
         "/v1/composer",
         "/v1/read",
+        "/v1/dismiss-callbacks",
         "/v1/wake",
         "/v1/desktop",
     ]
@@ -406,11 +444,13 @@ fn process_with(
     let guard = gate.lock().map_err(|_| "Companion busy")?;
     // preview_open and /v1/desktop commands may be slow; neither holds the global gate while dispatching.
     let preview = (route == "/v1/composer"
-        && matches!(
-            value["body"]["operation"].as_str(),
-            Some("preview_open" | "local_speech")
-        ))
+        && companion_server::is_ungated_composer_operation(value["body"]["operation"].as_str()))
         || route == "/v1/desktop";
+    // The relay serves a device's requests one at a time, so a parked long poll would stall its snapshots: answer at once
+    // and let the phone poll fast (`held:false` in the answer tells it so).
+    if route == "/v1/composer" && value["body"]["operation"] == "thread_reply" {
+        value["body"]["input"]["wait_ms"] = json!(0);
+    }
     // Polled read-only desktop commands (snapshot_since, terminal_poll...) need no exactly-once receipt.
     let read_only_desktop = route == "/v1/desktop"
         && value["body"]["command"]
@@ -424,7 +464,19 @@ fn process_with(
     {
         return Err("Device revoked".into());
     }
-    if route != "/v1/snapshot" && !read_only_desktop {
+    // thread_reply only reads (and is polled several times a second); call_prewarm only warms models: neither needs an exactly-once receipt.
+    let read_only_composer = route == "/v1/composer"
+        && matches!(
+            value["body"]["operation"].as_str(),
+            Some(
+                "thread_reply"
+                    | "call_prewarm"
+                    | "call_presence"
+                    | "call_debug_events"
+                    | "call_debug_set"
+            )
+        );
+    if route != "/v1/snapshot" && !read_only_desktop && !read_only_composer {
         // Claim before dispatch: after a crash, never replay a mutation with an uncertain outcome.
         let dir = root.join("companion/relay-receipts");
         fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -460,7 +512,9 @@ fn process_with(
         let _gate = (!preview)
             .then(|| gate.lock().map_err(|_| "Companion busy".to_string()))
             .transpose()?;
-        companion_server::dispatch_for_device(root, device, route, value["body"].clone())
+        crate::voice::call_debug::with_transport("relay", || {
+            companion_server::dispatch_for_device(root, device, route, value["body"].clone())
+        })
     })
 }
 
@@ -471,6 +525,56 @@ mod tests {
         io::{BufRead, BufReader},
         os::unix::net::UnixListener,
     };
+    #[test]
+    fn wait_404_falls_back_to_plain_poll_and_disables_long_poll() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let mut paths = vec![];
+            for _ in 0..3 {
+                let (mut sock, _) = listener.accept().unwrap();
+                let mut buf = [0u8; 2048];
+                let n = sock.read(&mut buf).unwrap();
+                let path = String::from_utf8_lossy(&buf[..n])
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("")
+                    .to_string();
+                let (head, body) = if path.contains("wait=") {
+                    ("404 Not Found", r#"{"error":"Unknown route"}"#)
+                } else if path.contains("/boom/") {
+                    ("500 Internal Server Error", "{}")
+                } else {
+                    ("200 OK", "[]")
+                };
+                let _ = write!(
+                    sock,
+                    "HTTP/1.1 {head}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                paths.push(path);
+            }
+            paths
+        });
+        let client = reqwest::blocking::Client::new();
+        let probe = crate::relay_long_poll::Probe::new();
+        let base = format!("http://{addr}/v1/mailboxes/m");
+        let (batch, wait) = fetch_batch(&client, &base, "tok", 25, &probe);
+        assert_eq!(batch.unwrap().len(), 0);
+        assert_eq!(wait, 0);
+        assert_eq!(
+            probe.wait_secs(25),
+            0,
+            "long-poll disabled after a 404 on ?wait"
+        );
+        // A non-success answer without wait stays an error and names the status.
+        let (batch, _) = fetch_batch(&client, &format!("http://{addr}/x/boom"), "tok", 0, &probe);
+        assert_eq!(batch.unwrap_err(), "Relay unavailable (HTTP 500)");
+        let paths = server.join().unwrap();
+        assert!(paths[0].ends_with("/requests?wait=25"));
+        assert!(paths[1].ends_with("/requests"));
+    }
     fn fixture() -> (PathBuf, pairing::Device) {
         let root = std::env::temp_dir().join(format!("fr-relay-{}", &crypto::random()[..8]));
         let device = pairing::Device {
@@ -480,6 +584,8 @@ mod tests {
             mailbox: crypto::random(),
             paired_at: crypto::now(),
             push: None,
+            cloud_push: None,
+            cloud_push_state: None,
         };
         pairing::edit(&root, |r| {
             r.devices.push(device.clone());
@@ -489,7 +595,16 @@ mod tests {
         (root, device)
     }
     fn request(device: &pairing::Device, id: &str, route: &str, expires: u64) -> Value {
-        json!({"envelope":crypto::seal(&device.key,&format!("request:{}:{id}",device.id),&json!({"id":id,"route":route,"expires":expires,"body":{}})).unwrap()})
+        request_with_body(device, id, route, expires, json!({}))
+    }
+    fn request_with_body(
+        device: &pairing::Device,
+        id: &str,
+        route: &str,
+        expires: u64,
+        body: Value,
+    ) -> Value {
+        json!({"envelope":crypto::seal(&device.key,&format!("request:{}:{id}",device.id),&json!({"id":id,"route":route,"expires":expires,"body":body})).unwrap()})
     }
     #[test]
     fn admission_is_private_origin_bound_and_contains_only_mailbox_hashes() {
@@ -694,7 +809,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             v,
-            json!({"projects":[],"threads":[],"schedules":[],"workspaces":[],"modelConfiguration":{},"taskRouting":{},"accounts":[],"productUsage":[],"canReorderProjects":true})
+            json!({"projects":[],"threads":[],"schedules":[],"workspaces":[],"modelConfiguration":{},"threadTodoCard":false,"taskRouting":{},"accounts":[],"productUsage":[],"canReorderProjects":true})
         );
         host.join().unwrap();
         fs::remove_dir_all(root).unwrap();
@@ -841,7 +956,14 @@ mod tests {
             .unwrap_err(),
             "Unknown companion operation"
         );
-        let req = request(&d, &id, "/v1/reply", crypto::now() + 90);
+        // A well-formed reply: the narrow thread lookup is the first host call, and no host exists in this fixture.
+        let req = request_with_body(
+            &d,
+            &id,
+            "/v1/reply",
+            crypto::now() + 90,
+            json!({"thread":"t","prompt":"hi","requestId":"r"}),
+        );
         // No host exists in this fixture; after an uncertain dispatch, the durable receipt blocks retries.
         assert!(process_with(&root, &gate, &d, &id, &req, &[1, 1])
             .unwrap_err()

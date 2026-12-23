@@ -51,6 +51,11 @@ fn read_json_line(reader: impl Read, cap: u64, method: &str) -> Result<Value, St
         ))
     })
 }
+/// Launch options from a client's RPC params. Host-set call-focus receipt fields are never taken from a client.
+fn client_options(mut options: Value) -> Result<crate::runtime::LaunchOptions, String> {
+    crate::call_focus::CallFocus::scrub_client_options(&mut options);
+    serde_json::from_value(options).map_err(|e| e.to_string())
+}
 #[cfg(unix)]
 pub fn call(root: &Path, method: &str, params: Value) -> Result<Value, String> {
     // Snapshots are read-only, so one retry across a host swap is safe. Other methods may have side effects.
@@ -79,6 +84,8 @@ pub fn call(root: &Path, method: &str, params: Value) -> Result<Value, String> {
 }
 #[cfg(unix)]
 fn call_once(root: &Path, method: &str, params: &Value) -> Result<Value, String> {
+    let voice = params["prompt"].as_str().is_some_and(|p| p.contains("<voice-call>"));
+    let connecting = std::time::Instant::now();
     let mut socket = UnixStream::connect(root.join("host.sock"))
         .map_err(|_| "Freddai host is unavailable. Reopen the app to recover.".to_string())?;
     socket
@@ -87,12 +94,20 @@ fn call_once(root: &Path, method: &str, params: &Value) -> Result<Value, String>
     socket
         .set_write_timeout(Some(Duration::from_secs(40)))
         .map_err(|e| e.to_string())?;
-    writeln!(
-        socket,
-        "{}",
-        json!({"version":VERSION,"method":method,"params":params})
-    )
-    .map_err(|e| e.to_string())?;
+    let connected = std::time::Instant::now();
+    let request = json!({"version":VERSION,"method":method,"params":params});
+    if voice {
+        let wire = format!("{request}\n");
+        let encoded = std::time::Instant::now();
+        socket.write_all(wire.as_bytes()).map_err(|e| e.to_string())?;
+        crate::timing::log("client", format_args!(
+            "ev=call_wire.ipc bytes={} connect_setup_us={} encode_us={} write_us={}",
+            wire.len(), connected.duration_since(connecting).as_micros(),
+            encoded.duration_since(connected).as_micros(), encoded.elapsed().as_micros()
+        ));
+    } else {
+        writeln!(socket, "{request}").map_err(|e| e.to_string())?;
+    }
     let scope: Option<Vec<String>> = if matches!(method, "snapshot" | "snapshot_since") {
         params
             .get("openThreads")
@@ -119,7 +134,20 @@ fn call_once(root: &Path, method: &str, params: &Value) -> Result<Value, String>
     if let Some(error) = reply["error"].as_str() {
         return Err(error.into());
     }
-    Ok(reply["result"].take())
+    let mut result = reply["result"].take();
+    if matches!(method, "snapshot" | "snapshot_since" | "companion_snapshot") {
+        filter_retired_connections(&mut result);
+    }
+    Ok(result)
+}
+
+// Keep historical accounts on disk, but don't offer them in either picker,
+// even while an older host is still finishing active turns.
+#[cfg(unix)]
+fn filter_retired_connections(snapshot: &mut Value) {
+    if let Some(accounts) = snapshot.get_mut("accounts").and_then(Value::as_array_mut) {
+        accounts.retain(|a| a["provider"] != crate::runtime::RETIRED_PROFILE);
+    }
 }
 /// The project of a `launch` call. Scout's own runs start in the hidden Scout workspace (an empty project, or that
 /// project's id on a NEW thread) and only when the caller sets `scout: true`; only the desktop window's `launch`
@@ -145,11 +173,21 @@ pub fn dispatch(rt: &Runtime, method: &str, p: Value) -> Result<Value, String> {
         p[key].as_str().map(String::from)
     }
     Ok(match method {
+        #[cfg(target_os = "macos")]
+        "call_window_stage" => json!(crate::call_window::stage(&p)?),
+        #[cfg(target_os = "macos")]
+        "call_window_clear" => {
+            crate::call_window::clear(&text(&p, "grant")?);
+            Value::Null
+        }
         "hello" => {
-            json!({"version":VERSION,"schedule_end_dates":true,"schedule_run_limits":true,"schedule_delivery":true,"schedule_model_sequence":true,"schedule_permission_mode":true,"mcp_bridge":1,"google_accounts":1,"gmail_cards":1,"model_configuration":1,"task_routing":2,"scout_phone":1,"boards":true,"pages":true,"quotes":true,"wait_change":1,"build":std::env::current_exe().ok().map(|p|p.to_string_lossy().into_owned())})
+            json!({"version":VERSION,"schedule_end_dates":true,"schedule_run_limits":true,"schedule_delivery":true,"schedule_model_sequence":true,"schedule_permission_mode":true,"mcp_bridge":1,"google_accounts":1,"gmail_cards":1,"model_configuration":1,"thread_todo_card":1,"task_routing":2,"call_model_override":true,"scout_phone":1,"boards":true,"pages":true,"quotes":true,"retry_failed":true,"wait_change":1,"private_threads":1,"build":std::env::current_exe().ok().map(|p|p.to_string_lossy().into_owned())})
         }
         // Long poll behind the desktop's change push: returns as soon as the runtime revision moves past `revision`
         // (or at once for another host id), else after `timeoutMs` (clamped) with `changed:false`.
+        #[cfg(target_os = "macos")]
+        "whatsapp_control" => crate::whatsapp::control(&p)?,
+        "whatsapp_read" => crate::whatsapp_groups::host_read(&rt.root_dir(), &p)?,
         "wait_change" => {
             let timeout = Duration::from_millis(
                 p["timeoutMs"]
@@ -286,19 +324,52 @@ pub fn dispatch(rt: &Runtime, method: &str, p: Value) -> Result<Value, String> {
             crate::timing::log(
                 "host",
                 format_args!(
-                    "ev=snapshot_since_served client_revision={revision} revision={} unchanged={} lock_wait_ms={wait:.2} clone_ms={held:.2} sessions_sent={sent} sessions_total={total}",
+                    "ev=snapshot_since_served client_revision={revision} revision={} unchanged={} lock_wait_ms={wait:.2} clone_ms={held:.2} sessions_sent={sent} sessions_total={total} full_reason={}",
                     value["revision"],
-                    value["unchanged"].as_bool().unwrap_or(false)
+                    value["unchanged"].as_bool().unwrap_or(false),
+                    value["fullReason"].as_str().unwrap_or("none")
                 ),
             );
             value
         }
         "companion_snapshot" => {
             let mut value = rt.companion_snapshot(p["thread"].as_str())?;
+            #[cfg(target_os = "macos")]
+            if let Ok(status) = crate::whatsapp::control(&json!({"action":"status"})) {
+                value["whatsapp"] = json!({"state":status["state"],"number":status["number"],"error":status["error"]});
+            }
             crate::vault::attach_snapshot(&rt.root_dir(), &mut value);
             value
         }
-        "thread_history" => rt.thread_history(&text(&p, "thread")?, p["before"].as_str())?,
+        "thread_history" => {
+            let thread = text(&p, "thread")?;
+            // The companion server names the calling device: a private thread answers only the device that owns it.
+            if let Some(viewer) = p["viewer"].as_str() {
+                rt.assert_private_viewer(&thread, viewer)?;
+            }
+            rt.thread_history(&thread, p["before"].as_str())?
+        }
+        // One message of a thread by id (whole text, voice-call block stripped): `{found, id, role, author, text, at}`.
+        "thread_message" => rt.thread_message(&text(&p, "thread")?, &text(&p, "id")?)?,
+        // Live view of one thread for a phone call. `waitMs` parks the request here until `cursor` moves (long poll).
+        "thread_reply_state" => {
+            let thread = text(&p, "thread")?;
+            crate::thread_reply::wait(
+                &thread,
+                p["cursor"].as_str(),
+                p["waitMs"].as_u64().unwrap_or(0),
+                Duration::from_millis(crate::thread_reply::SLICE_MS),
+                || rt.thread_reply_snapshot(&thread),
+                |revision, delay| {
+                    rt.wait_for_change(Some(rt.boot_id()), revision, delay);
+                },
+                || EXIT_AFTER_REPLY.load(std::sync::atomic::Ordering::SeqCst),
+            )?
+        }
+        // Narrow session lookup for a phone reply (replaces a full snapshot_since). Unknown/archived/deleted/hidden: "Thread unavailable".
+        "reply_target" => rt
+            .reply_target(&text(&p, "thread")?, p["requestId"].as_str())
+            .ok_or("Thread unavailable")?,
         "generated_file" => rt.generated_file(
             &text(&p, "thread")?,
             &text(&p, "href")?,
@@ -335,6 +406,10 @@ pub fn dispatch(rt: &Runtime, method: &str, p: Value) -> Result<Value, String> {
         }
         "recolor_account" => {
             rt.recolor_account(&text(&p, "account")?, &text(&p, "color")?)?;
+            Value::Null
+        }
+        "set_account_enabled" => {
+            rt.set_account_enabled(text(&p, "account")?, p["enabled"].as_bool().ok_or("enabled must be a boolean")?)?;
             Value::Null
         }
         "remove_account" => {
@@ -409,7 +484,8 @@ pub fn dispatch(rt: &Runtime, method: &str, p: Value) -> Result<Value, String> {
             &text(&p, "idempotencyKey")?
         )?),
         "account_models" => rt.account_models(&text(&p, "account")?)?,
-        "account_usage" => json!(rt.account_usage(&text(&p, "account")?)?),
+        "account_usage" => rt.account_usage_shown(&text(&p, "account")?)?,
+        "recommended_agent" => json!(rt.recommended_agent(&text(&p, "project")?)),
         "login" => {
             rt.login(&text(&p, "account")?)?;
             Value::Null
@@ -417,6 +493,20 @@ pub fn dispatch(rt: &Runtime, method: &str, p: Value) -> Result<Value, String> {
         "login_state" => json!(rt.login_state(&text(&p, "account")?)),
         "cancel_login" => {
             rt.cancel_login(&text(&p, "account")?);
+            Value::Null
+        }
+        "mcp_status" => json!(rt.mcp_status(
+            &text(&p, "account")?,
+            &text(&p, "name")?,
+            p["project"].as_str()
+        )?),
+        "mcp_login" => {
+            rt.mcp_login(&text(&p, "account")?, &text(&p, "name")?, p["project"].as_str())?;
+            Value::Null
+        }
+        "mcp_login_state" => json!(rt.mcp_login_state(&text(&p, "account")?, &text(&p, "name")?)),
+        "mcp_login_cancel" => {
+            rt.mcp_login_cancel(&text(&p, "account")?, &text(&p, "name")?);
             Value::Null
         }
         "auth_check" => {
@@ -435,28 +525,21 @@ pub fn dispatch(rt: &Runtime, method: &str, p: Value) -> Result<Value, String> {
             optional(&p, "account"),
             text(&p, "prompt")?,
             optional(&p, "existing"),
-            serde_json::from_value(
-                p.get("options")
-                    .filter(|x| !x.is_null())
-                    .cloned()
-                    .unwrap_or(json!({}))
-            )
-            .map_err(|e| e.to_string())?
+            client_options(p.get("options").filter(|x| !x.is_null()).cloned().unwrap_or(json!({})))?
         )?),
         "hidden_launch" => json!(rt.launch_hidden(
             text(&p, "project")?,
             optional(&p, "account"),
             text(&p, "prompt")?,
-            serde_json::from_value(
-                p.get("options")
-                    .filter(|x| !x.is_null())
-                    .cloned()
-                    .unwrap_or(json!({}))
-            )
-            .map_err(|e| e.to_string())?
+            client_options(p.get("options").filter(|x| !x.is_null()).cloned().unwrap_or(json!({})))?
         )?),
         "hidden_result" => rt.hidden_result(&text(&p, "session")?)?,
         "hidden_purge" => json!(rt.purge_hidden(p["session"].as_str())?),
+        // Closes private threads for good. `session`: that thread; otherwise a sweep (see `Runtime::purge_private`).
+        "private_purge" => json!(rt.purge_private(
+            p["session"].as_str(),
+            p["devices"].as_str().unwrap_or("keep")
+        )?),
         "list_slash_commands" => {
             let (account, dir) = rt.composer_context(
                 optional(&p, "session").as_deref(),
@@ -489,7 +572,7 @@ pub fn dispatch(rt: &Runtime, method: &str, p: Value) -> Result<Value, String> {
             rt.queue_message(
                 &text(&p, "session")?,
                 text(&p, "prompt")?,
-                serde_json::from_value(p["options"].clone()).map_err(|e| e.to_string())?,
+                client_options(p["options"].clone())?,
             )?;
             // Persist first, then dispatch eligible FIFO work now rather than waiting
             // for the two-second scheduler tick. Busy and paused queues stay queued.
@@ -500,7 +583,7 @@ pub fn dispatch(rt: &Runtime, method: &str, p: Value) -> Result<Value, String> {
             rt.steer_message(
                 &text(&p, "session")?,
                 text(&p, "prompt")?,
-                serde_json::from_value(p["options"].clone()).map_err(|e| e.to_string())?,
+                client_options(p["options"].clone())?,
             )?;
             Value::Null
         }
@@ -585,6 +668,14 @@ pub fn dispatch(rt: &Runtime, method: &str, p: Value) -> Result<Value, String> {
             rt.acknowledge_schedule_notification(&text(&p, "notice")?)?;
             Value::Null
         }
+        "schedule_phone_notifications" => {
+            serde_json::to_value(rt.pending_schedule_notifications(true))
+                .map_err(|e| e.to_string())?
+        }
+        "ack_schedule_phone_notification" => {
+            rt.acknowledge_schedule_delivery(&text(&p, "notice")?, true)?;
+            Value::Null
+        }
         "save_schedule" => {
             rt.save_schedule(
                 serde_json::from_value(p["schedule"].clone()).map_err(|e| e.to_string())?,
@@ -598,6 +689,19 @@ pub fn dispatch(rt: &Runtime, method: &str, p: Value) -> Result<Value, String> {
         "mark_read" => {
             rt.mark_read(&text(&p, "thread")?, p["at"].as_u64().ok_or("Missing at")?)?;
             Value::Null
+        }
+        "dismiss_callbacks" => {
+            let ids = p["ids"]
+                .as_array()
+                .ok_or("ids: expected an array of strings")?
+                .iter()
+                .map(|v| {
+                    v.as_str()
+                        .map(str::to_string)
+                        .ok_or("ids: every id must be a string")
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            json!({"added": rt.dismiss_callbacks(&text(&p, "thread")?, &ids)?})
         }
         "merge_read" => {
             let cursors = p["cursors"].as_object().ok_or("Missing cursors")?;
@@ -614,7 +718,7 @@ pub fn dispatch(rt: &Runtime, method: &str, p: Value) -> Result<Value, String> {
             let mut acc = crate::vanity_stats::Accumulator::new(&request);
             rt.scan_transcripts(
                 &["user"],
-                |s| s.deleted_at.is_none() && !crate::runtime::is_hidden(s),
+                |s| s.deleted_at.is_none() && !s.private && !crate::runtime::is_hidden(s),
                 |s, items| {
                     let users: Vec<&crate::runtime::Message> =
                         items.iter().map(|(_, m)| m).collect();
@@ -664,8 +768,15 @@ fn install_shutdown_flush(rt: Runtime) {
     std::thread::spawn(move || loop {
         let sig = SHUTDOWN_SIGNAL.load(std::sync::atomic::Ordering::SeqCst);
         if sig != 0 {
-            if let Err(e) = rt.flush() {
-                eprintln!("Workspace flush on shutdown failed: {e}");
+            // A panicking flush (poisoned runtime lock) must not leave the host unkillable: this thread is the only
+            // one that can end the process once the signal handler has replaced the default action.
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rt.flush())) {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => eprintln!("Workspace flush on shutdown failed: {e}"),
+                Err(_) => eprintln!(
+                    "{}",
+                    json!({"event":"host_shutdown.flush_panicked","signal":sig})
+                ),
             }
             unsafe {
                 libc::signal(sig, libc::SIG_DFL);
@@ -691,6 +802,9 @@ pub fn serve(root: PathBuf) -> Result<(), String> {
     // Scout data v2 -> v3 (projects removed): once, before the runtime, the first sync and any UI read. A failure is a named
     // `storage.*` error, so the host refuses to start and the desktop reports it like any other storage failure.
     crate::scout_migrate::migrate_inbox_workspaces(&root)?;
+    // One inbox per Scout bucket: narrow any bucket that still lists several, detach other accounts' mail/examples. Loud (named
+    // `scout_buckets.one_inbox_migration_failed` event) but not fatal: the matcher and execute guard already ignore a multi-inbox bucket.
+    let _ = crate::scout_auto::one_inbox::migrate_one_inbox(&root);
     let rt = Runtime::open(root.clone())?;
     // Loud, but not fatal: the rest of the app must still work if the Commander folder is unusable.
     if let Err(error) = rt.ensure_commander() {
@@ -701,13 +815,36 @@ pub fn serve(root: PathBuf) -> Result<(), String> {
     }
     #[cfg(unix)]
     install_shutdown_flush(rt.clone());
+    #[cfg(target_os = "macos")]
+    crate::whatsapp::start(&root, rt.clone());
+    rt.spawn_schedule_problem_check();
     let scheduler = rt.clone();
-    std::thread::spawn(move || loop {
-        scheduler.scheduler_tick();
-        scheduler.queue_tick();
-        crate::commander_autonomy::tick(&scheduler);
-        crate::day_summary::auto_tick(&scheduler);
-        std::thread::sleep(Duration::from_secs(2));
+    std::thread::spawn(move || {
+        // macOS only: poll the screen-lock state so a routine blocked by `mac_locked` retries once after unlock.
+        // Elsewhere the state stays unknown (None) and no unlock retry ever runs.
+        #[cfg(target_os = "macos")]
+        let mut lock_poll: Option<(std::time::Instant, Option<bool>)> = None;
+        loop {
+            #[cfg(target_os = "macos")]
+            if lock_poll.is_none_or(|(at, _)| at.elapsed() >= Duration::from_secs(15)) {
+                let locked = mac_session_locked();
+                let before = lock_poll.and_then(|(_, last)| last);
+                if locked != before {
+                    if let Some(locked) = locked {
+                        eprintln!("scheduler: session lock changed locked={locked}");
+                    }
+                }
+                scheduler.set_session_locked(locked);
+                lock_poll = Some((std::time::Instant::now(), locked));
+            }
+            scheduler.scheduler_tick();
+            scheduler.queue_tick();
+            scheduler.usage_notice_tick();
+            crate::commander_autonomy::tick(&scheduler);
+            crate::token_maxing::tick(&scheduler);
+            crate::day_summary::auto_tick(&scheduler);
+            std::thread::sleep(Duration::from_secs(2));
+        }
     });
     // Google triggers poll on their own thread: blocking HTTP must never stall the tick above.
     // (Also covers Windows: `windows_host::serve` below shares this start path.)
@@ -764,7 +901,7 @@ pub fn serve(root: PathBuf) -> Result<(), String> {
                             json!({"event":"host_dispatch.panicked","method":method})
                         );
                         Err(format!(
-                            "Host handler for `{method}` panicked; see native.log"
+                            "Host handler for `{method}` panicked; see host.log"
                         ))
                     })
                 })();
@@ -816,6 +953,46 @@ pub fn call(root: &Path, method: &str, params: Value) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::read_json_line;
+    #[cfg(unix)]
+    #[test]
+    fn retired_connections_are_hidden_without_changing_sessions() {
+        let mut snapshot = serde_json::json!({
+            "accounts": [{"provider":crate::runtime::RETIRED_PROFILE}, {"provider":"claude"}],
+            "sessions": [{"account":"old"}]
+        });
+        super::filter_retired_connections(&mut snapshot);
+        assert_eq!(snapshot["accounts"], serde_json::json!([{"provider":"claude"}]));
+        assert_eq!(snapshot["sessions"][0]["account"], "old");
+    }
+    #[cfg(unix)]
+    #[test]
+    fn voice_ipc_round_trip_preserves_frames() {
+        use std::io::Write;
+        let root = std::env::temp_dir().join(format!("ipc-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir(&root).unwrap();
+        let listener = super::UnixListener::bind(root.join("host.sock")).unwrap();
+        let input = serde_json::json!({"prompt":"a\n<voice-call>reply 🎙</voice-call>", "options":{"steer":true}});
+        let expected = input.clone();
+        let server = std::thread::spawn(move || {
+            for _ in 0..40 {
+                let (mut socket, _) = listener.accept().unwrap();
+                let v = read_json_line(&socket, 4096, "launch").unwrap();
+                assert_eq!(v["params"], expected);
+                assert_eq!(v["method"], "launch");
+                writeln!(socket, "{}", serde_json::json!({"result":true})).unwrap();
+            }
+        });
+        for pair in 0..20 {
+            for pass in ["cold", "warm"] {
+                let start = std::time::Instant::now();
+                assert_eq!(super::call_once(&root, "launch", &input).unwrap(), true);
+                eprintln!("ipc_bench pair={pair} pass={pass} us={}", start.elapsed().as_micros());
+            }
+        }
+        server.join().unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn launch_without_scout_flag_creates_no_scout_workspace_and_core_refuses_blank_projects() {
         use serde_json::json;
@@ -865,6 +1042,18 @@ mod tests {
             "p1"
         );
         assert!(launch_project(&json!({"existing": null})).is_err());
+    }
+    #[test]
+    fn hello_reports_the_private_threads_capability() {
+        let root = std::env::temp_dir().join(format!(
+            "freddai-host-private-hello-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let rt = crate::runtime::Runtime::open(root.clone()).unwrap();
+        let hello = super::dispatch(&rt, "hello", serde_json::json!({})).unwrap();
+        // The app refuses private launches unless the running host reports this; older hosts ignore `options.private`.
+        assert_eq!(hello["private_threads"], 1);
+        let _ = std::fs::remove_dir_all(root);
     }
     #[test]
     fn wait_change_reports_stale_revisions_foreign_hosts_and_timeouts() {
@@ -934,5 +1123,48 @@ mod tests {
             read_json_line(&b"{\"result\":1}\n"[..], 1024, "x").unwrap()["result"],
             1
         );
+    }
+}
+
+/// `CGSSessionScreenIsLocked` from the current login session; `None` when the session dictionary or key is unavailable.
+#[cfg(target_os = "macos")]
+fn mac_session_locked() -> Option<bool> {
+    use std::ffi::{c_char, c_void, CString};
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGSessionCopyCurrentDictionary() -> *const c_void;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFStringCreateWithCString(
+            alloc: *const c_void,
+            s: *const c_char,
+            enc: u32,
+        ) -> *const c_void;
+        fn CFDictionaryGetValue(dict: *const c_void, key: *const c_void) -> *const c_void;
+        fn CFBooleanGetValue(b: *const c_void) -> u8;
+        fn CFRelease(o: *const c_void);
+    }
+    const UTF8: u32 = 0x0800_0100;
+    let key = CString::new("CGSSessionScreenIsLocked").ok()?;
+    // SAFETY: both CF objects are owned (Create/Copy rules) and released exactly once; the boolean is only read while the dictionary lives.
+    unsafe {
+        let dict = CGSessionCopyCurrentDictionary();
+        if dict.is_null() {
+            return None;
+        }
+        let cf_key = CFStringCreateWithCString(std::ptr::null(), key.as_ptr(), UTF8);
+        // The key is absent while unlocked.
+        let locked = if cf_key.is_null() {
+            None
+        } else {
+            let value = CFDictionaryGetValue(dict, cf_key);
+            Some(!value.is_null() && CFBooleanGetValue(value) != 0)
+        };
+        if !cf_key.is_null() {
+            CFRelease(cf_key);
+        }
+        CFRelease(dict);
+        locked
     }
 }

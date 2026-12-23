@@ -23,6 +23,29 @@ button.thread-card:focus-visible { outline: 2px solid var(--ring, var(--primary)
 .thread-chip > span:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-chip-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--adaptive-muted, var(--muted-foreground)); }
 .thread-chip[data-status="running"] .thread-chip-dot { background: #77b9df; animation: background-task-pulse 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .thread-chip[data-status="running"] .thread-chip-dot { animation: none; } }
 .thread-chip[data-status="waiting"] .thread-chip-dot { background: #e0b05a; }
 .thread-chip[data-status="done"] .thread-chip-dot { background: #8ec6a2; }
 .thread-chip[data-status="failed"] .thread-chip-dot, .thread-chip[data-status="interrupted"] .thread-chip-dot { background: #e5857b; }
+.thread-card-model[data-model-known="false"] { opacity: .7; font-style: italic; }
+/* Pinnable card: the pin is a sibling of the open button, always visible in the top-right corner. */
+.thread-card-wrap { position: relative; width: 100%; max-width: 460px; margin: 6px 0; }
+.thread-card-wrap > button.thread-card { margin: 0; max-width: none; padding-right: 42px; }
+.thread-card-pin { position: absolute; top: 4px; right: 4px; display: inline-flex; }
+.thread-card-pin .pin-control { min-width: 32px; min-height: 32px; width: 32px; height: 32px; padding: 0; border-radius: 50%; color: var(--adaptive-muted, var(--muted-foreground)); }
+/* Launch card meta line: project pill then assistant · account · model, one row that wraps. Items truncate in their own box. */
+.thread-card-text .thread-card-meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; margin-top: 3px; }
+.thread-card-meta-item { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; overflow: hidden; }
+.thread-card-model-item .composer-agent-trigger-label { flex: 0 1 auto; font-size: 11px; line-height: 20px; overflow: hidden; }
+.thread-card-model-item .composer-agent-trigger-level { flex: 0 0 auto;  color: var(--adaptive-muted, var(--muted-foreground)); }
+.thread-card-model-item[data-model-known="false"] { opacity: .7; font-style: italic; }
+.thread-card-project > * { max-width: 100%; min-width: 0; } /* the shared pill keeps its recipe; it only may not outgrow a narrow card */
+/* Launch card: the status chip aligns with the eyebrow + title; the meta row runs the full content width underneath it. */
+.thread-card[data-launch] { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 10px; row-gap: 1px; align-items: center; }
+.thread-card[data-launch] > .thread-card-icon { grid-column: 1; grid-row: 1 / 5; }
+.thread-card[data-launch] > .thread-card-text { display: contents; }
+.thread-card[data-launch] .thread-card-label { grid-column: 2; grid-row: 1; min-width: 0; }
+.thread-card[data-launch] .thread-card-text > strong { grid-column: 2; grid-row: 2; min-width: 0; }
+.thread-card[data-launch] > .thread-card-status { grid-column: 3; grid-row: 1 / 3; align-self: center; }
+.thread-card[data-launch] .thread-card-meta-row { grid-column: 2 / 4; grid-row: 3; margin-right: -32px; } /* runs under the pin column: the pin sits in the top corner only */
+.thread-card[data-launch] .thread-card-text > small.thread-card-meta { grid-column: 2 / 4; grid-row: 4; }

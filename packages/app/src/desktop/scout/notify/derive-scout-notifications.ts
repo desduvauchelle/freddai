@@ -1,6 +1,7 @@
 // Pure diff of two Scout snapshots into the notifications to show. No React, no host calls.
 import type { ProposalView } from "../proposals/proposals-model";
 import { ACTION_LABEL, isNoteProposal } from "../proposals/proposals-model";
+import { isWaitingForReadResult, waitingForRead } from "../rules/run-log-model";
 import type { NotifyRecord } from "../auto-api";
 import { kindEnabled, type NotificationKind, type NotificationSettings } from "../../notifications/notifications";
 
@@ -10,7 +11,7 @@ export interface ScoutNotification { kind: NotificationKind; title: string; body
 
 export type SyncOutcome =
   | { kind: "failed"; at: number; message: string }
-  | { kind: "done"; syncedAt: number; executed: number; failedSources: { id: string; label: string; error: string }[] };
+  | { kind: "done"; syncedAt: number; executed: number; failedSources: { id: string; label: string; error: string }[]; /** Host-level sync errors with no inbox of their own (`errors` of the sync result). */ hostErrors?: string[] };
 
 export interface ScoutSnapshotInput {
   /** False while Scout data, proposals or history are still loading, and always for sample data / outside the app. Nothing notifies from a not-ready snapshot. */
@@ -18,6 +19,8 @@ export interface ScoutSnapshotInput {
   /** `note`: a Baby monitor note rewrite (item `note:<id>`), not an email. */
   pending: { id: string; bucketId: string; note?: boolean }[];
   failedSteps: { id: string; bucketId: string; stepId: string; stepLabel: string; error: string }[];
+  /** Parked "only after read" steps whose read-state lookup failed. `id` carries the error text, so a changed text is a new entry; an entry that disappears (the check works again) is simply gone. */
+  readErrors?: { id: string; bucketId: string; error: string }[];
   /** Latest finished sync; undefined until one finished. A running sync keeps the previous outcome. */
   sync?: SyncOutcome;
   /** Connected services / sources: `bad` means expired, failed or needs sign-in again. */
@@ -34,19 +37,24 @@ export const clip = (text: string, max: number): string => { const t = text.trim
 /** Builds the next snapshot, carrying the `seen` set forward. A not-ready snapshot never grows `seen`, so the first ready one is the baseline. */
 export function nextSnapshot(prev: ScoutSnapshot | null, input: ScoutSnapshotInput): ScoutSnapshot {
   const seen = new Set(prev?.seen ?? []);
-  if (input.ready) { for (const p of input.pending) seen.add(p.id); for (const f of input.failedSteps) seen.add(f.id); }
+  if (input.ready) { for (const p of input.pending) seen.add(p.id); for (const f of input.failedSteps) seen.add(f.id); for (const e of input.readErrors ?? []) seen.add(e.id); }
   return { ...input, seen };
 }
 
 /** Proposals to the snapshot fields. Pending = state "pending"; failed steps = results with state "failed", once per proposal step. */
-export function proposalFacts(proposals: ProposalView[]): Pick<ScoutSnapshotInput, "pending" | "failedSteps"> {
+export function proposalFacts(proposals: ProposalView[]): Pick<ScoutSnapshotInput, "pending" | "failedSteps" | "readErrors"> {
   const pending: ScoutSnapshotInput["pending"] = [];
   const failedSteps: ScoutSnapshotInput["failedSteps"] = [];
+  const readErrors: NonNullable<ScoutSnapshotInput["readErrors"]> = [];
   const byId = new Set<string>();
   for (const p of proposals) {
     if (byId.has(p.id)) continue;
     byId.add(p.id);
     if (p.state === "pending") pending.push({ id: p.id, bucketId: p.bucket_id, ...(isNoteProposal(p) ? { note: true } : {}) });
+    // A run parked until the mail is read is not waiting for the owner (state "executing", never counted as pending); only a failed read-state lookup is news.
+    if (waitingForRead(p)) for (const r of p.results) {
+      if (isWaitingForReadResult(r) && r.error?.trim()) readErrors.push({ id: `${p.id}:${r.step_id}:readerr:${r.error.trim()}`, bucketId: p.bucket_id, error: r.error.trim() });
+    }
     for (const r of p.results) {
       if (r.awaiting_approval) pending.push({ id: `${p.id}:${r.step_id}:await`, bucketId: p.bucket_id });
       if (r.state !== "failed") continue;
@@ -54,7 +62,7 @@ export function proposalFacts(proposals: ProposalView[]): Pick<ScoutSnapshotInpu
       failedSteps.push({ id: `${p.id}:${r.step_id}`, bucketId: p.bucket_id, stepId: r.step_id, stepLabel: kind ? ACTION_LABEL[kind] ?? kind : r.step_id, error: r.error?.trim() || "no error text" });
     }
   }
-  return { pending, failedSteps };
+  return { pending, failedSteps, readErrors };
 }
 
 function bucketList(names: string[]): string {
@@ -82,6 +90,12 @@ export function deriveScoutNotifications(prev: ScoutSnapshot | null, next: Scout
     push({ kind: "scoutActionFailed", title: "A Scout action failed", target: "activity", key: `failed:${f.id}`, body: `${nameOf(f.bucketId)} · ${f.stepLabel}: ${clip(f.error, 140)}` });
   }
 
+  // One notification per new lookup error text, never per poll. Same failure category as a failed step (the same toggle).
+  for (const e of next.readErrors ?? []) {
+    if (prev.seen.has(e.id)) continue;
+    push({ kind: "scoutActionFailed", title: "Couldn't check if this was read", target: "activity", key: `read-check:${e.id}`, body: `${nameOf(e.bucketId)} · ${clip(e.error, 160)}` });
+  }
+
   const a = prev.sync, b = next.sync;
   if (b && b.kind === "failed" && !(a && a.kind === "failed")) {
     push({ kind: "scoutInflowFailed", title: "Checking mail failed", target: "activity", key: `sync-failed:${b.at}`, body: clip(b.message, 160) });
@@ -91,6 +105,10 @@ export function deriveScoutNotifications(prev: ScoutSnapshot | null, next: Scout
     for (const s of b.failedSources) {
       if (!wasFailing.has(s.id)) push({ kind: "scoutInflowFailed", title: "Checking mail failed", target: "sources", key: `source-failed:${s.id}:${b.syncedAt}`, body: `${s.label}: ${clip(s.error, 140)}` });
     }
+    // Same text again on the next sync (the host timer repeats it) is not news; a new text is.
+    const hadHost = new Set(a && a.kind === "done" ? a.hostErrors ?? [] : []);
+    const freshHost = (b.hostErrors ?? []).filter(e => !hadHost.has(e));
+    if (freshHost.length) push({ kind: "scoutInflowFailed", title: "Checking mail failed", target: "activity", key: `sync-errors:${b.syncedAt}`, body: clip(freshHost.join("; "), 160) });
     const newRun = !a || a.kind !== "done" || a.syncedAt !== b.syncedAt;
     if (newRun && b.executed > 0) {
       push({ kind: "scoutAutoHandled", title: "Scout", target: "activity", key: `auto:${b.syncedAt}`, body: `Scout handled ${b.executed} ${b.executed === 1 ? "email" : "emails"} automatically` });

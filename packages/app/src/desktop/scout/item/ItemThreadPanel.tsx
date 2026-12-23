@@ -9,7 +9,7 @@ import { ItemAttention } from "./ItemAttention";
 import { attentionOf } from "../attention";
 import { AddToBucket } from "./AddToBucket";
 import type { ScoutAutoApi } from "../auto-api";
-import { ProposalButtons, ProposalCall, ProposalToast, UndoButton } from "../proposals/ProposalParts";
+import { OpenAutomationThread, ProposalButtons, ProposalCall, ProposalToast, UndoButton } from "../proposals/ProposalParts";
 import type { ProposalsController } from "../proposals/useProposals";
 import "./item.css";
 import { sourceDisplayName } from "../source-display";
@@ -198,6 +198,7 @@ export function ItemThreadPanel(p: ItemThreadPanelProps) {
             {queue && prop && p.proposals && (
               <div className="sit-decision" role="group" aria-label="Decision">
                 <ProposalCall proposal={prop} card={p.proposals.card(prop.id)} onOpenBucket={p.onOpenBucket} onOpenThread={p.onOpenThread} showLog={false} />
+                <OpenAutomationThread proposal={prop} onOpenThread={p.onOpenThread} className="prp-link sit-open-thread" />
                 <ProposalButtons proposal={prop} controller={p.proposals} primaryClassName="sit-primary-wide" extra={<><Button type="button" variant="outline" size="sm" onClick={() => p.onDecision(item.id, "edit")}>Edit draft</Button><Button type="button" variant="outline" size="sm" onClick={() => p.onDecision(item.id, "suggest_automation")}>Suggest automation</Button></>} />
                 <FollowThrough id="sit-follow-decision" item={item} from={fromName} onChange={on => p.onToggleFollowThrough(item.id, on)} />
               </div>

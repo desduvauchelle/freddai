@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { empty, type Database } from './types';
+import { openThreadFromHome } from './home-test-helpers';
 import { DesktopApp } from './DesktopApp';
 import { resetDrafts } from './drafts';
 
@@ -20,10 +21,11 @@ const base: Database = {
   sessions: [{ id: 'tx', project: 'p', account: 'cx', title: 'Thread X', status: 'done', updated: 100, provider_id: 'prov-tx', pending: null, error: null, messages: [{ id: 'm1', role: 'assistant', text: 'Reply in X' }] }] as unknown as Database['sessions'],
 };
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 it('thread composer: mic when empty, send once text is typed; calls live in the header, not the composer', async () => {
-  localStorage.clear(); localStorage.setItem('freddai.home.layout', 'classic'); resetDrafts();
+  localStorage.clear(); resetDrafts();
+  vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel'); // Show and tell is macOS-only (canShowAndTell)
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   bridge.invoke.mockReset().mockImplementation(async (command: string) => {
@@ -33,7 +35,7 @@ it('thread composer: mic when empty, send once text is typed; calls live in the 
     return null;
   });
   render(<DesktopApp />);
-  fireEvent.click(await within(await screen.findByLabelText('Thread list')).findByText('Thread X'));
+  await openThreadFromHome('Thread X');
   const box = await screen.findByRole('textbox', { name: 'Message agent' });
   const composer = box.closest('form') as HTMLElement;
   expect(within(composer).getByRole('button', { name: 'Dictate' })).toBeTruthy();

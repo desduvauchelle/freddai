@@ -4,7 +4,7 @@ const pw=await import(process.env.PLAYWRIGHT_MODULE || 'playwright'); const chro
 const base=process.env.FREDDAI_PREVIEW_URL || 'http://127.0.0.1:1420';
 const fixture=fileURLToPath(new URL('./fixtures/mascot-header.html',import.meta.url));
 const out=fileURLToPath(new URL('../../../output/verification/',import.meta.url));
-const browser=await chromium.launch({headless:true,channel:process.env.PLAYWRIGHT_CHANNEL || 'chrome'});
+const browser=await chromium.launch({headless:true,channel:process.env.PLAYWRIGHT_CHANNEL || undefined});
 try {
  for (const mood of [0,2,4,6,8]) {
   const ctx=await browser.newContext({viewport:{width:600,height:140},deviceScaleFactor:2});

@@ -1,0 +1,70 @@
+/* Desktop schedule editor layout (ScheduleManager form). Scoped to .schedule-editor so the companion form and Google triggers are unaffected. */
+.schedule-manager form.schedule-editor { display: block; position: relative; max-width: 640px; margin: 0 auto; min-width: 0; color: var(--foreground); }
+.schedule-editor label { display: grid; gap: 6px; margin: 0; font-size: 13px; font-weight: 500; line-height: 1.35; color: var(--foreground); min-width: 0; }
+.schedule-editor .capture-help { margin: -12px 0 0; font-size: 12px; font-weight: 400; line-height: 1.5; color: var(--muted-foreground); }
+.schedule-editor [data-slot="select-trigger"], .schedule-editor input:not([type="checkbox"]):not([type="time"]), .schedule-editor textarea { width: 100%; min-width: 0; box-sizing: border-box; }
+.schedule-editor input[type="time"] { width: 9rem; max-width: 100%; }
+.schedule-editor textarea { min-height: 120px; }
+.schedule-editor [data-slot="select-trigger"] { justify-content: space-between; }
+
+/* Header: title + name on the left, Enabled switch on the right. */
+.schedule-editor-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 4px 0 16px; }
+.schedule-editor-head + .schedule-block { margin-top: 0; }
+.schedule-sheet-body:has(.schedule-editor) { padding-bottom: 0; }
+.schedule-editor-heading { min-width: 0; }
+.schedule-editor-heading h3 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.3; color: var(--foreground); }
+.schedule-editor-heading p { margin: 2px 0 0; font-size: 12px; line-height: 1.4; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.schedule-editor-head .schedule-switch-row { min-height: 0; flex: none; gap: 10px; }
+
+/* Sections: heading, hairline above, no boxes. */
+.schedule-editor .schedule-block { position: relative; display: grid; gap: 16px; min-width: 0; margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--border); }
+.schedule-editor .schedule-block-title, .schedule-editor .schedule-models-title { margin: 0; min-height: 20px; display: flex; align-items: center; font-size: 13px; font-weight: 600; line-height: 1.3; color: var(--foreground); }
+.schedule-editor .schedule-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
+@media (min-width: 560px) { .schedule-editor .schedule-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
+.schedule-editor .schedule-block > div:not(.schedule-pair):not(.schedule-switch-row) { display: grid; gap: 16px; min-width: 0; }
+.schedule-editor .schedule-end-date .capture-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.schedule-editor .capture-controls button { height: 32px; font-size: 12px; }
+
+/* Switch rows stay inside the section column. */
+.schedule-editor .schedule-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 40px; }
+.schedule-editor .schedule-switch-row > label, .schedule-editor .schedule-switch-text > label { display: block; }
+.schedule-editor .schedule-switch-text { min-width: 0; display: grid; gap: 2px; }
+.schedule-editor .schedule-switch-text .capture-help { margin: 0; }
+
+/* Schedule entries: bare for one, separated rows for several. "Add schedule" sits on the section title row. */
+.schedule-editor .schedule-entries { display: grid; gap: 0; min-width: 0; }
+.schedule-editor .schedule-entries-heading { position: absolute; top: 16px; right: 0; display: flex; align-items: center; min-height: 28px; }
+.schedule-editor .schedule-entries-heading strong { display: none; }
+.schedule-editor .schedule-entries-heading button { height: 28px; font-size: 12px; }
+.schedule-editor .schedule-entry { display: grid; gap: 16px; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 0; }
+.schedule-editor .schedule-entry + .schedule-entry { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+.schedule-editor .schedule-entry legend { float: left; width: 100%; margin: 0 0 12px; padding: 0; font-size: 12px; font-weight: 500; color: var(--muted-foreground); }
+.schedule-editor .schedule-entry legend + * { clear: both; }
+.schedule-editor .schedule-entries[data-count="1"] .schedule-entry legend { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.schedule-editor .schedule-entry-controls { display: flex; align-items: flex-end; gap: 8px; }
+.schedule-editor .schedule-entry-controls > label { flex: 1; min-width: 0; }
+.schedule-editor .schedule-entry-controls > button { flex: none; }
+.schedule-editor .schedule-weekdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.schedule-editor .schedule-weekdays button { min-width: 0; padding: 0; height: 32px; font-size: 12px; }
+
+/* Model sequence. */
+.schedule-editor .schedule-models { display: grid; gap: 16px; min-width: 0; }
+.schedule-editor .schedule-model-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.schedule-editor .schedule-model-position { flex: none; width: 18px; font-size: 12px; text-align: center; color: var(--muted-foreground); }
+.schedule-editor .schedule-model-row > .composer-agent-trigger { flex: 1 1 220px; min-width: 200px; }
+.schedule-editor .schedule-model-actions { flex: none; display: inline-flex; align-items: center; gap: 2px; }
+.schedule-editor .schedule-model-limit { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; margin-left: auto; font-size: 12px; font-weight: 400; color: var(--muted-foreground); white-space: nowrap; }
+.schedule-editor .schedule-model-limit-field { display: inline-flex; align-items: center; gap: 4px; }
+.schedule-editor .schedule-model-limit-field input { width: 4.5rem; height: 32px; padding: 0 8px; text-align: right; font-size: 13px; }
+.schedule-editor .schedule-model-limit-suffix { font-size: 13px; color: var(--muted-foreground); }
+.schedule-editor .schedule-model-row > .capture-help { flex: 0 0 calc(100% - 26px); margin: 0 0 0 26px; }
+@media (max-width: 560px) { .schedule-editor .schedule-model-limit { margin-left: 26px; } }
+
+/* Footer: sticky at the bottom of the scroll container. */
+.schedule-editor-footer { position: sticky; bottom: 0; z-index: 5; display: grid; gap: 8px; margin-top: 24px; padding: 12px 0; background: var(--background); border-top: 1px solid var(--border); }
+.schedule-editor-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.schedule-editor-danger { margin-right: auto; }
+.schedule-editor-error { margin: 0; font-size: 13px; line-height: 1.45; color: var(--destructive, #e5484d); }
+.schedule-editor-footer [role="alert"]:not(.schedule-editor-error) { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid color-mix(in oklab, var(--destructive, #e5484d) 40%, var(--border)); border-radius: 8px; font-size: 13px; }
+.schedule-editor-footer [role="alert"] p { margin: 0; }
+.schedule-editor-footer [role="alert"]:not(.schedule-editor-error) button { justify-self: start; }

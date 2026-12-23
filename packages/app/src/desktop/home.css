@@ -22,10 +22,10 @@
 .home-tile-actions svg, .home-tile-actions .composer-mic svg { width: 18px; height: 18px; }
 .home-tile-actions .composer-mic[data-state="recording"] { color: var(--destructive, #dc2626); background: color-mix(in srgb, var(--destructive, #dc2626) 14%, transparent); }
 .home-tile-manager { position: relative; }
-.home-tile-manager[data-needs]::after { content: ""; position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--warning, #e0a43c); box-shadow: 0 0 0 2px var(--card, var(--background, #1c1a22)); }
-.home-menu-needs { margin-left: auto; width: 7px; height: 7px; border-radius: 50%; background: var(--warning, #e0a43c); }
+.home-tile-manager[data-waiting]::after { content: ""; position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--warning, #e0a43c); box-shadow: 0 0 0 2px var(--card, var(--background, #1c1a22)); }
+.home-menu-waiting { margin-left: auto; width: 7px; height: 7px; border-radius: 50%; background: var(--warning, #e0a43c); }
 .office-order-manager { position: relative; display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 0 12px; min-height: 32px; border: 1px solid var(--o-line); border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
-.office-order-manager[data-needs]::after { content: ""; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--warning, #e0a43c); }
+.office-order-manager[data-waiting]::after { content: ""; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--warning, #e0a43c); }
 .home-tile-error { margin: 6px 0 0; }
 .home-tile .voice-notice { margin-top: 6px; }
 .home-recent { list-style: none; margin: 6px 0 0; padding: 0; }
@@ -61,7 +61,7 @@
 
 
 
-/* --- Home section rhythm: Needs you / Projects / Daily summaries --- */
+/* --- Home section rhythm: Projects / Daily summaries --- */
 /* Board chips: global strip between the office and the projects, workspace rows under the heading, footer in a card. Nothing renders (no space) without boards. */
 .home-boards:empty { display: none; }
 .home-tile > .board-chips[data-variant="footer"] { margin-top: 8px; }

@@ -1,5 +1,5 @@
 <style type="text/tailwindcss">
-/* tokens: generated from packages/ui/src/styles.css + packages/app/src/appearance/appearance.css. Do not edit. */
+/* tokens: generated from packages/ui/src/styles.css + packages/app/src/appearance/appearance.css + packages/app/src/desktop/themes.css. Do not edit. */
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -103,6 +103,208 @@ html.dark, html[data-freddai-appearance="dark"] {
     color-scheme: dark;
   }
 }
+/* app palettes (data-freddai-theme), extracted from appearance.css */
+html[data-freddai-appearance="light"][data-freddai-theme="slate"] {
+  --app-background: #f5f7fb;
+  --app-surface: #eaf0f8;
+  --app-accent: #dfe9f6;
+  --app-primary: #1e40af;
+}
+html[data-freddai-appearance="light"][data-freddai-theme="violet"] {
+  --app-background: #faf7fd;
+  --app-surface: #f0eaf7;
+  --app-accent: #e8def4;
+  --app-primary: #6d28a0;
+}
+html[data-freddai-appearance="light"][data-freddai-theme="rose"] {
+  --app-background: #fdf7f8;
+  --app-surface: #f8eaf0;
+  --app-accent: #f4dfe8;
+  --app-primary: #a32150;
+}
+html[data-freddai-appearance="light"][data-freddai-theme="green"] {
+  --app-background: #f5faf7;
+  --app-surface: #e9f2ec;
+  --app-accent: #dcece2;
+  --app-primary: #166534;
+}
+html[data-freddai-appearance="light"][data-freddai-theme="parchment"] {
+  --app-background: #f5f1ea;
+  --app-card: #ffffff;
+  --app-foreground: #24201c;
+  --app-surface: #f0ebe3;
+  --app-muted-foreground: #70695f;
+  --app-primary: #322c25;
+  --app-accent: #ebe5dc;
+  --app-border: #e4ded4;
+  --app-ring: #6657c7;
+}
+/* dark app palettes (data-freddai-theme + dark), extracted from themes.css; after the light blocks, same specificity as the app. */
+html[data-freddai-appearance="dark"][data-freddai-theme="neutral"], html.dark[data-freddai-theme="neutral"] {
+  --theme-background: #171717;
+  --theme-card: #1c1c1c;
+  --theme-surface: #262626;
+  --theme-primary: #e5e5e5;
+  --theme-border: #404040;
+  --background: var(--theme-background);
+  --foreground: #eeeef1;
+  --card: var(--theme-card);
+  --card-foreground: var(--foreground);
+  --popover: var(--theme-surface);
+  --popover-foreground: var(--foreground);
+  --primary: var(--theme-primary);
+  --primary-foreground: var(--theme-background);
+  --secondary: var(--theme-surface);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--theme-surface);
+  --muted-foreground: #a8a8b3;
+  --accent: var(--theme-surface);
+  --accent-foreground: var(--foreground);
+  --border: var(--theme-border);
+  --input: var(--theme-border);
+  --ring: var(--theme-primary);
+  --sidebar: var(--theme-card);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  color-scheme: dark;
+}
+html[data-freddai-appearance="dark"][data-freddai-theme="slate"], html.dark[data-freddai-theme="slate"] {
+  --theme-background: #0f172a;
+  --theme-card: #162033;
+  --theme-surface: #1e293b;
+  --theme-primary: #93c5fd;
+  --theme-border: #334155;
+  --background: var(--theme-background);
+  --foreground: #eeeef1;
+  --card: var(--theme-card);
+  --card-foreground: var(--foreground);
+  --popover: var(--theme-surface);
+  --popover-foreground: var(--foreground);
+  --primary: var(--theme-primary);
+  --primary-foreground: var(--theme-background);
+  --secondary: var(--theme-surface);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--theme-surface);
+  --muted-foreground: #a8a8b3;
+  --accent: var(--theme-surface);
+  --accent-foreground: var(--foreground);
+  --border: var(--theme-border);
+  --input: var(--theme-border);
+  --ring: var(--theme-primary);
+  --sidebar: var(--theme-card);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  color-scheme: dark;
+}
+html[data-freddai-appearance="dark"][data-freddai-theme="violet"], html.dark[data-freddai-theme="violet"] {
+  --theme-background: #1c1726;
+  --theme-card: #241e30;
+  --theme-surface: #30263f;
+  --theme-primary: #c4b5fd;
+  --theme-border: #49395e;
+  --background: var(--theme-background);
+  --foreground: #eeeef1;
+  --card: var(--theme-card);
+  --card-foreground: var(--foreground);
+  --popover: var(--theme-surface);
+  --popover-foreground: var(--foreground);
+  --primary: var(--theme-primary);
+  --primary-foreground: var(--theme-background);
+  --secondary: var(--theme-surface);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--theme-surface);
+  --muted-foreground: #a8a8b3;
+  --accent: var(--theme-surface);
+  --accent-foreground: var(--foreground);
+  --border: var(--theme-border);
+  --input: var(--theme-border);
+  --ring: var(--theme-primary);
+  --sidebar: var(--theme-card);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  color-scheme: dark;
+}
+html[data-freddai-appearance="dark"][data-freddai-theme="rose"], html.dark[data-freddai-theme="rose"] {
+  --theme-background: #24191d;
+  --theme-card: #2c2026;
+  --theme-surface: #38272f;
+  --theme-primary: #fda4af;
+  --theme-border: #543a46;
+  --background: var(--theme-background);
+  --foreground: #eeeef1;
+  --card: var(--theme-card);
+  --card-foreground: var(--foreground);
+  --popover: var(--theme-surface);
+  --popover-foreground: var(--foreground);
+  --primary: var(--theme-primary);
+  --primary-foreground: var(--theme-background);
+  --secondary: var(--theme-surface);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--theme-surface);
+  --muted-foreground: #a8a8b3;
+  --accent: var(--theme-surface);
+  --accent-foreground: var(--foreground);
+  --border: var(--theme-border);
+  --input: var(--theme-border);
+  --ring: var(--theme-primary);
+  --sidebar: var(--theme-card);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  color-scheme: dark;
+}
+html[data-freddai-appearance="dark"][data-freddai-theme="green"], html.dark[data-freddai-theme="green"] {
+  --theme-background: #14201c;
+  --theme-card: #1b2922;
+  --theme-surface: #24352d;
+  --theme-primary: #86efac;
+  --theme-border: #364d40;
+  --background: var(--theme-background);
+  --foreground: #eeeef1;
+  --card: var(--theme-card);
+  --card-foreground: var(--foreground);
+  --popover: var(--theme-surface);
+  --popover-foreground: var(--foreground);
+  --primary: var(--theme-primary);
+  --primary-foreground: var(--theme-background);
+  --secondary: var(--theme-surface);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--theme-surface);
+  --muted-foreground: #a8a8b3;
+  --accent: var(--theme-surface);
+  --accent-foreground: var(--foreground);
+  --border: var(--theme-border);
+  --input: var(--theme-border);
+  --ring: var(--theme-primary);
+  --sidebar: var(--theme-card);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  color-scheme: dark;
+}
 /* dark: variant follows the same three signals as the tokens above. */
 @custom-variant dark {
   &:where(.dark, .dark *, [data-freddai-appearance="dark"], [data-freddai-appearance="dark"] *) { @slot; }
@@ -110,8 +312,216 @@ html.dark, html[data-freddai-appearance="dark"] {
     :where(html:not(.dark):not(.light):not([data-freddai-appearance])) & { @slot; }
   }
 }
-/* Board components: @apply mirrors of the shadcn (new-york) class strings in
-   packages/ui/src/components. Token colors come from the generated tokens block. */
+/* components: generated from packages/ui/src/components/*.tsx by scripts/shadcn.mjs. Do not edit. */
+/* Radix state selectors work from plain HTML: data-state or aria-selected/aria-checked. */
+@custom-variant st-active (&:is([data-state=active], [aria-selected=true]));
+@custom-variant st-checked (&:is([data-state=checked], [aria-checked=true]));
+@custom-variant st-unchecked (&:is([data-state=unchecked], [aria-checked=false]));
+@custom-variant st-indeterminate (&:is([data-state=indeterminate], [aria-checked=mixed]));
+@layer components {
+.card {
+  @apply flex flex-col gap-6 rounded-xl border bg-card py-6 text-card-foreground shadow-sm;
+}
+.card-header {
+  @apply grid auto-rows-min grid-rows-[auto_auto] items-start gap-2 px-6 has-[.card-action]:grid-cols-[1fr_auto] [.border-b]:pb-6;
+}
+.card-title {
+  @apply leading-none font-semibold;
+}
+.card-description,
+.muted {
+  @apply text-sm text-muted-foreground;
+}
+.card-action {
+  @apply col-start-2 row-span-2 row-start-1 self-start justify-self-end;
+}
+.card-content {
+  @apply px-6;
+}
+.card-footer {
+  @apply flex items-center px-6 [.border-t]:pt-6;
+}
+.table-container {
+  @apply relative w-full overflow-x-auto;
+}
+.table {
+  @apply w-full caption-bottom text-sm;
+}
+.table-header,
+.table thead {
+  @apply [&_tr]:border-b;
+}
+.table-body,
+.table tbody {
+  @apply [&_tr:last-child]:border-0;
+}
+.table-footer {
+  @apply border-t bg-muted/50 font-medium [&>tr]:last:border-b-0;
+}
+.table-row,
+.table tbody tr {
+  @apply border-b transition-colors hover:bg-muted/50 has-aria-expanded:bg-muted/50 data-[state=selected]:bg-muted;
+}
+.table-head,
+.table th {
+  @apply h-10 px-2 text-left align-middle font-medium whitespace-nowrap text-foreground [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px];
+}
+.table-cell,
+.table td {
+  @apply p-2 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px];
+}
+.table-caption {
+  @apply mt-4 text-sm text-muted-foreground;
+}
+.input {
+  @apply h-9 w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-xs transition-[color,box-shadow] outline-none selection:bg-primary selection:text-primary-foreground file:inline-flex file:h-7 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 md:text-sm dark:bg-input/30 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40;
+}
+.textarea {
+  @apply flex field-sizing-content min-h-16 w-full rounded-md border border-input bg-transparent px-3 py-2 text-base shadow-xs transition-[color,box-shadow] outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30 dark:aria-invalid:ring-destructive/40;
+}
+.label {
+  @apply flex items-center gap-2 text-sm leading-none font-medium select-none;
+}
+.separator {
+  @apply shrink-0 bg-border not-data-[orientation=vertical]:h-px not-data-[orientation=vertical]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-px;
+}
+.skeleton {
+  @apply animate-pulse rounded-md bg-accent;
+}
+.tabs {
+  @apply flex gap-2 not-data-[orientation=vertical]:flex-col;
+}
+.tabs-trigger,
+.tab {
+  @apply relative inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-1.5 rounded-md border border-transparent px-2 py-1 text-sm font-medium whitespace-nowrap text-foreground/60 transition-all [.tabs[data-orientation=vertical]_&]:w-full [.tabs[data-orientation=vertical]_&]:justify-start hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 [.tabs-list:not(.tabs-list-line)_&]:st-active:shadow-sm [.tabs-list-line_&]:st-active:shadow-none dark:text-muted-foreground dark:hover:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [.tabs-list-line_&]:bg-transparent [.tabs-list-line_&]:st-active:bg-transparent dark:[.tabs-list-line_&]:st-active:border-transparent dark:[.tabs-list-line_&]:st-active:bg-transparent st-active:bg-background st-active:text-foreground dark:st-active:border-input dark:st-active:bg-input/30 dark:st-active:text-foreground after:absolute after:bg-foreground after:opacity-0 after:transition-opacity [.tabs:not([data-orientation=vertical])_&]:after:inset-x-0 [.tabs:not([data-orientation=vertical])_&]:after:bottom-[-5px] [.tabs:not([data-orientation=vertical])_&]:after:h-0.5 [.tabs[data-orientation=vertical]_&]:after:inset-y-0 [.tabs[data-orientation=vertical]_&]:after:-right-1 [.tabs[data-orientation=vertical]_&]:after:w-0.5 [.tabs-list-line_&]:st-active:after:opacity-100;
+}
+.tabs-content {
+  @apply flex-1 outline-none;
+}
+.checkbox {
+  @apply size-4 shrink-0 rounded-[4px] border border-input shadow-xs transition-shadow outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 st-checked:border-primary st-checked:bg-primary st-checked:text-primary-foreground st-indeterminate:border-primary st-indeterminate:bg-primary st-indeterminate:text-primary-foreground dark:bg-input/30 dark:aria-invalid:ring-destructive/40 dark:st-checked:bg-primary;
+}
+.switch {
+  @apply inline-flex shrink-0 items-center rounded-full border border-transparent shadow-xs transition-all outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 not-data-[size=sm]:h-[1.15rem] not-data-[size=sm]:w-8 data-[size=sm]:h-3.5 data-[size=sm]:w-6 st-checked:bg-primary st-unchecked:bg-input dark:st-unchecked:bg-input/80;
+}
+.switch-thumb {
+  @apply pointer-events-none block rounded-full bg-background ring-0 transition-transform [.switch:not([data-size=sm])_&]:size-4 [.switch[data-size=sm]_&]:size-3 st-checked:translate-x-[calc(100%-2px)] st-unchecked:translate-x-0 dark:st-checked:bg-primary-foreground dark:st-unchecked:bg-foreground;
+}
+.tooltip-content {
+  @apply z-50 w-fit rounded-md bg-foreground px-3 py-1.5 text-xs text-balance text-background;
+}
+.dialog-overlay {
+  @apply fixed inset-0 z-50 bg-black/50;
+}
+.dialog-content {
+  @apply fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background p-6 shadow-lg duration-200 outline-none sm:max-w-lg;
+}
+.dialog-header {
+  @apply flex flex-col gap-2 text-center sm:text-left;
+}
+.dialog-title {
+  @apply text-lg leading-none font-semibold;
+}
+.dialog-description {
+  @apply text-sm text-muted-foreground;
+}
+.dialog-footer {
+  @apply flex flex-col-reverse gap-2 sm:flex-row sm:justify-end;
+}
+.dialog-close {
+  @apply absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4;
+}
+.button,
+.btn {
+  @apply inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-all outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4;
+}
+.button-default,
+.btn-primary,
+.button:not(:is(.button-default,.btn-primary,.button-destructive,.btn-destructive,.button-outline,.btn-outline,.button-secondary,.btn-secondary,.button-ghost,.btn-ghost,.button-link)),
+.btn:not(:is(.button-default,.btn-primary,.button-destructive,.btn-destructive,.button-outline,.btn-outline,.button-secondary,.btn-secondary,.button-ghost,.btn-ghost,.button-link)) {
+  @apply bg-primary text-primary-foreground hover:bg-primary/90;
+}
+.button-destructive,
+.btn-destructive {
+  @apply bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:bg-destructive/60 dark:focus-visible:ring-destructive/40;
+}
+.button-outline,
+.btn-outline {
+  @apply border bg-background shadow-xs hover:bg-accent hover:text-accent-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50;
+}
+.button-secondary,
+.btn-secondary {
+  @apply bg-secondary text-secondary-foreground hover:bg-secondary/80;
+}
+.button-ghost,
+.btn-ghost {
+  @apply hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50;
+}
+.button-link {
+  @apply text-primary underline-offset-4 hover:underline;
+}
+.button:not(:is(.button-xs,.button-sm,.btn-sm,.button-lg,.btn-lg,.button-icon,.button-icon-xs,.button-icon-sm,.button-icon-lg)),
+.btn:not(:is(.button-xs,.button-sm,.btn-sm,.button-lg,.btn-lg,.button-icon,.button-icon-xs,.button-icon-sm,.button-icon-lg)) {
+  @apply h-9 px-4 py-2 has-[>svg]:px-3;
+}
+.button-xs {
+  @apply h-6 gap-1 rounded-md px-2 text-xs has-[>svg]:px-1.5 [&_svg:not([class*='size-'])]:size-3;
+}
+.button-sm,
+.btn-sm {
+  @apply h-8 gap-1.5 rounded-md px-3 has-[>svg]:px-2.5;
+}
+.button-lg,
+.btn-lg {
+  @apply h-10 rounded-md px-6 has-[>svg]:px-4;
+}
+.button-icon {
+  @apply size-9;
+}
+.button-icon-xs {
+  @apply size-6 rounded-md [&_svg:not([class*='size-'])]:size-3;
+}
+.button-icon-sm {
+  @apply size-8;
+}
+.button-icon-lg {
+  @apply size-10;
+}
+.badge {
+  @apply inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-full border border-transparent px-2 py-0.5 text-xs font-medium whitespace-nowrap transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&>svg]:pointer-events-none [&>svg]:size-3;
+}
+.badge-default,
+.badge:not(:is(.badge-default,.badge-secondary,.badge-destructive,.badge-outline,.badge-ghost,.badge-link)) {
+  @apply bg-primary text-primary-foreground [a&]:hover:bg-primary/90;
+}
+.badge-secondary {
+  @apply bg-secondary text-secondary-foreground [a&]:hover:bg-secondary/90;
+}
+.badge-destructive {
+  @apply bg-destructive text-white focus-visible:ring-destructive/20 dark:bg-destructive/60 dark:focus-visible:ring-destructive/40 [a&]:hover:bg-destructive/90;
+}
+.badge-outline {
+  @apply border-border text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground;
+}
+.badge-ghost {
+  @apply [a&]:hover:bg-accent [a&]:hover:text-accent-foreground;
+}
+.badge-link {
+  @apply text-primary underline-offset-4 [a&]:hover:underline;
+}
+.tabs-list {
+  @apply inline-flex w-fit items-center justify-center rounded-lg p-[3px] text-muted-foreground [.tabs:not([data-orientation=vertical])_&]:h-9 [.tabs[data-orientation=vertical]_&]:h-fit [.tabs[data-orientation=vertical]_&]:flex-col [&.tabs-list-line]:rounded-none;
+}
+.tabs-list-default,
+.tabs-list:not(:is(.tabs-list-default,.tabs-list-line)) {
+  @apply bg-muted;
+}
+.tabs-list-line {
+  @apply gap-1 bg-transparent;
+}
+}
+/* Hand-written kit glue. Component classes are GENERATED from packages/ui (see scripts/shadcn.mjs); only things
+   shadcn gets from React/Radix/lucide live here. */
 @layer base {
   * { @apply border-border; }
   html { -webkit-text-size-adjust: 100%; }
@@ -123,60 +533,17 @@ html.dark, html[data-freddai-appearance="dark"] {
 }
 
 @layer components {
-  /* Card (shadcn card: rounded-xl border bg-card py-6 shadow-sm) */
-  .card { @apply flex flex-col gap-6 rounded-xl border bg-card py-6 text-card-foreground shadow-sm; }
-  .card-header { @apply grid auto-rows-min items-start gap-2 px-6; }
-  .card-title { @apply leading-none font-semibold; }
-  .card-description { @apply text-sm text-muted-foreground; }
-  .card-content { @apply px-6; }
-
-  /* Button (shadcn button default size + variants) */
-  .btn {
-    @apply inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium whitespace-nowrap transition-all outline-none cursor-pointer
-      focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50
-      disabled:pointer-events-none disabled:opacity-50;
+  /* Checkbox check mark (shadcn renders a lucide icon inside a Radix indicator). */
+  .checkbox { display: inline-grid; place-content: center; cursor: pointer; }
+  .checkbox:is([data-state=checked], [aria-checked=true], [data-state=indeterminate])::after {
+    content: ""; width: 5px; height: 9px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg);
   }
-  .btn-primary { @apply bg-primary text-primary-foreground hover:bg-primary/90; }
-  .btn-secondary { @apply bg-secondary text-secondary-foreground hover:bg-secondary/80; }
-  .btn-outline { @apply border bg-background shadow-xs hover:bg-accent hover:text-accent-foreground; }
-  .btn-ghost { @apply hover:bg-accent hover:text-accent-foreground; }
-  .btn-destructive { @apply bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/20; }
-  .btn-sm { @apply h-8 gap-1.5 rounded-md px-3; }
-
-  /* Badge (shadcn badge) */
-  .badge {
-    @apply inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-full border border-transparent bg-primary px-2 py-0.5 text-xs font-medium whitespace-nowrap text-primary-foreground;
-  }
-  .badge-secondary { @apply bg-secondary text-secondary-foreground; }
-  .badge-outline { @apply border-border bg-transparent text-foreground; }
-  .badge-destructive { @apply bg-destructive text-white; }
-
-  /* Input (shadcn input) */
-  .input {
-    @apply h-9 w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-xs transition-[color,box-shadow] outline-none
-      selection:bg-primary selection:text-primary-foreground placeholder:text-muted-foreground
-      focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50
-      disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 md:text-sm;
-  }
-
-  /* Table (shadcn table pattern) */
-  .table { @apply w-full caption-bottom border-collapse text-sm; }
-  .table th { @apply h-10 border-b px-2 text-left align-middle font-medium whitespace-nowrap text-foreground; }
-  .table td { @apply border-b p-2 align-middle; }
-  .table tbody tr { @apply transition-colors hover:bg-muted/50; }
-  .table tbody tr:last-child td { @apply border-b-0; }
-
-  /* Tabs (shadcn tabs default variant; active = aria-selected or data-state) */
-  .tabs-list { @apply inline-flex h-9 w-fit items-center justify-center rounded-lg bg-muted p-[3px] text-muted-foreground; }
-  .tab {
-    @apply inline-flex h-[calc(100%-1px)] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-transparent bg-transparent px-2 py-1 text-sm font-medium whitespace-nowrap text-foreground/60 transition-all
-      hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none
-      disabled:pointer-events-none disabled:opacity-50;
-  }
-  .tab[aria-selected="true"], .tab[data-state="active"] { @apply bg-background text-foreground shadow-sm; }
-
-  .muted { @apply text-sm text-muted-foreground; }
-  .separator { @apply h-px w-full shrink-0 bg-border; }
+  .checkbox[data-state=indeterminate]::after, .checkbox[aria-checked=mixed]::after { width: 8px; height: 0; border-width: 0 0 2px 0; transform: none; }
+  .switch { cursor: pointer; }
+  /* Tabs panels: the behaviour layer sets data-state; inactive panels are hidden. */
+  .tabs-content[data-state=inactive] { display: none; }
+  /* Tooltip bubbles are positioned by the behaviour layer. */
+  .tooltip-content { position: fixed; pointer-events: none; }
 }
 </style>
 <script>"use strict";(()=>{var pr="4.3.3";function ii(e){return{kind:"combinator",value:e}}function Rt(e){return{kind:"complex",nodes:e}}function dr(e){return{kind:"compound",nodes:e}}function ni(e,r){return{kind:"function",value:e,nodes:r}}function li(e){return{kind:"list",nodes:e}}function he(e){return{kind:"selector",value:e}}function mr(e){return{kind:"value",value:e}}function De(e){return e.kind==="selector"&&e.value.charCodeAt(0)===zt}function et(e){if(e.kind!=="selector")return!1;switch(e.value.charCodeAt(0)){case zt:case Cr:case xr:case Ar:case Lt:case Ut:return!1;default:return!0}}function pe(e,r=!1){let o="";for(let t of e)switch(t.kind){case"selector":case"value":{o+=t.value;break}case"combinator":{r||t.value===" "?o+=t.value:o+=` ${t.value} `;break}case"function":{o+=`${t.value}(${pe(t.nodes,r)})`;break}case"complex":case"compound":{o+=pe(t.nodes,r);break}case"list":{o+=t.nodes.map(l=>pe([l],r)).join(r?",":", ");break}}return o}var hr=92,ai=93,gr=41,Lt=58,kr=44,si=34,xr=46,vr=62,Pt=10,Ar=35,Ut=91,br=40,wr=43,ui=39,Ot=32,_t=9,yr=126,Cr=38,zt=42;function ge(e){e=e.replaceAll(`\r
@@ -1131,3 +1498,17 @@ input:where([type='button'], [type='reset'], [type='submit']),
 `;var Xo=`@tailwind utilities;
 `;var Xe={index:Yo,preflight:Qo,theme:Jo,utilities:Xo};var Tt=class{start(r){performance.mark(`${r} (start)`)}end(r,o){performance.mark(`${r} (end)`),performance.measure(r,{start:`${r} (start)`,end:`${r} (end)`,detail:o})}hit(r,o){performance.mark(r,{detail:o})}error(r){throw performance.mark("(error)",{detail:{error:`${r}`}}),r}};var ti="text/tailwindcss",$t,cr=new Set,ur="",fr=document.createElement("style"),ei=Promise.resolve(),cl=1,ie=new Tt;async function fl(){ie.start("Create compiler"),ie.start("Reading Stylesheets");let e=document.querySelectorAll(`style[type="${ti}"]`),r="";for(let o of e)ri(o),r+=o.textContent+`
 `;if(r.includes("@import")||(r=`@import "tailwindcss";${r}`),ie.end("Reading Stylesheets",{size:r.length,changed:ur!==r}),ur!==r){ur=r,ie.start("Compile CSS");try{$t=await Zo(r,{base:"/",loadStylesheet:pl,loadModule:dl})}finally{ie.end("Compile CSS"),ie.end("Create compiler")}cr.clear()}}async function pl(e,r){function o(){if(e==="tailwindcss")return{path:"virtual:tailwindcss/index.css",base:r,content:Xe.index};if(e==="tailwindcss/preflight"||e==="tailwindcss/preflight.css"||e==="./preflight.css")return{path:"virtual:tailwindcss/preflight.css",base:r,content:Xe.preflight};if(e==="tailwindcss/theme"||e==="tailwindcss/theme.css"||e==="./theme.css")return{path:"virtual:tailwindcss/theme.css",base:r,content:Xe.theme};if(e==="tailwindcss/utilities"||e==="tailwindcss/utilities.css"||e==="./utilities.css")return{path:"virtual:tailwindcss/utilities.css",base:r,content:Xe.utilities};throw new Error(`The browser build does not support @import for "${e}"`)}try{let t=o();return ie.hit("Loaded stylesheet",{id:e,base:r,size:t.content.length}),t}catch(t){throw ie.hit("Failed to load stylesheet",{id:e,base:r,error:t.message??t}),t}}async function dl(){throw new Error("The browser build does not support plugins or config files.")}async function ml(e){if(!$t)return;let r=new Set;ie.start("Collect classes");for(let o of document.querySelectorAll("[class]"))for(let t of o.classList)cr.has(t)||(cr.add(t),r.add(t));ie.end("Collect classes",{count:r.size}),!(r.size===0&&e==="incremental")&&(ie.start("Build utilities"),fr.textContent=$t.build(Array.from(r)),ie.end("Build utilities"))}function Et(e){async function r(){if(!$t&&e!=="full")return;let o=cl++;ie.start(`Build #${o} (${e})`),e==="full"&&await fl(),ie.start("Build"),await ml(e),ie.end("Build"),ie.end(`Build #${o} (${e})`)}ei=ei.then(r).catch(o=>ie.error(o))}var hl=new MutationObserver(()=>Et("full"));function ri(e){hl.observe(e,{attributes:!0,attributeFilter:["type"],characterData:!0,subtree:!0,childList:!0})}new MutationObserver(e=>{let r=0,o=0;for(let t of e){for(let l of t.addedNodes)l.nodeType===Node.ELEMENT_NODE&&l.tagName==="STYLE"&&l.getAttribute("type")===ti&&(ri(l),r++);for(let l of t.addedNodes)l.nodeType===1&&l!==fr&&o++;t.type==="attributes"&&o++}if(r>0)return Et("full");if(o>0)return Et("incremental")}).observe(document.documentElement,{attributes:!0,attributeFilter:["class"],childList:!0,subtree:!0});Et("full");document.head.append(fr);})();</script>
+<script>
+(function () {var d = document, TR = ".tabs-trigger,.tab", S = "data-state", st = [];function q(r, s) { return [].slice.call(r.querySelectorAll(s)); }
+function mine(x, r) { return x.closest(".tabs") === r; }
+function pick(t, r) {var v = t.getAttribute("data-value");q(r, TR).forEach(function (x) {if (!mine(x, r)) return;x.setAttribute(S, x === t ? "active" : "inactive");x.setAttribute("aria-selected", x === t);});q(r, ".tabs-content").forEach(function (c) {if (mine(c, r)) c.setAttribute(S, c.getAttribute("data-value") === v ? "active" : "inactive");});}
+function init() {q(d, ".tabs").forEach(function (r) {var a = q(r, TR).filter(function (x) { return mine(x, r) && x.hasAttribute("data-value"); });if (a.length && !a.some(function (x) { return x.getAttribute(S) === "active" || x.getAttribute("aria-selected") === "true"; })) pick(a[0], r);});}
+function dlg(el, open, from) {el.hidden = !open;q(el, ".dialog-overlay,.dialog-content").forEach(function (x) { x.setAttribute(S, open ? "open" : "closed"); });if (open) {st.push({ el: el, from: from });var c = el.querySelector(".dialog-content");if (c) { c.tabIndex = -1; (c.querySelector("button,[href],input,select,textarea") || c).focus(); }
+} else st = st.filter(function (o) { if (o.el === el && o.from) o.from.focus(); return o.el !== el; });}
+d.addEventListener("click", function (e) {var t = e.target, x;if (!t.closest) return;if ((x = t.closest(TR)) && x.hasAttribute("data-value") && x.closest(".tabs") && !x.disabled) return pick(x, x.closest(".tabs"));if ((x = t.closest("[data-dialog-open]"))) { var el = d.getElementById(x.getAttribute("data-dialog-open")); return el && dlg(el, true, x); }
+if ((x = t.closest("[data-dialog-close]"))) { x = x.closest(".dialog") || (st.length && st[st.length - 1].el); return x && dlg(x, false); }
+if ((x = t.closest(".switch,.checkbox")) && x.tagName !== "INPUT" && !x.disabled) {var on = x.getAttribute("aria-checked") !== "true", s = on ? "checked" : "unchecked", th = x.querySelector(".switch-thumb");x.setAttribute("aria-checked", on);x.setAttribute(S, s);if (th) th.setAttribute(S, s);x.dispatchEvent(new Event("change", { bubbles: true }));}
+});d.addEventListener("keydown", function (e) {if (e.key === "Escape" && st.length) { e.preventDefault(); e.stopPropagation(); dlg(st[st.length - 1].el, false); }
+}, true);var tip;function hide() { if (tip) tip.remove(); tip = 0; }
+function show(e) {var t = e.target.closest && e.target.closest("[data-tooltip]");if (!t) return;hide();tip = d.createElement("div");tip.className = "tooltip-content";tip.setAttribute("role", "tooltip");tip.textContent = t.getAttribute("data-tooltip");d.body.appendChild(tip);var r = t.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;tip.style.left = Math.max(4, Math.min(innerWidth - w - 4, r.left + r.width / 2 - w / 2)) + "px";tip.style.top = (r.top - h - 6 < 4 ? r.bottom + 6 : r.top - h - 6) + "px";}
+d.addEventListener("mouseover", show);d.addEventListener("focusin", show);d.addEventListener("mouseout", hide);d.addEventListener("focusout", hide);d.readyState === "loading" ? d.addEventListener("DOMContentLoaded", init) : init();new MutationObserver(init).observe(d, { childList: true, subtree: true });})();</script>

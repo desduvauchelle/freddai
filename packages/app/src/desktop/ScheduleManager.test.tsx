@@ -329,3 +329,44 @@ it('shows a fallback-model note in run history next to the reason',async()=>{
   await userEvent.click(screen.getByText('Run history (1)'));
   expect(screen.getByText('Claude was at 6% left, so this ran on Codex (gpt-5).')).toBeTruthy();
 });
+
+const brokenSchedule:Schedule={...schedule,id:'b1',name:'Broken one',account:'a',enabled:true,models:[{account:'a',model:'gone',reserve_percent:10}],problem:{kind:'model_unavailable',message:'gone is no longer offered',entry:0}};
+const okSchedule:Schedule={...schedule,id:'ok1',name:'Fine one',account:'a',enabled:true};
+const probDb={...seqDb,schedules:[okSchedule,brokenSchedule]};
+it('problem banner counts broken schedules and filters the list',async()=>{
+  render(<ScheduleManager db={probDb} native command={vi.fn()} onRefresh={async()=>{}} onSelect={()=>{}}/>);
+  expect(screen.getByText('1 recurring task needs fixing')).toBeTruthy();
+  expect(screen.getByText('Fine one')).toBeTruthy();
+  await userEvent.click(screen.getByRole('button',{name:'Show it'}));
+  expect(screen.queryByText('Fine one')).toBeNull();
+  expect(screen.getByText('Broken one')).toBeTruthy();
+  await userEvent.click(screen.getByRole('button',{name:'Show all'}));
+  expect(screen.getByText('Fine one')).toBeTruthy();
+});
+it('no banner when nothing is broken',()=>{
+  render(<ScheduleManager db={seqDb} native command={vi.fn()} onRefresh={async()=>{}} onSelect={()=>{}}/>);
+  expect(screen.queryByTestId('schedule-problem-banner')).toBeNull();
+});
+it('Fix opens the editor with the broken model entry highlighted and one-tap Add fallback',async()=>{
+  render(<ScheduleManager db={probDb} native command={vi.fn()} onRefresh={async()=>{}} onSelect={()=>{}}/>);
+  await userEvent.click(screen.getByRole('button',{name:'Fix'}));
+  const group=screen.getByRole('group',{name:'Model'});
+  const row=group.querySelector('[data-problem][aria-invalid]') as HTMLElement;
+  expect(row).toBeTruthy();
+  expect(within(row).getByText('gone is no longer offered')).toBeTruthy();
+  await userEvent.click(within(group).getByRole('button',{name:'Add fallback'}));
+  expect(within(screen.getByRole('group',{name:'Model'})).getByLabelText('Model 2 remaining usage limit')).toBeTruthy();
+});
+
+it('drops the stored model problem once the broken entry is changed (no stale error about the old connection)',async()=>{
+  const stale:Schedule={...brokenSchedule,problem:{kind:'model_unavailable',message:"RS (Normal): No available model at this level on this account",entry:0}};
+  render(<ScheduleManager db={{...seqDb,schedules:[stale]}} native command={vi.fn()} onRefresh={async()=>{}} onSelect={()=>{}}/>);
+  await userEvent.click(screen.getByRole('button',{name:'Fix'}));
+  const group=screen.getByRole('group',{name:'Model'});
+  expect(within(group).getByText(/RS \(Normal\)/)).toBeTruthy();
+  await userEvent.click(within(group).getByRole('button',{name:'Add fallback'}));
+  expect(screen.getByText(/RS \(Normal\)/)).toBeTruthy();
+  await userEvent.click(within(screen.getByRole('group',{name:'Model'})).getByRole('button',{name:'Remove model 1'}));
+  expect(screen.queryByText(/RS \(Normal\)/)).toBeNull();
+  expect(screen.getByRole('group',{name:'Model'}).querySelector('[aria-invalid]')).toBeNull();
+});

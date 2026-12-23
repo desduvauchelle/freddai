@@ -8,9 +8,12 @@ export type TranscriptItem =
 export function groupTranscript(messages: readonly Message[]): TranscriptItem[] {
   const items: TranscriptItem[] = [];
   for (const message of messages) {
+    // Older hosts append this one-line login banner after each Claude spawn.
+    // Skip it only in the display list, including when replaying saved history.
+    if (message.role === "notice" && /^Billing · Claude Subscription · CLI login · .+$/.test(message.text)) continue;
     const previous = items.at(-1);
     if (message.role === "tool") {
-      if (previous?.kind === "tools") previous.messages.push(message);
+      if (previous?.kind === "tools" && previous.messages[0].callback?.id === message.callback?.id) previous.messages.push(message);
       else items.push({ kind: "tools", id: message.id, messages: [message] });
     } else {
       items.push({ kind: "message", id: message.id, message });

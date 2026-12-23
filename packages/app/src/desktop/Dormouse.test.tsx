@@ -5,10 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@rive-app/react-canvas", () => ({
   Alignment: { Center: 0 }, Fit: { Contain: 0 }, Layout: class {},
   RuntimeLoader: { setWasmUrl: vi.fn(), setWasmFallbackUrl: vi.fn(), setWasmThreadsUrl: vi.fn() },
-  useRive: () => ({ rive: { viewModelInstance: {} }, RiveComponent: () => null }),
+  useRive: () => ({ rive: { viewModelInstance: {}, startRendering: vi.fn(), stopRendering: vi.fn() }, RiveComponent: () => null }),
   useViewModelInstanceNumber: () => ({ setValue: vi.fn() }),
   useViewModelInstanceTrigger: () => ({ trigger: vi.fn() }),
 }));
+
+vi.mock("./mascot-file", () => ({ loadedMascotFile: () => ({}), loadMascotFile: () => Promise.resolve({}) }));
 
 import { Dormouse } from "./Dormouse";
 import { playAntic, resetAntics } from "./mascot-antics";

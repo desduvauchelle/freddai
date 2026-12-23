@@ -981,3 +981,28 @@ fn the_new_step_parameters_are_part_of_the_revision_and_round_trip() {
     let back: Bucket = serde_json::from_value(serde_json::to_value(&b).unwrap()).unwrap();
     assert_eq!(back, b);
 }
+
+#[test]
+fn chief_scout_send_waits_for_owner_and_rechecks_the_review() {
+    let mail = mail();
+    let e = env(
+        json!([{"id":"st1","kind":"send","label":"Reply","detail":"Thanks, on it."}]),
+        ActMode::Automatic,
+        one("i1", "bob@vendor.com", "Invoice 482"),
+    );
+    e.file("i1").unwrap();
+    let c = e.rt.ensure_commander_at(&e.root.join("chief")).unwrap();
+    let ctx = crate::mcp::Context { project: Some(c.id), thread: None };
+    let d = crate::mcp::dispatch(&e.rt, chief::READ, json!({"item_id":"i1"}), &ctx).unwrap();
+    let r = &d["detail"]["reviews"][0];
+    let args = json!({"item_id":"i1","proposal_id":r["proposal_id"],"review":r["review"],"bucket_id":"bk","source_id":"s1","decision":"approve"});
+    let held = crate::mcp::dispatch(&e.rt, chief::DECIDE, args, &ctx).unwrap();
+    assert_eq!(held["held"], true, "{held}");
+    let p = crate::commander::store(&e.rt).unwrap().proposals().unwrap().pop().unwrap();
+    assert!(p.summary.contains("bob@vendor.com") && p.summary.contains("Thanks, on it."));
+    assert!(sent(&mail.m, "GMAIL_REPLY_TO_THREAD").is_empty());
+    crate::commander::respond(&e.rt, &p.id, true, None).unwrap();
+    assert_eq!(sent(&mail.m, "GMAIL_REPLY_TO_THREAD").len(), 1);
+    let _ = crate::commander::respond(&e.rt, &p.id, true, None);
+    assert_eq!(sent(&mail.m, "GMAIL_REPLY_TO_THREAD").len(), 1);
+}

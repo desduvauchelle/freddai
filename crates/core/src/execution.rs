@@ -18,6 +18,8 @@ pub enum State {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Attempt {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_model: Option<String>,
     pub request_id: Option<String>,
     pub provider: String,
     pub account: String,
@@ -99,6 +101,7 @@ mod tests {
     use super::*;
     fn receipt() -> Attempt {
         Attempt {
+            request_model: None,
             id: "run".into(),
             request_id: Some("request".into()),
             provider: "fixture".into(),

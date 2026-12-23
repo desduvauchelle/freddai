@@ -1,7 +1,9 @@
+import { addVoiceLogTap } from "../conversation/voiceLog";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MIC_REOPEN_DELAY_MS, SEND_DELAY_MS, loadCallPrefs, VoiceCallController, type CallEvent, type CallIo, type CallThread } from "./voiceCall";
+import { MIC_INTERRUPTED_MESSAGE, MIC_RECOVERY_DELAYS_MS, MIC_REOPEN_DELAY_MS, SEND_AFTER_SPEECH_MS, SEND_AFTER_UNFINISHED_MS, SEND_DELAY_MS, loadCallPrefs, loadCallSpeak, initialHostSpeak, VoiceCallController, type CallEvent, type CallIo, type CallThread } from "./voiceCall";
 import { VOICE_CALL_SUFFIX } from "../conversation/voiceCallMarkup";
 import type { LocalVoiceStatus } from "./localVoice";
+import { callPhase, callPhaseLabel } from "./callPhase";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
@@ -31,6 +33,100 @@ describe("VoiceCallController", () => {
   beforeEach(() => { vi.useFakeTimers(); localStorage.clear(); });
   afterEach(() => vi.useRealTimers());
 
+  it("applies a later native mute immediately despite delayed, failed and reordered mic replies", async () => {
+    const t = setup();
+    await t.c.begin();
+    const startedAt = t.c.getSnapshot().startedAt!;
+    const tap = (tap: number, target: boolean) => t.emit({ type: "control", control: "mute", tap, target, startedAt });
+    let rejectOpen!: (e: Error) => void;
+    vi.mocked(t.io.setListening).mockImplementationOnce(async () => {})
+      .mockImplementationOnce(() => new Promise((_, reject) => { rejectOpen = reject; }));
+    tap(1, true);
+    tap(2, false);
+    tap(3, true);
+    tap(2, false);
+    expect(t.io.setListening).toHaveBeenCalledTimes(3);
+    expect(t.io.setListening).toHaveBeenLastCalledWith(false, 3, false);
+    rejectOpen(new Error("superseded"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.c.getSnapshot()).toMatchObject({ muted: true, error: null });
+    vi.mocked(t.io.setListening).mockRejectedValueOnce(new Error("activation failed"));
+    tap(4, false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.c.getSnapshot()).toMatchObject({ muted: true, error: "Could not resume the microphone: activation failed" });
+    tap(5, false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.c.getSnapshot().muted).toBe(false);
+    vi.mocked(t.io.setListening).mockRejectedValueOnce(new Error("bridge failed"));
+    tap(6, true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.c.getSnapshot()).toMatchObject({ muted: true, error: "Could not pause the microphone: bridge failed" });
+  });
+
+  it("accepts distinct fast listen and Send taps, ignores replay and waits for the last transcript", async () => {
+    const t = setup();
+    await t.c.begin();
+    const startedAt = t.c.getSnapshot().startedAt!;
+    const tap = (tap: number, target: boolean, at = startedAt) => t.emit({ type: "control", control: "listenOnly", tap, target, startedAt: at });
+    tap(1, true);
+    t.emit({ type: "segment-end" });
+    tap(2, false);
+    tap(1, true);
+    expect(t.c.getSnapshot()).toMatchObject({ listenSending: true, listenOnly: true });
+    expect(t.thread.sendText).not.toHaveBeenCalled();
+    t.emit({ type: "segment", text: "one note" });
+    await vi.advanceTimersByTimeAsync(1000);
+    tap(2, false);
+    tap(3, true, startedAt - 1);
+    expect(t.c.getSnapshot().listenOnly).toBe(false);
+    expect(t.thread.sendText).toHaveBeenCalledOnce();
+  });
+
+  it("reports response progress from dispatch through the first assistant text and completion", async () => {
+    const t = setup();
+    let acknowledge!: () => void;
+    vi.mocked(t.thread.sendText).mockImplementationOnce(() => new Promise<void>(resolve => { acknowledge = resolve; }));
+    const label = (busy = false) => callPhaseLabel(callPhase(t.c.getSnapshot(), busy));
+    await t.c.begin();
+    t.emit({ type: "state", state: "listening" });
+    t.emit({ type: "segment", text: "Tell me more" });
+    await vi.advanceTimersByTimeAsync(SEND_DELAY_MS);
+    expect(t.thread.sendText).toHaveBeenCalledOnce();
+    expect(label()).toBe("Thinking…");
+    acknowledge();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(label()).toBe("Thinking…");
+    const user = { id: "u1", role: "user", text: "Tell me more" };
+    t.c.observeThread({ busy: true, messages: [user] });
+    expect(label(true)).toBe("Thinking…");
+    const reply = { id: "a1", role: "assistant", text: "Here is more" };
+    t.c.observeThread({ busy: true, messages: [user, reply] });
+    expect(label(true)).toBe("Responding…");
+    t.c.observeThread({ busy: false, messages: [user, reply] });
+    expect(label()).toBe("Listening");
+  });
+
+  it("clears progress on send failure, cancellation and hangup", async () => {
+    const t = setup();
+    vi.mocked(t.thread.sendText).mockRejectedValueOnce(new Error("offline"));
+    await t.c.begin();
+    t.emit({ type: "state", state: "listening" });
+    t.emit({ type: "segment", text: "First request" });
+    await vi.advanceTimersByTimeAsync(SEND_DELAY_MS);
+    expect(t.c.getSnapshot()).toMatchObject({ response: undefined, error: "Could not send speech: offline" });
+    t.c.dismissError();
+    t.emit({ type: "segment", text: "Second request" });
+    await vi.advanceTimersByTimeAsync(SEND_DELAY_MS);
+    expect(t.c.getSnapshot().response).toBe("thinking");
+    t.c.cancelPendingResponse();
+    expect(t.c.getSnapshot().response).toBeUndefined();
+    t.emit({ type: "segment", text: "Third request" });
+    await vi.advanceTimersByTimeAsync(SEND_DELAY_MS);
+    expect(t.c.getSnapshot().response).toBe("thinking");
+    await t.c.end();
+    expect(t.c.getSnapshot()).toMatchObject({ active: false, response: undefined });
+  });
+
   it("keeps measured microphone history during listening and clears muted samples", async () => {
     const t = setup();
     await t.c.begin();
@@ -46,12 +142,11 @@ describe("VoiceCallController", () => {
     expect(t.c.getSnapshot().levels?.at(-1)).toBe(0);
   });
 
-  it("half-duplex event shows no warning and no notice", async () => {
+  it("surfaces the microphone echo-cancellation fallback", async () => {
     const t = setup();
     await t.c.begin();
     t.emit({ type: "notice", kind: "half_duplex", message: "Echo cancellation isn't available" });
-    expect(t.c.getSnapshot().notice).toBeFalsy();
-    expect(JSON.stringify(t.c.getSnapshot())).not.toContain("cho cancellation");
+    expect(t.c.getSnapshot().notice).toBe("Echo cancellation isn't available");
   });
 
   it("uses text replies and queues speech even with legacy spoken-call preferences", () => {
@@ -92,19 +187,21 @@ describe("VoiceCallController", () => {
     expect(t.thread.sendText).toHaveBeenCalledWith("first part second part");
   });
 
-  it("retains failed speech through later successful sends and allows explicit retry", async () => {
+  it("resends failed speech first, in order, with the next speech; a failed resend keeps everything and Retry delivers it", async () => {
     const t = setup({ mode: "queue" });
-    vi.mocked(t.thread.sendText).mockRejectedValueOnce(new Error("offline"));
+    vi.mocked(t.thread.sendText).mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new Error("still offline"));
     await t.c.begin();
     t.emit({ type: "segment", text: "keep this instruction" });
     await vi.advanceTimersByTimeAsync(SEND_DELAY_MS);
     t.emit({ type: "segment", text: "later instruction" });
     await vi.advanceTimersByTimeAsync(SEND_DELAY_MS);
-    expect(t.c.getSnapshot().failed).toBe("keep this instruction");
-    expect(t.c.getSnapshot().error).toContain("offline");
+    expect(t.thread.sendText).toHaveBeenLastCalledWith("keep this instruction later instruction");
+    expect(t.c.getSnapshot().failed).toBe("keep this instruction later instruction");
+    expect(t.c.getSnapshot().error).toContain("still offline");
     t.c.retryFailed();
     await vi.advanceTimersByTimeAsync(0);
-    expect(t.thread.sendText).toHaveBeenLastCalledWith("keep this instruction");
+    expect(t.thread.sendText).toHaveBeenLastCalledWith("keep this instruction later instruction");
+    expect(t.thread.sendText).toHaveBeenCalledTimes(3);
     expect(t.c.getSnapshot().failed).toBe("");
     expect(t.c.getSnapshot().error).toBeNull();
   });
@@ -205,6 +302,26 @@ describe("VoiceCallController", () => {
     expect(t.thread.sendText).toHaveBeenCalledWith("later");
   });
 
+  it("times the first reply content once without logging the words or counting partial markup", async () => {
+    const events: Record<string, unknown>[] = [];
+    const remove = addVoiceLogTap((name, fields) => { if (name === "voice_timing") events.push(fields); });
+    try {
+      const t = setup({ speak: true });
+      await t.c.begin();
+      t.emit({ type: "segment", text: "Private question?" });
+      await vi.advanceTimersByTimeAsync(SEND_DELAY_MS);
+      const user = { id: "u1", role: "user", text: "Private question?" + VOICE_CALL_SUFFIX };
+      for (const text of [" ", "<spo", "<spoken> "]) {
+        t.c.observeThread({ busy: true, messages: [user, { id: "a", role: "assistant", text }] });
+      }
+      expect(events.map(e => e.phase)).toEqual(["submit", "dispatch"]);
+      for (const busy of [true, false]) {
+        t.c.observeThread({ busy, messages: [user, { id: "a", role: "assistant", text: "<spoken>Private answer.</spoken>" }] });
+      }
+      expect(events.map(e => e.phase)).toEqual(["submit", "dispatch", "view_first_text"]);
+      expect(JSON.stringify(events)).not.toContain("Private");
+    } finally { remove(); }
+  });
   it("requests and speaks Freddy by name, pausing and resuming the mic", async () => {
     const t = setup({ speak: true });
     await t.c.begin();
@@ -293,7 +410,7 @@ describe("VoiceCallController with local voice", () => {
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
   const ready: LocalVoiceStatus = { enabled: true, setup: "ready", setupStep: null, setupError: null, voice: { id: "v", name: "Ada", attribution: "A" }, voices: [], engine: "stopped", engineError: null };
-  function setupLocal(opts: { duplex?: boolean; local?: boolean; status?: object } = {}) {
+  function setupLocal(opts: { duplex?: boolean; local?: boolean; speak?: boolean; status?: object } = {}) {
     const calls: string[] = [];
     let handler: (e: CallEvent) => void = () => {};
     const local = {
@@ -312,14 +429,14 @@ describe("VoiceCallController with local voice", () => {
       local,
     };
     const thread: CallThread = { isBusy: () => false, stopTurn: vi.fn(async () => {}), sendText: vi.fn(async () => {}) };
-    const c = new VoiceCallController(io, () => thread, { speak: false, mode: "queue", local: opts.local ?? true });
+    const c = new VoiceCallController(io, () => thread, { speak: opts.speak ?? true, mode: "queue", local: opts.local ?? true });
     return { c, io, local, thread, calls, emit: (e: CallEvent) => handler(e) };
   }
   const user = { id: "u1", role: "user", text: `hi${VOICE_CALL_SUFFIX}` };
   async function ask(t: ReturnType<typeof setupLocal>, existing: { id: string; role: string; text: string }[] = []) {
     t.c.observeThread({ busy: false, messages: existing });
-    t.emit({ type: "segment", text: "hi" });
-    await vi.advanceTimersByTimeAsync(SEND_DELAY_MS);
+    t.emit({ type: "segment", text: "hi" }); // no terminal punctuation: a duplex call waits SEND_AFTER_UNFINISHED_MS (was SEND_DELAY_MS)
+    await vi.advanceTimersByTimeAsync(SEND_AFTER_UNFINISHED_MS);
     t.c.observeThread({ busy: true, messages: [...existing, user] });
   }
   const reply = (text: string) => ({ id: "a1", role: "assistant", text });
@@ -344,7 +461,7 @@ describe("VoiceCallController with local voice", () => {
     expect(t.thread.sendText).not.toHaveBeenCalled();
     t.emit({ type: "segment", text: String(last) });
     t.emit({ type: "state", state: "listening" });
-    await vi.advanceTimersByTimeAsync(SEND_DELAY_MS);
+    await vi.advanceTimersByTimeAsync(SEND_AFTER_SPEECH_MS); // was SEND_DELAY_MS: a complete sentence now waits 3 s
     const text = first + " " + last + VOICE_CALL_SUFFIX;
     expect(t.thread.sendText).toHaveBeenCalledExactlyOnceWith(text);
     t.c.observeThread({ busy: false, messages: [{ ...user, text }, reply("<spoken>Here is the comparison.</spoken>")] });
@@ -357,7 +474,7 @@ describe("VoiceCallController with local voice", () => {
     await t.c.begin();
     t.emit({ type: "segment", text: "There is one thing that I want to" });
     t.emit({ type: "state", state: "listening" });
-    await vi.advanceTimersByTimeAsync(2999);
+    await vi.advanceTimersByTimeAsync(SEND_AFTER_UNFINISHED_MS - 1); // was 2999 / 1: an unfinished fragment waits 5.5 s
     expect(t.thread.sendText).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(t.thread.sendText).toHaveBeenCalledExactlyOnceWith("There is one thing that I want to" + VOICE_CALL_SUFFIX);
@@ -368,7 +485,7 @@ describe("VoiceCallController with local voice", () => {
     await t.c.begin();
     t.emit({ type: "segment", text: "Summarize the launch plan." });
     t.emit({ type: "state", state: "listening" });
-    await vi.advanceTimersByTimeAsync(SEND_DELAY_MS - 1);
+    await vi.advanceTimersByTimeAsync(SEND_AFTER_SPEECH_MS - 1); // was SEND_DELAY_MS - 1
     expect(t.thread.sendText).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     const text = "Summarize the launch plan." + VOICE_CALL_SUFFIX;
@@ -395,8 +512,9 @@ describe("VoiceCallController with local voice", () => {
     expect(t.local.stop).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(0);
     expect(t.c.getSnapshot().speaking).toBe(false);
+    t.emit({ type: "segment-end" }); // the barge-in speech ends before its text lands, as the phone reports it
     t.emit({ type: "segment", text: "Keep going" });
-    await vi.advanceTimersByTimeAsync(SEND_DELAY_MS);
+    await vi.advanceTimersByTimeAsync(SEND_AFTER_UNFINISHED_MS); // was SEND_DELAY_MS (no terminal punctuation)
     expect(t.thread.sendText).toHaveBeenLastCalledWith("Keep going" + VOICE_CALL_SUFFIX);
   });
 
@@ -414,9 +532,75 @@ describe("VoiceCallController with local voice", () => {
     expect(t.c.getSnapshot().speak).toBe(true);
     t.c.setSpeak(false);
     t.emit({ type: "segment", text: "Explain in detail" });
-    await vi.advanceTimersByTimeAsync(SEND_DELAY_MS);
+    await vi.advanceTimersByTimeAsync(SEND_AFTER_UNFINISHED_MS); // was SEND_DELAY_MS (no terminal punctuation)
     expect(t.thread.sendText).toHaveBeenLastCalledWith("Explain in detail");
     expect(t.c.getSnapshot().muted).toBe(false);
+  });
+
+  describe("persisted Speak replies choice on the host", () => {
+    /** What the hook does at start(): decide the initial flag from the persisted choice, then construct. */
+    function hostCall(local = true) {
+      const t = setupLocal({ local, speak: initialHostSpeak(false, local, loadCallSpeak()) });
+      return t;
+    }
+    it("defaults to speaking when nothing is persisted", () => {
+      expect(loadCallSpeak()).toBe(true);
+      expect(initialHostSpeak(false, true, loadCallSpeak())).toBe(true);
+      expect(initialHostSpeak(false, false, true)).toBe(false);
+    });
+    it("persisted off: new call starts with speak false, prepares nothing, speaks nothing, no voice suffix", async () => {
+      localStorage.setItem("freddai.call.speak", "false");
+      const t = hostCall();
+      expect(t.c.getSnapshot().speak).toBe(false);
+      await t.c.begin();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.local.warm).not.toHaveBeenCalled();
+      expect(t.local.status).not.toHaveBeenCalled();
+      t.c.observeThread({ busy: false, messages: [] });
+      t.emit({ type: "segment", text: "hi" });
+      await vi.advanceTimersByTimeAsync(SEND_AFTER_UNFINISHED_MS);
+      expect(t.thread.sendText).toHaveBeenCalledOnce();
+      expect(vi.mocked(t.thread.sendText).mock.calls[0][0]).not.toContain(VOICE_CALL_SUFFIX);
+      t.c.observeThread({ busy: true, messages: [user] });
+      t.c.observeThread({ busy: false, messages: [user, reply("<spoken>Hello.</spoken> More.")] });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.local.speak).not.toHaveBeenCalled();
+    });
+    it("persisted on: new call speaks the reply", async () => {
+      localStorage.setItem("freddai.call.speak", "true");
+      const t = hostCall();
+      expect(t.c.getSnapshot().speak).toBe(true);
+      await t.c.begin();
+      await ask(t);
+      t.c.observeThread({ busy: false, messages: [user, reply("<spoken>Hello.</spoken> More.")] });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.local.speak).toHaveBeenCalled();
+    });
+    it("toggle off then a new call stays off; off -> on round-trips", async () => {
+      const first = hostCall();
+      await first.c.begin();
+      first.c.setSpeak(false);
+      expect(localStorage.getItem("freddai.call.speak")).toBe("false");
+      await first.c.end();
+      const second = hostCall();
+      expect(second.c.getSnapshot().speak).toBe(false);
+      second.c.setSpeak(true);
+      expect(localStorage.getItem("freddai.call.speak")).toBe("true");
+      expect(hostCall().c.getSnapshot().speak).toBe(true);
+    });
+    it("turning speak on mid-call prepares local voice; turning it off stops speech", async () => {
+      localStorage.setItem("freddai.call.speak", "false");
+      const t = hostCall();
+      await t.c.begin();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.local.warm).not.toHaveBeenCalled();
+      t.c.setSpeak(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.local.warm).toHaveBeenCalledTimes(1);
+      t.c.setSpeak(false);
+      expect(t.c.getSnapshot().speak).toBe(false);
+      expect(localStorage.getItem("freddai.call.speak")).toBe("false");
+    });
   });
 
   it("warms at call start and releases at call end, with speak enabled only for local voice", async () => {
@@ -443,7 +627,8 @@ describe("VoiceCallController with local voice", () => {
     expect(t.local.speak).toHaveBeenCalledTimes(1);
     t.c.observeThread({ busy: true, messages: [user, reply("<spoken>All checks are green. Two files were changed.</spoken>\n\nDetails")] });
     await vi.advanceTimersByTimeAsync(0);
-    expect(t.local.finish).not.toHaveBeenCalled();
+    // The closed spoken block ends the utterance at once (the written details may keep streaming); it is not finished a second time at turn end.
+    expect(t.local.finish).toHaveBeenCalledTimes(1);
     t.c.observeThread({ busy: false, messages: [user, reply("<spoken>All checks are green. Two files were changed.</spoken>\n\nDetails")] });
     await vi.advanceTimersByTimeAsync(0);
     expect(t.calls.filter(c => c.startsWith("speak") || c === "finish" || c.startsWith("listening"))).toEqual(["listening:false", "speak:0:All checks are green.", "speak:1:Two files were changed.", "finish"]);
@@ -548,7 +733,7 @@ describe("VoiceCallController with local voice", () => {
   });
 
   it("does nothing local when local voice is disabled and keeps today's speak-at-end path", async () => {
-    const t = setupLocal({ local: false });
+    const t = setupLocal({ local: false, speak: false });
     expect(t.c.getSnapshot().speak).toBe(false);
     await t.c.begin();
     await vi.advanceTimersByTimeAsync(0);
@@ -574,6 +759,16 @@ describe("VoiceCallController with local voice", () => {
     expect(t.local.finish).not.toHaveBeenCalled();
     expect(t.c.getSnapshot().speaking).toBe(false);
     expect(t.calls).toContain("listening:true");
+  });
+
+  it("drops the outstanding spoken reply when the user starts speaking during generation", async () => {
+    const t = setupLocal({ duplex: true });
+    await t.c.begin();
+    await ask(t);
+    t.emit({ type: "speech-start" });
+    t.c.observeThread({ busy: false, messages: [user, reply("<spoken>The old reply.</spoken>")] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.local.speak).not.toHaveBeenCalled();
   });
 
   it("stops the engine and stops feeding the reply on barge-in", async () => {
@@ -630,5 +825,146 @@ describe("VoiceCallController with local voice", () => {
     expect(t.c.getSnapshot().voiceLoading).toBe(true);
     t.emit({ type: "local-status", status: { ...ready, engine: "ready" } });
     expect(t.c.getSnapshot().voiceLoading).toBe(false);
+  });
+
+  describe("microphone recovery after an OS interruption (duplex)", () => {
+    const opens = (t: ReturnType<typeof setupLocal>) => t.calls.filter(c => c === "listening:true").length;
+    /** Duplex call mid-reply: speaking has started and the engine then reports a `paused` JS never asked for. */
+    async function interruptedWhileSpeaking(opts: { muted?: boolean; speakFails?: boolean } = {}) {
+      const t = setupLocal({ duplex: true });
+      if (opts.speakFails) t.local.speak.mockRejectedValueOnce(new Error("playback broke"));
+      await t.c.begin();
+      t.emit({ type: "state", state: "listening" });
+      await ask(t);
+      if (opts.muted) { t.c.toggleMute(); await vi.advanceTimersByTimeAsync(0); }
+      t.c.observeThread({ busy: false, messages: [user, reply("<spoken>One two three.</spoken>")] });
+      if (!opts.speakFails) { await vi.advanceTimersByTimeAsync(0); t.emit({ type: "tts-start" }); }
+      t.emit({ type: "state", state: "paused" });
+      return t;
+    }
+
+    it("resumes listening after the reply ends normally", async () => {
+      const t = await interruptedWhileSpeaking();
+      expect(t.c.getSnapshot().speaking).toBe(true);
+      expect(opens(t)).toBe(0);
+      t.emit({ type: "tts-end" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(opens(t)).toBe(1);
+      expect(t.c.getSnapshot().error).toBeNull();
+    });
+
+    it("resumes listening after the reply is cancelled (barge-in / Stop)", async () => {
+      const t = await interruptedWhileSpeaking();
+      t.c.stopSpeaking();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(opens(t)).toBe(1);
+    });
+
+    it("resumes listening after a playback error", async () => {
+      const t = await interruptedWhileSpeaking({ speakFails: true });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.c.getSnapshot().speaking).toBe(false);
+      expect(opens(t)).toBe(1);
+    });
+
+    it.each(["tts-end", "cancel", "error"])("does not touch the mic when the user muted (%s) and mute persists", async how => {
+      const t = await interruptedWhileSpeaking({ muted: true, speakFails: how === "error" });
+      const before = opens(t);
+      if (how === "tts-end") t.emit({ type: "tts-end" });
+      if (how === "cancel") t.c.stopSpeaking();
+      await vi.advanceTimersByTimeAsync(MIC_RECOVERY_DELAYS_MS.reduce<number>((a, b) => a + b, 0) + 100);
+      expect(opens(t)).toBe(before);
+      expect(opens(t)).toBe(0);
+      expect(t.c.getSnapshot().muted).toBe(true);
+      // The playback error itself stays visible; no microphone message is invented while muted.
+      expect(t.c.getSnapshot().error).toBe(how === "error" ? "Local voice: playback broke" : null);
+    });
+
+    it("recovers when the first resume fails and a later one succeeds, with no error phase", async () => {
+      const t = setupLocal({ duplex: true });
+      await t.c.begin();
+      t.emit({ type: "state", state: "listening" });
+      t.io.setListening = vi.fn(async (l: boolean) => { t.calls.push(`listening:${l}`); if (opens(t) === 1) throw new Error("The microphone is still interrupted"); });
+      t.emit({ type: "state", state: "paused" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(opens(t)).toBe(1);
+      expect(t.c.getSnapshot().error).toBeNull();
+      await vi.advanceTimersByTimeAsync(MIC_RECOVERY_DELAYS_MS[1]);
+      expect(opens(t)).toBe(2);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(opens(t)).toBe(2);
+      expect(t.c.getSnapshot().error).toBeNull();
+    });
+
+    it("shows the specific message only after every attempt failed, and tapping the mic retries", async () => {
+      const t = setupLocal({ duplex: true });
+      await t.c.begin();
+      t.emit({ type: "state", state: "listening" });
+      let fail = true;
+      t.io.setListening = vi.fn(async (l: boolean) => { t.calls.push(`listening:${l}`); if (fail) throw new Error("The microphone is still interrupted"); });
+      t.emit({ type: "state", state: "paused" });
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(MIC_RECOVERY_DELAYS_MS[1]);
+      expect(t.c.getSnapshot().error).toBeNull();
+      await vi.advanceTimersByTimeAsync(MIC_RECOVERY_DELAYS_MS[2]);
+      expect(opens(t)).toBe(MIC_RECOVERY_DELAYS_MS.length);
+      expect(t.c.getSnapshot().error).toBe(MIC_INTERRUPTED_MESSAGE);
+      fail = false;
+      t.c.toggleMute();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.c.getSnapshot().muted).toBe(false);
+      expect(opens(t)).toBe(MIC_RECOVERY_DELAYS_MS.length + 1);
+      expect(t.c.getSnapshot().error).toBeNull();
+    });
+
+    it("clears the message once the engine listens again", async () => {
+      const t = setupLocal({ duplex: true });
+      await t.c.begin();
+      t.io.setListening = vi.fn(async () => { throw new Error("nope"); });
+      t.emit({ type: "state", state: "paused" });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(t.c.getSnapshot().error).toBe(MIC_INTERRUPTED_MESSAGE);
+      t.emit({ type: "state", state: "listening" });
+      expect(t.c.getSnapshot().error).toBeNull();
+    });
+
+    it("recovers when the shell reports its own retries ran out, even mid-reply", async () => {
+      const t = await interruptedWhileSpeaking();
+      t.emit({ type: "interruption", state: "unrecovered", error: "Session activation failed" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(opens(t)).toBe(1);
+    });
+  });
+
+  describe("waveform while speaking", () => {
+    const speakingLevel = async (duplex: boolean) => {
+      const t = setupLocal({ duplex });
+      await t.c.begin();
+      await ask(t);
+      t.c.observeThread({ busy: false, messages: [user, reply("<spoken>One two three.</spoken>")] });
+      await vi.advanceTimersByTimeAsync(0);
+      t.emit({ type: "tts-start" });
+      expect(t.c.getSnapshot().speaking).toBe(true);
+      t.emit({ type: "level", level: 0.4 });
+      return t.c.getSnapshot().levels?.at(-1);
+    };
+    it("keeps the live mic level in duplex mode", async () => { expect(await speakingLevel(true)).toBe(0.4); });
+    it("still zeroes it in half-duplex mode", async () => { expect(await speakingLevel(false)).toBe(0); });
+  });
+
+  it("half-duplex still closes the mic on reply start and reopens it after the end, ignoring engine paused", async () => {
+    const t = setupLocal();
+    await t.c.begin();
+    await ask(t);
+    t.c.observeThread({ busy: false, messages: [user, reply("<spoken>One two three.</spoken>")] });
+    await vi.advanceTimersByTimeAsync(0);
+    t.emit({ type: "tts-start" });
+    t.emit({ type: "state", state: "paused" });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(t.calls.filter(c => c.startsWith("listening"))).toEqual(["listening:false"]);
+    t.emit({ type: "tts-end" });
+    await vi.advanceTimersByTimeAsync(MIC_REOPEN_DELAY_MS);
+    expect(t.calls.filter(c => c.startsWith("listening"))).toEqual(["listening:false", "listening:true"]);
+    expect(t.c.getSnapshot().error).toBeNull();
   });
 });

@@ -89,10 +89,10 @@ export function OrbitsScene({
             const cx = 136;
             const cy = 104;
             const hasOuterRing = ws.projects.length > 5;
-            const wsLive = ws.workingCount > 0 || ws.needsYouCount > 0 || ws.failedCount > 0;
+            const wsLive = ws.workingCount > 0 || ws.waitingCount > 0 || ws.failedCount > 0;
             const wsState =
               ws.failedCount > 0 ? "failed" :
-              ws.needsYouCount > 0 ? "needs-you" :
+              ws.waitingCount > 0 ? "needs-you" :
               ws.workingCount > 0 ? "working" : "idle";
 
             return (
@@ -140,7 +140,7 @@ export function OrbitsScene({
                   const topPct = `${(pos.y / 208) * 100}%`;
                   const pState =
                     proj.failedCount > 0 ? "failed" :
-                    proj.needsYouCount > 0 ? "needs-you" :
+                    proj.waitingCount > 0 ? "needs-you" :
                     proj.workingCount > 0 ? "working" :
                     proj.queuedCount > 0 ? "starting" :
                     proj.doneCount > 0 ? "done" : "idle";

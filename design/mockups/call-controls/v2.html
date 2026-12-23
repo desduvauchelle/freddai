@@ -1,0 +1,69 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Call controls · Ribbon</title><link rel="stylesheet" href="common.css">
+<style>
+.v2 .ribbon{position:relative;height:120px;margin:0 -8px}
+.v2 .ribbon canvas{position:absolute;inset:0;width:100%;height:100%}
+.v2 .ribbon .l,.v2 .ribbon .r,.v2 .ribbon .c{position:absolute;top:50%;transform:translateY(-50%);z-index:1}
+.v2 .ribbon .l{left:8px}.v2 .ribbon .r{right:8px}
+.v2 .ribbon .c{left:50%;transform:translate(-50%,-50%);font-size:16px;font-weight:650;letter-spacing:-.01em;text-shadow:0 0 14px var(--bg),0 0 4px var(--bg);text-align:center}
+.v2 .ribbon .c .stack{justify-items:center}
+.v2 .chip{display:inline-flex;align-items:center;gap:8px;height:28px;padding:0 11px 0 9px;border-radius:999px;background:#ffffff0a;border:1px solid #ffffff12;font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--muted);text-transform:uppercase;backdrop-filter:blur(6px)}
+.v2 .chip i{width:7px;height:7px;border-radius:50%;background:rgb(var(--c1));box-shadow:0 0 10px rgb(var(--c1));transition:background .4s,box-shadow .4s}
+.v2 .chip .stack{min-width:92px;justify-items:start}
+.v2 .chip,.v2 .rt{width:134px}
+.v2 .rt{font-size:15px;color:var(--muted);height:28px;display:inline-flex;align-items:center;justify-content:center;padding:0 11px;border-radius:999px;background:#ffffff0a;border:1px solid #ffffff12;backdrop-filter:blur(6px)}
+.v2 .rt .time{min-width:0}
+.v2 .sec{margin:-2px 0 12px}
+.v2.compact .ribbon{height:104px}
+.v2.compact .chip .stack{min-width:70px}
+.v2.compact .chip,.v2.compact .rt{width:108px}
+.v2.compact .chip{font-size:11px;padding:0 9px 0 8px}
+.v2.compact .ribbon .c{font-size:15px}
+</style></head><body><div id="app"></div>
+<script src="common.js"></script>
+<script>
+const {H,fit,rgba,N}=CallDemo;
+const WHO={listening:"Mic on",hearing:"You",speaking:"Master Chief",muted:"Mic off",error:"No mic"};
+CallDemo.page({id:2,title:"Ribbon",blurb:"Four translucent gradient strands twist through the full width of the bar and swell with the voice. The state label sits dead centre; who is talking mirrors the timer left and right.",
+html:ctx=>`<div class="ribbon"><canvas></canvas>
+  <div class="l"><span class="chip"><i></i><span class="stack">${Object.entries(WHO).map(([s,t])=>`<span data-show="${s}">${t}</span>`).join("")}</span></span></div>
+  <div class="c">${H.label()}</div>
+  <div class="r"><span class="rt">${H.time()}</span></div></div>${H.secondary()}<div style="height:12px"></div>${H.buttons(ctx)}`,
+setup(root,ctx){
+  const cv=fit(root.querySelector("canvas"));
+  const S=[{k:1.2,sp:.9,off:0,c:"c1",th:1,tw:1.2},{k:1.7,sp:-.7,off:1.3,c:"c2",th:.85,tw:1.6},{k:2.2,sp:1.2,off:2.6,c:"mix",th:.7,tw:1},{k:.8,sp:-.45,off:4.1,c:"w",th:.55,tw:1.9}];
+  const smooth=(b,x)=>{const i=Math.floor(x),k=x-i,a=b[Math.min(CallDemo.N-1,i)],c=b[Math.min(CallDemo.N-1,i+1)],e=(1-Math.cos(k*Math.PI))/2;return a+(c-a)*e;};
+  const inset=ctx.compact?118:146;
+  return f=>{
+    const {ctx:g,w,h}=cv; g.clearRect(0,0,w,h); const cy=h/2,L=f.sig.level,t=f.t,muted=f.state==="muted";
+    // calm scrim behind the centred label
+    let sc=g.createRadialGradient(w/2,cy,0,w/2,cy,110); sc.addColorStop(0,"rgba(27,28,32,.7)"); sc.addColorStop(1,"rgba(27,28,32,0)"); 
+    g.globalCompositeOperation="lighter";
+    const amp=muted?0:(4+L*(h*.36));
+    for(const s of S){
+      const c=s.c==="mix"?f.mix:s.c==="w"?[235,235,245]:f.col[s.c];
+      const top=[],bot=[];
+      const span=w-2*inset;
+      for(let x=inset;x<=w-inset;x+=3){
+        const u=(x-inset)/span, win=Math.pow(Math.sin(Math.PI*u),1.3);
+        const local=.6+.8*smooth(f.sig.bands,Math.abs(u-.5)*2*(CallDemo.N-1)*.5);
+        const A=amp*(.3+.7*win)*local*(s.th*.5+.5);
+        const ph=s.k*u*Math.PI*2+t*s.sp+s.off;
+        const tw=(.35+.55*(muted?0:Math.min(1,.4+L*1.2)))*(1+.5*Math.sin(u*s.tw*3+t*.6));
+        const y1=cy+A*Math.sin(ph), y2=cy+A*Math.sin(ph+tw*2.2);
+        top.push([x,y1,win]);bot.push([x,y2,win]);
+      }
+      // filled ribbon
+      const gr=g.createLinearGradient(inset,0,w-inset,0); const a=(muted?.16:.38)*(s.c==="w"?.5:1);
+      gr.addColorStop(0,rgba(c,0)); gr.addColorStop(.22,rgba(c,a*.8)); gr.addColorStop(.5,rgba(c,a*1.15)); gr.addColorStop(.78,rgba(c,a*.8)); gr.addColorStop(1,rgba(c,0));
+      g.beginPath(); top.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1])); for(let i=bot.length-1;i>=0;i--)g.lineTo(bot[i][0],bot[i][1]); g.closePath(); g.fillStyle=gr; g.fill();
+      // crisp edges
+      const lg=g.createLinearGradient(inset,0,w-inset,0); lg.addColorStop(0,rgba(c,0)); lg.addColorStop(.3,rgba(c,muted?.35:.75)); lg.addColorStop(.5,rgba(c,muted?.4:.9)); lg.addColorStop(.7,rgba(c,muted?.35:.75)); lg.addColorStop(1,rgba(c,0));
+      g.lineWidth=1.1*(s.c==="w"?.7:1); g.strokeStyle=lg;
+      for(const arr of [top,bot]){ g.beginPath(); arr.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1])); g.stroke(); }
+    }
+    g.globalCompositeOperation="destination-out"; g.fillStyle=sc; g.fillRect(w/2-110,0,220,h);
+    g.globalCompositeOperation="source-over";
+  };
+}});
+</script></body></html>

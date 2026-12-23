@@ -1,0 +1,74 @@
+[
+  {
+    "title": "Frontend design", "category": "Design", "publisher": "Anthropic",
+    "source": "anthropics/skills/skills/frontend-design",
+    "description": "Build distinctive web pages and components with considered typography, color and motion.",
+    "requires": "No extra tools"
+  },
+  {
+    "title": "React best practices", "category": "Development", "publisher": "Vercel",
+    "source": "vercel-labs/agent-skills/skills/react-best-practices", "name": "vercel-react-best-practices",
+    "description": "Find slow data fetching, large bundles and unnecessary renders in React and Next.js.",
+    "requires": "React or Next.js code"
+  },
+  {
+    "title": "PDF tools", "category": "Documents", "publisher": "Anthropic",
+    "source": "anthropics/skills/skills/pdf",
+    "description": "Extract text and tables, merge pages or create a new PDF.",
+    "requires": "Python with pypdf, pdfplumber or ReportLab"
+  },
+  {
+    "title": "Web design guidelines", "category": "Design", "publisher": "Vercel",
+    "source": "vercel-labs/agent-skills/skills/web-design-guidelines",
+    "description": "Review interface code for accessibility, keyboard navigation and usability issues.",
+    "requires": "Access to UI files"
+  },
+  {
+    "title": "Fix GitHub Actions", "category": "Development", "publisher": "OpenAI",
+    "source": "openai/skills/skills/.curated/gh-fix-ci",
+    "description": "Read failing pull request checks and propose a fix from the CI logs.",
+    "requires": "Signed-in GitHub CLI with repo and workflow access"
+  },
+  {
+    "title": "Spreadsheet analysis", "category": "Documents", "publisher": "Anthropic",
+    "source": "anthropics/skills/skills/xlsx",
+    "description": "Clean up Excel workbooks, analyze data and check formulas.",
+    "requires": "Python, openpyxl, pandas, MarkItDown and LibreOffice"
+  },
+  {
+    "title": "Figma to code", "category": "Design", "publisher": "OpenAI",
+    "source": "openai/skills/skills/.curated/figma-implement-design",
+    "description": "Turn a Figma selection or frame link into components that follow your design system.",
+    "requires": "Connected Figma MCP server and design access"
+  },
+  {
+    "title": "Document coauthoring", "category": "Writing", "publisher": "Anthropic",
+    "source": "anthropics/skills/skills/doc-coauthoring",
+    "description": "Outline a proposal or spec, refine sections together and test it with a reader.",
+    "requires": "No extra tools"
+  },
+  {
+    "title": "Playwright", "category": "Development", "publisher": "OpenAI",
+    "source": "openai/skills/skills/.curated/playwright",
+    "description": "Automate a browser, test a user journey and capture screenshots from the terminal.",
+    "requires": "Node.js with npx and a Playwright browser"
+  },
+  {
+    "title": "Word documents", "category": "Documents", "publisher": "Anthropic",
+    "source": "anthropics/skills/skills/docx",
+    "description": "Create and edit Word files with styles, tables, comments and tracked changes.",
+    "requires": "Node.js with docx, Pandoc, LibreOffice and Poppler"
+  },
+  {
+    "title": "React composition", "category": "Development", "publisher": "Vercel",
+    "source": "vercel-labs/agent-skills/skills/composition-patterns", "name": "vercel-composition-patterns",
+    "description": "Simplify complex component APIs using composition and shared state.",
+    "requires": "React code"
+  },
+  {
+    "title": "Internal communications", "category": "Writing", "publisher": "Anthropic",
+    "source": "anthropics/skills/skills/internal-comms",
+    "description": "Draft team updates, leadership reports, company newsletters and FAQs.",
+    "requires": "No extra tools"
+  }
+]

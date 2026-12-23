@@ -19,7 +19,7 @@ export const ATTACHMENT_REF = /!\[([^\]]*)\]\(attachment:([^)\s]+)\)/g;
 export const isAttachmentUrl = (url: string) => /^attachment:/i.test(url);
 export const attachmentRefName = (url: string) => url.replace(/^attachment:/i, '');
 
-function find(name: string, attachments: readonly Attachment[]) {
+export function findAttachment(name: string, attachments: readonly Attachment[]) {
   const exact = attachments.find(file => file.name === name);
   if (exact) return exact;
   try { const decoded = decodeURIComponent(name); return attachments.find(file => file.name === decoded); } catch { return undefined; }
@@ -28,7 +28,7 @@ function find(name: string, attachments: readonly Attachment[]) {
 /** A reference to one of this message's attachments: the image when it exists, a visible warning (and a console.warn) when it does not. */
 export function AttachmentReference({ name, alt, compact = false }: { name: string; alt: string; compact?: boolean }) {
   const { messageId, attachments, render } = useContext(MessageAttachmentsContext);
-  const file = find(name, attachments);
+  const file = findAttachment(name, attachments);
   useEffect(() => {
     if (!file) console.warn('[attachment-ref] missing attachment', { messageId, name, available: attachments.map(a => a.name) });
   }, [file, messageId, name, attachments]);

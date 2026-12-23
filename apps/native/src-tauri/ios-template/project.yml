@@ -1,6 +1,8 @@
 # Freddai copy of the stock Tauri CLI 2.12.4 XcodeGen template (templates/mobile/ios/project.yml),
-# referenced from tauri.ios.conf.json `bundle.iOS.template`. Only change vs stock: the
-# entitlements `properties` block. Re-copy from the CLI when upgrading it.
+# referenced from tauri.ios.conf.json `bundle.iOS.template`.
+# Freddai additions: the FreddaiWidgets target (Home Screen board widget, WidgetKit + AppIntents,
+# sources in src-tauri/ios-widgets) embedded in the app, and the shared App Group
+# group.com.freddai.companion on both targets (the app writes widget-boards.json there).
 name: {{app.name}}
 options:
   bundleIdPrefix: {{app.identifier}}
@@ -15,6 +17,13 @@ settingGroups:
     base:
       PRODUCT_NAME: {{app.stylized-name}}
       PRODUCT_BUNDLE_IDENTIFIER: {{app.identifier}}
+      {{#if apple.development-team}}
+      DEVELOPMENT_TEAM: {{apple.development-team}}
+      {{/if}}
+  widgets:
+    base:
+      PRODUCT_NAME: FreddaiWidgets
+      PRODUCT_BUNDLE_IDENTIFIER: {{app.identifier}}.widgets
       {{#if apple.development-team}}
       DEVELOPMENT_TEAM: {{apple.development-team}}
       {{/if}}
@@ -55,6 +64,8 @@ targets:
       path: {{app.name}}_iOS/Info.plist
       properties:
         LSRequiresIPhoneOS: true
+        UIBackgroundModes: [audio]
+        NSSupportsLiveActivities: true
         UILaunchStoryboardName: LaunchScreen
         UIRequiredDeviceCapabilities: [arm64, metal]
         UISupportedInterfaceOrientations:
@@ -76,6 +87,7 @@ targets:
       # (docs/companion-push.md); Xcode signing switches it to production for distribution.
       properties:
         aps-environment: development
+        com.apple.security.application-groups: [group.com.freddai.companion]
     scheme:
       environmentVariables:
         RUST_BACKTRACE: full
@@ -108,6 +120,9 @@ targets:
       - sdk: MetalKit.framework
       - sdk: QuartzCore.framework
       - sdk: Security.framework
+      - target: FreddaiWidgets
+        embed: true
+        codeSign: true
       - sdk: UIKit.framework{{#if this.ios-frameworks}}{{~#each ios-frameworks}}
       - sdk: {{this}}.framework{{/each}}{{/if}}
       - sdk: WebKit.framework
@@ -180,3 +195,37 @@ targets:
         discoveredDependencyFile: {{this.discovered-dependency-file}}{{/if}}
       {{~/each~}}
     {{~/if}}
+
+  FreddaiWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    # Relative to the generated project dir (src-tauri/gen/apple): ../../ios-widgets is src-tauri/ios-widgets.
+    sources:
+      - path: ../../ios-widgets
+    info:
+      path: FreddaiWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Freddai
+        # An extension's versions must match the host app's.
+        CFBundleShortVersionString: {{apple.bundle-version-short}}
+        CFBundleVersion: "{{apple.bundle-version}}"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: FreddaiWidgets/FreddaiWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.freddai.companion]
+    settings:
+      base:
+        SWIFT_VERSION: "5.0"
+        SKIP_INSTALL: true
+        GENERATE_INFOPLIST_FILE: false
+        LD_RUNPATH_SEARCH_PATHS: $(inherited) @executable_path/Frameworks @executable_path/../../Frameworks
+        ARCHS: [{{join ios-valid-archs}}]
+        VALID_ARCHS: {{~#each ios-valid-archs}} {{this}} {{/each}}
+        EXCLUDED_ARCHS[sdk=iphoneos*]: x86_64
+      groups: [widgets]
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework

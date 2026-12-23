@@ -2,13 +2,14 @@ import { Button } from "@freddai/ui/components/button";
 import type { ReactNode } from "react";
 import type { Item } from "../types";
 import type { ActionPreview } from "../auto-api";
-import { actionChain, actionLine, argsText, isNoteProposal, noteProposalContent, noteSummary, OUTGOING_UNDO_TEXT, outgoingMail, primaryLabel, STATE_LABEL, STALE_BANNER, STEP_LABEL, stepErrors, stepSummary, stepTone, supportLabel, undoBlocker, type ProposalView } from "./proposals-model";
+import { actionChain, actionLine, argsText, awaitsOwner, isNoteProposal, noteProposalContent, noteSummary, OUTGOING_UNDO_TEXT, outgoingMail, outcomeSummary, primaryLabel, STATE_LABEL, STALE_BANNER, stateLabel, STEP_LABEL, stepErrors, stepSummary, stepTone, supportLabel, undoBlocker, type ProposalView } from "./proposals-model";
 import type { CardState, ProposalsController } from "./useProposals";
 import { runningSkillOf } from "../inflow/approve-item";
-import { SKILL_AWAITING } from "../rules/run-log-model";
+import { endedWithoutRunning, isWaitingForOwnerResult, isWaitingForReadResult, notRunReason, readCheckErrors, SKILL_AWAITING, STEP_WAITS_READ, threadOfResult, unsubscribeNote, waitingForRead, WAITING_OWNER, WAITING_READ } from "../rules/run-log-model";
 import "./proposals.css";
 
-export const isStale = (p: ProposalView, card: CardState): boolean => card.stale || p.state === "stale";
+/** Out of date and needs re-approval. A deferral that ended without running ("Not run: ...") is not that: nothing waits for the owner. */
+export const isStale = (p: ProposalView, card: CardState): boolean => !endedWithoutRunning(p) && (card.stale || p.state === "stale");
 
 function resultFor(p: ProposalView, a: ActionPreview): string | undefined {
   return p.results.find(r => r.step_id === a.step_id)?.state;
@@ -17,6 +18,21 @@ function threadFor(p: ProposalView, a: ActionPreview): string | undefined {
   const t = p.results.find(r => r.step_id === a.step_id)?.evidence?.thread;
   return typeof t === "string" && t ? t : undefined;
 }
+/** The automation thread behind a proposal: the run's own thread, else the first skill step's thread. Known as soon as it starts, also while the proposal is pending. */
+export function automationThreadOf(p: ProposalView | undefined): string | undefined {
+  if (!p) return undefined;
+  if (p.run_thread) return p.run_thread;
+  for (const r of p.results ?? []) if (typeof r.evidence?.thread === "string" && r.evidence.thread) return r.evidence.thread;
+  return undefined;
+}
+
+/** Opens the automation thread that handled this email in the standard thread view (never the Scout item chat). Renders nothing without a thread or an opener. */
+export function OpenAutomationThread({ proposal, onOpenThread, className }: { proposal?: ProposalView; onOpenThread?: (threadId: string) => void; className?: string }) {
+  const id = automationThreadOf(proposal);
+  if (!id || !onOpenThread) return null;
+  return <button type="button" className={className ?? "prp-link"} data-testid="open-automation-thread" title="Open the agent thread Scout started for this email" onClick={() => onOpenThread(id)}>Open thread</button>;
+}
+
 function modelNoteFor(p: ProposalView, a: ActionPreview): string | undefined {
   const n = p.results.find(r => r.step_id === a.step_id)?.evidence?.note;
   return typeof n === "string" && n ? n : undefined;
@@ -31,7 +47,8 @@ export function SupportBadge({ support }: { support: ActionPreview["support"] })
 
 /** Host step log: one row per action with the state the host reported (done / held / failed / uncertain). */
 export function ProposalStepLog({ proposal, onOpenThread }: { proposal: ProposalView; onOpenThread?: (threadId: string) => void }) {
-  const decided = proposal.state !== "pending" && proposal.state !== "stale";
+  const decided = !awaitsOwner(proposal);
+  const ended = endedWithoutRunning(proposal);
   return (
     <ol className="prp-steps" aria-label="Host step log" data-testid="proposal-step-log">
       {proposal.actions.map((a, i) => {
@@ -41,8 +58,10 @@ export function ProposalStepLog({ proposal, onOpenThread }: { proposal: Proposal
           <li key={a.step_id} className="prp-step">
             <span className="prp-step-n">{String(i + 1).padStart(2, "0")}</span>
             <span className="prp-step-text">{actionLine(a)}{noteSummary(a) && <span className="prp-muted" data-testid="note-summary"> · {noteSummary(a)}</span>}{stepSummary(a, proposal.results.find(r => r.step_id === a.step_id)) && <span className="prp-muted" data-testid="step-summary"> · {stepSummary(a, proposal.results.find(r => r.step_id === a.step_id))}</span>}</span>
-            {tone ? <span className={`prp-state prp-state-${tone}`}>{proposal.results.find(r => r.step_id === a.step_id)?.awaiting_approval ? SKILL_AWAITING : STEP_LABEL[tone]}</span> : <span className="prp-state prp-state-pending">Waits for your OK</span>}
-            {errorFor(proposal, a) && <span className="prp-step-error" role="alert">{errorFor(proposal, a)}</span>}
+            {tone ? <span className={`prp-state prp-state-${tone}`}>{(() => { const r = proposal.results.find(x => x.step_id === a.step_id); return r?.awaiting_approval ? SKILL_AWAITING : r && isWaitingForOwnerResult(r) ? WAITING_OWNER : r && isWaitingForReadResult(r) ? STEP_WAITS_READ : unsubscribeNote(r) ? "Skipped" : ended && r?.state === "skipped" ? "Not run" : STEP_LABEL[tone]; })()}</span> : <span className="prp-state prp-state-pending">Waits for your OK</span>}
+            {(() => { const n = unsubscribeNote(proposal.results.find(x => x.step_id === a.step_id)); return n ? <span className="prp-muted" data-testid="unsubscribe-note" title={n.reason}>{n.text}</span> : null; })()}
+            {(() => { const r = proposal.results.find(x => x.step_id === a.step_id); const t = r && isWaitingForOwnerResult(r) ? threadOfResult(r) : undefined; return t && onOpenThread ? <button type="button" className="prp-link" data-testid="open-owner-thread" onClick={() => onOpenThread(t)}>Open thread</button> : null; })()}
+            {errorFor(proposal, a) && !unsubscribeNote(proposal.results.find(x => x.step_id === a.step_id)) && !(ended && resultFor(proposal, a) === "skipped") && <span className="prp-step-error prp-error-clamp" role="alert" title={errorFor(proposal, a)}>{errorFor(proposal, a)}</span>}
             {a.kind === "use_skill" && modelNoteFor(proposal, a) && <span className="prp-muted" data-testid="skill-model-note">{modelNoteFor(proposal, a)}</span>}
             {a.kind === "use_skill" && threadFor(proposal, a) && (onOpenThread
               ? <button type="button" className="prp-link" data-testid="open-skill-thread" onClick={() => onOpenThread(threadFor(proposal, a)!)}>Open thread</button>
@@ -88,13 +107,14 @@ export function OutgoingMailBlock({ action, heldReason }: { action: ActionPrevie
 
 export function ProposalCall({ proposal, card, onOpenBucket, onOpenThread, showLog = true }: { proposal: ProposalView; card: CardState; onOpenBucket?: (bucketId: string) => void; onOpenThread?: (threadId: string) => void; showLog?: boolean }) {
   const stale = isStale(proposal, card);
-  const decided = !["pending", "stale"].includes(proposal.state);
+  const decided = !awaitsOwner(proposal);
+  const notRun = notRunReason(proposal);
   return (
     <div className="prp prp-call" data-testid="proposal-call">
       <div className="prp-head">
         <span className="prp-eyebrow prp-orange">My call</span>
         {proposal.occurrences != null && proposal.occurrences > 1 && <span className="prp-seen" data-testid="seen">seen {proposal.occurrences}×</span>}
-        {decided && <span className={`prp-state prp-state-${proposal.state}`}>{STATE_LABEL[proposal.state]}</span>}
+        {decided && <span className={`prp-state prp-state-${proposal.state}`}>{stateLabel(proposal)}</span>}
       </div>
       {stale && (
         <div className="prp-stale" role="alert">
@@ -119,7 +139,8 @@ export function ProposalCall({ proposal, card, onOpenBucket, onOpenThread, showL
         </ul>
       )}
       {!decided && proposal.actions.filter(a => outgoingMail(a)).map((a, i) => <OutgoingMailBlock key={a.step_id} action={a} heldReason={i === 0 ? proposal.held_reason : undefined} />)}
-      {proposal.held_reason && !(!decided && proposal.actions.some(a => outgoingMail(a))) && <p className="prp-reason" data-testid="held-reason">Held: {proposal.held_reason}</p>}
+      {notRun && <p className="prp-reason" data-testid="not-run-reason" role="status">{notRun}</p>}
+      {proposal.held_reason && !notRun && !(!decided && proposal.actions.some(a => outgoingMail(a))) && <p className="prp-reason" data-testid="held-reason">Held: {proposal.held_reason}</p>}
       {proposal.stop_reason && <p className="prp-reason" data-testid="stop-reason">Stopped for you: {proposal.stop_reason}</p>}
       {card.note && <p className="prp-muted" role="status">{card.note}</p>}
     </div>
@@ -141,7 +162,7 @@ export function ProposalButtons({ proposal, controller, extra, className, primar
   const stale = isStale(proposal, card);
   const open = proposal.state === "pending" && !stale;
   const off = card.busy || !open;
-  const label = proposal.state === "pending" || stale ? primaryLabel(proposal.actions) : proposal.state === "approved" || proposal.state === "executing" ? "Running…" : STATE_LABEL[proposal.state];
+  const label = proposal.state === "pending" || stale ? primaryLabel(proposal.actions) : waitingForRead(proposal) ? WAITING_READ : proposal.state === "approved" || proposal.state === "executing" ? "Running…" : stateLabel(proposal);
   return (
     <div className={className ?? "prp-buttons"}>
       <Button className={primaryClassName} disabled={off} onClick={() => void controller.approve(proposal.id)}>{card.busy ? "Working…" : label}</Button>
@@ -150,7 +171,7 @@ export function ProposalButtons({ proposal, controller, extra, className, primar
         <Button size="sm" variant="outline" disabled={off} onClick={() => void controller.ignore(proposal.id)}>Ignore</Button>
         <Button size="sm" variant="ghost" disabled={off} onClick={() => void controller.notNow(proposal.id)}>Not now</Button>
       </div>
-      {card.error && !stale && <p className="prp-error" role="alert">{card.error}</p>}
+      {card.error && !stale && <p className="prp-error prp-error-clamp" role="alert" title={card.error}>{card.error}</p>}
     </div>
   );
 }
@@ -204,8 +225,8 @@ export function NoteProposalRow({ proposal, controller, noteTitle, currentMarkdo
       )}
       {stale && <div className="prp-stale" role="alert">{STALE_BANNER}</div>}
       {proposal.held_reason && open && <p className="prp-reason" data-testid="held-reason">Held: {proposal.held_reason}</p>}
-      {errors.map((e, i) => <p key={i} className="prp-error" role="alert">{e}</p>)}
-      {card.error && !stale && <p className="prp-error" role="alert">{card.error}</p>}
+      {errors.map((e, i) => <p key={i} className="prp-error prp-error-clamp" role="alert" title={e}>{e}</p>)}
+      {card.error && !stale && <p className="prp-error prp-error-clamp" role="alert" title={card.error}>{card.error}</p>}
       {(open || proposal.state === "stale") && (
         <div className="prp-buttons-row">
           <Button size="sm" disabled={off} aria-label={`Approve note update: ${noteTitle}`} onClick={() => void controller.approve(proposal.id)}>{card.busy ? "Working…" : "Approve"}</Button>
@@ -223,25 +244,35 @@ export function NoteProposalRow({ proposal, controller, noteTitle, currentMarkdo
 export function ProposalOutcome({ proposal, controller, onUndo }: { proposal: ProposalView; controller: ProposalsController; onUndo?: (proposalId: string) => void }) {
   const card = controller.card(proposal.id);
   const st = proposal.state;
+  if (waitingForRead(proposal)) {
+    // Parked until the mail is read: nothing for the owner to approve. A failed read-state lookup is shown, and the host retries at the next check.
+    const errs = readCheckErrors(proposal);
+    return <><span className="prp-outcome prp-state-executing" role="status">{WAITING_READ}</span>{errs.map(e => <span key={e} className="prp-step-error prp-error-clamp" role="alert" title={e}>{e}</span>)}</>;
+  }
   if (st === "approved" || st === "executing") {
     if (proposal.results.some(r => r.awaiting_approval)) return <span className="prp-outcome prp-state-executing" role="status">{SKILL_AWAITING}</span>;
     const skill = runningSkillOf(proposal); return <span className="prp-outcome prp-state-executing" role="status">{skill ? `Running: ${skill}…` : "Running…"}</span>; }
   if (st === "undone") return <span className="prp-outcome prp-outcome-undone" role="status">Restored to inbox</span>;
+  // The deferral ended without running (bucket changed or removed, or the email is gone): said once, with the host's reason, and nothing to approve.
+  const notRun = notRunReason(proposal);
+  if (notRun) return <span className="prp-outcome prp-state-stale" role="status" data-testid="not-run-reason" title={notRun}>{notRun}</span>;
   const errors = stepErrors(proposal);
   const blocked = undoBlocker(proposal);
   const ran = st === "executed" || st === "partial";
+  // A finished run states what each step did ("Archived · Unsubscribe failed: <reason>"), so the step errors are not listed again below it.
+  const summary = ran ? outcomeSummary(proposal) : "";
   return (
     <div className="prp-outcome-wrap">
       {ran && (
-        <span className="prp-outcome prp-state-executed">
-          {st === "partial" ? STATE_LABEL.partial : "Done"} ·{" "}
+        <span className="prp-outcome prp-state-executed" title={proposal.results.map(r => unsubscribeNote(r)?.reason).filter(Boolean).join("\n") || undefined}>
+          {summary || (st === "partial" ? STATE_LABEL.partial : "Done")} ·{" "}
           <button type="button" className="prp-link" disabled={!!blocked || card.busy || !onUndo} title={blocked} onClick={() => onUndo?.(proposal.id)}>{card.busy ? "Undoing…" : "Undo"}</button>
           {blocked && <span className="prp-muted"> {blocked}</span>}
         </span>
       )}
       {st === "failed" && <span className="prp-outcome prp-state-failed">{STATE_LABEL.failed}</span>}
-      {errors.map((e, i) => <p key={i} className="prp-error" role="alert">{e}</p>)}
-      {card.error && <p className="prp-error" role="alert">{card.error}</p>}
+      {!summary && errors.map((e, i) => <p key={i} className="prp-error prp-error-clamp" role="alert" title={e}>{e}</p>)}
+      {card.error && <p className="prp-error prp-error-clamp" role="alert" title={card.error}>{card.error}</p>}
     </div>
   );
 }
@@ -300,8 +331,8 @@ export function ProposalRow({ proposal, controller, title, sender, meta, confide
   const approve = () => (proposal && controller ? void controller.approve(proposal.id) : onApprove?.());
   const skip = () => (proposal && controller ? void controller.ignore(proposal.id) : onSkip?.());
   const why = stopReason ?? proposal?.stop_reason;
-  // A decided row already lists the proposal's own step errors; do not repeat the same text from the row-level error.
-  const err = (!decided && !stale ? card?.error : undefined) ?? (decided && error && stepErrors(proposal!).includes(error) ? undefined : error);
+  // A decided row already lists the proposal's own step errors; do not repeat the same text (or a prefixed/joined form of it) from the row-level error.
+  const err = (!decided && !stale ? card?.error : undefined) ?? (decided && error && stepErrors(proposal!).some(e => e === error || e.includes(error) || error.includes(e)) ? undefined : error);
   return (
     <div className="prp-row prp-rv" data-testid={testId ?? (proposal ? `proposal-row-${proposal.id}` : undefined)} data-state={proposal?.state} data-done={finished || undefined}>
       {onSelect && <input type="checkbox" className="prp-check" aria-label={`Select ${title}`} checked={!!selected && (!finished || retry)} disabled={!open} onChange={e => onSelect(e.target.checked)} />}
@@ -328,7 +359,7 @@ export function ProposalRow({ proposal, controller, title, sender, meta, confide
           {menu}
         </div>
       )}
-      {err && <p className="prp-error prp-rv-err" role="alert">{err}</p>}
+      {err && <p className="prp-error prp-error-clamp prp-rv-err" role="alert" title={err}>{err}</p>}
       {stale && !finished && <p className="prp-muted prp-rv-err">{STALE_BANNER}</p>}
     </div>
   );

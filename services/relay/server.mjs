@@ -69,7 +69,7 @@ function pushInvalid(v) {
   if (typeof v.token !== 'string' || !/^[a-f0-9]{1,256}$/.test(v.token)) return 'token must be lowercase hex, 1..256 chars';
   if (v.environment !== 'sandbox' && v.environment !== 'production') return 'environment must be sandbox or production';
   if (!Object.hasOwn(PUSH_TEXT, v.kind)) return 'kind must be threadDone, threadFailed or needsApproval';
-  if (typeof v.thread !== 'string' || v.thread.length < 1 || v.thread.length > 128) return 'thread must be a string of 1..128 chars';
+  if (v.thread !== null && (typeof v.thread !== 'string' || v.thread.length < 1 || v.thread.length > 128)) return 'thread must be null or a string of 1..128 chars';
 }
 export function createRelay(options = {}) {
   const T = { ...TUNNEL_DEFAULTS, ...options };
@@ -172,8 +172,13 @@ export function createRelay(options = {}) {
         const invalid = pushInvalid(value);
         if (invalid) return send(400, { error: invalid });
         const { token: device, environment, kind, thread } = value;
-        const headers = { 'apns-topic': apnsTopic, 'apns-push-type': 'alert', 'apns-priority': '10', 'apns-expiration': String(Math.floor(Date.now() / 1000) + 3600), 'apns-collapse-id': truncateBytes(thread, 64) };
-        const payload = { aps: { alert: { title: 'Freddai', body: PUSH_TEXT[kind] }, sound: 'default', 'thread-id': thread }, freddai: { v: 1, kind, thread } };
+        const headers = { 'apns-topic': apnsTopic, 'apns-push-type': 'alert', 'apns-priority': '10', 'apns-expiration': String(Math.floor(Date.now() / 1000) + 3600) };
+        const aps = { alert: { title: 'Freddai', body: PUSH_TEXT[kind] }, sound: 'default' };
+        if (thread !== null) {
+          headers['apns-collapse-id'] = truncateBytes(thread, 64);
+          aps['thread-id'] = thread;
+        }
+        const payload = { aps, freddai: { v: 1, kind, thread } };
         let result;
         try { result = await apns.send({ environment, token: device, headers, payload }); } catch (error) { return send(502, { error: `apns error ${error?.message || 'unknown'}` }); }
         if (result?.status === 200) return send(200, { ok: true, apnsId: result.apnsId ?? null });

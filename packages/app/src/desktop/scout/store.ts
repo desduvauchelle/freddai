@@ -5,6 +5,7 @@ import { makeTemplateStep } from "./buckets/templates";
 import { hashKey } from "./suggest/draft";
 import { isUntouchedBucket } from "./model";
 import { SCOUT_FILES } from "./types";
+import { reportUiError } from "../ui-error";
 import { normalizeStepModels } from "./step-models";
 import type {
   Bucket, BucketStep, BucketsFile, Condition, ChecksFile, Item, ItemStatus, ItemsFile, ItemType, ScoutFileName, ScoutSettings, ScoutState, Source, SourceKind, SourcePref, SourcePrefsFile, StepKind, SuggestedBucket, Workspace,
@@ -17,7 +18,7 @@ const SOURCE_KINDS: SourceKind[] = ["gmail", "slack", "calendar", "meet", "zoom"
 const TRIGGERS = ["new_message", "call_ends", "invite_arrives", "any"];
 const FIELDS = ["from", "to", "sender", "subject_body", "source", "attachment"];
 const OPS = ["is", "is_not", "is_in", "mentions", "doesnt_mention", "contains", "doesnt_contain"];
-const STEP_KINDS = ["read_thread", "match_issue", "label", "draft_reply", "send", "file_ticket", "archive", "delete", "forward", "notify", "add_crm", "snooze", "log", "use_skill", "custom", "unsubscribe", "create_task", "update_note", "feed"];
+const STEP_KINDS = ["read_thread", "match_issue", "label", "draft_reply", "send", "file_ticket", "archive", "delete", "forward", "notify", "add_crm", "snooze", "log", "use_skill", "custom", "unsubscribe", "create_task", "update_note", "feed", "form_draft"];
 
 // ---------- Validation helpers (every failure names the file and the field path) ----------
 
@@ -142,6 +143,8 @@ function parseSuggestedBuckets(list: unknown[], itemIds: Set<string>, c: ReturnT
       if (typeof ro.value !== "string") c.fail(`${rp}.value`, "must be a string");
       return { id: typeof ro.id === "string" && ro.id ? ro.id : "", field: ro.field as Condition["field"], op: ro.op as Condition["op"], value: ro.value as string };
     });
+    if (o.match !== undefined) c.oneOf(o, "match", ["all", "any"], p);
+    const match = (o.match as "all" | "any" | undefined) ?? (conditions.length > 1 ? "any" : "all");
     const rawSteps = c.arr(o, "steps", p);
     if (rawSteps.length > 5) c.fail(`${p}.steps`, "must have at most 5 entries");
     const steps = rawSteps.map((st, j): BucketStep => {
@@ -159,7 +162,7 @@ function parseSuggestedBuckets(list: unknown[], itemIds: Set<string>, c: ReturnT
       if (typeof id !== "string" || !itemIds.has(id)) c.fail(`${p}.matchedItemIds[${j}]`, `must be the id of an item in this file (got ${JSON.stringify(id)})`);
       return id as string;
     });
-    return { name, code: code as string, summary, why, conditions, steps, matchedItemIds };
+    return { name, code: code as string, summary, why, match, conditions, steps, matchedItemIds };
   });
 }
 
@@ -182,7 +185,7 @@ export function mergeSuggestedBuckets(file: BucketsFile, suggested: SuggestedBuc
     const steps = s.steps.map((st, i) => makeTemplateStep(id, i, { ...st, id: "" }));
     added.push({
       id, name: s.name, code: s.code.toUpperCase(), ...(s.why ? { description: s.why } : {}), workspaceId: null, enabled: false, priority: priority++, trigger: "new_message", sourceIds: [],
-      conditions: { match: "all", rules: s.conditions.map((r, i) => ({ ...r, id: `${id}-c${i + 1}` })) },
+      conditions: { match: s.match, rules: s.conditions.map((r, i) => ({ ...r, id: `${id}-c${i + 1}` })) },
       steps, stopIf: [], followThrough: false, createdAt: now, updatedAt: now,
       suggested: true,
       suggestion: { pattern: s.name, summary: s.summary, matchedItemIds: s.matchedItemIds, detectedAt: new Date(now).toISOString(), windowDays: 7, status: "pending" },
@@ -194,21 +197,55 @@ export function mergeSuggestedBuckets(file: BucketsFile, suggested: SuggestedBuc
   return added.length ? { file: { ...file, buckets: [...file.buckets, ...added] }, added: added.map(b => b.id) } : { file, added: [] };
 }
 
+/**
+ * Repairs `examples` in place on a freshly parsed bucket object: `null` becomes absent, a non-array `positive`/`negative` becomes `[]`, a non-array `archived` is dropped.
+ * Idempotent; well-formed data keeps its identity. Returns true only for REAL damage (non-object `examples`, non-array `positive`/`negative`, `archived` that is neither array nor null/undefined).
+ * `examples: null` and `archived: null`/missing are benign (the real data has `archived: null` almost everywhere): tidied silently, not reported. The host once wrote `{positive:null,negative:null,archived:null}` (serde_json IndexMut on null).
+ */
+export function normalizeBucketExamples(o: Record<string, unknown>): boolean {
+  if (!("examples" in o)) return false;
+  const ex = o.examples;
+  if (ex === null || ex === undefined) { delete o.examples; return false; }
+  if (typeof ex !== "object" || Array.isArray(ex)) { delete o.examples; return true; }
+  const e = ex as Record<string, unknown>;
+  let damaged = false;
+  for (const k of ["positive", "negative"]) if (!Array.isArray(e[k])) { e[k] = []; damaged = true; }
+  if ("archived" in e && !Array.isArray(e.archived)) { if (e.archived !== null && e.archived !== undefined) damaged = true; delete e.archived; }
+  return damaged;
+}
+
+const reportedExampleDamage = new Set<string>();
+/** Test-only: forget which damage signatures were already reported this session. */
+export function resetReportedExampleDamageForTests(): void { reportedExampleDamage.clear(); }
+
 export function parseBucketsFile(raw: string, file: string = SCOUT_FILES.buckets): BucketsFile {
   const data = parseJson(file, raw);
   const c = checker(file);
   assertBucketsVersion(data.version, file);
+  const repairedExamples: string[] = [];
   const buckets = c.arr(data, "buckets", "").map((b, i) => {
     const p = `buckets[${i}]`;
     const o = c.obj(b, p);
+    if (normalizeBucketExamples(o)) repairedExamples.push(typeof o.id === "string" ? o.id : p);
     if ("projectId" in o) staleField(file, `${p}.projectId`);
+    if (Array.isArray(o.sourceIds) && o.sourceIds.length > 1) {
+      const message = `${p}.sourceIds: a bucket belongs to exactly one inbox (got ${o.sourceIds.length})`;
+      console.error("[scout.load]", JSON.stringify({ event: "scout.bucket.multi_inbox", file, bucketId: o.id, sourceIds: o.sourceIds, message }));
+      c.fail(`${p}.sourceIds`, `a bucket belongs to exactly one inbox (got ${o.sourceIds.length}); the host migration should have split it`);
+    }
     c.str(o, "id", p); c.str(o, "name", p); c.str(o, "code", p); c.bool(o, "enabled", p); c.num(o, "priority", p); c.oneOf(o, "trigger", TRIGGERS, p);
     const cond = c.obj(o.conditions, `${p}.conditions`);
     c.oneOf(cond, "match", ["all", "any"], `${p}.conditions`);
     c.arr(cond, "rules", `${p}.conditions`).forEach((r, j) => { const ro = c.obj(r, `${p}.conditions.rules[${j}]`); c.str(ro, "id", `${p}.conditions.rules[${j}]`); c.oneOf(ro, "field", FIELDS, `${p}.conditions.rules[${j}]`); c.oneOf(ro, "op", OPS, `${p}.conditions.rules[${j}]`); if (typeof ro.value !== "string") c.fail(`${p}.conditions.rules[${j}].value`, "must be a string"); });
-    c.arr(o, "steps", p).forEach((s, j) => { const so = c.obj(s, `${p}.steps[${j}]`); if ("noteProjectId" in so) staleField(file, `${p}.steps[${j}].noteProjectId`); c.str(so, "id", `${p}.steps[${j}]`); c.oneOf(so, "kind", STEP_KINDS, `${p}.steps[${j}]`); c.str(so, "label", `${p}.steps[${j}]`); for (const f of ["noteTitle", "noteWorkspaceId"]) if (so[f] !== undefined && typeof so[f] !== "string") c.fail(`${p}.steps[${j}].${f}`, "must be a string"); if (so.snoozeRule !== undefined) c.oneOf(so, "snoozeRule", ["later_today", "tomorrow_morning", "next_week", "at"], `${p}.steps[${j}]`); if (so.snoozeAt !== undefined) c.num(so, "snoozeAt", `${p}.steps[${j}]`); if (so.recipients !== undefined && !(Array.isArray(so.recipients) && so.recipients.every(r => typeof r === "string"))) c.fail(`${p}.steps[${j}].recipients`, "must be an array of strings"); const models = normalizeStepModels(so.models); if (models) so.models = models; else delete so.models; });
-    return { workspaceId: null, sourceIds: [], stopIf: [], followThrough: false, createdAt: 0, updatedAt: 0, ...o } as unknown as Bucket;
+    c.arr(o, "steps", p).forEach((s, j) => { const so = c.obj(s, `${p}.steps[${j}]`); if ("noteProjectId" in so) staleField(file, `${p}.steps[${j}].noteProjectId`); c.str(so, "id", `${p}.steps[${j}]`); c.oneOf(so, "kind", STEP_KINDS, `${p}.steps[${j}]`); c.str(so, "label", `${p}.steps[${j}]`); if (so.kind === "form_draft" && !(typeof so.skillName === "string" && so.skillName.trim())) c.fail(`${p}.steps[${j}].skillName`, "a form_draft step needs a non-empty skillName"); for (const f of ["noteTitle", "noteWorkspaceId"]) if (so[f] !== undefined && typeof so[f] !== "string") c.fail(`${p}.steps[${j}].${f}`, "must be a string"); if (so.snoozeRule !== undefined) c.oneOf(so, "snoozeRule", ["later_today", "tomorrow_morning", "next_week", "at"], `${p}.steps[${j}]`); if (so.snoozeAt !== undefined) c.num(so, "snoozeAt", `${p}.steps[${j}]`); if (so.recipients !== undefined && !(Array.isArray(so.recipients) && so.recipients.every(r => typeof r === "string"))) c.fail(`${p}.steps[${j}].recipients`, "must be an array of strings"); const models = normalizeStepModels(so.models); if (models) so.models = models; else delete so.models; });
+    if (o.onlyAfterRead !== undefined) c.bool(o, "onlyAfterRead", p);
+    return { workspaceId: null, sourceIds: [], stopIf: [], followThrough: false, onlyAfterRead: false, createdAt: 0, updatedAt: 0, ...o } as unknown as Bucket;
   });
+  const damageKey = `${file}:${[...repairedExamples].sort().join(",")}`;
+  if (repairedExamples.length && !reportedExampleDamage.has(damageKey)) {
+    reportedExampleDamage.add(damageKey);
+    reportUiError("scout.buckets.malformed_examples", new Error("bucket examples had non-array lists"), { file, bucketIds: repairedExamples });
+  }
   const rulesLearned = (Array.isArray(data.rulesLearned) ? data.rulesLearned : []).map((r, i) => { const o = c.obj(r, `rulesLearned[${i}]`); c.str(o, "id", `rulesLearned[${i}]`); c.str(o, "bucketId", `rulesLearned[${i}]`); return { undone: false, createdAt: 0, ...o } as unknown as BucketsFile["rulesLearned"][number]; });
   let settings: ScoutSettings | undefined;
   if (data.settings !== undefined) {
@@ -370,7 +407,52 @@ async function save(name: ScoutFileName, file: unknown): Promise<void> {
 /** Skipped (invalid) items are appended back unchanged so load-then-save never deletes them from scout-inbox.json. Writes via `scout_file_write`, not the host's `write_inbox` validator. */
 /** A skipped item is written back as it was, minus the removed `projectId` (inbox version 3 has no projects). */
 const withoutProjectId = (raw: unknown): unknown => { if (!isObj(raw) || !("projectId" in raw)) return raw; const { projectId: _p, ...rest } = raw; return rest; };
-export const saveItems = (file: ItemsFile, skipped?: readonly SkippedItem[]) => save(SCOUT_FILES.items, skipped?.length ? { ...file, items: [...file.items, ...skipped.map(s => withoutProjectId(s.raw))] } : file);
+const tlKey = (t: unknown) => isObj(t) ? `${String(t.at)}|${String(t.label)}|${String(t.detail ?? "")}` : JSON.stringify(t);
+/**
+ * Host-owned fields of an item (autoRun, proposalId, labels, host timeline lines, and the status the host set when it ran an approval) must survive an app save:
+ * the host patches scout-inbox.json after executing a proposal while the app still holds its older copy. The app never writes autoRun / proposalId itself,
+ * so a value on disk wins; timeline is the union by (at, label, detail); labels on disk win (the host strips INBOX / UNREAD); a status the host changed alongside a new autoRun wins.
+ * Each item whose disk status or autoRun presence differs from memory is returned in `drift` so the caller can log it.
+ */
+export function mergeHostItemFields(file: ItemsFile, diskRaw: string | null): { file: ItemsFile; drift: { id: string; memStatus: string; diskStatus: unknown; memAutoRun: boolean; diskAutoRun: boolean }[] } {
+  const drift: { id: string; memStatus: string; diskStatus: unknown; memAutoRun: boolean; diskAutoRun: boolean }[] = [];
+  if (!diskRaw) return { file, drift };
+  const disk = JSON.parse(diskRaw) as unknown;
+  if (!isObj(disk) || !Array.isArray(disk.items)) return { file, drift };
+  const byId = new Map<string, Record<string, unknown>>();
+  for (const d of disk.items) if (isObj(d) && typeof d.id === "string") byId.set(d.id, d);
+  const items = file.items.map(it => {
+    const d = byId.get(it.id);
+    if (!d) return it;
+    const diskAuto = d.autoRun != null;
+    const memAuto = it.autoRun != null;
+    if (d.status !== it.status || diskAuto !== memAuto) drift.push({ id: it.id, memStatus: it.status, diskStatus: d.status, memAutoRun: memAuto, diskAutoRun: diskAuto });
+    const out: Record<string, unknown> = { ...it };
+    if (diskAuto) { out.autoRun = d.autoRun; if (typeof d.status === "string" && d.status !== it.status) out.status = d.status; }
+    if (typeof d.proposalId === "string") out.proposalId = d.proposalId;
+    if (Array.isArray(d.labels)) out.labels = d.labels;
+    if (Array.isArray(d.timeline)) {
+      const seen = new Set<string>();
+      const all = [...(it.timeline ?? []), ...d.timeline].filter(t => { const k = tlKey(t); if (seen.has(k)) return false; seen.add(k); return true; });
+      out.timeline = all.sort((a, b) => (isObj(a) && isObj(b) ? Number(a.at) - Number(b.at) : 0));
+    }
+    return out as unknown as Item;
+  });
+  return { file: { ...file, items }, drift };
+}
+export async function saveItems(file: ItemsFile, skipped?: readonly SkippedItem[]): Promise<void> {
+  if (!isTauri()) return;
+  let merged = file;
+  try {
+    const m = mergeHostItemFields(file, await readFile(SCOUT_FILES.items));
+    merged = m.file;
+    if (m.drift.length) console.warn("[scout.save]", JSON.stringify({ event: "scout.save.host_drift", file: SCOUT_FILES.items, count: m.drift.length, items: m.drift.slice(0, 20) }));
+  } catch (e) {
+    // Unreadable disk copy: still save (the user's edit must not be lost), but say so.
+    console.error("[scout.save]", JSON.stringify({ event: "scout.save.host_merge_failed", file: SCOUT_FILES.items, message: e instanceof Error ? e.message : String(e) }));
+  }
+  return save(SCOUT_FILES.items, skipped?.length ? { ...merged, items: [...merged.items, ...skipped.map(s => withoutProjectId(s.raw))] } : merged);
+}
 export const saveBuckets = (file: BucketsFile) => save(SCOUT_FILES.buckets, file);
 /** Persist the user's source choices; writes only when the derived file differs from what is on disk. */
 export async function saveSourcePrefs(sources: Source[]): Promise<void> {

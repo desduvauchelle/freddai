@@ -12,6 +12,52 @@ use std::thread::JoinHandle;
 const MAX_SECONDS: usize = 300;
 pub const MIC_DENIED: &str =
     "Microphone access denied — allow Freddai in System Settings › Privacy & Security › Microphone";
+pub const MIC_RESTRICTED: &str =
+    "Microphone access is restricted on this Mac (for example by a device-management or Screen Time policy), so Freddai cannot use it";
+
+/// Machine-readable kinds for the UI (`errorKind` on the call state event).
+pub const KIND_MIC_DENIED: &str = "mic_denied";
+pub const KIND_MIC_RESTRICTED: &str = "mic_restricted";
+pub const KIND_MIC_SILENT: &str = "mic_silent";
+
+/// Permission is granted but the device sends exact digital silence.
+pub fn mic_silent_message(device: &str) -> String {
+    format!("No sound from {device} — it is connected but sending silence. Check it isn't muted, or choose another microphone.")
+}
+
+/// Kind for an error message produced by this module's constants (None for any other error).
+pub fn mic_error_kind(msg: &str) -> Option<&'static str> {
+    if msg == MIC_DENIED {
+        Some(KIND_MIC_DENIED)
+    } else if msg == MIC_RESTRICTED {
+        Some(KIND_MIC_RESTRICTED)
+    } else if msg.starts_with("No sound from ") {
+        Some(KIND_MIC_SILENT)
+    } else {
+        None
+    }
+}
+
+/// Error message for exact-zero input, decided by the real authorization status. Logs the status.
+pub fn zero_input_error(context: &str, device: &str) -> String {
+    use super::mic_permission::{classify_silence, status, SilenceCause};
+    let auth = status();
+    let cause = classify_silence(auth);
+    eprintln!("voice.dictation.mic_silent context={context} status={} cause={cause:?} device=\"{device}\"", auth.as_str());
+    match cause {
+        SilenceCause::PermissionDenied | SilenceCause::UnknownLegacyDenied => MIC_DENIED.into(),
+        SilenceCause::PermissionRestricted => MIC_RESTRICTED.into(),
+        SilenceCause::DeviceSilent => mic_silent_message(device),
+    }
+}
+
+/// Name of the default input device, for messages and logs.
+pub fn default_input_name() -> String {
+    cpal::default_host()
+        .default_input_device()
+        .and_then(|d| d.name().ok())
+        .unwrap_or_else(|| "the microphone".into())
+}
 
 struct Session {
     stop_tx: mpsc::Sender<()>,
@@ -53,6 +99,7 @@ fn map_err(context: &str, e: impl std::fmt::Display) -> String {
     let lower = text.to_lowercase();
     if lower.contains("permission") || lower.contains("denied") || lower.contains("not authorized")
     {
+        eprintln!("voice.dictation.mic_denied_by_error_text status={} error=\"{text}\"", super::mic_permission::status().as_str());
         MIC_DENIED.to_string()
     } else {
         format!("{context}: {text}")
@@ -92,7 +139,10 @@ pub fn start() -> Result<(), String> {
             let _ = join.join();
             return Err(e);
         }
-        Err(_) => return Err("Timed out opening the microphone".into()),
+        Err(_) => {
+            eprintln!("voice.recorder.start_failed reason=timeout");
+            return Err("Timed out opening the microphone".into());
+        }
     };
     *guard = Some(Session {
         stop_tx,
@@ -179,7 +229,7 @@ pub fn stop() -> Result<Vec<f32>, String> {
     }
     // macOS delivers exact digital silence when the app lacks microphone permission.
     if samples.len() > rate as usize * channels as usize / 2 && samples.iter().all(|s| *s == 0.0) {
-        return Err(MIC_DENIED.into());
+        return Err(zero_input_error("stop", &default_input_name()));
     }
     resample_to_16k_mono(&samples, rate, channels)
 }

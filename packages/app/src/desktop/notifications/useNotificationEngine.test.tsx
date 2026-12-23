@@ -141,7 +141,7 @@ it("pushes to the phone on thread done even when focused and active", async () =
   const h = setup(true, "t1");
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("notifications_settings"));
   h.rerender({ sessions: [session("done")] });
-  expect(invoke).toHaveBeenCalledWith("companion_push_notify", { kind: "threadDone", threadId: "t1" });
+  expect(invoke).toHaveBeenCalledWith("companion_push_notify", expect.objectContaining({ kind: "threadDone", threadId: "t1" }));
 });
 
 it("does not push when phonePush is off", async () => {
@@ -288,7 +288,7 @@ it("never shows needsApproval as an in-app toast (toast mode); phone push still 
   h.rerender({ sessions: [waiting()] });
   expect(h.result.current.toasts).toHaveLength(0);
   expect(invoke).not.toHaveBeenCalledWith("notifications_show_native", expect.anything());
-  expect(invoke).toHaveBeenCalledWith("companion_push_notify", { kind: "needsApproval", threadId: "t1" });
+  expect(invoke).toHaveBeenCalledWith("companion_push_notify", expect.objectContaining({ kind: "needsApproval", threadId: "t1" }));
 });
 
 it("sends needsApproval natively by default and does not toast it when the native notification fails", async () => {
@@ -310,5 +310,83 @@ it("sends needsApproval natively by default and does not toast it when the nativ
   h.rerender({ sessions: [session("running")] });
   h.rerender({ sessions: [waiting()] });
   await waitFor(() => expect(console.error).toHaveBeenCalledWith("notifications: native notification failed", expect.anything()));
+  expect(h.result.current.toasts).toHaveLength(0);
+});
+
+// Notifications for a thread with a live voice call are dropped: the reply is already spoken.
+const nativeCalls = () => vi.mocked(invoke).mock.calls.filter(c => c[0] === "notifications_show_native");
+const sess = (id: string, status: string): Session => ({ ...session(status), id, title: `Thread ${id}` });
+async function callSetup(inCallThreads: ReadonlySet<string>) {
+  focus(false);
+  vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+    if (cmd === "notifications_settings") return DEFAULT_NOTIFICATION_SETTINGS;
+    if (cmd === "companion_devices") return { pending: null, devices: [] };
+    return undefined;
+  });
+  const h = renderHook(
+    ({ sessions, inCall }) => useNotificationEngine({ sessions, enabled: true, activeThreadId: null, inCallThreads: inCall }),
+    { initialProps: { sessions: [sess("chief", "running"), sess("other", "running")], inCall: inCallThreads } },
+  );
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("notifications_settings"));
+  await act(async () => { await Promise.resolve(); });
+  return h;
+}
+const flush = () => act(async () => { await new Promise(r => setTimeout(r, 10)); });
+
+it("before a call: a chief thread finishing gets a banner and a phone push", async () => {
+  const h = await callSetup(new Set());
+  h.rerender({ sessions: [sess("chief", "done"), sess("other", "running")], inCall: new Set() });
+  await waitFor(() => expect(nativeCalls()).toHaveLength(1));
+  expect(pushCalls()).toEqual([["companion_push_notify", expect.objectContaining({ kind: "threadDone", threadId: "chief" })]]);
+});
+
+it("during a call: the chief thread's done and failed are dropped (no banner, toast or push)", async () => {
+  vi.spyOn(console, "debug").mockImplementation(() => {});
+  const inCall = new Set(["chief"]);
+  const h = await callSetup(inCall);
+  h.rerender({ sessions: [sess("chief", "done"), sess("other", "running")], inCall });
+  h.rerender({ sessions: [sess("chief", "running"), sess("other", "running")], inCall });
+  h.rerender({ sessions: [sess("chief", "failed"), sess("other", "running")], inCall });
+  await flush();
+  expect(nativeCalls()).toHaveLength(0);
+  expect(pushCalls()).toHaveLength(0);
+  expect(h.result.current.toasts).toHaveLength(0);
+  expect(console.debug).toHaveBeenCalledWith(expect.stringContaining("notification.suppressed_in_call"));
+});
+
+it("during a call: another thread's done is notified as normal", async () => {
+  const inCall = new Set(["chief"]);
+  const h = await callSetup(inCall);
+  h.rerender({ sessions: [sess("chief", "running"), sess("other", "done")], inCall });
+  await waitFor(() => expect(nativeCalls()).toHaveLength(1));
+  expect(nativeCalls()[0][1]).toMatchObject({ title: "Thread other" });
+  expect(pushCalls()).toEqual([["companion_push_notify", expect.objectContaining({ kind: "threadDone", threadId: "other" })]]);
+});
+
+it("after the call ends: new chief completions notify again and nothing suppressed fires late", async () => {
+  vi.spyOn(console, "debug").mockImplementation(() => {});
+  const inCall = new Set(["chief"]);
+  const h = await callSetup(inCall);
+  h.rerender({ sessions: [sess("chief", "done"), sess("other", "running")], inCall });
+  await flush();
+  expect(nativeCalls()).toHaveLength(0);
+  h.rerender({ sessions: [sess("chief", "done"), sess("other", "running")], inCall: new Set() }); // hangup: same sessions, no replay
+  await flush();
+  expect(nativeCalls()).toHaveLength(0);
+  expect(pushCalls()).toHaveLength(0);
+  h.rerender({ sessions: [sess("chief", "running"), sess("other", "running")], inCall: new Set() });
+  h.rerender({ sessions: [sess("chief", "done"), sess("other", "running")], inCall: new Set() });
+  await waitFor(() => expect(nativeCalls()).toHaveLength(1));
+  expect(pushCalls()).toHaveLength(1);
+});
+
+it("toast presentation: an in-call chief thread adds no toast", async () => {
+  focus(true);
+  vi.spyOn(console, "debug").mockImplementation(() => {});
+  const inCall = new Set(["chief"]);
+  const h = renderHook(({ sessions }) => useNotificationEngine({ sessions, enabled: true, activeThreadId: null, inCallThreads: inCall }), { initialProps: { sessions: [sess("chief", "running")] } });
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("notifications_settings"));
+  await act(async () => { await Promise.resolve(); });
+  h.rerender({ sessions: [sess("chief", "done")] });
   expect(h.result.current.toasts).toHaveLength(0);
 });

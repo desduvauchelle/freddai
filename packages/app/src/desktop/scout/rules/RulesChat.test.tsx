@@ -34,29 +34,29 @@ describe("RulesChat", () => {
   it("renders a proposal card in plain words and Apply calls onApply with the merged bucket", async () => {
     const onApply = await start();
     const steps = bucket.steps.map(s => (s.id === "s4" ? { ...s, enabled: false } : s));
-    setReply(reply(JSON.stringify({ bucketPatch: { steps, sourceIds: ["src-gmail-lc", "src-slack"] } })));
+    setReply(reply(JSON.stringify({ bucketPatch: { steps, sourceIds: ["src-gmail-lc"] } })));
     fireEvent.change(screen.getByLabelText("Message Scout about this bucket"), { target: { value: "ok" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(await screen.findByText("Turn off: Send after your OK")).toBeTruthy();
-    expect(screen.getByText("Add source: Slack #vendors")).toBeTruthy();
+    expect(screen.queryByText(/inbox/i)).toBeNull(); // the same one inbox: nothing to say about it
     expect(onApply).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     const next = onApply.mock.calls[0]![0];
-    expect(next.sourceIds).toEqual(["src-gmail-lc", "src-slack"]);
+    expect(next.sourceIds).toEqual(["src-gmail-lc"]);
     expect(next.steps[3].enabled).toBe(false);
     expect(next.name).toBe(bucket.name);
     expect(screen.getByText("Applied")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
   });
 
-  it("shows a visible error naming an unknown step kind and an unknown source", async () => {
+  it("shows a visible error naming an unknown step kind and a two-inbox sourceIds (a bucket belongs to exactly one inbox)", async () => {
     const onApply = await start();
-    setReply(reply(JSON.stringify({ bucketPatch: { steps: [{ id: "x", kind: "teleport", label: "Beam" }], sourceIds: ["src-nope"] } })));
+    setReply(reply(JSON.stringify({ bucketPatch: { steps: [{ id: "x", kind: "teleport", label: "Beam" }], sourceIds: ["src-gmail-lc", "src-slack"] } })));
     fireEvent.change(screen.getByLabelText("Message Scout about this bucket"), { target: { value: "x" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain('unknown step kind "teleport"');
-    expect(alert.textContent).toContain("src-nope");
+    expect(alert.textContent).toContain("a bucket belongs to exactly one inbox (got 2)");
     expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
     expect(onApply).not.toHaveBeenCalled();
   });

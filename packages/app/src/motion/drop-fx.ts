@@ -1,4 +1,4 @@
-// Native (Tauri) file drops: cursor position -> composer tilt, drop ripple, and the point attachment chips fly in from.
+// Native (Tauri) file drops: cursor position -> drop ripple, and the point attachment chips fly in from.
 export interface DropPoint { x: number; y: number }
 
 let pending: { point: DropPoint; expires: number } | null = null;
@@ -14,16 +14,6 @@ const dragComposer = () => document.querySelector<HTMLElement>('.chat-composer[d
 /** Tauri reports drop positions in logical points on macOS (CSS px) and physical px elsewhere: pass the scale. */
 export function toCssPoint(position: { x: number; y: number } | undefined, scale: number): DropPoint | null {
   return position && scale > 0 && Number.isFinite(position.x) && Number.isFinite(position.y) ? { x: position.x / scale, y: position.y / scale } : null;
-}
-
-/** Tilt the drag-target composer up to +-1.5deg toward the pointer. No point, no tilt. */
-export function tiltDropComposer(point: DropPoint | null): void {
-  const form = dragComposer();
-  if (!form) return;
-  if (!point || reduced()) { form.style.removeProperty("--tilt"); return; }
-  const r = form.getBoundingClientRect();
-  const n = Math.max(-1, Math.min(1, (point.x - (r.left + r.width / 2)) / ((r.width / 2) || 1)));
-  form.style.setProperty("--tilt", `${(n * 1.5).toFixed(2)}deg`);
 }
 
 /** A drop landed: ripple from the drop point (composer centre if unknown) and remember the point for the chips that follow. */

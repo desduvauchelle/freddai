@@ -176,12 +176,12 @@ describe('each tab follows the filter', () => {
     expect(warn).toHaveBeenCalledWith('scout.overview.owner_not_covering', expect.objectContaining({ bucketId: 'b-news', sourceId: 'src-work' }));
     warn.mockRestore();
   });
-  it('Buckets shows the buckets covering the inbox (several-inbox ones too) and says unbound ones show under All', async () => {
+  it('Buckets shows the buckets covering the inbox and says unbound ones show under All', async () => {
     await open(BucketsTab);
     await screen.findByText('Client requests');
     pick('denis@home.example');
     await waitFor(() => expect(screen.queryByText('Client requests')).toBeNull());
-    expect(['Newsletters', 'Bills', 'VIP senders'].every(n => screen.queryByRole('button', { name: `Edit ${n}` }))).toBe(true);
+    expect(['Newsletters', 'VIP senders'].every(n => screen.queryByRole('button', { name: `Edit ${n}` }))).toBe(true);
     expect(screen.queryByRole('button', { name: 'Edit Cold pitches' })).toBeNull();
     expect(screen.getByTestId('hidden-unbound').textContent).toContain('1 bucket has no inbox chosen');
   });
@@ -192,8 +192,7 @@ describe('each tab follows the filter', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New bucket' }));
     fireEvent.click(await screen.findByRole('button', { name: /Blank bucket/ }));
     const inboxes = within(await screen.findByTestId('bucket-inboxes'));
-    expect((inboxes.getByRole('checkbox', { name: 'Gmail · Side Co' }) as HTMLInputElement).checked).toBe(true);
-    expect((inboxes.getByRole('checkbox', { name: 'Work' }) as HTMLInputElement).checked).toBe(false);
+    expect((inboxes.getByTestId('inbox-picker') as HTMLSelectElement).value).toBe('src-broken');
   });
   it('Sources lists only the filtered inbox, with Show all inboxes to get the others back', async () => {
     await open(SourcesTab, 'src-work');

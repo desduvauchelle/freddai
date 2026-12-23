@@ -118,7 +118,7 @@ it('keeps the satellite navigator beside the dashboard and selected conversation
 
 it('per-project older threads: "Show more (N)" pages by ten, "Show less" appears only once expanded, resets to the default, and stays when nothing remains', async () => {
   // 30 done threads in Alpha: 5 stay visible, 25 sit under "Show older threads".
-  const alpha: CompanionSnapshot = { ...data(0), threadList: { ignoreUnread: true }, threads: Array.from({ length: 30 }, (_, i) => ({ id: `t${i}`, project: 'a', title: `Task ${String(i).padStart(2, '0')}`, status: 'done', updated: 100 + i, messages: [], canReply: false, queued: 0, error: null })) };
+  const alpha: CompanionSnapshot = { ...data(0), threads: Array.from({ length: 30 }, (_, i) => ({ id: `t${i}`, project: 'a', title: `Task ${String(i).padStart(2, '0')}`, status: 'done', updated: 100 + i, messages: [], canReply: false, queued: 0, error: null })) };
   render(<MobileApp client={{ ...disconnectedClient, snapshot: vi.fn().mockResolvedValue(alpha) }}/>);
   const region = await screen.findByRole('region', { name: 'Alpha threads' });
   const alphaRows = () => within(region).queryAllByRole('button', { name: /^Task \d\d/ });

@@ -49,3 +49,19 @@ it('Mac satellite pairs only after host approval and can reopen setup', async ()
   await screen.findByText('Remote conversations');
   expect(bridge.invoke).toHaveBeenCalledWith('companion_pair', {code: '123456', name: 'My satellite Mac', setup: 'host setup'});
 });
+it('pairing again rotates the scope and clears everything the old pairing held', async () => {
+  localStorage.setItem('freddai.companion.outboxScope', 'old-pairing');
+  localStorage.setItem('freddai.companion.drafts.old-pairing', '{"t":"unsent"}');
+  localStorage.setItem('freddai.companion.snapshotCache.old-pairing', '{}');
+  render(<Pairing>{() => <p>Conversations ready</p>}</Pairing>);
+  await waitFor(() => expect(bridge.invoke).toHaveBeenCalledWith('companion_pairing_status'));
+  fireEvent.change(screen.getByLabelText('Pairing code'), {target: {value: '123456'}});
+  fireEvent.click(screen.getByRole('button', {name:'Connect'}));
+  await screen.findByText('Conversations ready');
+  const scope = localStorage.getItem('freddai.companion.outboxScope');
+  expect(scope).toBeTruthy();
+  expect(scope).not.toBe('old-pairing');
+  await waitFor(() => expect(bridge.invoke).toHaveBeenCalledWith('view_cache_retain_scopes', { keep: [`companion:${scope}:paired-mac:-`] }));
+  expect(localStorage.getItem('freddai.companion.drafts.old-pairing')).toBeNull();
+  expect(localStorage.getItem('freddai.companion.snapshotCache.old-pairing')).toBeNull();
+});

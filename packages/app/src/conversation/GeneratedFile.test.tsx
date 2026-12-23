@@ -4,6 +4,10 @@ import { waitFor } from '@testing-library/react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { GeneratedFileContext, LocalPageContext, PathActions, type FileChunk } from './GeneratedFile';
 import { MessageMarkdown } from './MessageMarkdown';
+import userEvent from '@testing-library/user-event';
+// Radix popper (tooltips, menus) measures with ResizeObserver, which jsdom lacks.
+vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+const openMore = async () => { await userEvent.setup().click(screen.getByRole('button', { name: 'More actions' })); return screen.findByRole('menu'); };
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true, invoke: vi.fn().mockResolvedValue(true) }));
 vi.mock('@tauri-apps/plugin-opener', () => ({ openPath: vi.fn(), openUrl: vi.fn(), revealItemInDir: vi.fn() }));
 const viewer = vi.hoisted(() => ({ available: false, handler: undefined as undefined | ((id: string) => void), dismiss: undefined as undefined | (() => void), present: vi.fn(), status: vi.fn() }));
@@ -29,8 +33,13 @@ it('renders a referenced image inline as a thumbnail, then opens a lightbox with
   fireEvent.click(screen.getByRole('button', { name: 'Open image: Design' }));
   const dialog = await screen.findByRole('dialog');
   expect(dialog.querySelector('img')?.getAttribute('src')).toBe(thumb.getAttribute('src'));
-  expect(screen.getByText('/Users/me/design.png')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Copy path' })).toBeTruthy();
+  // The raw path is no longer printed in the lightbox; it is the muted header of the More menu, next to Reveal in Finder and Copy path.
+  expect(dialog.querySelector('code')).toBeNull();
+  const menu = await openMore();
+  expect(menu.textContent).toContain('/Users/me/design.png');
+  expect(screen.getByRole('menuitem', { name: 'Copy path' })).toBeTruthy();
+  // This file's invoke mock answers every command with true, so the host counts as a satellite Mac: no Reveal in Finder there.
+  expect(screen.queryByRole('menuitem', { name: 'Reveal in Finder' })).toBeNull();
 });
 it('renders markdown image syntax inline too', async () => {
   const read = vi.fn().mockResolvedValue({ mime: 'image/webp', size: 3, offset: 0, data: btoa('abc') });
@@ -121,8 +130,13 @@ it.each(['https://x.test/a.png?x=1', '![](https://x.test/a.png?x=1)', '[pic](htt
   fireEvent.click(screen.getByRole('button', { name: /Open image/ }));
   const dialog = await screen.findByRole('dialog');
   expect(dialog.querySelector('img')?.getAttribute('src')).toBe('https://x.test/a.png?x=1');
-  expect(screen.getByRole('button', { name: 'Open link' })).toBeTruthy();
+  // No navigator.share in jsdom: the primary button is "Copy link" (not a second, duplicate one in the menu); Open link lives in the More menu.
   expect(screen.getByRole('button', { name: 'Copy link' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Share…' })).toBeNull();
+  const menu = await openMore();
+  expect(menu.textContent).toContain('https://x.test/a.png?x=1');
+  expect(screen.getByRole('menuitem', { name: 'Open link in browser' })).toBeTruthy();
+  expect(screen.queryByRole('menuitem', { name: 'Copy link' })).toBeNull();
 });
 it('shows a link fallback when a hosted image fails to load', () => {
   const { container } = render(<MessageMarkdown text="https://x.test/a.png" />);

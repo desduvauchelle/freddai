@@ -920,6 +920,128 @@ html[data-theme="dark"] .inner {
   color: var(--btn-ink);
 }
 
+/* Closing download CTA (blog articles). Self-contained colours so it reads in light and dark. */
+.inner .bcta {
+  --bcta-coal: #191922;
+  --bcta-blue: #3436d1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 32px;
+  margin-top: 64px;
+  padding: 36px 40px;
+  background: #cacbff;
+  color: var(--bcta-coal);
+  border: 3px solid var(--bcta-coal);
+  border-radius: 22px;
+  box-shadow: 6px 8px 0 var(--bcta-coal);
+}
+html[data-theme="dark"] .inner .bcta {
+  border-color: #f4f2e8;
+  box-shadow: 6px 8px 0 #deff67;
+}
+.inner .bcta-text {
+  min-width: 0;
+  max-width: 34em;
+}
+.inner .bcta-eyebrow {
+  margin: 0;
+  font: 700 12px/1.4 ui-monospace, monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.065em;
+  color: #2c2c3a;
+}
+.inner .bcta h2 {
+  margin: 10px 0 0;
+  color: var(--bcta-coal);
+  font-size: clamp(1.8rem, 3.4vw, 2.5rem);
+  line-height: 1.04;
+  letter-spacing: -0.065em;
+}
+.inner .bcta-body {
+  margin: 14px 0 0;
+  font-size: 1.05rem;
+  line-height: 1.55;
+  color: var(--bcta-coal);
+}
+.inner .bcta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 24px;
+}
+.inner .bcta-primary,
+.inner .bcta-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 48px;
+  padding: 12px 24px;
+  border-radius: 99px;
+  border: 2px solid var(--bcta-coal);
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.inner .bcta-primary {
+  background: var(--bcta-blue);
+  border-color: var(--bcta-blue);
+  color: #fff;
+}
+.inner .bcta-secondary {
+  background: transparent;
+  color: var(--bcta-coal);
+}
+.inner .bcta-primary:hover {
+  background: var(--bcta-coal);
+  border-color: var(--bcta-coal);
+}
+.inner .bcta-secondary:hover {
+  background: var(--bcta-coal);
+  color: #fff;
+}
+.inner .bcta a:focus-visible {
+  outline: 3px solid var(--bcta-coal);
+  outline-offset: 3px;
+}
+.inner .bcta-note {
+  margin: 16px 0 0;
+  font-size: 0.875rem;
+  color: #2c2c3a;
+}
+.inner .bcta-mascot {
+  flex: none;
+  width: 132px;
+  height: 132px;
+}
+@media (max-width: 800px) {
+  .inner .bcta {
+    flex-direction: column-reverse;
+    align-items: flex-start;
+    gap: 20px;
+    margin-top: 48px;
+    padding: 26px 22px;
+    box-shadow: 5px 6px 0 var(--bcta-coal);
+  }
+  html[data-theme="dark"] .inner .bcta {
+    box-shadow: 5px 6px 0 #deff67;
+  }
+  .inner .bcta-mascot {
+    width: 88px;
+    height: 88px;
+  }
+  .inner .bcta-actions {
+    flex-direction: column;
+  }
+  .inner .bcta-primary,
+  .inner .bcta-secondary {
+    width: 100%;
+  }
+}
+
 /* SDK components: related articles */
 .inner aside[aria-label="Related articles"] {
   margin-top: 72px;

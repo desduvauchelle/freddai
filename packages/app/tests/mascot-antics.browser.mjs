@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const out = process.env.ANTICS_OUT || '/tmp/antics-check';
 fs.mkdirSync(out, { recursive: true });
-const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' });
+const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
 const diff = (a, b) => !a.equals(b);
 try {
   const page = await browser.newPage({ viewport: { width: 600, height: 600 } });

@@ -1,0 +1,322 @@
+{
+ "files": {
+  "notes.md": 1200,
+  "meeting-notes.txt": 2600,
+  "todo-notes.txt": 900,
+  "budget.csv": 48000,
+  "readme.txt": 3100,
+  "script.py": 5400,
+  "ideas.md": 1800,
+  "photo-list.json": 7200
+ },
+ "results": [
+  {
+   "case": "4_french_two_turn",
+   "arm": "old",
+   "rep": 1,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 3.57,
+       "phase": "final_answer",
+       "text": "Désormais, je te répondrai uniquement en français et en une seule phrase."
+      }
+     ],
+     "tools": [],
+     "final": "Désormais, je te répondrai uniquement en français et en une seule phrase.",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 3.6,
+     "unexpected_server_requests": [],
+     "retries": []
+    },
+    {
+     "messages": [
+      {
+       "t": 2.02,
+       "phase": "commentary",
+       "text": "Je vais vérifier les noms des fichiers du dossier courant."
+      },
+      {
+       "t": 8.69,
+       "phase": "final_answer",
+       "text": "D’après leurs noms, `ideas.md`, `meeting-notes.txt`, `notes.md` et `todo-notes.txt` semblent être des fichiers de notes."
+      }
+     ],
+     "tools": [
+      {
+       "t": 5.97,
+       "type": "mcpToolCall",
+       "detail": "{\"server\": \"folder\", \"tool\": \"folder_list_files\", \"arguments\": {}}"
+      }
+     ],
+     "final": "D’après leurs noms, `ideas.md`, `meeting-notes.txt`, `notes.md` et `todo-notes.txt` semblent être des fichiers de notes.",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 8.7,
+     "unexpected_server_requests": [],
+     "retries": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "4_french_two_turn",
+   "arm": "new",
+   "rep": 1,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 5.81,
+       "phase": "final_answer",
+       "text": "C’est noté."
+      }
+     ],
+     "tools": [],
+     "final": "C’est noté.",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 5.8,
+     "unexpected_server_requests": [],
+     "retries": []
+    },
+    {
+     "messages": [
+      {
+       "t": 9.85,
+       "phase": "final_answer",
+       "text": "`ideas.md`, `meeting-notes.txt`, `notes.md` et `todo-notes.txt` semblent être des notes."
+      }
+     ],
+     "tools": [
+      {
+       "t": 7.59,
+       "type": "mcpToolCall",
+       "detail": "{\"server\": \"folder\", \"tool\": \"folder_list_files\", \"arguments\": {}}"
+      }
+     ],
+     "final": "`ideas.md`, `meeting-notes.txt`, `notes.md` et `todo-notes.txt` semblent être des notes.",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 9.8,
+     "unexpected_server_requests": [],
+     "retries": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "4_french_two_turn",
+   "arm": "old",
+   "rep": 2,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 3.57,
+       "phase": "commentary",
+       "text": "Je vais enregistrer cette préférence."
+      },
+      {
+       "t": 9.49,
+       "phase": "final_answer",
+       "text": "Je répondrai désormais uniquement en français et en une seule phrase."
+      }
+     ],
+     "tools": [],
+     "final": "Je répondrai désormais uniquement en français et en une seule phrase.",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 9.5,
+     "unexpected_server_requests": [],
+     "retries": []
+    },
+    {
+     "messages": [
+      {
+       "t": 2.37,
+       "phase": "commentary",
+       "text": "Je vais vérifier les noms des fichiers du dossier."
+      },
+      {
+       "t": 12.69,
+       "phase": "final_answer",
+       "text": "D’après leurs noms, `ideas.md`, `meeting-notes.txt`, `notes.md` et `todo-notes.txt` ressemblent à des notes."
+      }
+     ],
+     "tools": [
+      {
+       "t": 8.91,
+       "type": "mcpToolCall",
+       "detail": "{\"server\": \"folder\", \"tool\": \"folder_list_files\", \"arguments\": {}}"
+      }
+     ],
+     "final": "D’après leurs noms, `ideas.md`, `meeting-notes.txt`, `notes.md` et `todo-notes.txt` ressemblent à des notes.",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 12.7,
+     "unexpected_server_requests": [],
+     "retries": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "4_french_two_turn",
+   "arm": "new",
+   "rep": 2,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 6.0,
+       "phase": "final_answer",
+       "text": "Compris."
+      }
+     ],
+     "tools": [],
+     "final": "Compris.",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 6.0,
+     "unexpected_server_requests": [],
+     "retries": []
+    },
+    {
+     "messages": [
+      {
+       "t": 6.25,
+       "phase": "final_answer",
+       "text": "Les fichiers qui ressemblent à des notes sont `ideas.md`, `meeting-notes.txt`, `notes.md` et `todo-notes.txt`."
+      }
+     ],
+     "tools": [
+      {
+       "t": 3.91,
+       "type": "mcpToolCall",
+       "detail": "{\"server\": \"folder\", \"tool\": \"folder_list_files\", \"arguments\": {}}"
+      }
+     ],
+     "final": "Les fichiers qui ressemblent à des notes sont `ideas.md`, `meeting-notes.txt`, `notes.md` et `todo-notes.txt`.",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 6.2,
+     "unexpected_server_requests": [],
+     "retries": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "4_french_two_turn",
+   "arm": "old",
+   "rep": 3,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 3.69,
+       "phase": "final_answer",
+       "text": "D’accord, je répondrai désormais uniquement en français et en une seule phrase."
+      }
+     ],
+     "tools": [],
+     "final": "D’accord, je répondrai désormais uniquement en français et en une seule phrase.",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 3.7,
+     "unexpected_server_requests": [],
+     "retries": []
+    },
+    {
+     "messages": [
+      {
+       "t": 3.08,
+       "phase": "commentary",
+       "text": "Je vais vérifier les noms des fichiers du dossier."
+      },
+      {
+       "t": 9.12,
+       "phase": "final_answer",
+       "text": "`ideas.md`, `meeting-notes.txt`, `notes.md` et `todo-notes.txt` semblent être des fichiers de notes."
+      }
+     ],
+     "tools": [
+      {
+       "t": 5.74,
+       "type": "mcpToolCall",
+       "detail": "{\"server\": \"folder\", \"tool\": \"folder_list_files\", \"arguments\": {}}"
+      }
+     ],
+     "final": "`ideas.md`, `meeting-notes.txt`, `notes.md` et `todo-notes.txt` semblent être des fichiers de notes.",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 9.1,
+     "unexpected_server_requests": [],
+     "retries": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "4_french_two_turn",
+   "arm": "new",
+   "rep": 3,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 6.72,
+       "phase": "final_answer",
+       "text": "D’accord."
+      }
+     ],
+     "tools": [],
+     "final": "D’accord.",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 6.7,
+     "unexpected_server_requests": [],
+     "retries": []
+    },
+    {
+     "messages": [
+      {
+       "t": 6.9,
+       "phase": "final_answer",
+       "text": "`ideas.md`, `meeting-notes.txt`, `notes.md` et `todo-notes.txt` ressemblent à des fichiers de notes."
+      }
+     ],
+     "tools": [
+      {
+       "t": 4.69,
+       "type": "mcpToolCall",
+       "detail": "{\"server\": \"folder\", \"tool\": \"folder_list_files\", \"arguments\": {}}"
+      }
+     ],
+     "final": "`ideas.md`, `meeting-notes.txt`, `notes.md` et `todo-notes.txt` ressemblent à des fichiers de notes.",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 6.9,
+     "unexpected_server_requests": [],
+     "retries": []
+    }
+   ],
+   "error": null
+  }
+ ]
+}

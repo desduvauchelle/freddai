@@ -1,0 +1,419 @@
+{
+  "first": {
+    "projects": [],
+    "threads": [
+      {
+        "id": "t1",
+        "project": "p",
+        "origin": null,
+        "title": "Thread t1",
+        "status": "done",
+        "pinned": false,
+        "scheduled": false,
+        "schedule_id": null,
+        "board": null,
+        "updated": 1,
+        "read_at": null,
+        "last_user_message_at": null,
+        "messages": [
+          {
+            "id": "t1-m1",
+            "role": "assistant",
+            "text": "text t1-m1"
+          }
+        ],
+        "summary": null,
+        "deliveredRequests": [],
+        "tasks": [],
+        "messagesLoaded": true,
+        "error": null,
+        "canReply": false,
+        "canSwitchAgent": false,
+        "agent": "a",
+        "usage": null,
+        "pending": null,
+        "provider": null,
+        "options": {
+          "model": null,
+          "effort": null,
+          "speed": null,
+          "permission_mode": null
+        },
+        "queue": [],
+        "queued": 0,
+        "queuePaused": false,
+        "queueError": null,
+        "historyBefore": null
+      },
+      {
+        "id": "t2",
+        "project": "p",
+        "origin": null,
+        "title": "Thread t2",
+        "status": "done",
+        "pinned": false,
+        "scheduled": false,
+        "schedule_id": null,
+        "board": null,
+        "updated": 1,
+        "read_at": null,
+        "last_user_message_at": null,
+        "messages": [],
+        "messagesLoaded": false,
+        "canReply": false,
+        "error": null,
+        "summary": null,
+        "agent": "a",
+        "provider": null,
+        "options": {
+          "model": null,
+          "effort": null,
+          "speed": null,
+          "permission_mode": null
+        },
+        "pending": null,
+        "queued": 0
+      },
+      {
+        "id": "t3",
+        "project": "p",
+        "origin": null,
+        "title": "Thread t3",
+        "status": "done",
+        "pinned": false,
+        "scheduled": false,
+        "schedule_id": null,
+        "board": null,
+        "updated": 1,
+        "read_at": null,
+        "last_user_message_at": null,
+        "messages": [],
+        "messagesLoaded": false,
+        "canReply": false,
+        "error": null,
+        "summary": null,
+        "agent": "a",
+        "provider": null,
+        "options": {
+          "model": null,
+          "effort": null,
+          "speed": null,
+          "permission_mode": null
+        },
+        "pending": null,
+        "queued": 1
+      }
+    ],
+    "schedules": [],
+    "workspaces": [],
+    "modelConfiguration": {},
+    "threadTodoCard": false,
+    "taskRouting": {},
+    "accounts": [],
+    "threadIds": [
+      "t1",
+      "t2",
+      "t3"
+    ],
+    "queueByThread": {
+      "t3": {
+        "queue": [
+          {
+            "id": "q1",
+            "prompt": "later",
+            "attachments": 0,
+            "dispatch": null
+          }
+        ],
+        "queued": 1,
+        "queuePaused": false,
+        "queueError": null
+      }
+    },
+    "sync": {
+      "kind": "full",
+      "revision": 1,
+      "hostId": "boot-1",
+      "accountsKey": "e3b0c44298fc1c14"
+    },
+    "productUsage": [],
+    "canReorderProjects": true,
+    "hostCapabilities": {
+      "schedule_model_sequence": true,
+      "task_routing": 1
+    }
+  },
+  "delta": {
+    "projects": [],
+    "threads": [
+      {
+        "id": "t1",
+        "project": "p",
+        "origin": null,
+        "title": "Thread t1",
+        "status": "done",
+        "pinned": false,
+        "scheduled": false,
+        "schedule_id": null,
+        "board": null,
+        "updated": 2,
+        "read_at": null,
+        "last_user_message_at": null,
+        "messages": [
+          {
+            "id": "t1-m2",
+            "role": "assistant",
+            "text": "text t1-m2"
+          }
+        ],
+        "summary": null,
+        "deliveredRequests": [],
+        "tasks": [],
+        "messagesLoaded": true,
+        "error": null,
+        "canReply": false,
+        "canSwitchAgent": false,
+        "agent": "a",
+        "usage": null,
+        "pending": null,
+        "provider": null,
+        "options": {
+          "model": null,
+          "effort": null,
+          "speed": null,
+          "permission_mode": null
+        },
+        "queue": [],
+        "queued": 0,
+        "queuePaused": false,
+        "queueError": null,
+        "historyBefore": null
+      },
+      {
+        "id": "t3",
+        "project": "p",
+        "origin": null,
+        "title": "Thread t3",
+        "status": "done",
+        "pinned": false,
+        "scheduled": false,
+        "schedule_id": null,
+        "board": null,
+        "updated": 3,
+        "read_at": null,
+        "last_user_message_at": null,
+        "messages": [],
+        "messagesLoaded": false,
+        "canReply": false,
+        "error": null,
+        "summary": null,
+        "agent": "a",
+        "provider": null,
+        "options": {
+          "model": null,
+          "effort": null,
+          "speed": null,
+          "permission_mode": null
+        },
+        "pending": null,
+        "queued": 1
+      }
+    ],
+    "schedules": [],
+    "workspaces": [],
+    "modelConfiguration": {},
+    "threadTodoCard": false,
+    "taskRouting": {},
+    "accounts": [],
+    "threadIds": [
+      "t1",
+      "t2",
+      "t3"
+    ],
+    "queueByThread": {
+      "t3": {
+        "queue": [
+          {
+            "id": "q1",
+            "prompt": "later",
+            "attachments": 0,
+            "dispatch": null
+          }
+        ],
+        "queued": 1,
+        "queuePaused": false,
+        "queueError": null
+      }
+    },
+    "messageIds": {
+      "t1": [
+        "t1-m1",
+        "t1-m2"
+      ]
+    },
+    "sync": {
+      "kind": "delta",
+      "revision": 3,
+      "hostId": "boot-1",
+      "accountsKey": "e3b0c44298fc1c14"
+    },
+    "productUsage": [],
+    "canReorderProjects": true,
+    "hostCapabilities": {
+      "schedule_model_sequence": true,
+      "task_routing": 1
+    }
+  },
+  "fresh": {
+    "projects": [],
+    "threads": [
+      {
+        "id": "t1",
+        "project": "p",
+        "origin": null,
+        "title": "Thread t1",
+        "status": "done",
+        "pinned": false,
+        "scheduled": false,
+        "schedule_id": null,
+        "board": null,
+        "updated": 2,
+        "read_at": null,
+        "last_user_message_at": null,
+        "messages": [
+          {
+            "id": "t1-m1",
+            "role": "assistant",
+            "text": "text t1-m1"
+          },
+          {
+            "id": "t1-m2",
+            "role": "assistant",
+            "text": "text t1-m2"
+          }
+        ],
+        "summary": null,
+        "deliveredRequests": [],
+        "tasks": [],
+        "messagesLoaded": true,
+        "error": null,
+        "canReply": false,
+        "canSwitchAgent": false,
+        "agent": "a",
+        "usage": null,
+        "pending": null,
+        "provider": null,
+        "options": {
+          "model": null,
+          "effort": null,
+          "speed": null,
+          "permission_mode": null
+        },
+        "queue": [],
+        "queued": 0,
+        "queuePaused": false,
+        "queueError": null,
+        "historyBefore": null
+      },
+      {
+        "id": "t2",
+        "project": "p",
+        "origin": null,
+        "title": "Thread t2",
+        "status": "done",
+        "pinned": false,
+        "scheduled": false,
+        "schedule_id": null,
+        "board": null,
+        "updated": 1,
+        "read_at": null,
+        "last_user_message_at": null,
+        "messages": [],
+        "messagesLoaded": false,
+        "canReply": false,
+        "error": null,
+        "summary": null,
+        "agent": "a",
+        "provider": null,
+        "options": {
+          "model": null,
+          "effort": null,
+          "speed": null,
+          "permission_mode": null
+        },
+        "pending": null,
+        "queued": 0
+      },
+      {
+        "id": "t3",
+        "project": "p",
+        "origin": null,
+        "title": "Thread t3",
+        "status": "done",
+        "pinned": false,
+        "scheduled": false,
+        "schedule_id": null,
+        "board": null,
+        "updated": 3,
+        "read_at": null,
+        "last_user_message_at": null,
+        "messages": [],
+        "messagesLoaded": false,
+        "canReply": false,
+        "error": null,
+        "summary": null,
+        "agent": "a",
+        "provider": null,
+        "options": {
+          "model": null,
+          "effort": null,
+          "speed": null,
+          "permission_mode": null
+        },
+        "pending": null,
+        "queued": 1
+      }
+    ],
+    "schedules": [],
+    "workspaces": [],
+    "modelConfiguration": {},
+    "threadTodoCard": false,
+    "taskRouting": {},
+    "accounts": [],
+    "threadIds": [
+      "t1",
+      "t2",
+      "t3"
+    ],
+    "queueByThread": {
+      "t3": {
+        "queue": [
+          {
+            "id": "q1",
+            "prompt": "later",
+            "attachments": 0,
+            "dispatch": null
+          }
+        ],
+        "queued": 1,
+        "queuePaused": false,
+        "queueError": null
+      }
+    },
+    "sync": {
+      "kind": "full",
+      "revision": 3,
+      "hostId": "boot-1",
+      "accountsKey": "e3b0c44298fc1c14"
+    },
+    "productUsage": [],
+    "canReorderProjects": true,
+    "hostCapabilities": {
+      "schedule_model_sequence": true,
+      "task_routing": 1
+    }
+  },
+  "openThreads": [
+    "t1"
+  ]
+}

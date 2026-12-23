@@ -47,3 +47,18 @@ export function serializeTaskRouting(routing: Partial<Record<TaskCategory, TaskR
   }
   return out;
 }
+
+export type RouteProblem = { id: string; name?: string; provider?: string; kind: 'disabled' | 'missing' };
+/**
+ * Agents on a route that cannot take work: disabled ones and ids that are not in `accounts`.
+ * `allUnavailable` is true when the route lists at least one agent and none of them is usable.
+ */
+export function routeProblems(route: Pick<TaskRoute, 'accounts'>, accounts: { id: string; name?: string; provider?: string; disabled?: boolean }[]): { problems: RouteProblem[]; allUnavailable: boolean } {
+  const problems: RouteProblem[] = [];
+  for (const id of route.accounts) {
+    const a = accounts.find(x => x.id === id);
+    if (!a) problems.push({ id, kind: 'missing' });
+    else if (a.disabled) problems.push({ id, name: a.name, provider: a.provider, kind: 'disabled' });
+  }
+  return { problems, allUnavailable: route.accounts.length > 0 && problems.length === route.accounts.length };
+}

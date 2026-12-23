@@ -1,6 +1,6 @@
 import type { BoardMeta } from '../boards/boards-api';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CompanionDashboard } from './CompanionDashboard';
 import { disconnectedClient, type CompanionSnapshot } from './companion';
 afterEach(cleanup);
@@ -23,12 +23,14 @@ it('counts activity across projects, retains empty projects and opens pending de
     { ...base, id: 'failed', title: 'Failed', status: 'failed' },
   ] };
   render(<CompanionDashboard snapshot={snapshot} connected onOpen={onOpen} onNew={onNew} now={now} />);
-  expect(screen.queryByText('1 working · 1 need you · 1 done today · 1 failed today')).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull();
+  expect(document.body.textContent).not.toMatch(/needs? you/i);
   expect(screen.getByRole('article', { name: 'Project Empty' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Open project Empty' }));
   expect((screen.getByRole('button', { name: 'New thread in Empty' }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-  fireEvent.click(screen.getByRole('button', { name: /Approval.*Review decision/ }));
+  // A thread waiting on a prompt is an ordinary row in Recent with its own status, not a section.
+  fireEvent.click(within(screen.getByRole('region', { name: 'Recent conversations' })).getByRole('button', { name: /Approval.*Waiting/ }));
   expect(onOpen).toHaveBeenCalledWith('pending');
   fireEvent.click(screen.getByRole('button', { name: 'Open project Project' }));
   fireEvent.click(screen.getByRole('button', { name: 'New thread in Project' }));
@@ -143,7 +145,7 @@ it('shows the resolved saved provider and follows changes without pinning it', (
   const view = render(<CompanionDashboard {...props} snapshot={snapshot('b')} />);
   expect(screen.getByRole('button', { name: 'Assistant and difficulty' }).textContent).toContain('Codex · RS');
   view.rerender(<CompanionDashboard {...props} snapshot={snapshot('a')} />);
-  expect(screen.getByRole('button', { name: 'Assistant and difficulty' }).textContent).toContain('Claude · Personal');
+  expect(screen.getByRole('button', { name: 'Assistant and difficulty' }).textContent).toBe('Claude · Normal');
   fireEvent.click(screen.getByRole('button', { name: 'New thread in Project' }));
   expect(onNew).toHaveBeenCalledWith('p', 'a');
   expect(onGlobalAssistantChange).not.toHaveBeenCalled();
@@ -156,8 +158,10 @@ it('uses manual visibility in companion cards and Office regardless of age or sc
     threads: [{ ...base, id: 't1', project: 'fresh', title: 'A', updated: now }, { ...base, id: 't2', project: 'stale', title: 'B' }, { ...base, id: 't3', project: 'sched', title: 'C' }],
     schedules: [{ id: 's', name: 'Nightly', project: 'sched', enabled: true, next_due: now + 3600000 }] } as unknown as CompanionSnapshot;
   render(<CompanionDashboard snapshot={snapshot} connected onNew={vi.fn()} onOpen={vi.fn()} now={now} />);
-  const toggle = screen.getByRole('button', { name: /Showing visible projects \(1 hidden\)/ });
-  expect(toggle).toBeTruthy();
+  // The Office mini card keeps its options in the "Workspace options" menu (the "Showing visible projects" label only exists in the fullscreen Office legend).
+  fireEvent.click(screen.getByRole('button', { name: 'Workspace options' }));
+  expect(screen.getByRole('menuitem', { name: /Show hidden \(1\)/ })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   expect(screen.queryByRole('article', { name: 'Project Stale' })).toBeNull();
   expect(screen.getByRole('article', { name: 'Project Sched' })).toBeTruthy();
   localStorage.removeItem('freddai.office.recent-only.v1');
@@ -173,13 +177,14 @@ it('shows a pending row under the project instead of a Sending message paragraph
   expect(onOpen).toHaveBeenCalledWith('outbox:o1');
 });
 
-it('places the Needs you section above the projects and hides it when nothing is pending', () => {
+it('has no Needs you section; a waiting thread is a normal Recent row with its own status', () => {
   const base = { project: 'p', updated: 1, messages: [], canReply: true, queued: 0, error: null };
   const projects = [{ id: 'p', name: 'Project', color: '#777', canStart: true }];
   const { rerender } = render(<CompanionDashboard connected onOpen={vi.fn()} onNew={vi.fn()} snapshot={{ projects, threads: [
     { ...base, id: 'pending', title: 'Approval', status: 'running', pending: { id: 'approval' } as never }] }} />);
-  const needs = screen.getByRole('region', { name: 'Needs you' });
-  expect(needs.compareDocumentPosition(screen.getByText('Your projects')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull();
+  expect(screen.queryByText('Your projects')).toBeNull();
+  expect(within(screen.getByRole('region', { name: 'Recent conversations' })).getByRole('button', { name: /Approval.*Waiting/ })).toBeTruthy();
   rerender(<CompanionDashboard connected onOpen={vi.fn()} onNew={vi.fn()} snapshot={{ projects, threads: [{ ...base, id: 'done', title: 'Done', status: 'done' }] }} />);
   expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull();
 });
@@ -193,7 +198,7 @@ it('lists Recent conversations before stats, opens a row, and hides when native 
   const { rerender } = render(<CompanionDashboard connected client={client} onOpen={onOpen} onNew={vi.fn()} snapshot={{ projects, threads }} />);
   const recent = screen.getByRole('region', { name: 'Recent conversations' });
   expect(within(recent).getAllByRole('button').map(b => b.textContent)).toEqual(['NewerProject', 'OlderProject']);
-  expect(recent.compareDocumentPosition(screen.getByText('Your projects')) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+  expect(recent.compareDocumentPosition(screen.getByRole('article', { name: 'Project Project' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   const stats = document.querySelector('.companion-native-stats');
   expect(stats).toBeTruthy();
   expect(recent.compareDocumentPosition(stats!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -266,14 +271,15 @@ it('shows a Pinned group first with Pin/Unpin and no workspace actions on pinned
 
 const fxBoard = (id: string, title: string, scope: BoardMeta['scope'], over: Partial<BoardMeta> = {}) => ({ id, title, scope, archived: false, status: 'ok', updatedAt: Date.now() - 20 * 60_000, ...over }) as BoardMeta;
 
-it('draws global board chips between the Office and "Your projects", with a visible failure marker, and opens a board on tap', () => {
+it('draws global board chips between the Office and the project cards, with a visible failure marker, and opens a board on tap', () => {
   const onOpenBoard = vi.fn(), onShowBoards = vi.fn();
   const snapshot: CompanionSnapshot = { projects: [{ id: 'p', name: 'Project', color: '#777', canStart: true }], threads: [] };
   const boards = [fxBoard('a', 'Now', { kind: 'global' }, { status: 'failed' })];
   const { container } = render(<CompanionDashboard snapshot={snapshot} connected onOpen={vi.fn()} onNew={vi.fn()} boards={boards} onOpenBoard={onOpenBoard} onShowBoards={onShowBoards} />);
   const row = screen.getByRole('button', { name: /Open board Now/ });
   expect(within(row).getByText('Refresh failed')).toBeTruthy();
-  const heading = screen.getByRole('heading', { name: 'Your projects' });
+  expect(screen.queryByRole('heading', { name: 'Your projects' })).toBeNull();
+  const heading = screen.getByRole('article', { name: 'Project Project' });
   expect(row.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   const office = container.querySelector('[data-office], .office, [aria-label*="Office" i]');
   if (office) expect(office.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -322,7 +328,7 @@ it('shows a calm status notice where the global strip would be when the host doe
   const el = screen.getByText(NOTICE);
   expect(el.getAttribute('role')).toBe('status');
   expect(screen.queryByRole('button', { name: /restart/i })).toBeNull();
-  expect(el.compareDocumentPosition(screen.getByRole('heading', { name: 'Your projects' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(el.compareDocumentPosition(screen.getByRole('article', { name: 'Project Project' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   rerender(<CompanionDashboard snapshot={snapshot} connected onOpen={vi.fn()} onNew={vi.fn()} boards={[fxBoard('a', 'Now', { kind: 'global' })]} />);
   expect(notice()).toBeNull();
   rerender(<CompanionDashboard snapshot={snapshot} connected onOpen={vi.fn()} onNew={vi.fn()} boards={[]} />);
@@ -331,4 +337,55 @@ it('shows a calm status notice where the global strip would be when the host doe
   expect(screen.getByText(NOTICE)).toBeTruthy();
   rerender(<CompanionDashboard snapshot={snapshot} connected onOpen={vi.fn()} onNew={vi.fn()} boards={[fxBoard('a', 'Now', { kind: 'global' })]} />);
   expect(notice()).toBeNull();
+});
+
+describe('top bar and scope', () => {
+  const base = { updated: 1, messages: [], canReply: true, queued: 0, error: null };
+  const assistants = [{ id: 'a', name: 'Personal', provider: 'claude' }];
+  const projects = ['One', 'Two', 'Three'].map(name => ({ id: name, name, color: '#777', canStart: true, resolvedAssistant: 'a', assistants }));
+  const snapshot: CompanionSnapshot = { projects, threads: [
+    { ...base, id: 't1', project: 'One', title: 'In one', status: 'done' },
+    { ...base, id: 't2', project: 'Two', title: 'In two', status: 'done' },
+    { ...base, id: 't3', project: 'Three', title: 'In three', status: 'running', pending: { id: 'x' } as never },
+  ], workspaces: [{ id: 'w1', name: 'Work', color: '#777', projects: ['One', 'Two'] }, { id: 'w2', name: 'Home', color: '#777', projects: ['Three'] }] };
+  const names = () => screen.queryAllByRole('article').map(a => a.getAttribute('aria-label'));
+  beforeEach(() => localStorage.clear());
+
+  it('has no "Your projects" heading and puts filters, eye toggle and model picker before the Office and the cards', () => {
+    const { container } = render(<CompanionDashboard snapshot={snapshot} connected onOpen={vi.fn()} onNew={vi.fn()} />);
+    expect(screen.queryByRole('heading', { name: 'Your projects' })).toBeNull();
+    const bar = screen.getByRole('toolbar', { name: 'Dashboard filters' });
+    expect(within(bar).getByRole('combobox', { name: 'Scope' })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: 'Show hidden projects' })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: 'Assistant and difficulty' })).toBeTruthy();
+    const office = container.querySelector('.office-mini, .office7-mini, .office-creative-mini');
+    if (office) expect(bar.compareDocumentPosition(office) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(bar.compareDocumentPosition(screen.getByRole('article', { name: 'Project One' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull();
+  });
+  it('lists All, workspaces, then projects, and filters cards and Recent to the chosen scope (and remembers it)', () => {
+    render(<CompanionDashboard snapshot={snapshot} connected onOpen={vi.fn()} onNew={vi.fn()} />);
+    const select = screen.getByRole('combobox', { name: 'Scope' }) as HTMLSelectElement;
+    expect([...select.options].map(o => o.textContent)).toEqual(['All projects', 'Work', 'Home', 'One', 'Two', 'Three']);
+    expect(names()).toEqual(['Project One', 'Project Two', 'Project Three']);
+    fireEvent.change(select, { target: { value: 'ws:w1' } });
+    expect(names()).toEqual(['Project One', 'Project Two']);
+    expect(within(screen.getByRole('region', { name: 'Recent conversations' })).queryByText('In three')).toBeNull();
+    expect(localStorage.getItem('freddai.mobile.home.scope')).toBe('ws:w1');
+    fireEvent.change(select, { target: { value: 'project:Three' } });
+    expect(names()).toEqual(['Project Three']);
+    expect(within(screen.getByRole('region', { name: 'Recent conversations' })).getByText('In three')).toBeTruthy();
+    fireEvent.change(select, { target: { value: 'all' } });
+    expect(names()).toHaveLength(3);
+  });
+  it('falls back to All for a stored scope that no longer exists', () => {
+    localStorage.setItem('freddai.mobile.home.scope', 'ws:deleted');
+    render(<CompanionDashboard snapshot={snapshot} connected onOpen={vi.fn()} onNew={vi.fn()} />);
+    expect((screen.getByRole('combobox', { name: 'Scope' }) as HTMLSelectElement).value).toBe('all');
+    expect(names()).toHaveLength(3);
+  });
+  it('draws no web top bar when the native shell owns the cards', () => {
+    render(<CompanionDashboard nativeCards nativeContent snapshot={snapshot} connected onOpen={vi.fn()} onNew={vi.fn()} />);
+    expect(screen.queryByRole('toolbar', { name: 'Dashboard filters' })).toBeNull();
+  });
 });

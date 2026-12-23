@@ -12,7 +12,7 @@ const shots = [
   ['commander-board', 'scope=commander&tab=board'], ['commander-activity', 'scope=commander&tab=activity'],
   ['manager-activity-1100', 'scope=manager&tab=activity', 1100, 750], ['manager-activity-light', 'scope=manager&tab=activity&appearance=light'],
 ];
-const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' });
+const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
 const errors = [];
 try {
   for (const [name, query, width = 1440, height = 900] of shots) {

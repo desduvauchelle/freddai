@@ -1,14 +1,15 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MIC_REOPEN_DELAY_MS, SEND_DELAY_MS, VoiceCallController, loadCallPrefs, loadSatelliteSpeak, type CallEvent, type CallIo, type CallThread } from "./voiceCall";
+import { MIC_REOPEN_DELAY_MS, SEND_DELAY_MS, VoiceCallController, loadCallPrefs, loadCallSpeak, type CallEvent, type CallIo, type CallThread } from "./voiceCall";
 import { CallStage } from "./CallStage";
+import { callPhase } from "./callPhase";
 import { VOICE_CALL_SUFFIX } from "../conversation/voiceCallMarkup";
 import type { SpeechEvent, SpeechOutput } from "../conversation/speechOutput";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
 
-function fakeOutput() {
+function fakeOutput(hold = false) {
   const listeners = new Set<(e: SpeechEvent) => void>();
   const log: string[] = [];
   const out: SpeechOutput & { emit(e: SpeechEvent): void } = {
@@ -21,13 +22,15 @@ function fakeOutput() {
     subscribe: l => { listeners.add(l); return () => { listeners.delete(l); }; },
     emit: e => listeners.forEach(l => l(e)),
   };
+  if (hold) out.holdPlayback = vi.fn((_u: string, until: Promise<boolean>) => { log.push("hold"); void until.then(go => log.push(`released:${go}`)); });
   return { out, log };
 }
 
-function setup(opts: { speak?: boolean } = {}) {
-  const { out, log } = fakeOutput();
+function setup(opts: { speak?: boolean; pauseMicForPlayback?: boolean; hold?: boolean } = {}) {
+  const { out, log } = fakeOutput(opts.hold);
   let handler: (e: CallEvent) => void = () => {};
   const io: CallIo = {
+    pauseMicForPlayback: opts.pauseMicForPlayback,
     start: vi.fn(async () => {}), stop: vi.fn(async () => {}),
     setListening: vi.fn(async (l: boolean) => { log.push(`listening:${l}`); }),
     speak: vi.fn(async () => {}), stopSpeaking: vi.fn(async () => {}),
@@ -35,7 +38,7 @@ function setup(opts: { speak?: boolean } = {}) {
     speech: out,
   };
   const thread: CallThread = { isBusy: () => false, stopTurn: vi.fn(async () => {}), sendText: vi.fn(async () => {}) };
-  const c = new VoiceCallController(io, () => thread, { speak: opts.speak ?? loadSatelliteSpeak(), mode: "queue", local: true });
+  const c = new VoiceCallController(io, () => thread, { speak: opts.speak ?? loadCallSpeak(), mode: "queue", local: true });
   return { c, io, out, log, thread, emit: (e: CallEvent) => handler(e) };
 }
 type T = ReturnType<typeof setup>;
@@ -52,19 +55,87 @@ describe("satellite call speech", () => {
   beforeEach(() => { vi.useFakeTimers(); localStorage.clear(); vi.spyOn(console, "error").mockImplementation(() => {}); vi.spyOn(console, "warn").mockImplementation(() => {}); });
   afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
+  it("hands the native mic off once for the whole reply and ignores stale speech-start events", async () => {
+    const t = setup({ pauseMicForPlayback: true });
+    await t.c.begin();
+    await ask(t);
+    t.io.duplex = true;
+    t.c.observeThread({ busy: false, messages: [user, reply("<spoken>Here is the first sentence. Here is the second sentence.</spoken>")] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.log.filter(s => /^(listening|speak)/.test(s))).toEqual([
+      "listening:false", "speak:0:Here is the first sentence.", "speak:1:Here is the second sentence.",
+    ]);
+    t.emit({ type: "speech-start" });
+    expect(t.out.stop).not.toHaveBeenCalled();
+    t.out.emit({ type: "end", utterance: "call-1-1", interrupted: false });
+    await vi.advanceTimersByTimeAsync(MIC_REOPEN_DELAY_MS);
+    expect(vi.mocked(t.io.setListening).mock.calls).toEqual([[false], [true]]);
+  });
+
+  it("starts the first chunk's synthesis before the mic pause resolves, and releases playback only after it", async () => {
+    const t = setup({ pauseMicForPlayback: true, hold: true });
+    let finishPause!: () => void;
+    await t.c.begin();
+    await ask(t);
+    vi.mocked(t.io.setListening).mockImplementation(async (l: boolean) => { t.log.push(`listening:${l}`); if (!l) await new Promise<void>(r => { finishPause = r; }); });
+    t.c.observeThread({ busy: false, messages: [user, reply("<spoken>Here is the first sentence. Here is the second sentence.</spoken>")] });
+    await vi.advanceTimersByTimeAsync(0);
+    const seen = t.log.filter(s => /^(listening|speak|hold|released)/.test(s));
+    expect(seen).toEqual(["listening:false", "hold", "speak:0:Here is the first sentence.", "speak:1:Here is the second sentence."]);
+    finishPause();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(t.log.filter(s => s.startsWith("released"))).toEqual(["released:true"]);
+  });
+
+  it("plays the native reply after a mic onset is discarded by transcription", async () => {
+    const t = setup({ pauseMicForPlayback: true });
+    await t.c.begin();
+    await ask(t);
+    t.emit({ type: "speech-start" });
+    t.emit({ type: "state", state: "speech" });
+    t.c.observeThread({ busy: false, messages: [user, reply("<spoken>Your reply is ready.</spoken>")] });
+    t.emit({ type: "segment-end" });
+    t.emit({ type: "state", state: "listening" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.out.speak).not.toHaveBeenCalled();
+    t.emit({ type: "segment-dropped" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.log.filter(line => line.startsWith("speak:"))).toEqual(["speak:0:Your reply is ready."]);
+  });
+
+  it("speaks the new native reply when the next captured speech is sent", async () => {
+    const t = setup({ pauseMicForPlayback: true });
+    await t.c.begin();
+    await ask(t);
+    t.emit({ type: "speech-start" });
+    t.emit({ type: "state", state: "speech" });
+    const oldReply = reply("<spoken>This is the earlier reply.</spoken>");
+    t.c.observeThread({ busy: false, messages: [user, oldReply] });
+    t.emit({ type: "segment-end" });
+    t.emit({ type: "state", state: "listening" });
+    t.emit({ type: "segment", text: "I have another question." });
+    await vi.advanceTimersByTimeAsync(SEND_DELAY_MS);
+    expect(t.thread.sendText).toHaveBeenLastCalledWith(`I have another question.${VOICE_CALL_SUFFIX}`);
+    const nextUser = { ...user, id: "u2", text: `I have another question.${VOICE_CALL_SUFFIX}` };
+    const nextReply = { id: "a2", role: "assistant", text: "<spoken>This is the new reply.</spoken>" };
+    t.c.observeThread({ busy: false, messages: [user, oldReply, nextUser, nextReply] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.log.filter(line => line.startsWith("speak:"))).toEqual(["speak:0:This is the new reply."]);
+  });
+
   it("speak defaults to on for satellites, is persisted on its own key, and never reads the legacy prefs", () => {
-    expect(loadSatelliteSpeak()).toBe(true);
+    expect(loadCallSpeak()).toBe(true);
     localStorage.setItem("freddai.voiceCall.prefs", JSON.stringify({ speak: false, mode: "queue" }));
-    expect(loadSatelliteSpeak()).toBe(true);
+    expect(loadCallSpeak()).toBe(true);
     expect(loadCallPrefs().speak).toBe(false);
     const t = setup();
     expect(t.c.getSnapshot()).toMatchObject({ speak: true, speakable: true });
     t.c.setSpeak(false);
     expect(localStorage.getItem("freddai.call.speak")).toBe("false");
-    expect(loadSatelliteSpeak()).toBe(false);
+    expect(loadCallSpeak()).toBe(false);
     expect(setup().c.getSnapshot().speak).toBe(false);
     t.c.setSpeak(true);
-    expect(loadSatelliteSpeak()).toBe(true);
+    expect(loadCallSpeak()).toBe(true);
   });
 
   it("passes the join kind and text timestamp to the satellite output (none for seq 0)", async () => {
@@ -148,17 +219,22 @@ describe("satellite call speech", () => {
   it("toggling Speak off mid-reply stops speech, drops the rest and suppresses the voice suffix; on again restores it", async () => {
     const t = setup();
     await t.c.begin();
+    t.emit({ type: "state", state: "listening" });
     await ask(t);
+    expect(callPhase(t.c.getSnapshot(), true)).toBe("working");
     t.c.observeThread({ busy: true, messages: [user, reply("<spoken>One two three. Fo")] });
     await vi.advanceTimersByTimeAsync(0);
     expect(t.c.getSnapshot().speaking).toBe(true);
+    expect(callPhase(t.c.getSnapshot(), true)).toBe("speaking");
     t.c.setSpeak(false);
     await vi.advanceTimersByTimeAsync(0);
     expect(t.out.stop).toHaveBeenCalled();
     expect(t.c.getSnapshot().speaking).toBe(false);
+    expect(callPhase(t.c.getSnapshot(), true)).toBe("responding");
     t.c.observeThread({ busy: false, messages: [user, reply("<spoken>One two three. Four five six. Seven eight nine.</spoken>")] });
     await vi.advanceTimersByTimeAsync(0);
     expect(t.log.filter(l => l.startsWith("speak"))).toEqual(["speak:0:One two three."]);
+    expect(callPhase(t.c.getSnapshot(), false)).toBe("listening");
     t.emit({ type: "segment", text: "again" });
     await vi.advanceTimersByTimeAsync(SEND_DELAY_MS);
     expect(t.thread.sendText).toHaveBeenLastCalledWith("again");
@@ -243,7 +319,7 @@ describe("satellite call UI", () => {
     expect(screen.queryByRole("button", { name: "Acknowledgement sound" })).toBeNull();
   });
 
-  it("CallStage: toggle, sticky device-voice line, Stop speaking and tap-to-interrupt only while speaking", () => {
+  it("CallStage: toggle, sticky device-voice line, tap-to-interrupt only while speaking", () => {
     const c = call();
     const { rerender } = render(<CallStage call={c} snapshot={snap({ voiceNotice: "Using device voice: this device blocked audio playback" })} agentBusy={false} onEnd={() => {}} onMinimise={() => {}} agentName="Claude" avatar={<span />} />);
     expect(screen.getByText("Using device voice: this device blocked audio playback")).toBeTruthy();
@@ -254,7 +330,6 @@ describe("satellite call UI", () => {
     rerender(<CallStage call={c} snapshot={snap({ speaking: true })} agentBusy={false} onEnd={() => {}} onMinimise={() => {}} agentName="Claude" avatar={<span />} />);
     fireEvent.click(screen.getByRole("heading", { name: "Claude" }));
     expect(c.stopSpeaking).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Stop speaking" }));
-    expect(c.stopSpeaking).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("button", { name: "Stop speaking" })).toBeNull();
   });
 });

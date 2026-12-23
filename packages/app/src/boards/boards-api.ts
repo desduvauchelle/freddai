@@ -1,6 +1,7 @@
 /** Boards: agent-authored HTML documents. Host methods share one contract on the Mac (Tauri commands) and the companion (composer operations). */
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { boardsListReceivedDetail, boardsListSignature } from "../mobile/boards-diagnostics";
 
 export type BoardScope = { kind: "global" } | { kind: "workspace"; id: string } | { kind: "project"; id: string };
 export type BoardRefreshError = { at: number; reason: string; thread?: string | null; runId?: string | null };
@@ -29,6 +30,12 @@ export type BoardMeta = {
   versions: BoardVersion[];
   status: BoardStatus; statusDetail: BoardStatusDetail | null;
   nextRefreshAt: number | null; refreshable: boolean;
+  /** Epoch ms the user last opened or manually refreshed the board. */
+  lastViewedAt: number;
+  /** Epoch ms a scheduled refresh was skipped because nobody opened the board for 24h; 0 = none. */
+  idleSkippedAt: number;
+  /** Scheduled refreshes are paused until the board is opened again (`nextRefreshAt` is null then). */
+  idlePaused: boolean;
   /** `freddai://board/<id>` */
   link: string;
   /** The board's refresh-run threads, newest first. Absent on hosts that predate them. */
@@ -40,15 +47,28 @@ export type BoardWidgetSize = "small" | "medium" | "large";
 export type BoardDashboardPin = { size: BoardWidgetSize; /** ISO timestamp of the first pin; a resize keeps it. */ pinnedAt: string };
 export type BoardAction = "archive" | "unarchive" | "delete" | "rollback" | "allow_unattended" | "require_approval" | "pin_dashboard" | "unpin_dashboard";
 
+/** The storage operations a board can ask for through `window.freddai`; the host method `boards_data` implements them per board. */
+export const BOARD_DATA_OPS = ["get", "set", "delete", "list", "sql", "file_save", "file_load", "file_list", "file_delete", "usage"] as const;
+export type BoardDataOp = typeof BOARD_DATA_OPS[number];
+
+export type BoardGetOptions = { viewed?: boolean };
+/** True only while the user can actually see this window: visible and focused. A background window must not keep a board alive. */
+export const userIsLooking = (): boolean => document.visibilityState === "visible" && document.hasFocus();
+
 export type BoardsClient = {
   list(options?: { includeArchived?: boolean }): Promise<{ boards: BoardMeta[]; revision: number }>;
-  get(id: string, version?: number): Promise<{ board: BoardMeta; html: string }>;
+  /** `viewed: true` tells the host the user is looking at the board (resumes a paused refresh). Reads that are not the user looking must pass false or omit it. */
+  get(id: string, versionOrOptions?: number | BoardGetOptions, options?: BoardGetOptions): Promise<{ board: BoardMeta; html: string }>;
   /** Rejects with the host's message when the board has no refresh instructions or one is already running. */
   refresh(id: string): Promise<{ board: BoardMeta }>;
   action(id: string, action: BoardAction, version?: number): Promise<{ board: BoardMeta } | { deleted: true }>;
   /** Pins the board to Home as a widget; pinning again with another size resizes it. Rejects for archived boards. */
   pinToDashboard(id: string, size?: BoardWidgetSize): Promise<{ board: BoardMeta }>;
   unpinFromDashboard(id: string): Promise<{ board: BoardMeta }>;
+  /** Moves the board to another scope (host method `boards_set_scope`). Rejects with the host's message for an unknown workspace or project. */
+  setScope(id: string, scope: BoardScope): Promise<{ board: BoardMeta }>;
+  /** One storage operation for this board's own data (host method `boards_data`, params `{ id, op, ...args }`). Rejects with the host's readable message. */
+  data(id: string, op: BoardDataOp, args?: Record<string, unknown>): Promise<unknown>;
 };
 
 export const errorText = (e: unknown): string => e instanceof Error ? e.message : typeof e === "string" ? e : JSON.stringify(e);
@@ -59,11 +79,17 @@ export const isUnavailableError = (e: unknown) => /unknown (host|desktop) comman
 export function createBoardsClient(call: <T>(name: string, params: Record<string, unknown>) => Promise<T>): BoardsClient {
   return {
     list: options => call("boards_list", options?.includeArchived === undefined ? {} : { includeArchived: options.includeArchived }),
-    get: (id, version) => call("boards_get", version === undefined ? { id } : { id, version }),
+    get: (id, versionOrOptions, options) => {
+      const version = typeof versionOrOptions === "number" ? versionOrOptions : undefined;
+      const viewed = (typeof versionOrOptions === "object" ? versionOrOptions : options)?.viewed;
+      return call("boards_get", { id, ...(version === undefined ? {} : { version }), ...(viewed === undefined ? {} : { viewed }) });
+    },
     refresh: id => call("boards_refresh", { id }),
     action: (id, action, version) => call("boards_action", version === undefined ? { id, action } : { id, action, version }),
     pinToDashboard: (id, size) => call("boards_action", size === undefined ? { id, action: "pin_dashboard" } : { id, action: "pin_dashboard", size }),
     unpinFromDashboard: id => call("boards_action", { id, action: "unpin_dashboard" }),
+    setScope: (id, scope) => call("boards_set_scope", { id, scope }),
+    data: (id, op, args) => call("boards_data", { ...args, id, op }),
   };
 }
 export const desktopBoardsClient: BoardsClient = createBoardsClient((name, params) => invoke(name, params));
@@ -75,6 +101,8 @@ export type BoardsState = {
   /** The last list failure, shown inline with Retry; cleared by the next successful load. */
   error: string | null;
   loaded: boolean;
+  /** Epoch ms of the last list the host answered successfully; null until one has. Failures and an unavailable host leave it unchanged. */
+  loadedAt: number | null;
   /** True when the host does not know Boards (older Mac). Surfaces hide. */
   unavailable: boolean;
   reload: () => Promise<void>;
@@ -91,10 +119,12 @@ export function useBoards(client: BoardsClient | undefined, { active, log }: { a
   const [boards, setBoards] = useState<BoardMeta[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const refreshing = boards.some(p => p.status === "refreshing");
   const seq = useRef(0);
   const loggedStale = useRef(false);
+  const loggedListSignature = useRef("");
   const logRef = useRef(log);
   logRef.current = log;
   const load = useCallback(async () => {
@@ -103,7 +133,11 @@ export function useBoards(client: BoardsClient | undefined, { active, log }: { a
     try {
       const result = await client.list({ includeArchived: true });
       if (mine !== seq.current) return;
-      setBoards(result?.boards ?? []); setError(null); setLoaded(true); setUnavailable(false); loggedStale.current = false;
+      { // Diagnostics: log the received list once per change (not per poll).
+        const list = result?.boards ?? [], signature = boardsListSignature(list, result?.revision);
+        if (logRef.current && signature !== loggedListSignature.current) { loggedListSignature.current = signature; logRef.current("boards.list_received", boardsListReceivedDetail(list, result?.revision)); }
+      }
+      setBoards(result?.boards ?? []); setError(null); setLoaded(true); setLoadedAt(Date.now()); setUnavailable(false); loggedStale.current = false;
     } catch (e) {
       if (mine !== seq.current) return;
       if (isUnavailableError(e)) {
@@ -116,6 +150,7 @@ export function useBoards(client: BoardsClient | undefined, { active, log }: { a
         setBoards([]); setError(null); setUnavailable(true); setLoaded(true); return;
       }
       console.warn("[boards] could not load the board list", e);
+      logRef.current?.("boards.list_failed", { error: errorText(e).slice(0, 300) });
       setError(errorText(e)); setLoaded(true);
     }
   }, [client]);
@@ -127,7 +162,7 @@ export function useBoards(client: BoardsClient | undefined, { active, log }: { a
     const timer = setInterval(() => { if (!document.hidden) void load(); }, delay);
     return () => clearInterval(timer);
   }, [client, load, active, refreshing, unavailable]);
-  return { boards, error, loaded, unavailable, reload: load };
+  return { boards, error, loaded, loadedAt, unavailable, reload: load };
 }
 
 /** The companion shows Boards only when this build can reach the Mac's board operations AND the Mac reports the capability. */

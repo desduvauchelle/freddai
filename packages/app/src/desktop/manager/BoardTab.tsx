@@ -99,7 +99,7 @@ function AddTodo({ actions }: { actions: BoardActions }) {
   </li>;
 }
 
-/** Side-panel Board: In progress, Next, Done (last 7 days), Recurring. Needs-you items are not repeated here. */
+/** Side-panel Board: In progress, Next, Done (last 7 days), Recurring. Waiting/failed threads are not rows here (see the thread lists). */
 export function BoardTab({ board, onOpenThread, actions }: { board: ChiefBoard; onOpenThread?: (id: string) => void; actions?: BoardActions }) {
   const [allDone, setAllDone] = useState(false), [busyId, setBusyId] = useState<string | null>(null), [error, setError] = useState("");
   const { in_progress, next, done, recurring } = board;

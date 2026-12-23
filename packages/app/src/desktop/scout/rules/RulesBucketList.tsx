@@ -40,8 +40,7 @@ function Row({ bucket, selected, onSelect, children }: { bucket: Bucket; selecte
       <BucketBadge bucket={bucket} size={26} />
       <span className="rl-row-text">
         <span className="rl-row-name">{bucket.name || "Untitled bucket"}</span>
-        {bucket.sourceIds.length > 1 && <span className="rl-row-inboxes" data-testid={`inboxes-${bucket.id}`}>{bucket.sourceIds.length} inboxes</span>}
-        {bucket.sourceIds.length === 1 && <span className="rl-row-chip"><InboxChip sourceId={bucket.sourceIds[0]} /></span>}
+        {bucket.sourceIds.length >= 1 && <span className="rl-row-chip"><InboxChip sourceId={bucket.sourceIds[0]} /></span>}
       </span>
       {children}
     </button>

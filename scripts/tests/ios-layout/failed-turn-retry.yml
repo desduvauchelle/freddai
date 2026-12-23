@@ -1,0 +1,17 @@
+name: FailedTurnRetryUITests
+options:
+  deploymentTarget:
+    iOS: '16.0'
+targets:
+  FailedTurnRetryUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/FailedTurnRetryUITests.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.freddai.failed-turn-retry-ui-tests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGNING_ALLOWED: NO
+    scheme:
+      testTargets: [FailedTurnRetryUITests]

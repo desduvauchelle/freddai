@@ -1,12 +1,15 @@
-// Offline fixture for the show-and-tell toasts (shown in the app's bottom-left Toaster). ?scenario=a|b|c|d|r ; ?theme=dark ; ?plain=1 adds an ordinary toast
+// Offline fixture for show and tell: jobs show as the titlebar chip (click it for the checklist); start error / orphan / pill error notices use the dedicated bottom-left toaster. ?scenario=a|b|c|d|r ; ?theme=dark ; ?plain=1 adds an ordinary toast
 import { createRoot } from 'react-dom/client';
 import { createShowAndTell } from '../../src/desktop/show-and-tell/showAndTell';
-import { ShowAndTellHost } from '../../src/desktop/show-and-tell/ShowAndTellHost';
+import { ShowAndTellHost, ShowAndTellToaster } from '../../src/desktop/show-and-tell/ShowAndTellHost';
 import { ShowAndTellButton } from '../../src/desktop/show-and-tell/ShowAndTellButton';
+import { TitlebarProcessing } from '../../src/desktop/show-and-tell/TitlebarProcessing';
+import { TitlebarRecording } from '../../src/desktop/show-and-tell/RecordingCard';
 import { Toaster, toast } from '@freddai/ui/components/sonner';
 import '@freddai/ui/styles.css';
 import '../../src/appearance/appearance.css';
 import '../../src/desktop/themes.css';
+import '../../src/desktop/show-and-tell/show-and-tell.css';
 
 const q = new URLSearchParams(location.search);
 const dark = q.get('theme') === 'dark';
@@ -25,6 +28,7 @@ const scenarios: Record<string, Parameters<typeof store.applyState>[0][]> = {
 };
 if (q.get('scenario') === 'r') store.seed({ id: 'rec1', startedAt: Date.now() - 83000, level: 0.55, region: { x: 0, y: 0, width: 900, height: 600, scale: 2, kind: 'window', app_name: 'Freddai', title: 'Fix login bug' } });
 else for (const ev of scenarios[q.get('scenario') ?? 'a']) store.applyState(ev);
+if (q.get('startError')) store.applyState({ id: '', phase: 'error', error: 'Show and tell is unavailable.' });
 if (q.get('plain')) setTimeout(() => toast('Saved'), 50);
 const db = { accounts: [], projects: [], sessions: [], preferences: {} } as never;
 createRoot(document.getElementById('root')!).render(
@@ -32,6 +36,8 @@ createRoot(document.getElementById('root')!).render(
     <h1 style={{ fontSize: 20 }}>Fix login bug</h1>
     <p style={{ opacity: 0.7 }}>Placeholder app content.</p>
     <div style={{ position: 'fixed', left: 24, bottom: 24, display: 'flex', alignItems: 'center', gap: 8 }}><ShowAndTellButton store={store} /><span>composer button</span></div>
-    <Toaster position="bottom-left" offset={{ bottom: 56, left: 16 }} />
+    <header style={{ position: 'fixed', top: 0, left: 0, right: 0, height: 52, display: 'flex', alignItems: 'center', padding: '0 16px', borderBottom: '1px solid var(--border)' }}><span>Freddai</span><TitlebarRecording enabled store={store} /><TitlebarProcessing enabled db={db} onOpenThread={() => {}} store={store} /></header>
+    <Toaster position="top-right" offset={{ top: 64, right: 16 }} />
+    <ShowAndTellToaster />
     <ShowAndTellHost enabled db={db} defaultPermission={'ask' as never} onOpenThread={() => {}} onOpenVoiceSettings={() => {}} store={store} />
   </div>);

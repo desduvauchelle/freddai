@@ -18,6 +18,7 @@ pub const HOST_COMMANDS: &[&str] = &[
     "scout_mail_send",
     "scout_mail_draft",
     "scout_mail_archive",
+    "scout_mail_mark_read",
 ];
 
 pub fn is_host_command(m: &str) -> bool {
@@ -74,6 +75,7 @@ pub fn host_call(rt: &Runtime, method: &str, p: &Value) -> R<Value> {
         "scout_mail_send" => compose(rt, p, "services_gmail_send", true),
         "scout_mail_draft" => compose(rt, p, "services_gmail_draft", false),
         "scout_mail_archive" => archive(rt, p),
+        "scout_mail_mark_read" => mark_read(rt, p),
         other => Err(format!("Unknown Scout mail command {other}")),
     }
 }
@@ -148,7 +150,7 @@ fn archive(rt: &Runtime, p: &Value) -> R<Value> {
         project: None,
         thread: None,
     };
-    let v = operations::run(rt, "services_gmail_modify", args, &ctx, |_| {
+    let mut v = operations::run(rt, "services_gmail_modify", args, &ctx, |_| {
         scout_mail::archive_each(&root, &acct, &ids)
     })
     .map_err(|e| format!("Archive failed for {acct}: {e}"))?;
@@ -160,6 +162,95 @@ fn archive(rt: &Runtime, p: &Value) -> R<Value> {
     }
     if v["replayed"] == json!(true) && v.get("state").is_some_and(|s| s != "executed") {
         return Err(format!("Archive for {acct}: an earlier attempt ended {}; check the mailbox before trying again", v["state"]));
+    }
+    let archived: Vec<String> = v["archived"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect();
+    if !archived.is_empty() {
+        if let Err(e) = crate::scout_auto::sync::mark_items_archived(&root, &acct, &archived, false) {
+            crate::scout_log::event(
+                &json!({"event": "scout.mail.archive_label_patch_failed", "account": acct, "error": e}),
+            );
+            v["label_patch_error"] = json!(e);
+        }
+    }
+    Ok(v)
+}
+
+/// Marks the given messages of one account read (removes `UNREAD`), and with `archive: true` also archives them (removes
+/// `INBOX`; they stay in All Mail), inside the idempotent operations envelope. Same shape as `archive`: the result lists
+/// `done` and `failed`; a partial failure is logged as `scout.mail.mark_read_partial_failure`. After the Gmail change the stored
+/// items lose `UNREAD` under the inbox lock; if that local patch fails the result says so in `label_patch_error` (Gmail is already changed).
+fn mark_read(rt: &Runtime, p: &Value) -> R<Value> {
+    let acct = account(p)?.to_lowercase();
+    let ids: Vec<String> = p["message_ids"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|s| s.trim().to_owned())
+        .collect();
+    let archive = p["archive"].as_bool().unwrap_or(false);
+    let request_id = opt(p, "request_id")
+        .ok_or_else(|| "request_id: required so a retry cannot repeat the change".to_string())?;
+    let what = if archive {
+        "Mark as read and archive"
+    } else {
+        "Mark as read"
+    };
+    let root = rt.root_dir();
+    scout_mail::open_connected(&root, &acct)
+        .map_err(|e| format!("{what} failed for {acct}: {e}"))?;
+    let args =
+        json!({"account": acct, "message_ids": ids, "archive": archive, "request_id": request_id});
+    let ctx = crate::mcp::Context {
+        project: None,
+        thread: None,
+    };
+    let mut v = operations::run(rt, "services_gmail_modify", args, &ctx, |_| {
+        scout_mail::mark_read_each(&root, &acct, &ids, archive)
+    })
+    .map_err(|e| format!("{what} failed for {acct}: {e}"))?;
+    if v["held"] == json!(true) {
+        return Err(format!(
+            "{what} held for {acct}: {}",
+            v["reason"].as_str().unwrap_or("not allowed")
+        ));
+    }
+    if v["replayed"] == json!(true) && v.get("state").is_some_and(|s| s != "executed") {
+        return Err(format!(
+            "{what} for {acct}: an earlier attempt ended {}; check the mailbox before trying again",
+            v["state"]
+        ));
+    }
+    let done: Vec<String> = v["done"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect();
+    if v["failed"].as_array().is_some_and(|f| !f.is_empty()) {
+        crate::scout_log::event(
+            &json!({"event": "scout.mail.mark_read_partial_failure", "account": acct, "archive": archive, "requested": ids.len(), "done": done.len(), "failed": v["failed"]}),
+        );
+    }
+    if !done.is_empty() {
+        let patched = if archive {
+            crate::scout_auto::sync::mark_items_archived(&root, &acct, &done, true)
+        } else {
+            crate::scout_auto::sync::mark_items_read(&root, &acct, &done)
+        };
+        if let Err(e) = patched {
+            crate::scout_log::event(
+                &json!({"event": "scout.mail.mark_read_label_patch_failed", "account": acct, "error": e}),
+            );
+            v["label_patch_error"] = json!(e);
+        }
     }
     Ok(v)
 }
@@ -290,5 +381,70 @@ mod tests {
         assert_eq!(again["replayed"], json!(true));
         assert_eq!(again["archived"], json!(["18f0a"]), "{again}");
         assert_eq!(m.calls.lock().unwrap().len(), 2);
+    }
+    #[test]
+    fn mark_read_is_a_host_command_needs_request_id_and_runs_once_per_request() {
+        assert!(is_host_command("scout_mail_mark_read"));
+        let m = MockConnector::new(&["Me@X.com"], Box::new(|_, _| Ok(json!({}))));
+        install(m.clone());
+        let rt = rt();
+        let e = host_call(
+            &rt,
+            "scout_mail_mark_read",
+            &json!({"account":"me@x.com","message_ids":["18f0a"]}),
+        )
+        .unwrap_err();
+        assert!(e.contains("request_id"), "{e}");
+        let p = json!({"account":"ME@x.com","message_ids":["18f0a","18f0b"],"archive":true,"request_id":"mr-1"});
+        let v = host_call(&rt, "scout_mail_mark_read", &p).unwrap();
+        assert_eq!(v["removed_labels"], json!(["UNREAD", "INBOX"]), "{v}");
+        assert_eq!(v["done"], json!(["18f0a", "18f0b"]), "{v}");
+        let again = host_call(&rt, "scout_mail_mark_read", &p).unwrap();
+        assert_eq!(again["replayed"], json!(true));
+        assert_eq!(
+            m.calls.lock().unwrap().len(),
+            2,
+            "replay must not call Gmail again"
+        );
+        let e = host_call(
+            &rt,
+            "scout_mail_mark_read",
+            &json!({"account":"other@y.com","message_ids":["18f0a"],"request_id":"mr-2"}),
+        )
+        .unwrap_err();
+        assert!(e.contains("other@y.com"), "{e}");
+    }
+
+    #[test]
+    fn mark_read_partial_failure_is_a_recorded_result_and_unread_leaves_stored_items() {
+        let m = MockConnector::new(
+            &["me@x.com"],
+            Box::new(|_, a| {
+                if a["message_id"] == json!("0bad") {
+                    Err("quota".into())
+                } else {
+                    Ok(json!({}))
+                }
+            }),
+        );
+        install(m);
+        let rt = rt();
+        let item = |ext: &str| json!({"id": format!("gmail:me@x.com:{ext}"), "externalId": ext, "labels": ["INBOX", "UNREAD"], "data": {"kind": "email", "account": "me@x.com"}});
+        let path = rt.root_dir().join("scout-v6");
+        std::fs::create_dir_all(&path).unwrap();
+        // Not a full inbox file: the patch must fail loudly, not silently.
+        std::fs::write(
+            path.join("scout-inbox.json"),
+            json!({"version": 0, "items": [item("18f0a"), item("0bad")]}).to_string(),
+        )
+        .unwrap();
+        let p = json!({"account":"me@x.com","message_ids":["18f0a","0bad"],"request_id":"mr-p"});
+        let v = host_call(&rt, "scout_mail_mark_read", &p).unwrap();
+        assert_eq!(v["done"], json!(["18f0a"]), "{v}");
+        assert_eq!(v["failed"][0]["id"], json!("0bad"), "{v}");
+        assert!(
+            v["label_patch_error"].is_string(),
+            "invalid inbox file is reported: {v}"
+        );
     }
 }

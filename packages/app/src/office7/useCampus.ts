@@ -18,6 +18,7 @@ export const capDpr = (full: boolean, raw: number) => Math.min(full ? 2 : 1.5, r
 
 type Opts = {
   mode: "mini" | "full";
+  fitStage?: boolean;
   projects: readonly SceneProject[];
   reduced: boolean;
   /** Stop the render loop while true (e.g. the full overlay is covering the mini card). */
@@ -32,10 +33,12 @@ type Opts = {
   onBackground?: () => void;
 };
 
-export function useCampus({ mode, projects, reduced, paused = false, selected, schedules, now: clock, onAgent, onBuilding, onBackground }: Opts) {
+export function useCampus({ mode, fitStage = false, projects, reduced, paused = false, selected, schedules, now: clock, onAgent, onBuilding, onBackground }: Opts) {
   const full = mode === "full";
+  const measured = full || fitStage;
   const stageRef = useRef<HTMLDivElement>(null), canvasRef = useRef<HTMLCanvasElement>(null);
-  const [size, setSize] = useState({ w: 0, h: 0 });
+  // inset = left padding (the area the map must avoid), pad = total horizontal padding; the content box is the fit area.
+  const [size, setSize] = useState({ w: 0, h: 0, inset: 0, pad: 0 });
   const [vh, setVh] = useState(() => (typeof window === "undefined" ? 800 : stableViewportHeight()));
   const [orientation, setOrientation] = useState<Orientation>("landscape");
   const [hovered, setHovered] = useState<string | null>(null);
@@ -50,7 +53,12 @@ export function useCampus({ mode, projects, reduced, paused = false, selected, s
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
-    const take = (w: number, h: number) => setSize(p => (Math.abs(p.w - w) < 0.5 && (!full ? true : Math.abs(p.h - h) < 0.5) ? p : { w, h }));
+    const take = (w: number, h: number) => {
+      const inset = fitStage ? Math.max(0, parseFloat(getComputedStyle(el).paddingLeft) || 0) : 0;
+      const pad = fitStage ? Math.max(inset, el.clientWidth - w) : 0;
+      setSize(p => Math.abs(p.w - w) < 0.5 && (!measured || Math.abs(p.h - h) < 0.5) &&
+        Math.abs(p.inset - inset) < 0.5 && Math.abs(p.pad - pad) < 0.5 ? p : { w, h, inset, pad });
+    };
     const r = el.getBoundingClientRect();
     if (r.width) take(r.width, r.height);
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(entries => { const e = entries[0]; if (e) take(e.contentRect.width, e.contentRect.height); });
@@ -58,20 +66,24 @@ export function useCampus({ mode, projects, reduced, paused = false, selected, s
     const onWin = () => { setVh(stableViewportHeight()); setDpr(capDpr(full, window.devicePixelRatio)); };
     window.addEventListener("resize", onWin); window.addEventListener("orientationchange", onWin);
     return () => { ro?.disconnect(); window.removeEventListener("resize", onWin); window.removeEventListener("orientationchange", onWin); };
-  }, [full]);
+  }, [full, fitStage, measured]);
 
   // Mini card: portrait maps (phones) stay within ~45% of the screen so the native project cards below remain on screen.
   const maxH = full ? Math.max(260, vh * (orientation === "portrait" ? 1 : 0.62)) : Math.max(260, vh * (orientation === "portrait" ? 0.45 : 0.62));
-  const refH = full ? size.h : maxH;
+  const refH = measured ? size.h : maxH;
   // Orientation is judged against one height that does not depend on the orientation itself (the mini cap differs per
   // orientation, so judging against it made widths near the flip point oscillate portrait <-> landscape forever).
-  const orientH = full ? size.h : Math.max(260, vh * 0.62);
+  const orientH = measured ? size.h : Math.max(260, vh * 0.62);
   useEffect(() => { setOrientation(prev => pickOrientation(size.w, orientH, prev)); }, [size.w, orientH]);
 
   // Whole campus always fits: pick the grid shape that renders largest in the container (mini: its height cap), then size the mini stage to the content.
   const { layout, S: fitS } = useMemo(() => chooseLayout(projects.length, orientation, size.w, refH, PAD), [projects.length, orientation, size.w, refH]);
-  const stageH = full ? size.h : size.w > 0 ? Math.round(Math.min(maxH, Math.max(160, projectedBounds(layout).h * fitS + PLATE_TOP_PX + PAD * 2))) : 320;
-  const w = size.w, h = stageH;
+  const stageH = measured ? size.h : size.w > 0 ? Math.round(Math.min(maxH, Math.max(160, projectedBounds(layout).h * fitS + PLATE_TOP_PX + PAD * 2))) : 320;
+  const w = size.w + size.pad, h = stageH;
+  const baseView = useMemo(() => {
+    const view = fitView(layout, size.w, h, PAD);
+    return { ...view, ox: view.ox + size.inset };
+  }, [layout, size.w, size.inset, h]);
   const sim = useRef<CampusSim>(null as unknown as CampusSim);
   if (!sim.current) sim.current = new CampusSim();
 
@@ -83,8 +95,8 @@ export function useCampus({ mode, projects, reduced, paused = false, selected, s
     dirty.current = true;
   }, [layout]);
 
-  const live = useRef({ projects, layout, w, h, dpr, reduced, selected, hovered, schedules, clock });
-  live.current = { projects, layout, w, h, dpr, reduced, selected, hovered, schedules, clock };
+  const live = useRef({ projects, layout, baseView, w, h, dpr, reduced, selected, hovered, schedules, clock });
+  live.current = { projects, layout, baseView, w, h, dpr, reduced, selected, hovered, schedules, clock };
 
   const draw = useCallback(() => {
     const cv = canvasRef.current, L = live.current;
@@ -94,7 +106,7 @@ export function useCampus({ mode, projects, reduced, paused = false, selected, s
     const ctx = cv.getContext("2d");
     if (!ctx) return;
     ctx.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
-    const base = fitView(L.layout, L.w, L.h, PAD);
+    const base = L.baseView;
     cam.current = clampCamera(base, cam.current, L.w, L.h, L.layout);
     const view = applyCamera(base, cam.current, L.w, L.h);
     const now = typeof performance === "undefined" ? 0 : performance.now();
@@ -131,13 +143,12 @@ export function useCampus({ mode, projects, reduced, paused = false, selected, s
     return () => { stop(); io?.disconnect(); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("blur", onBlur); window.removeEventListener("focus", onFocus); };
   }, [draw, reduced, paused]);
 
-  useEffect(() => { dirty.current = true; draw(); }, [projects, layout, w, h, dpr, selected, hovered, schedules, clock, draw]);
+  useEffect(() => { dirty.current = true; draw(); }, [projects, layout, baseView, w, h, dpr, selected, hovered, schedules, clock, draw]);
 
   /* ---- interaction ---- */
-  const base = () => fitView(live.current.layout, live.current.w, live.current.h, PAD);
   const zoomBy = useCallback((f: number, px?: number, py?: number) => {
     const L = live.current;
-    cam.current = zoomCameraAt(base(), cam.current, L.w, L.h, f, px ?? L.w / 2, py ?? L.h / 2);
+    cam.current = zoomCameraAt(L.baseView, cam.current, L.w, L.h, f, px ?? L.w / 2, py ?? L.h / 2);
     dirty.current = true; draw();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draw, full]);

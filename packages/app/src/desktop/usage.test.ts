@@ -34,20 +34,29 @@ describe("resetLabel", () => {
 
 describe("relativeResetLabel", () => {
   const H = 3600000, M = 60000;
-  it("floors to days, hours, minutes", () => {
-    expect(relativeResetLabel(at(24 * H), now)).toBe("1 day");
-    expect(relativeResetLabel(at(24 * H - M), now)).toBe("23 hours");
+  it("keeps days at 48 hours and above", () => {
+    expect(relativeResetLabel(at(48 * H), now)).toBe("2 days");
     expect(relativeResetLabel(at(6.5 * 24 * H), now)).toBe("6 days");
-    expect(relativeResetLabel(at(14 * H + 20 * M), now)).toBe("14 hours");
-    expect(relativeResetLabel(at(H), now)).toBe("1 hour");
-    expect(relativeResetLabel(at(59 * M), now)).toBe("59 min");
-    expect(relativeResetLabel(at(45 * M), now)).toBe("45 min");
-    expect(relativeResetLabel(at(10 * 1000), now)).toBe("1 min");
+  });
+  it("shows hours below 48 hours", () => {
+    expect(relativeResetLabel(at(48 * H - 1000), now)).toBe("47h");
+    expect(relativeResetLabel(at(27 * H + 30 * M), now)).toBe("27h");
+    expect(relativeResetLabel(at(24 * H), now)).toBe("24h");
+    expect(relativeResetLabel(at(H), now)).toBe("1h");
+  });
+  it("shows minutes below one hour and <1m below one minute", () => {
+    expect(relativeResetLabel(at(H - 1000), now)).toBe("59m");
+    expect(relativeResetLabel(at(38 * M + 20 * 1000), now)).toBe("38m");
+    expect(relativeResetLabel(at(M), now)).toBe("1m");
+    expect(relativeResetLabel(at(M - 1000), now)).toBe("<1m");
+    expect(relativeResetLabel(at(1), now)).toBe("<1m");
   });
   it("handles past, now and unknown", () => {
     expect(relativeResetLabel(at(0), now)).toBe("resetting now");
     expect(relativeResetLabel(at(-5 * M), now)).toBe("resetting now");
     expect(relativeResetLabel(null, now)).toBe("reset unknown");
+    expect(relativeResetLabel(undefined, now)).toBe("reset unknown");
+    expect(relativeResetLabel(Number.NaN, now)).toBe("reset unknown");
   });
 });
 
@@ -79,10 +88,12 @@ describe("usageErrorSummary", () => {
     expect(usageErrorSummary("x", "gemini")).toBe("Usage not supported");
     expect(usageErrorSummary("usage not supported", "claude")).toBe("Usage not supported");
     expect(usageErrorSummary("token expired", "claude")).toBe("Sign-in expired · reconnect");
-    expect(usageErrorSummary("Rate limit hit", "codex")).toBe("Rate limited · retry later");
+    expect(usageErrorSummary("Rate limit hit", "codex")).toBe("Usage check paused · agent works");
+    expect(usageErrorSummary("Claude is limiting how often usage can be checked (HTTP 429). This is not your plan limit, and the agent can still be used. Freddai can check again after 07:53.", "claude")).toBe("Usage check paused · agent works");
+    expect(usageErrorSummary("Claude did not report plan usage", "claude")).toBe("Usage not reported right now");
     expect(usageErrorSummary("request timed out", "codex")).toBe("Usage timed out");
-    expect(usageErrorSummary(null, "antigravity")).toBe("Usage unavailable");
-    expect(usageErrorSummary(null, "copilot")).toBe("Usage unavailable");
+    expect(usageErrorSummary(null, "antigravity")).toBe("Usage check failed");
+    expect(usageErrorSummary(null, "copilot")).toBe("Usage check failed");
     expect(usageErrorSummary("token expired", "copilot")).toBe("Sign-in expired · reconnect");
   });
 });

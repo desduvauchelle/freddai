@@ -1,0 +1,138 @@
+<template>
+  <style>
+    @font-face{font-family:"Space";src:url("assets/fonts/space-grotesk-latin-wght-normal.woff2") format("woff2");font-weight:300 700;font-display:block}
+    #root{position:absolute;inset:0}
+    #root .clip{position:absolute;inset:0}
+    #root *{box-sizing:border-box}
+    #s05-bstage{background:#e2dfda;background-image:radial-gradient(#25212621 2px,transparent 2.5px);background-size:28px 28px}
+    #s05-wash{position:absolute;inset:0;background:#c8eeb0;opacity:0}
+    .s05-ring{position:absolute;left:1350px;top:530px;border:4px solid rgba(255,255,255,.35);border-radius:50%}
+    .s05-tag{position:absolute;left:110px;top:96px;font:700 28px/1 "JetBrains Mono";text-transform:uppercase;letter-spacing:.065em;border-radius:8px;padding:10px 18px;white-space:nowrap;opacity:0}
+    #s05-t1{background:#50505a;color:#fff}
+    #s05-t2{background:#ffe3dd;color:#912312}
+    #s05-t3{background:#3436d1;color:#fff}
+    .s05-line{position:absolute;left:110px;top:170px;margin:0;width:700px;font:700 76px/1 "Space";letter-spacing:-.06em;color:#191922;opacity:0}
+    #s05-name{position:absolute;left:110px;top:170px;margin:0;width:700px;font:700 96px/1 "Space";letter-spacing:-.06em;color:#3436d1;opacity:0}
+    #s05-l4{top:290px}
+    #s05-plab{position:absolute;left:880px;top:176px;font:700 30px/1 "JetBrains Mono";text-transform:uppercase;letter-spacing:.065em;color:#565661;opacity:0}
+    .s05-slot{position:absolute;left:880px;width:920px;height:190px;border:4px dashed #b9b4aa;border-radius:28px;opacity:0}
+    .s05-card{position:absolute;left:880px;width:920px;height:190px;background:#fffefa;border:3px solid #c8c3bb;border-radius:28px;box-shadow:0 8px 16px #2720121f;opacity:0;overflow:hidden}
+    .s05-strip{position:absolute;left:0;top:0;right:0;height:42px;background:#efece4;border-bottom:3px solid #c8c3bb;display:flex;align-items:center;padding-left:22px;gap:10px}
+    .s05-strip i{display:block;width:16px;height:16px;border-radius:50%;background:#c8c3bb}
+    .s05-lg{position:absolute;left:38px;top:42px;bottom:0;width:380px;display:flex;align-items:center}
+    .s05-lg img{display:block;width:auto}
+    .s05-cc{height:50px}
+    .s05-cx{height:84px}
+    .s05-task{position:absolute;left:440px;top:62px;color:#27252d}
+    .s05-task small{display:block;font:700 28px/1 "JetBrains Mono";letter-spacing:.065em;color:#756d62}
+    .s05-task b{display:block;margin-top:8px;font:700 40px/1 "Space";letter-spacing:-.04em;white-space:nowrap}
+    .s05-q{position:absolute;right:34px;top:42px;bottom:0;display:flex;align-items:center;font:700 110px/1 "Space";color:#b84032;opacity:0}
+    #s05-count{position:absolute;left:880px;top:906px;padding:12px 22px;border-radius:12px;background:#ffe3dd;color:#912312;font:700 30px/1 "JetBrains Mono";letter-spacing:.04em;white-space:nowrap;opacity:0}
+    #s05-count span{display:none}
+    #s05-shell{position:absolute;left:880px;top:190px;width:920px;height:730px;background:#20202b;border:3px solid #191921;border-radius:28px;box-shadow:0 10px 0 #151521;opacity:0}
+    #s05-label{position:absolute;left:44px;top:40px;font:700 30px/1 "JetBrains Mono";text-transform:uppercase;letter-spacing:.065em;color:#e2e1f3}
+    .s05-row{position:absolute;left:44px;width:826px;height:140px;background:#363644;border-radius:18px;display:flex;align-items:center;justify-content:space-between;padding:0 36px;color:#fff;opacity:0}
+    .s05-row .s05-rt{font:600 44px/1 "Space";letter-spacing:-.03em}
+    .s05-row .s05-st{font:600 36px/1 "Space";color:#e2e1f3;display:flex;align-items:center;opacity:0}
+    .s05-row.s05-run .s05-st{color:#deff67}
+    .s05-spin{display:inline-block;width:32px;height:32px;border:5px solid #deff67;border-right-color:transparent;border-radius:50%;margin-right:14px}
+    #s05-key{position:absolute;left:44px;top:594px;font:700 30px/1.35 "JetBrains Mono";letter-spacing:.04em;color:#e2e1f3;opacity:0;white-space:nowrap}
+    #s05-key b{color:#deff67}
+    #s05-cur{position:absolute;left:0;top:0;width:70px;height:70px;margin:-4px 0 0 -6px}
+  </style>
+  <div id="root" data-composition-id="s05" data-width="1920" data-height="1080">
+    <div id="s05-bstage" class="clip" data-start="0" data-duration="18.6"></div>
+    <div id="s05-astage" class="clip" data-start="0" data-duration="18.6">
+      <div id="s05-wash">
+        <div class="s05-ring" style="width:620px;height:620px;margin:-310px 0 0 -310px"></div>
+        <div class="s05-ring" style="width:960px;height:960px;margin:-480px 0 0 -480px"></div>
+        <div class="s05-ring" style="width:1300px;height:1300px;margin:-650px 0 0 -650px"></div>
+      </div>
+    </div>
+    <div id="s05-picb" class="clip" data-start="0" data-duration="18.6">
+      <div id="s05-plab">My agents, each on a task</div>
+      <div class="s05-slot" style="top:250px" id="s05-sl0"></div>
+      <div class="s05-slot" style="top:468px" id="s05-sl1"></div>
+      <div class="s05-slot" style="top:686px" id="s05-sl2"></div>
+      <div class="s05-card" style="top:250px" id="s05-c0"><div class="s05-strip"><i></i><i></i><i></i></div><div class="s05-lg"><img class="s05-cc" src="assets/brand/third-party/claude-code-logo-slate.svg" alt="Claude Code"></div><div class="s05-task"><small>TASK</small><b>Trailer export</b></div><div class="s05-q" id="s05-q0">?</div></div>
+      <div class="s05-card" style="top:468px" id="s05-c1"><div class="s05-strip"><i></i><i></i><i></i></div><div class="s05-lg"><img class="s05-cx" src="assets/brand/third-party/codex-lockup-black.svg" alt="Codex"></div><div class="s05-task"><small>TASK</small><b>New homepage</b></div><div class="s05-q" id="s05-q1">?</div></div>
+      <div class="s05-card" style="top:686px" id="s05-c2"><div class="s05-strip"><i></i><i></i><i></i></div><div class="s05-lg"><img class="s05-cc" src="assets/brand/third-party/claude-code-logo-slate.svg" alt="Claude Code"></div><div class="s05-task"><small>TASK</small><b>Customer research</b></div><div class="s05-q" id="s05-q2">?</div></div>
+      <div id="s05-count">CHECKED <span id="s05-k1">1</span><span id="s05-k2"> · 2</span><span id="s05-k3"> · 3</span><span id="s05-k4"> … AND AGAIN</span></div>
+    </div>
+    <div id="s05-pica" class="clip" data-start="0" data-duration="18.6">
+      <div id="s05-shell">
+        <div id="s05-label">Virtual Office</div>
+        <div id="s05-r0" class="s05-row s05-run" style="top:110px"><span class="s05-rt">Trailer export</span><span class="s05-st" id="s05-s0"><i id="s05-sp" class="s05-spin"></i>Running</span></div>
+        <div id="s05-r1" class="s05-row" style="top:270px"><span class="s05-rt">New homepage</span><span class="s05-st" id="s05-s1">○ Idle</span></div>
+        <div id="s05-r2" class="s05-row" style="top:430px"><span class="s05-rt">Customer research</span><span class="s05-st" id="s05-s2">○ Idle</span></div>
+        <div id="s05-key"><b>Running</b> = working now<br>○ Idle = not working</div>
+      </div>
+    </div>
+    <div id="s05-text" class="clip" data-start="0" data-duration="18.6">
+      <div id="s05-t1" class="s05-tag">1 · The situation</div>
+      <div id="s05-t2" class="s05-tag">2 · What went wrong</div>
+      <div id="s05-t3" class="s05-tag">3 · With Freddai</div>
+      <h1 id="s05-l1" class="s05-line">I run several agents at once.</h1>
+      <h1 id="s05-l2" class="s05-line">Which ones are still working? I can’t tell.</h1>
+      <h1 id="s05-l3" class="s05-line">So I keep opening each one to check.</h1>
+      <h2 id="s05-name">Virtual Office</h2>
+      <h1 id="s05-l4" class="s05-line">Every thread at a glance: running or idle.</h1>
+    </div>
+    <div id="s05-curlayer" class="clip" data-start="0" data-duration="18.6">
+      <svg id="s05-cur" viewBox="0 0 70 70"><path d="M6 4 L6 54 L18 43 L26 62 L36 58 L28 40 L45 40 Z" fill="#191922" stroke="#fff" stroke-width="4" stroke-linejoin="round"/></svg>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({paused:true});
+    const ease3="power3.out";
+    // left column: hard cuts
+    const show=(sel,t)=>tl.set(sel,{opacity:1},t), hide=(sel,t)=>tl.set(sel,{opacity:0},t);
+    show("#s05-t1",0); show("#s05-l1",0);
+    hide("#s05-t1",5.7); hide("#s05-l1",5.7); show("#s05-t2",5.7); show("#s05-l2",5.7);
+    hide("#s05-l2",9.6); show("#s05-l3",9.6);
+    hide("#s05-t2",12.2); hide("#s05-l3",12.2); show("#s05-t3",12.2); show("#s05-name",12.2); show("#s05-l4",12.2);
+    // step 1: empty slots, then three upright cards
+    show("#s05-plab",.3);
+    tl.fromTo(".s05-slot",{opacity:0},{opacity:1,duration:.3,ease:ease3,stagger:.12},.4);
+    [[0,2.5],[1,4.1],[2,4.7]].forEach(([i,t])=>{
+      tl.fromTo("#s05-c"+i,{opacity:0,y:50,scale:.94},{opacity:1,y:0,scale:1,duration:.4,ease:ease3},t);
+    });
+    // step 2: "?" pops and wobbles until the transition
+    [0,1,2].forEach(i=>{
+      const ps=6.9+i*.15, ws=ps+.2, n=Math.floor((11.9-ws)/.18);
+      tl.fromTo("#s05-q"+i,{scale:0,opacity:1},{scale:1,opacity:1,duration:.17,ease:"back.out(1.6)"},ps);
+      tl.fromTo("#s05-q"+i,{rotation:-12},{rotation:12,duration:.18,ease:"sine.inOut",repeat:n-1+(n%2?0:0),yoyo:true},ws);
+    });
+    // checking: cursor visits each card, card bumps forward, counter ticks
+    show("#s05-count",9.6);
+    const cy=[250,468,686], ct=[9.8,10.4,11.0];
+    tl.fromTo("#s05-cur",{x:2100,y:1180},{x:1700,y:cy[0]+22,duration:.6,ease:"power2.inOut"},9.2);
+    tl.fromTo("#s05-cur",{x:1700,y:cy[0]+22},{x:1700,y:cy[1]+22,duration:.45,ease:"power2.inOut",immediateRender:false},9.9);
+    tl.fromTo("#s05-cur",{x:1700,y:cy[1]+22},{x:1700,y:cy[2]+22,duration:.45,ease:"power2.inOut",immediateRender:false},10.5);
+    tl.fromTo("#s05-cur",{x:1700,y:cy[2]+22},{x:2100,y:1000,duration:.7,ease:"power2.in",immediateRender:false},11.4);
+    ct.forEach((t,i)=>{
+      tl.fromTo("#s05-cur",{scale:1,transformOrigin:"6px 4px"},{scale:.85,duration:.06,ease:"power2.out",yoyo:true,repeat:1,immediateRender:false},t);
+      tl.fromTo("#s05-c"+i,{scale:1},{scale:1.04,duration:.12,ease:"power2.out",yoyo:true,repeat:1,immediateRender:false,transformOrigin:"50% 50%"},t);
+      tl.set("#s05-k"+(i+1),{display:"inline"},t);
+    });
+    tl.set("#s05-k4",{display:"inline"},11.5);
+    // transition 12.0: cards flip away, stage cuts to the wash, thread rows flip in
+    [0,1,2].forEach(i=>{
+      tl.fromTo("#s05-c"+i,{rotationX:0,transformPerspective:1400},{rotationX:-90,duration:.2,ease:"power2.in",immediateRender:false},12.0+i*.133);
+      tl.set("#s05-c"+i,{opacity:0},12.0+i*.133+.2);
+    });
+    tl.set(["#s05-plab","#s05-count",".s05-slot"],{opacity:0},12.0);
+    tl.set("#s05-wash",{opacity:1},12.2);
+    tl.fromTo(".s05-ring",{scale:.7,transformOrigin:"50% 50%"},{scale:1,duration:.5,ease:ease3},12.2);
+    tl.fromTo("#s05-shell",{opacity:0,y:40},{opacity:1,y:0,duration:.3,ease:ease3},12.2);
+    [0,1,2].forEach(i=>{
+      tl.fromTo("#s05-r"+i,{rotationX:-90,opacity:0,transformPerspective:1400},{rotationX:0,opacity:1,duration:.25,ease:"power2.out"},12.35+i*.133);
+    });
+    // step 3: statuses light up
+    tl.fromTo("#s05-s0",{opacity:0,scale:.8},{opacity:1,scale:1,duration:.17,ease:"back.out(1.6)"},16.1);
+    tl.fromTo("#s05-sp",{rotation:0},{rotation:360*7,duration:2.4,ease:"none"},16.1);
+    [1,2].forEach(i=>tl.fromTo("#s05-s"+i,{opacity:0,scale:.8},{opacity:1,scale:1,duration:.17,ease:"back.out(1.6)"},16.9+(i-1)*.12));
+    tl.fromTo("#s05-key",{opacity:0},{opacity:1,duration:.3,ease:ease3},15.7);
+    window.__timelines["s05"]=tl;
+  </script>
+</template>

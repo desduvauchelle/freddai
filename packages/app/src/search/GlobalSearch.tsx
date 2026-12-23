@@ -4,7 +4,7 @@ import { Search, Folder, MessageSquare } from 'lucide-react';
 import './global-search.css';
 
 type Project = { id: string; name: string; dashboard_hidden?: boolean };
-type Thread = { id: string; title: string; project: string; updated: number; status: string; archived?: boolean; deleted_at?: number | null };
+type Thread = { id: string; title: string; project: string; updated: number; status: string; archived?: boolean; deleted_at?: number | null; private?: boolean };
 export type SearchResult = { id: string; kind: 'thread' | 'project'; title: string; subtitle: string; updated: number; hidden?: boolean };
 const normalize = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 // Separators (space, -, _) are ignored so "ai juicing" matches "AI-JUICING-SKILLS".
@@ -23,7 +23,7 @@ export function searchResults(projects: Project[], threads: Thread[], query: str
   const words = normalize(query).trim().split(/\s+/).filter(Boolean);
   const projectRow = (p: Project): SearchResult => ({ id: p.id, kind: 'project', title: p.name, subtitle: 'Project', updated: 0, ...(p.dashboard_hidden ? { hidden: true } : {}) });
   const rows: SearchResult[] = [
-    ...threads.filter(t => !t.archived && t.deleted_at == null && t.status !== 'deleted' && t.status !== 'archived').sort((a, b) => b.updated - a.updated).map(t => ({ id: t.id, kind: 'thread' as const, title: t.title || 'Untitled thread', subtitle: names.get(t.project) || 'Thread', updated: t.updated })),
+    ...threads.filter(t => !t.private && !t.archived && t.deleted_at == null && t.status !== 'deleted' && t.status !== 'archived').sort((a, b) => b.updated - a.updated).map(t => ({ id: t.id, kind: 'thread' as const, title: t.title || 'Untitled thread', subtitle: names.get(t.project) || 'Thread', updated: t.updated })),
     ...projects.map(projectRow),
   ];
   if (!words.length) return rows;

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { Button } from '@freddai/ui/components/button';
 import {
-  showAndTellRecordingAvailable, cancelShowAndTellRecording, onShowAndTellRecordingState, pickShowAndTellVideo, startShowAndTellRecording, stopShowAndTellRecording,
+  previewShowAndTellRecording, showAndTellRecordingAvailable, cancelShowAndTellRecording, onShowAndTellRecordingState, pickShowAndTellVideo, startShowAndTellRecording, stopShowAndTellRecording,
 } from './native-shell';
 import {
   deviceLabel, formatBytes, formatElapsed, phaseLabel, POLL_MS, pollingFinished, progressPercent,
@@ -12,12 +12,14 @@ import type { CompanionClient } from './companion';
 import { setWalkClient, useWalkSnapshot, walkQueue, type DeliveredWalk, type PendingWalk } from './pendingWalks';
 
 type Named = { id: string; name: string; kind?: string | null };
-type Props = { client: CompanionClient; projects: Named[]; defaultProject?: string; desktop?: boolean; onOpenThread: (threadId: string) => void; onBack: () => void };
+type Props = { hidden?: boolean; keepRecorder?: (active: boolean) => void; reveal?: () => void; client: CompanionClient; projects: Named[]; defaultProject?: string; desktop?: boolean; onOpenThread: (threadId: string) => void; onBack: () => void };
 const errorText = (e: unknown) => e instanceof Error ? e.message : String(e);
 
 /** Step 1: record Freddai itself or choose a screen recording from Photos. */
-function RecordStep({ onVideo }: { onVideo: (video: ShowAndTellVideo) => void }) {
-  const [available, setAvailable] = useState(false);
+function RecordStep({ onVideo, keepRecorder, reveal }: Pick<Props, "keepRecorder" | "reveal"> & { onVideo: (video: ShowAndTellVideo) => void }) {
+  const review = useRef(reveal);
+  review.current = reveal;
+  const [available, setAvailable] = useState<boolean | null>(null);
   const [microphone, setMicrophone] = useState(true);
   const [state, setState] = useState<'idle' | 'recording' | 'processing'>('idle');
   const [elapsed, setElapsed] = useState(0);
@@ -25,23 +27,44 @@ function RecordStep({ onVideo }: { onVideo: (video: ShowAndTellVideo) => void })
   useEffect(() => {
     let live = true;
     showAndTellRecordingAvailable().then(v => { if (live) setAvailable(v); }).catch(e => { if (live) setError(errorText(e)); });
-    const off = onShowAndTellRecordingState(s => { if (!live) return; setState(s.state); setElapsed(s.elapsedS); });
+    const off = onShowAndTellRecordingState(s => {
+      if (!live) return;
+      if (s.state === 'review') {
+        review.current?.();
+        void stopShowAndTellRecording().then(onVideo).catch(e => {
+          console.error('showandtell.finish_failed', e);
+          setError(errorText(e));
+        });
+        return;
+      }
+      setState(s.state);
+      setElapsed(s.elapsedS);
+    }, e => { if (live) setError(errorText(e)); });
     return () => { live = false; off(); };
-  }, []);
+  }, [onVideo]);
+  useEffect(() => { if (error) console.error('showandtell.capture_failed', error); }, [error]);
   const run = async (action: () => Promise<ShowAndTellVideo | null | void>) => {
+    keepRecorder?.(true);
+    setState('processing');
     setError('');
-    try { const video = await action(); if (video) onVideo(video); }
-    catch (e) { setError(errorText(e)); setState('idle'); }
+    try {
+      const video = await action();
+      if (video) { review.current?.(); onVideo(video); }
+      else if (video === null) setState('idle');
+    }
+    catch (e) { review.current?.(); setError(errorText(e)); setState('idle'); }
   };
   const start = () => run(async () => { await startShowAndTellRecording({ microphone }); setState('recording'); setElapsed(0); });
   const stop = () => { setState('processing'); return run(() => stopShowAndTellRecording()); };
   return <div className="show-and-tell-step" aria-label="Record">
     <h2>Record</h2>
-    {available && state !== 'processing' && (state === 'idle' ? <>
+    {available === false && state === 'idle' && <p role="alert">Screen recording is unavailable on this device.</p>}
+    {(available || state === 'recording') && state !== 'processing' && (state === 'idle' ? <>
       <Button onClick={start}>Record Freddai</Button>
       <label className="show-and-tell-toggle"><input type="checkbox" checked={microphone} onChange={e => setMicrophone(e.target.checked)} /> Record my voice</label>
     </> : state === 'recording' ? <>
       <p role="timer" aria-label="Recording time">Recording {formatElapsed(elapsed)}</p>
+      <p className="show-and-tell-hint">Tap Back to show another screen, then tap the red Stop button to review.</p>
       <Button onClick={stop}>Stop recording</Button>
       <Button variant="ghost" onClick={() => run(async () => { await cancelShowAndTellRecording(); setState('idle'); })}>Discard</Button>
     </> : null)}
@@ -53,13 +76,33 @@ function RecordStep({ onVideo }: { onVideo: (video: ShowAndTellVideo) => void })
 }
 
 /** Step 2: where the Mac should open the fix thread. */
-function SendStep({ video, projects, defaultProject, onSend, onBack }: { video: ShowAndTellVideo; projects: Named[]; defaultProject?: string; onSend: (project: string, permission: ShowAndTellPermission, split: ShowAndTellSplit) => void; onBack: () => void }) {
+function SendStep({ client, video, projects, defaultProject, onSend, onBack }: { client: CompanionClient; video: ShowAndTellVideo; projects: Named[]; defaultProject?: string; onSend: (project: string, permission: ShowAndTellPermission, split: ShowAndTellSplit) => void; onBack: () => void }) {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const act = async (discard: boolean) => {
+    setBusy(true);
+    setError('');
+    try {
+      if (!discard) await previewShowAndTellRecording(video.path);
+      else {
+        if (!client.showAndTellDelete) throw new Error('Cannot delete this recording on this device.');
+        await client.showAndTellDelete(video.path);
+        onBack();
+      }
+    } catch (e) {
+      console.error(discard ? 'showandtell.discard_failed' : 'showandtell.preview_failed', e);
+      setError(errorText(e));
+    } finally { setBusy(false); }
+  };
   const [project, setProject] = useState(defaultProject && projects.some(p => p.id === defaultProject) ? defaultProject : projects[0]?.id ?? '');
   const [permission, setPermission] = useState<ShowAndTellPermission>('ask');
   const [split, setSplit] = useState<ShowAndTellSplit>('single');
   return <div className="show-and-tell-step" aria-label="Send">
     <h2>Send</h2>
     <p className="show-and-tell-hint">{video.name} · {formatElapsed(video.durationS)} · {formatBytes(video.bytes)}</p>
+    {video.warning && <p role="alert">{video.warning}</p>}
+    <Button variant="ghost" disabled={busy} onClick={() => void act(false)}>Preview recording</Button>
+    {error && <p role="alert">{error}</p>}
     <label>Project
       <select aria-label="Project" value={project} onChange={e => setProject(e.target.value)}>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
     </label>
@@ -69,8 +112,8 @@ function SendStep({ video, projects, defaultProject, onSend, onBack }: { video: 
     <div role="group" aria-label="Threads" className="show-and-tell-split">
       {([['single', 'One thread'], ['per_item', 'One per issue']] as const).map(([v, label]) => <button key={v} type="button" aria-pressed={split === v} data-active={split === v} onClick={() => setSplit(v)}>{label}</button>)}
     </div>
-    <Button disabled={!project} onClick={() => onSend(project, permission, split)}>Send to Mac</Button>
-    <Button variant="ghost" onClick={onBack}>Choose another recording</Button>
+    <Button disabled={busy || !project} onClick={() => onSend(project, permission, split)}>Send to Mac</Button>
+    <Button variant="ghost" disabled={busy} onClick={() => void act(true)}>Discard recording</Button>
   </div>;
 }
 
@@ -108,9 +151,10 @@ function DeliveredStep({ client, delivered, onOpenThread }: { client: CompanionC
     try {
       const next = await client.showAndTellStatus(walkId);
       if (!live()) return true;
+      if (next.phase === 'error' || next.phase === 'missing') client.log?.('showandtell.processing_failed', { walkId, ...next });
       setStatus(next); setPollError('');
       return pollingFinished(next, Date.now() - sentAt.current);
-    } catch (e) { if (live()) setPollError(errorText(e)); return false; }
+    } catch (e) { if (live()) { client.log?.('showandtell.status_failed', { walkId, error: errorText(e) }); setPollError(errorText(e)); } return false; }
   }, [client, walkId]);
   useEffect(() => {
     let live = true, timer: ReturnType<typeof setTimeout>;
@@ -129,7 +173,7 @@ function DeliveredStep({ client, delivered, onOpenThread }: { client: CompanionC
   </div>;
 }
 
-export function ShowAndTellScreen({ client, projects, defaultProject, desktop, onOpenThread, onBack }: Props) {
+export function ShowAndTellScreen({ hidden, keepRecorder, reveal, client, projects, defaultProject, desktop, onOpenThread, onBack }: Props) {
   const [video, setVideo] = useState<ShowAndTellVideo | null>(null);
   const { walks, delivered } = useWalkSnapshot();
   const choices = projects.filter(p => p.kind !== 'commander');
@@ -139,9 +183,10 @@ export function ShowAndTellScreen({ client, projects, defaultProject, desktop, o
     if (!video) return;
     setWalkClient(client);
     walkQueue().enqueue(video, deviceLabel(), { project, permission_mode: permission, split });
+    keepRecorder?.(false);
     setVideo(null);
   };
-  return <section className="companion-schedules-screen companion-show-and-tell" data-desktop={desktop || undefined} aria-label="Show and tell">
+  return <section style={hidden ? { display: 'none' } : undefined} className="companion-schedules-screen companion-show-and-tell" data-desktop={desktop || undefined} aria-label="Show and tell">
     <header className="companion-schedules-header">
       <Button variant="ghost" size="icon" aria-label="Back" onClick={onBack}><ArrowLeft /></Button>
       <h1>Show and tell</h1>
@@ -149,8 +194,8 @@ export function ShowAndTellScreen({ client, projects, defaultProject, desktop, o
     <div className="companion-schedules-body">
       {walk ? <WalkCard walk={walk} />
         : done ? <DeliveredStep key={done.id} client={client} delivered={done} onOpenThread={onOpenThread} />
-        : !video ? <RecordStep onVideo={setVideo} />
-        : <SendStep video={video} projects={choices} defaultProject={defaultProject} onBack={() => setVideo(null)} onSend={send} />}
+        : !video ? <RecordStep keepRecorder={keepRecorder} reveal={reveal} onVideo={setVideo} />
+        : <SendStep client={client} video={video} projects={choices} defaultProject={defaultProject} onBack={() => { keepRecorder?.(false); setVideo(null); }} onSend={send} />}
       {walks.length > 1 && <p className="show-and-tell-hint">{walks.length - 1} more {walks.length === 2 ? 'recording is' : 'recordings are'} waiting to send.</p>}
     </div>
   </section>;

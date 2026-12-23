@@ -26,3 +26,13 @@ export function ProjectPill({ name, color, title, className, onClick, uppercase 
     ? <button type="button" className={cls} title={title ?? text} onClick={onClick}>{inner}</button>
     : <span className={cls} title={title ?? text}>{inner}</span>;
 }
+
+/**
+ * A project shown as plain text in its own colour (no dot, no border), the same look as a project tile header. Use it inside dense
+ * rows where a pill would be noise. Cased by the "Uppercase project names" setting like <ProjectPill>.
+ */
+export function ProjectName({ name, color, title, className, uppercase }: { name: string | null | undefined; color?: string | null; title?: string; className?: string; uppercase?: boolean }) {
+  if (!name) return null;
+  const text = formatProjectName(name, uppercase ?? storedUppercase());
+  return <span className={className ? `project-name ${className}` : "project-name"} title={title ?? text} style={{ color: color || "var(--muted-foreground)" }}>{text}</span>;
+}

@@ -15,7 +15,7 @@ pub struct ShowAndTellSettings {
     /// Last chosen send-sheet split: "single" or "per_item".
     #[serde(default = "default_split")]
     pub last_split: String,
-    /// Last chosen show and tell target: "zone" (drag a region) or "app" (pick a window). The hotkey reuses it.
+    /// Last chosen show and tell target: "zone" (drag a region), "app" (pick a window) or "screen" (a whole display). The hotkey reuses it.
     #[serde(default = "default_mode")]
     pub last_mode: String,
 }

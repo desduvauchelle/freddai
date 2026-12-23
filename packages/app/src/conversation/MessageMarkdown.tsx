@@ -2,12 +2,12 @@ import { Copy, ExternalLink, FolderOpen } from "lucide-react";
 import "./MessageMarkdown.css";
 import { BrowserContext } from "./browser-context";
 import { MarkdownPanelContext, isMarkdownFile } from "./markdown-panel-context";
-import { createContext, memo, useMemo, useState, useContext } from "react";
+import { createContext, memo, useEffect, useMemo, useRef, useState, useContext } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { useSatelliteMode } from "../desktop/satellite";
 import { openPath, openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Streamdown, defaultUrlTransform, type Components, type UrlTransform } from "streamdown";
-import { code } from "@streamdown/code";
+import { createLazyCodePlugin } from "./lazyCodePlugin";
 import remarkGfm from "remark-gfm";
 import { GeneratedFile, InlineImage, InlineVideo, LocalPageContext, RemoteImage, RemoteVideo, isAudioFile, isGeneratedFile, isHtmlFile, isImageFile, isVideoFile } from "./GeneratedFile";
 import { isHostedImageUrl, mediaBasename, remarkMediaPaths } from "./remark-media-paths";
@@ -17,7 +17,7 @@ import { boardLinkId } from "../boards/board-links";
 import { renderSpoken } from "./voiceCallMarkup";
 import { useSmoothStreamText } from "./useSmoothStreamText";
 import { AttachmentReference, attachmentRefName, isAttachmentUrl } from "./messageAttachments";
-import { LocalhostPreviewChips, PreviewConfirm, PreviewContext, PreviewErrorText, describePreviewError, normalizeLocalhostUrl, useLocalhostPreview, type PreviewOpen } from "./localhostPreview";
+import { LocalhostPreviewChips, PreviewConfirm, PreviewContext, PreviewErrorText, describePreviewError, PreviewExternalContext, normalizeLocalhostUrl, safeExternalUrl, useLocalhostPreview, type PreviewOpen } from "./localhostPreview";
 
 // Hoisted so every message shares one stable plugin list and component map.
 const remarkPlugins = [remarkGfm, remarkMediaPaths];
@@ -26,7 +26,6 @@ const remarkPlugins = [remarkGfm, remarkMediaPaths];
 // literally. Link/image safety stays with the urlTransform below, exactly as before.
 const rehypePlugins: never[] = [];
 const urlTransform: UrlTransform = (url, key, node) => isGeneratedFile(url) || isAttachmentUrl(url) || threadLinkId(url) || boardLinkId(url) ? url : defaultUrlTransform(url, key, node);
-const plugins = { code };
 // Copy only: no download or fullscreen buttons.
 const controls = { code: { copy: true, download: false }, table: { copy: true, download: false, fullscreen: false }, mermaid: false } as const;
 const linkSafety = { enabled: false };
@@ -63,6 +62,8 @@ function MessageLink({ children, href: rawHref, title }: React.ComponentProps<"a
   const messageText = useContext(MessageTextContext);
   const href = rawHref && !/^https?:\/\//i.test(rawHref) ? literalHref(rawHref, messageText) : rawHref;
   const [error, setError] = useState(false);
+  const [hostOpen, setHostOpen] = useState<{ where?: "device" | "mac"; code?: string }>({});
+  const openExternalHost = useContext(PreviewExternalContext);
   const openBrowser = useContext(BrowserContext);
   const markdownPanel = useContext(MarkdownPanelContext);
   const previewOpen = useContext(PreviewContext);
@@ -91,6 +92,17 @@ function MessageLink({ children, href: rawHref, title }: React.ComponentProps<"a
   const localLabel = local?.url.replace(/^https?:\/\//, "") ?? "";
   const external = () => {
     setError(false);
+    setHostOpen({});
+    // A localhost link means the Mac's localhost: route through the host so a phone asks the Mac to open it.
+    const safe = openExternalHost && normalizeLocalhostUrl(href) ? safeExternalUrl(href) : undefined;
+    if (openExternalHost && safe) {
+      openExternalHost(safe).then(r => setHostOpen({ where: r.where }), e => {
+        console.error("preview_external_open_failed", { url: href, error: e });
+        const text = e instanceof Error ? e.message : typeof e === "string" ? e : "";
+        setHostOpen({ code: /^(external_\w+)/.exec(text)?.[1] ?? "external_open_failed" });
+      });
+      return;
+    }
     if (isTauri()) void openUrl(href).catch(() => setError(true));
     else window.open(href, "_blank", "noopener,noreferrer");
   };
@@ -102,7 +114,7 @@ function MessageLink({ children, href: rawHref, title }: React.ComponentProps<"a
     external();
   }}>{children}</a><span className="message-link-actions">
     <button type="button" title="Open in default browser" aria-label={`Open in default browser: ${href}`} onClick={external}><ExternalLink size={13} aria-hidden="true" /></button>
-  </span></span>{error && <small role="alert">Couldn’t open the browser. Copy the link and open it manually.</small>}{local && preview.state === "starting" && <small role="status">{describePreviewError("preview_server_starting", "", localLabel)}</small>}{local && preview.confirm && <PreviewConfirm label={localLabel} confirm={preview.confirm} onStart={preview.start} />}{local && preview.error && <PreviewErrorText code={preview.error.code} detail={preview.error.detail} label={localLabel} />}</>;
+  </span></span>{hostOpen.where === "mac" && <small role="status">Opened on your Mac's default browser. localhost runs on your Mac, so this phone can't open it directly.</small>}{hostOpen.code && <small role="alert">Couldn’t open the browser ({hostOpen.code}). Copy the link and open it manually.</small>}{error && <small role="alert">Couldn’t open the browser. Copy the link and open it manually.</small>}{local && preview.state === "starting" && <small role="status">{describePreviewError("preview_server_starting", "", localLabel)}</small>}{local && preview.confirm && <PreviewConfirm label={localLabel} confirm={preview.confirm} onStart={preview.start} />}{local && preview.error && <PreviewErrorText code={preview.error.code} detail={preview.error.detail} label={localLabel} />}</>;
 }
 
 /** Local Markdown opens in the side panel (rendered, editable). */
@@ -135,5 +147,16 @@ const prefersReducedMotion = () => typeof matchMedia === "function" && matchMedi
 export const MessageMarkdown = memo(function MessageMarkdown({ text, streaming = false }: { text: string; streaming?: boolean }) {
   const paced = useSmoothStreamText(text, streaming);
   const spoken = useMemo(() => renderSpoken(paced), [paced]);
-  return <MessageTextContext.Provider value={text}><Streamdown className="message-markdown" urlTransform={urlTransform} remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components} plugins={plugins} controls={controls} linkSafety={linkSafety} isAnimating={streaming} animated={streaming && !prefersReducedMotion() ? wordFade : false} lineNumbers={false}>{spoken}</Streamdown><LocalhostPreviewChips text={text} /></MessageTextContext.Provider>;
+  // Code fences stay plain monospace until this message is near the viewport; shiki loads only then (see lazyCodePlugin).
+  const host = useRef<HTMLSpanElement>(null);
+  const codePlugin = useMemo(() => createLazyCodePlugin(typeof IntersectionObserver === "undefined"), []);
+  const plugins = useMemo(() => ({ code: codePlugin }), [codePlugin]);
+  useEffect(() => {
+    const root = host.current?.nextElementSibling;
+    if (typeof IntersectionObserver === "undefined" || !root) { codePlugin.setNear(true); return; }
+    const observer = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) { codePlugin.setNear(true); observer.disconnect(); } }, { rootMargin: "600px 0px" });
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [codePlugin]);
+  return <MessageTextContext.Provider value={text}><span ref={host} hidden /><Streamdown className="message-markdown" urlTransform={urlTransform} remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components} plugins={plugins} controls={controls} linkSafety={linkSafety} isAnimating={streaming} animated={streaming && !prefersReducedMotion() ? wordFade : false} lineNumbers={false}>{spoken}</Streamdown><LocalhostPreviewChips text={text} /></MessageTextContext.Provider>;
 });

@@ -9,7 +9,7 @@ const weekOrder = [1,2,3,4,5,6,0];
 export function ScheduleEntries({value,onChange}:{value:string;onChange:(value:string)=>void}) {
   const entries=value.split('\n');
   function update(index:number, cron:string) { onChange(entries.map((entry,i)=>i===index?cron:entry).join('\n')); }
-  return <section className="schedule-entries" aria-label="Schedules">
+  return <section className="schedule-entries" aria-label="Schedules" data-count={entries.length}>
     <div className="schedule-entries-heading"><strong>Schedules</strong><Button type="button" variant="ghost" size="sm" disabled={entries.length>=32} onClick={()=>onChange([...entries,'0 9 * * 1-5'].join('\n'))}><Plus size={13}/>Add schedule</Button></div>
     {entries.map((entry,index)=>{
       const timing=readSchedule(entry);

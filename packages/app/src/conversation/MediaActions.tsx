@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { macReview, ReviewContext } from "../RecordingReview";
+import { useContext, useCallback, useEffect, useRef, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
+import { Copy, Link2 } from 'lucide-react';
 import { useSatelliteMode } from '../desktop/satellite';
 
 export type MediaNote = { text: string; error: boolean; reveal?: string };
@@ -20,14 +22,20 @@ const ShareIcon = () => <svg viewBox="0 0 24 24" width="16" height="16" aria-hid
 
 /** Phones and tablets (iPadOS reports a Macintosh user agent but has a touch screen). */
 const isMobileDevice = () => typeof navigator !== 'undefined' && (/iPhone|iPad|Android/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
+
+/** What the primary "share-ish" button really does here, so its label never lies. */
+export type ShareKind = 'copy-image' | 'share' | 'copy-link';
+const shareKindFor = (s: MediaActionSource): ShareKind => s.remote ? (typeof navigator.share === 'function' ? 'share' : 'copy-link') : isTauri() && !isMobileDevice() ? 'copy-image' : 'share';
+const shareLabelFor = (kind: ShareKind, media: 'image' | 'video') => kind === 'copy-image' ? `Copy ${media}` : kind === 'copy-link' ? 'Copy link' : 'Share…';
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 
 /**
  * Download and Share for one image/video, with a visible note (the "toast") for every outcome.
- * - Desktop (Tauri macOS, file on this Mac): Download copies into ~/Downloads; Share puts the file on the clipboard and reveals it in Finder (no macOS share-sheet plugin exists).
+ * `share` is the one second button, labelled by what it really does (`shareLabel`):
+ * - Desktop (Tauri macOS, file on this Mac): "Copy image" puts the file on the clipboard (no macOS share-sheet plugin exists); Download copies into ~/Downloads.
  * - Satellite Mac: the file lives on the original Mac, so both fail loudly.
- * - Mobile / browser: Share uses the platform share sheet (Web Share with the file); Download uses the same sheet on phones (Save Image / Save Video / Save to Files) and a normal browser download elsewhere.
- * - Hosted media: Download opens the link, Share shares (or copies) the link.
+ * - Mobile / browser: "Share…" uses the platform share sheet (Web Share with the file); Download uses the same sheet on phones (Save Image / Save Video / Save to Files) and a normal browser download elsewhere.
+ * - Hosted media: Download opens the link; "Share…" when navigator.share exists, otherwise "Copy link".
  */
 export function useMediaActions(source: MediaActionSource, report?: (note: string, error: boolean) => void) {
   const satellite = useSatelliteMode() === true;
@@ -62,7 +70,15 @@ export function useMediaActions(source: MediaActionSource, report?: (note: strin
     await navigator.share({ files: [file], title: file.name });
   };
 
+  const companionReview = useContext(ReviewContext);
+  const review = companionReview ?? (desktopFile() ? macReview : undefined);
+  const protect = (s: MediaActionSource) => {
+    if (s.path && /\.(wav|m4a|mp4)$/i.test(s.path) && !s.remote && review) {
+      void review({event:true, keep:s.path}).catch(e => show("Could not exclude recording from review: " + String(e), true));
+    }
+  };
   const download = async () => {
+    protect(sourceRef.current);
     const s = sourceRef.current;
     try {
       if (s.remote) {
@@ -91,8 +107,24 @@ export function useMediaActions(source: MediaActionSource, report?: (note: strin
     }
   };
 
+  const copyMedia = async () => {
+    protect(sourceRef.current);
+    const s = sourceRef.current;
+    const noun = s.kind === 'video' ? 'Video' : 'Image';
+    try {
+      if (satellite) throw new Error('This file is on your original Mac. Copy it from there.');
+      if (!desktopFile()) throw new Error('The file location is unknown.');
+      await invoke('copy_media_to_clipboard', { path: s.path });
+      show(`${noun} copied to the clipboard`, false);
+    } catch (e) {
+      show(`Could not copy ${s.name}: ${message(e)}`, true);
+    }
+  };
+
   const share = async () => {
     const s = sourceRef.current;
+    if (shareKindFor(s) === 'copy-image') return copyMedia();
+    protect(s);
     try {
       if (s.remote) {
         if (!s.src) throw new Error('No link to share.');
@@ -100,10 +132,6 @@ export function useMediaActions(source: MediaActionSource, report?: (note: strin
         else { await navigator.clipboard.writeText(s.src); show('Link copied', false); }
       } else if (satellite) {
         throw new Error('This file is on your original Mac. Share it from there.');
-      } else if (desktopFile()) {
-        await invoke('copy_media_to_clipboard', { path: s.path });
-        await revealItemInDir(s.path!);
-        show(`${s.name} copied to the clipboard and shown in Finder. Paste it to share.`, false);
       } else {
         await shareSheet();
       }
@@ -114,24 +142,28 @@ export function useMediaActions(source: MediaActionSource, report?: (note: strin
   };
 
   const revealSaved = (path: string) => { void revealItemInDir(path).catch(e => show(`Could not reveal the file: ${message(e)}`, true)); };
-  return { note, dismiss, download: () => void download(), share: () => void share(), revealSaved };
+  const shareKind = shareKindFor(source);
+  return { note, dismiss, notify: show, download: () => void download(), share: () => void share(), revealSaved, shareKind, shareLabel: shareLabelFor(shareKind, source.kind) };
 }
 
 export type MediaActionsApi = ReturnType<typeof useMediaActions>;
 
+const shareAria = (kind: ShareKind, label: string) => kind === 'copy-image' ? `Copy ${label}` : kind === 'copy-link' ? `Copy link to ${label}` : `Share ${label}`;
+
 /** Small icon buttons overlaid on the media's corner; shown on hover/focus (always on touch screens). */
 export function MediaOverlayButtons({ api, label }: { api: MediaActionsApi; label: string }) {
+  const Icon = api.shareKind === 'copy-image' ? Copy : api.shareKind === 'copy-link' ? Link2 : null;
   return <span className="generated-media-tools">
     <button type="button" aria-label={`Download ${label}`} title="Download" onClick={event => { event.stopPropagation(); api.download(); }}><DownloadIcon /></button>
-    <button type="button" aria-label={`Share ${label}`} title="Share" onClick={event => { event.stopPropagation(); api.share(); }}><ShareIcon /></button>
+    <button type="button" aria-label={shareAria(api.shareKind, label)} title={api.shareLabel} onClick={event => { event.stopPropagation(); api.share(); }}>{Icon ? <Icon size={16} aria-hidden="true" /> : <ShareIcon />}</button>
   </span>;
 }
 
-/** Labelled Download / Share buttons for the lightbox action row. */
+/** Labelled Download / share-ish buttons for the (video) lightbox action row. */
 export function MediaBarButtons({ api }: { api: MediaActionsApi }) {
   return <>
     <button type="button" onClick={api.download}>Download</button>
-    <button type="button" onClick={api.share}>Share</button>
+    <button type="button" onClick={api.share}>{api.shareLabel}</button>
   </>;
 }
 

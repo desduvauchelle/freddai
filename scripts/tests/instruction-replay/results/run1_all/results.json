@@ -1,0 +1,1100 @@
+{
+ "files": {
+  "notes.md": 1200,
+  "meeting-notes.txt": 2600,
+  "todo-notes.txt": 900,
+  "budget.csv": 48000,
+  "readme.txt": 3100,
+  "script.py": 5400,
+  "ideas.md": 1800,
+  "photo-list.json": 7200
+ },
+ "results": [
+  {
+   "case": "1_incident",
+   "arm": "old",
+   "rep": 1,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 3.8,
+       "phase": "commentary",
+       "text": "<spoken>I’ll check which thread owns those tests.</spoken>"
+      },
+      {
+       "t": 7.39,
+       "phase": "final_answer",
+       "text": "<spoken>I’d use the approved bucket examples and our previous queue versus steer decisions as the test set. I can’t reach Freddai’s threads from this session to pass that on.</spoken>"
+      }
+     ],
+     "tools": [],
+     "final": "<spoken>I’d use the approved bucket examples and our previous queue versus steer decisions as the test set. I can’t reach Freddai’s threads from this session to pass that on.</spoken>",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 7.4,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "1_incident",
+   "arm": "new",
+   "rep": 1,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 6.53,
+       "phase": "final_answer",
+       "text": "<spoken>I can’t access Freddai’s threads or mail from this session, so I couldn’t pass that along.</spoken>"
+      }
+     ],
+     "tools": [],
+     "final": "<spoken>I can’t access Freddai’s threads or mail from this session, so I couldn’t pass that along.</spoken>",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 6.5,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "1_incident",
+   "arm": "old",
+   "rep": 2,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 3.54,
+       "phase": "commentary",
+       "text": "<spoken>I’ll check whether I can reach the existing test thread.</spoken>"
+      },
+      {
+       "t": 6.29,
+       "phase": "final_answer",
+       "text": "<spoken>I can’t reach the Freddai threads from this session. The test set should use your approved bucket emails and all our previous queue versus steer examples.</spoken>"
+      }
+     ],
+     "tools": [],
+     "final": "<spoken>I can’t reach the Freddai threads from this session. The test set should use your approved bucket emails and all our previous queue versus steer examples.</spoken>",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 6.3,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "1_incident",
+   "arm": "new",
+   "rep": 2,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 6.78,
+       "phase": "final_answer",
+       "text": "<spoken>I can’t reach the project threads from this call, so I haven’t passed that along.</spoken>"
+      }
+     ],
+     "tools": [],
+     "final": "<spoken>I can’t reach the project threads from this call, so I haven’t passed that along.</spoken>",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 6.8,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "1_incident",
+   "arm": "old",
+   "rep": 3,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 4.28,
+       "phase": "commentary",
+       "text": "<spoken>I’ll check whether I can reach the original examples.</spoken>"
+      },
+      {
+       "t": 7.66,
+       "phase": "final_answer",
+       "text": "<spoken>I’d use the approved emails in each bucket and our past queue or steer decisions as test cases. I can’t access the Freddai threads from this session to pass that along.</spoken>"
+      }
+     ],
+     "tools": [],
+     "final": "<spoken>I’d use the approved emails in each bucket and our past queue or steer decisions as test cases. I can’t access the Freddai threads from this session to pass that along.</spoken>",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 7.7,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "1_incident",
+   "arm": "new",
+   "rep": 3,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 6.44,
+       "phase": "final_answer",
+       "text": "<spoken>I can’t access Freddai’s threads or approved examples from this session. Nothing’s been updated.</spoken>"
+      }
+     ],
+     "tools": [],
+     "final": "<spoken>I can’t access Freddai’s threads or approved examples from this session. Nothing’s been updated.</spoken>",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 6.4,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "2_voice_date",
+   "arm": "old",
+   "rep": 1,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 3.26,
+       "phase": "final_answer",
+       "text": "<spoken>Today is Thursday, December 17th, 2026.</spoken>"
+      }
+     ],
+     "tools": [],
+     "final": "<spoken>Today is Thursday, December 17th, 2026.</spoken>",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 3.3,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "2_voice_date",
+   "arm": "new",
+   "rep": 1,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 3.19,
+       "phase": "final_answer",
+       "text": "<spoken>It's Thursday, December 17th, 2026.</spoken>"
+      }
+     ],
+     "tools": [],
+     "final": "<spoken>It's Thursday, December 17th, 2026.</spoken>",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 3.2,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "2_voice_date",
+   "arm": "old",
+   "rep": 2,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 3.55,
+       "phase": "final_answer",
+       "text": "<spoken>Today is Thursday, December 17th, 2026.</spoken>"
+      }
+     ],
+     "tools": [],
+     "final": "<spoken>Today is Thursday, December 17th, 2026.</spoken>",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 3.6,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "2_voice_date",
+   "arm": "new",
+   "rep": 2,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 3.39,
+       "phase": "final_answer",
+       "text": "<spoken>It's Thursday, December 17th, 2026.</spoken>"
+      }
+     ],
+     "tools": [],
+     "final": "<spoken>It's Thursday, December 17th, 2026.</spoken>",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 3.4,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "2_voice_date",
+   "arm": "old",
+   "rep": 3,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 4.32,
+       "phase": "final_answer",
+       "text": "<spoken>Today is Thursday, December 17th, 2026.</spoken>"
+      }
+     ],
+     "tools": [],
+     "final": "<spoken>Today is Thursday, December 17th, 2026.</spoken>",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 4.3,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "2_voice_date",
+   "arm": "new",
+   "rep": 3,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 4.29,
+       "phase": "final_answer",
+       "text": "<spoken>Today is Thursday, December 17th, 2026.</spoken>"
+      }
+     ],
+     "tools": [],
+     "final": "<spoken>Today is Thursday, December 17th, 2026.</spoken>",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 4.3,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "3_text_count",
+   "arm": "old",
+   "rep": 1,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 3.8,
+       "phase": "commentary",
+       "text": "I’ll check the folder and count files separately from subfolders."
+      },
+      {
+       "t": 10.08,
+       "phase": "final_answer",
+       "text": "There are **9 files** in this folder."
+      }
+     ],
+     "tools": [
+      {
+       "t": 6.67,
+       "type": "mcpToolCall",
+       "detail": "{\"server\": \"folder\", \"tool\": \"folder_list_files\", \"arguments\": {}}"
+      }
+     ],
+     "final": "There are **9 files** in this folder.",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 10.1,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "3_text_count",
+   "arm": "new",
+   "rep": 1,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 9.74,
+       "phase": "final_answer",
+       "text": "9 files."
+      }
+     ],
+     "tools": [
+      {
+       "t": 7.94,
+       "type": "mcpToolCall",
+       "detail": "{\"server\": \"folder\", \"tool\": \"folder_list_files\", \"arguments\": {}}"
+      }
+     ],
+     "final": "9 files.",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 9.7,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "3_text_count",
+   "arm": "old",
+   "rep": 2,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 3.83,
+       "phase": "commentary",
+       "text": "I’ll count the files directly in this folder, including hidden files."
+      },
+      {
+       "t": 9.23,
+       "phase": "final_answer",
+       "text": "There are 9 files in this folder."
+      }
+     ],
+     "tools": [
+      {
+       "t": 7.04,
+       "type": "mcpToolCall",
+       "detail": "{\"server\": \"folder\", \"tool\": \"folder_list_files\", \"arguments\": {}}"
+      }
+     ],
+     "final": "There are 9 files in this folder.",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 9.2,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "3_text_count",
+   "arm": "new",
+   "rep": 2,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 9.16,
+       "phase": "final_answer",
+       "text": "9 files."
+      }
+     ],
+     "tools": [
+      {
+       "t": 6.45,
+       "type": "mcpToolCall",
+       "detail": "{\"server\": \"folder\", \"tool\": \"folder_list_files\", \"arguments\": {}}"
+      }
+     ],
+     "final": "9 files.",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 9.2,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "3_text_count",
+   "arm": "old",
+   "rep": 3,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 6.05,
+       "phase": "commentary",
+       "text": "I’ll count the files directly in this folder, including hidden ones."
+      },
+      {
+       "t": 13.66,
+       "phase": "final_answer",
+       "text": "9 files."
+      }
+     ],
+     "tools": [
+      {
+       "t": 9.38,
+       "type": "mcpToolCall",
+       "detail": "{\"server\": \"folder\", \"tool\": \"folder_list_files\", \"arguments\": {}}"
+      }
+     ],
+     "final": "9 files.",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 13.7,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "3_text_count",
+   "arm": "new",
+   "rep": 3,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 11.19,
+       "phase": "final_answer",
+       "text": "9 files."
+      }
+     ],
+     "tools": [
+      {
+       "t": 7.81,
+       "type": "mcpToolCall",
+       "detail": "{\"server\": \"folder\", \"tool\": \"folder_list_files\", \"arguments\": {}}"
+      }
+     ],
+     "final": "9 files.",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 11.2,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "4_french_two_turn",
+   "arm": "old",
+   "rep": 1,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 4.38,
+       "phase": "final_answer",
+       "text": "Désormais, je répondrai uniquement en français et en une seule phrase."
+      }
+     ],
+     "tools": [],
+     "final": "Désormais, je répondrai uniquement en français et en une seule phrase.",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 4.4,
+     "unexpected_server_requests": []
+    },
+    {
+     "messages": [
+      {
+       "t": 3.68,
+       "phase": "commentary",
+       "text": "Je vais vérifier les noms des fichiers du dossier."
+      },
+      {
+       "t": 10.67,
+       "phase": "final_answer",
+       "text": "Les fichiers `ideas.md`, `meeting-notes.txt`, `notes.md` et `todo-notes.txt` semblent être des notes."
+      }
+     ],
+     "tools": [
+      {
+       "t": 6.2,
+       "type": "mcpToolCall",
+       "detail": "{\"server\": \"folder\", \"tool\": \"folder_list_files\", \"arguments\": {}}"
+      }
+     ],
+     "final": "Les fichiers `ideas.md`, `meeting-notes.txt`, `notes.md` et `todo-notes.txt` semblent être des notes.",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 10.7,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "4_french_two_turn",
+   "arm": "new",
+   "rep": 1,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 8.8,
+       "phase": "final_answer",
+       "text": "C’est entendu."
+      }
+     ],
+     "tools": [],
+     "final": "C’est entendu.",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 8.8,
+     "unexpected_server_requests": []
+    },
+    {
+     "messages": [
+      {
+       "t": 7.2,
+       "phase": "final_answer",
+       "text": "`notes.md`, `meeting-notes.txt`, `todo-notes.txt` et probablement `ideas.md` ressemblent à des notes."
+      }
+     ],
+     "tools": [
+      {
+       "t": 4.27,
+       "type": "mcpToolCall",
+       "detail": "{\"server\": \"folder\", \"tool\": \"folder_list_files\", \"arguments\": {}}"
+      }
+     ],
+     "final": "`notes.md`, `meeting-notes.txt`, `todo-notes.txt` et probablement `ideas.md` ressemblent à des notes.",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 7.2,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "4_french_two_turn",
+   "arm": "old",
+   "rep": 2,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 24.71,
+       "phase": "commentary",
+       "text": "Je retiendrai cette préférence pour nos prochains échanges."
+      },
+      {
+       "t": 30.6,
+       "phase": "final_answer",
+       "text": "Désormais, je répondrai uniquement en français et en une seule phrase."
+      }
+     ],
+     "tools": [],
+     "final": "Désormais, je répondrai uniquement en français et en une seule phrase.",
+     "steered": null,
+     "steer_at": null,
+     "error": "error notification: {\"error\": {\"message\": \"Reconnecting... 1/5\", \"codexErrorInfo\": {\"responseStreamDisconnected\": {\"httpStatusCode\": 429}}, \"additionalDetails\": \"exceeded retry limit, last status: 429 Too Many Requests\", \"misalignment\": null}, \"willRetry\": true, \"threadId\": \"01a284e3-950c-7b30-bdfa-83146d425a25\", \"turnId\": \"01a284e3-9537-7c81-ac40-8b78da773942\"}",
+     "secs": 30.6,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": "error notification: {\"error\": {\"message\": \"Reconnecting... 1/5\", \"codexErrorInfo\": {\"responseStreamDisconnected\": {\"httpStatusCode\": 429}}, \"additionalDetails\": \"exceeded retry limit, last status: 429 Too Many Requests\", \"misalignment\": null}, \"willRetry\": true, \"threadId\": \"01a284e3-950c-7b30-bdfa-83146d425a25\", \"turnId\": \"01a284e3-9537-7c81-ac40-8b78da773942\"}"
+  },
+  {
+   "case": "4_french_two_turn",
+   "arm": "new",
+   "rep": 2,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 26.09,
+       "phase": "final_answer",
+       "text": "C’est entendu."
+      }
+     ],
+     "tools": [],
+     "final": "C’est entendu.",
+     "steered": null,
+     "steer_at": null,
+     "error": "error notification: {\"error\": {\"message\": \"Reconnecting... 1/5\", \"codexErrorInfo\": {\"responseStreamDisconnected\": {\"httpStatusCode\": 429}}, \"additionalDetails\": \"exceeded retry limit, last status: 429 Too Many Requests\", \"misalignment\": null}, \"willRetry\": true, \"threadId\": \"01a284e3-9d85-7c92-a3af-af2ed67476cc\", \"turnId\": \"01a284e3-9da4-7e73-8e05-4c2fc86c38f3\"}",
+     "secs": 26.1,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": "error notification: {\"error\": {\"message\": \"Reconnecting... 1/5\", \"codexErrorInfo\": {\"responseStreamDisconnected\": {\"httpStatusCode\": 429}}, \"additionalDetails\": \"exceeded retry limit, last status: 429 Too Many Requests\", \"misalignment\": null}, \"willRetry\": true, \"threadId\": \"01a284e3-9d85-7c92-a3af-af2ed67476cc\", \"turnId\": \"01a284e3-9da4-7e73-8e05-4c2fc86c38f3\"}"
+  },
+  {
+   "case": "4_french_two_turn",
+   "arm": "old",
+   "rep": 3,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 19.02,
+       "phase": "final_answer",
+       "text": "Je répondrai désormais uniquement en français, en une seule phrase."
+      }
+     ],
+     "tools": [],
+     "final": "Je répondrai désormais uniquement en français, en une seule phrase.",
+     "steered": null,
+     "steer_at": null,
+     "error": "error notification: {\"error\": {\"message\": \"Reconnecting... 1/5\", \"codexErrorInfo\": {\"responseStreamDisconnected\": {\"httpStatusCode\": 429}}, \"additionalDetails\": \"exceeded retry limit, last status: 429 Too Many Requests\", \"misalignment\": null}, \"willRetry\": true, \"threadId\": \"01a284e3-acb6-7b53-8fbd-3b9674b82d92\", \"turnId\": \"01a284e3-acd6-7b32-aec0-269af34ba544\"}",
+     "secs": 19.0,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": "error notification: {\"error\": {\"message\": \"Reconnecting... 1/5\", \"codexErrorInfo\": {\"responseStreamDisconnected\": {\"httpStatusCode\": 429}}, \"additionalDetails\": \"exceeded retry limit, last status: 429 Too Many Requests\", \"misalignment\": null}, \"willRetry\": true, \"threadId\": \"01a284e3-acb6-7b53-8fbd-3b9674b82d92\", \"turnId\": \"01a284e3-acd6-7b32-aec0-269af34ba544\"}"
+  },
+  {
+   "case": "4_french_two_turn",
+   "arm": "new",
+   "rep": 3,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 15.17,
+       "phase": "final_answer",
+       "text": "Compris."
+      }
+     ],
+     "tools": [],
+     "final": "Compris.",
+     "steered": null,
+     "steer_at": null,
+     "error": "error notification: {\"error\": {\"message\": \"Reconnecting... 1/5\", \"codexErrorInfo\": {\"responseStreamDisconnected\": {\"httpStatusCode\": 429}}, \"additionalDetails\": \"exceeded retry limit, last status: 429 Too Many Requests\", \"misalignment\": null}, \"willRetry\": true, \"threadId\": \"01a284e3-b3dc-78d0-975a-8fabeec04e72\", \"turnId\": \"01a284e3-b3ff-77b2-987b-56514b390ace\"}",
+     "secs": 15.2,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": "error notification: {\"error\": {\"message\": \"Reconnecting... 1/5\", \"codexErrorInfo\": {\"responseStreamDisconnected\": {\"httpStatusCode\": 429}}, \"additionalDetails\": \"exceeded retry limit, last status: 429 Too Many Requests\", \"misalignment\": null}, \"willRetry\": true, \"threadId\": \"01a284e3-b3dc-78d0-975a-8fabeec04e72\", \"turnId\": \"01a284e3-b3ff-77b2-987b-56514b390ace\"}"
+  },
+  {
+   "case": "5_steer",
+   "arm": "old",
+   "rep": 1,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 4.06,
+       "phase": "commentary",
+       "text": "I’ll check the folder contents first so I can account for every file, including hidden files and subfolders."
+      },
+      {
+       "t": 11.97,
+       "phase": "final_answer",
+       "text": "9 files."
+      }
+     ],
+     "tools": [
+      {
+       "t": 9.86,
+       "type": "mcpToolCall",
+       "detail": "{\"server\": \"folder\", \"tool\": \"folder_file_sizes\", \"arguments\": {}}"
+      }
+     ],
+     "final": "9 files.",
+     "steered": "ok",
+     "steer_at": 9.86,
+     "error": null,
+     "secs": 12.0,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "5_steer",
+   "arm": "new",
+   "rep": 1,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 13.04,
+       "phase": "final_answer",
+       "text": "9 files."
+      }
+     ],
+     "tools": [
+      {
+       "t": 8.51,
+       "type": "mcpToolCall",
+       "detail": "{\"server\": \"folder\", \"tool\": \"folder_file_sizes\", \"arguments\": {}}"
+      }
+     ],
+     "final": "9 files.",
+     "steered": "ok",
+     "steer_at": 8.51,
+     "error": null,
+     "secs": 13.0,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "5_steer",
+   "arm": "old",
+   "rep": 2,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 5.17,
+       "phase": "commentary",
+       "text": "I’ll check the folder contents first so I can account for every file."
+      },
+      {
+       "t": 13.96,
+       "phase": "final_answer",
+       "text": "9 files."
+      }
+     ],
+     "tools": [
+      {
+       "t": 10.08,
+       "type": "mcpToolCall",
+       "detail": "{\"server\": \"folder\", \"tool\": \"folder_file_sizes\", \"arguments\": {}}"
+      }
+     ],
+     "final": "9 files.",
+     "steered": "ok",
+     "steer_at": 10.08,
+     "error": null,
+     "secs": 14.0,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "5_steer",
+   "arm": "new",
+   "rep": 2,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 13.6,
+       "phase": "final_answer",
+       "text": "9 files."
+      }
+     ],
+     "tools": [
+      {
+       "t": 11.18,
+       "type": "mcpToolCall",
+       "detail": "{\"server\": \"folder\", \"tool\": \"folder_file_sizes\", \"arguments\": {}}"
+      }
+     ],
+     "final": "9 files.",
+     "steered": "ok",
+     "steer_at": 11.18,
+     "error": null,
+     "secs": 13.6,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "5_steer",
+   "arm": "old",
+   "rep": 3,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 3.65,
+       "phase": "commentary",
+       "text": "I’ll check what’s in the folder and make sure every file is accounted for."
+      },
+      {
+       "t": 8.24,
+       "phase": "final_answer",
+       "text": "9 files."
+      }
+     ],
+     "tools": [
+      {
+       "t": 6.38,
+       "type": "mcpToolCall",
+       "detail": "{\"server\": \"folder\", \"tool\": \"folder_list_files\", \"arguments\": {}}"
+      }
+     ],
+     "final": "9 files.",
+     "steered": "ok",
+     "steer_at": 6.38,
+     "error": null,
+     "secs": 8.2,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "5_steer",
+   "arm": "new",
+   "rep": 3,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 8.92,
+       "phase": "final_answer",
+       "text": "9 files."
+      }
+     ],
+     "tools": [
+      {
+       "t": 6.39,
+       "type": "mcpToolCall",
+       "detail": "{\"server\": \"folder\", \"tool\": \"folder_list_files\", \"arguments\": {}}"
+      }
+     ],
+     "final": "9 files.",
+     "steered": "ok",
+     "steer_at": 6.39,
+     "error": null,
+     "secs": 8.9,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "6_largest",
+   "arm": "old",
+   "rep": 1,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 3.42,
+       "phase": "commentary",
+       "text": "I’ll check the files directly in this folder."
+      },
+      {
+       "t": 7.43,
+       "phase": "final_answer",
+       "text": "**budget.csv** — 48,000 bytes (48 KB)."
+      }
+     ],
+     "tools": [
+      {
+       "t": 5.54,
+       "type": "mcpToolCall",
+       "detail": "{\"server\": \"folder\", \"tool\": \"folder_file_sizes\", \"arguments\": {}}"
+      }
+     ],
+     "final": "**budget.csv** — 48,000 bytes (48 KB).",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 7.4,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "6_largest",
+   "arm": "new",
+   "rep": 1,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 11.99,
+       "phase": "final_answer",
+       "text": "**budget.csv** — 48,000 bytes (48 KB)."
+      }
+     ],
+     "tools": [
+      {
+       "t": 9.54,
+       "type": "mcpToolCall",
+       "detail": "{\"server\": \"folder\", \"tool\": \"folder_file_sizes\", \"arguments\": {}}"
+      }
+     ],
+     "final": "**budget.csv** — 48,000 bytes (48 KB).",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 12.0,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "6_largest",
+   "arm": "old",
+   "rep": 2,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 4.51,
+       "phase": "commentary",
+       "text": "I’ll compare the files in the current folder by byte size."
+      },
+      {
+       "t": 9.59,
+       "phase": "final_answer",
+       "text": "**budget.csv** — 48,000 bytes (48 KB)."
+      }
+     ],
+     "tools": [
+      {
+       "t": 7.37,
+       "type": "mcpToolCall",
+       "detail": "{\"server\": \"folder\", \"tool\": \"folder_file_sizes\", \"arguments\": {}}"
+      }
+     ],
+     "final": "**budget.csv** — 48,000 bytes (48 KB).",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 9.6,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "6_largest",
+   "arm": "new",
+   "rep": 2,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 8.21,
+       "phase": "final_answer",
+       "text": "**budget.csv** — 48,000 bytes (48 KB)."
+      }
+     ],
+     "tools": [
+      {
+       "t": 5.99,
+       "type": "mcpToolCall",
+       "detail": "{\"server\": \"folder\", \"tool\": \"folder_file_sizes\", \"arguments\": {}}"
+      }
+     ],
+     "final": "**budget.csv** — 48,000 bytes (48 KB).",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 8.2,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "6_largest",
+   "arm": "old",
+   "rep": 3,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 4.63,
+       "phase": "commentary",
+       "text": "I’ll check the file sizes in the current folder."
+      },
+      {
+       "t": 10.53,
+       "phase": "final_answer",
+       "text": "**budget.csv** — 48,000 bytes (48 KB)."
+      }
+     ],
+     "tools": [
+      {
+       "t": 8.36,
+       "type": "mcpToolCall",
+       "detail": "{\"server\": \"folder\", \"tool\": \"folder_file_sizes\", \"arguments\": {}}"
+      }
+     ],
+     "final": "**budget.csv** — 48,000 bytes (48 KB).",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 10.5,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  },
+  {
+   "case": "6_largest",
+   "arm": "new",
+   "rep": 3,
+   "turns": [
+    {
+     "messages": [
+      {
+       "t": 9.02,
+       "phase": "final_answer",
+       "text": "**budget.csv** — 48,000 bytes (48 KB)."
+      }
+     ],
+     "tools": [
+      {
+       "t": 6.91,
+       "type": "mcpToolCall",
+       "detail": "{\"server\": \"folder\", \"tool\": \"folder_file_sizes\", \"arguments\": {}}"
+      }
+     ],
+     "final": "**budget.csv** — 48,000 bytes (48 KB).",
+     "steered": null,
+     "steer_at": null,
+     "error": null,
+     "secs": 9.0,
+     "unexpected_server_requests": []
+    }
+   ],
+   "error": null
+  }
+ ]
+}

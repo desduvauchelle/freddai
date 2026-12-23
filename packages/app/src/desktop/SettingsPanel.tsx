@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { ArrowLeft, Bell, Bot, FolderGit2, Download, Keyboard, ListFilter, CalendarClock, Power, Palette, Smartphone, Mic, UserRound, SlidersHorizontal, Link2, KeyRound, Sparkles, Contact, Inbox, Cpu, RefreshCw, Camera } from "lucide-react";
+import { Plug, ArrowLeft, Bell, Bot, FolderGit2, Download, Keyboard, ListFilter, CalendarClock, Power, Palette, Smartphone, Mic, UserRound, SlidersHorizontal, Link2, KeyRound, Sparkles, Contact, Inbox, Cpu, RefreshCw, Camera } from "lucide-react";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@freddai/ui/components/breadcrumb";
 import { ScrollArea } from "@freddai/ui/components/scroll-area";
 import { Separator } from "@freddai/ui/components/separator";
@@ -25,6 +25,7 @@ const groups = [
     { id: "scoutmodel", label: "Scout model", icon: Cpu },
   ] },
   { label: "Connections", items: [
+    { id: "mcp", label: "MCP connections", icon: Plug },
     { id: "google", label: "Connected accounts", icon: Link2 },
     { id: "weblogins", label: "Website logins", icon: KeyRound },
     { id: "companion", label: "Devices & satellite", icon: Smartphone },

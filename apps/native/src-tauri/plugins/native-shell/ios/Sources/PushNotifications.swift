@@ -21,6 +21,14 @@ struct PendingNotificationPayload: Encodable {
 final class PushNotifications: NSObject, UNUserNotificationCenterDelegate {
   static let shared = PushNotifications()
 
+  /// The thread of the Master Chief call in progress (set by JS `set_call_presence`, nil when no call). Read from the notification-center thread, written from the plugin thread.
+  private static let inCallLock = NSLock()
+  private static var inCallThreadStorage: String?
+  static var inCallThread: String? {
+    get { inCallLock.lock(); defer { inCallLock.unlock() }; return inCallThreadStorage }
+    set { inCallLock.lock(); defer { inCallLock.unlock() }; inCallThreadStorage = newValue }
+  }
+
   var onToken: ((PushTokenPayload) -> Void)?
   var onTokenError: ((String) -> Void)?
   var onOpenThread: ((String) -> Void)?
@@ -45,7 +53,17 @@ final class PushNotifications: NSObject, UNUserNotificationCenterDelegate {
 
   /// Asks for alert permission, then registers with APNs. Denied permission completes with `false` and registers nothing.
   func register(completion: @escaping (Result<Bool, Error>) -> Void) {
-    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
+    #if DEBUG
+    // Simulator automation only (no way to tap the system alert): `simctl launch ... -skip-push-permission`. Logged, reported as denied.
+    if ProcessInfo.processInfo.arguments.contains("-skip-push-permission") { NSLog("[push] permission prompt skipped by -skip-push-permission"); completion(.success(false)); return }
+    #endif
+    let center = UNUserNotificationCenter.current()
+    center.requestAuthorization(options: Self.authorizationOptions) { granted, error in
+      center.getNotificationSettings { settings in
+        NSLog("[push] authorization=%d lockScreen=%d notificationCenter=%d alert=%d",
+              settings.authorizationStatus.rawValue, settings.lockScreenSetting.rawValue,
+              settings.notificationCenterSetting.rawValue, settings.alertSetting.rawValue)
+      }
       DispatchQueue.main.async {
         if let error { completion(.failure(error)); return }
         guard granted else { NSLog("[push] notification permission denied"); completion(.success(false)); return }
@@ -54,6 +72,16 @@ final class PushNotifications: NSObject, UNUserNotificationCenterDelegate {
         completion(.success(true))
       }
     }
+  }
+
+  private static let authorizationOptions: UNAuthorizationOptions = [.alert, .sound, .badge]
+
+  /// Same system prompt as `register`, without the APNs registration; used by the CloudKit path so the user is asked once.
+  static func requestAuthorization(completion: @escaping (Bool) -> Void) {
+    #if DEBUG
+    if ProcessInfo.processInfo.arguments.contains("-skip-push-permission") { completion(false); return }
+    #endif
+    UNUserNotificationCenter.current().requestAuthorization(options: authorizationOptions) { granted, _ in completion(granted) }
   }
 
   // MARK: Runtime UIApplicationDelegate methods
@@ -120,6 +148,11 @@ final class PushNotifications: NSObject, UNUserNotificationCenterDelegate {
   }
 
   private static func provisionedApsEnvironment() -> String? {
+    provisionedEntitlements()?["aps-environment"] as? String
+  }
+
+  /// The `Entitlements` dictionary of the embedded provisioning profile (nil on the simulator / unsigned builds).
+  static func provisionedEntitlements() -> [String: Any]? {
     guard let path = Bundle.main.path(forResource: "embedded", ofType: "mobileprovision"),
           let data = FileManager.default.contents(atPath: path),
           let text = String(data: data, encoding: .isoLatin1),
@@ -129,21 +162,36 @@ final class PushNotifications: NSObject, UNUserNotificationCenterDelegate {
           let plist = try? PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any],
           let entitlements = plist["Entitlements"] as? [String: Any]
     else { return nil }
-    return entitlements["aps-environment"] as? String
+    return entitlements
+  }
+
+  /// Thread id of a notification: our relay payload (`freddai.thread`) or a CloudKit subscription push (`ck.qry.af.thread`).
+  private static func thread(from userInfo: [AnyHashable: Any]) -> String? {
+    let info = userInfo["freddai"] as? [String: Any]
+    if let thread = (info?["thread"] as? String).flatMap({ $0.isEmpty ? nil : $0 }) { return thread }
+    return CloudPush.thread(from: userInfo)
   }
 
   // MARK: UNUserNotificationCenterDelegate
 
   func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+    #if DEBUG
+    CloudPush.traceReceipt(notification.request.content.userInfo)
+    #endif
+    // A live Master Chief call on this thread: the Mac has stopped its pushes, and one already in flight must not banner or chime over the call.
+    if let thread = Self.thread(from: notification.request.content.userInfo), thread == PushNotifications.inCallThread {
+      NSLog("[push] push.suppressed_in_call thread=%@", thread)
+      completionHandler([])
+      return
+    }
     if #available(iOS 14.0, *) { completionHandler([.banner, .sound]) } else { completionHandler([.alert, .sound]) }
   }
 
   func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
-    let info = response.notification.request.content.userInfo["freddai"] as? [String: Any]
-    let thread = (info?["thread"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    let thread = Self.thread(from: response.notification.request.content.userInfo)
     DispatchQueue.main.async {
       defer { completionHandler() }
-      guard let thread else { NSLog("[push] tapped notification without a freddai.thread"); return }
+      guard let thread else { return }
       if !self.jsAttached { self.pending = thread }
       self.onOpenThread?(thread)
     }

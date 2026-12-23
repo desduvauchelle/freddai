@@ -302,3 +302,20 @@ it("does not drop an action silently while another is in flight", async () => {
   act(() => { fireEvent.click(swatch); fireEvent.click(swatch); });
   expect((await screen.findAllByText("Still finishing the previous action. Try again in a moment.")).length).toBeGreaterThan(0);
 });
+
+it("toggles an account with active work only after host confirmation", async () => {
+  const db = database();
+  const onRefresh = vi.fn().mockResolvedValue(undefined);
+  const view = render(<AccountSetup db={db} native onRefresh={onRefresh} />);
+  const toggle = () => screen.getByRole("switch", { name: /Enable .*Work/ });
+  expect(toggle().getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(toggle());
+  await waitFor(() => expect(onRefresh).toHaveBeenCalled());
+  expect(invoke).toHaveBeenCalledWith("set_account_enabled", { account: "a", enabled: false });
+  expect(toggle().getAttribute("aria-checked")).toBe("true");
+  view.rerender(<AccountSetup db={{ ...db, accounts: [{ ...db.accounts[0], disabled: true }] }} native onRefresh={onRefresh} />);
+  expect(toggle().getAttribute("aria-checked")).toBe("false");
+  expect(screen.getByText(/Existing work continues/)).toBeTruthy();
+  fireEvent.click(toggle());
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("set_account_enabled", { account: "a", enabled: true }));
+});

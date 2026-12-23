@@ -9,11 +9,13 @@ export type VoiceModel = {
   download: null | { downloadedBytes: number; totalBytes: number; error: string | null };
 };
 export type VoiceStatus = {
-  enabled: boolean; activeModel: string | null; shortcut: VoiceShortcut; language: string; removeFillerWords: boolean; ready: boolean; recording: boolean; models: VoiceModel[];
+  enabled: boolean; activeModel: string | null; shortcut: VoiceShortcut; language: string; removeFillerWords: boolean; /** Call debug recording: keep every voice call's audio, transcripts and timings on this Mac. */ callDebug?: boolean; ready: boolean; recording: boolean; models: VoiceModel[];
   /** Set when `activeModel` is a model that is no longer offered; `modelNotice` is the plain message to show. */
   retiredModel?: string | null; modelNotice?: string | null; leftoverModels?: { id: string; sizeBytes: number }[];
+  /** Set when the transcription dictionary file cannot be loaded; transcripts then come back unrewritten. */
+  dictionaryError?: string | null;
 };
-export type VoiceSettingsPatch = Partial<Pick<VoiceStatus, "enabled" | "activeModel" | "shortcut" | "language" | "removeFillerWords">>;
+export type VoiceSettingsPatch = Partial<Pick<VoiceStatus, "enabled" | "activeModel" | "shortcut" | "language" | "removeFillerWords" | "callDebug">>;
 export type VoicePhase = "idle" | "recording" | "transcribing" | "error";
 export type VoiceSource = "hotkey" | "button";
 export type VoiceSnapshot = {
@@ -80,10 +82,10 @@ export function createVoice(call: Invoke) {
     listeners.forEach(l => l());
   }
   function fail(e: unknown) { set({ phase: "error", source: null, error: message(e) }, message(e)); }
-  function showNotice(text: string) {
+  function showNotice(text: string, ms = 3000) {
     clearTimeout(noticeTimer);
     set({ notice: text });
-    noticeTimer = setTimeout(() => set({ notice: null }), 3000);
+    noticeTimer = setTimeout(() => set({ notice: null }), ms);
   }
   // Errors from actions stay visible until the next action succeeds; a background refresh only clears its own errors.
   let errorCommand = "";
@@ -116,10 +118,12 @@ export function createVoice(call: Invoke) {
     }
     set({ phase: "transcribing" });
     try {
-      const result = await call<{ text: string; durationMs: number; model: string }>("voice_stop_recording");
+      const result = await call<{ text: string; durationMs: number; model: string; dictionaryNotice?: string | null }>("voice_stop_recording");
       const text = (result.text ?? "").trim();
       set({ phase: "idle", source: null }, { chars: text.length, durationMs: result.durationMs, model: result.model });
-      if (!text) { showNotice(NO_SPEECH_NOTICE); return null; }
+      // One-time (per app run) "dictionary couldn't load" line from the host; shown longer than the usual 3 s notice.
+      if (result.dictionaryNotice) showNotice(result.dictionaryNotice, 8000);
+      if (!text) { if (!result.dictionaryNotice) showNotice(NO_SPEECH_NOTICE); return null; }
       return text;
     } catch (e) { fail(e); return null; }
   }

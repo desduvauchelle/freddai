@@ -1,0 +1,86 @@
+{
+  "note": "Clip specs for the Standby wake-word replay harness (synthetic audio only). build-clips.swift turns this into WAVs + ground truth in /tmp/standby-replay.",
+  "leadSeconds": 1.0,
+  "tailSeconds": 2.0,
+  "variants": [
+    {"name": "clean"},
+    {"name": "pink10", "noise": "pink", "snr": 10},
+    {"name": "babble10", "noise": "babble", "snr": 10},
+    {"name": "babble5", "noise": "babble", "snr": 5},
+    {"name": "brown5", "noise": "brown", "snr": 5},
+    {"name": "pink0", "noise": "pink", "snr": 0},
+    {"name": "babble0", "noise": "babble", "snr": 0}
+  ],
+  "babble": [
+    {"voice": "Daniel", "text": "So anyway the meeting ran long and then we went for lunch at that place near the station, the one with the good soup, and nobody could decide what to order for ages."},
+    {"voice": "Karen", "text": "I think the train was delayed again this morning, they said something about signal problems, and then the bus was full so I just walked the rest of the way in the rain."},
+    {"voice": "Moira", "text": "We should probably book the tickets soon because the prices go up near the weekend, and my sister wants to bring the dog if the hotel allows it."},
+    {"voice": "Fred", "text": "The quarterly numbers look fine but the forecast is a bit cautious, so let us see what the team thinks before we send anything out to the board."}
+  ],
+  "clips": [
+    {"id": "P01_calendar", "kind": "positive", "parts": [
+      {"say": "Hey Freddy", "voice": "Samantha", "role": "wake"},
+      {"say": "what's on my calendar today", "voice": "Samantha", "role": "command", "gap": 0.2}]},
+    {"id": "P02_pause_cmd", "kind": "positive", "parts": [
+      {"say": "Hey Freddy", "voice": "Samantha", "role": "wake"},
+      {"silence": 2.0},
+      {"say": "remind me to call Anna", "voice": "Samantha", "role": "command"}]},
+    {"id": "P03_freddie_fast", "kind": "positive", "parts": [
+      {"say": "hey freddie", "voice": "Daniel", "rate": 270, "role": "wake"},
+      {"say": "turn the lights off", "voice": "Daniel", "rate": 270, "role": "command", "gap": 0.08}]},
+    {"id": "P04_karen", "kind": "positive", "parts": [
+      {"say": "Hey Freddy", "voice": "Karen", "role": "wake"},
+      {"say": "send a text to Mom saying I'm running late", "voice": "Karen", "role": "command", "gap": 0.2}]},
+    {"id": "P05_moira", "kind": "positive", "parts": [
+      {"say": "Hey Freddy", "voice": "Moira", "role": "wake"},
+      {"say": "what's the weather like tomorrow", "voice": "Moira", "role": "command", "gap": 0.2}]},
+    {"id": "P06_daniel", "kind": "positive", "parts": [
+      {"say": "Hey Freddy", "voice": "Daniel", "role": "wake"},
+      {"say": "start a timer for ten minutes", "voice": "Daniel", "role": "command", "gap": 0.2}]},
+    {"id": "P07_fred", "kind": "positive", "parts": [
+      {"say": "Hey Freddy", "voice": "Fred", "role": "wake"},
+      {"say": "play some jazz please", "voice": "Fred", "role": "command", "gap": 0.2}]},
+    {"id": "P08_after_chatter", "kind": "positive", "parts": [
+      {"say": "Yeah I think the dinner is at seven so we should leave around six thirty", "voice": "Karen", "role": "chatter"},
+      {"say": "Hey Freddy", "voice": "Samantha", "role": "wake", "gap": 0.8},
+      {"say": "add milk to the shopping list", "voice": "Samantha", "role": "command", "gap": 0.2}]},
+    {"id": "P09_triple_30s", "kind": "positive", "parts": [
+      {"say": "So I was telling her that the flight lands at nine but the hotel check in is not until three in the afternoon.", "voice": "Karen", "role": "chatter"},
+      {"say": "Hey Freddy", "voice": "Samantha", "role": "wake", "gap": 0.7},
+      {"say": "what's on my calendar today", "voice": "Samantha", "role": "command", "gap": 0.2},
+      {"say": "Right, and then after that we could walk down to the harbour if the weather holds, it is supposed to clear up.", "voice": "Daniel", "role": "chatter", "gap": 1.5},
+      {"say": "Hey Freddy", "voice": "Samantha", "role": "wake", "gap": 0.7},
+      {"say": "remind me to call Anna", "voice": "Samantha", "role": "command", "gap": 0.2},
+      {"say": "I honestly never liked that restaurant, the service was slow and the portions were tiny.", "voice": "Moira", "role": "chatter", "gap": 1.5},
+      {"say": "Hey Freddy", "voice": "Samantha", "role": "wake", "gap": 0.7},
+      {"say": "turn the lights off", "voice": "Samantha", "role": "command", "gap": 0.2},
+      {"say": "Anyway, that is about all for now, let us talk again on Friday.", "voice": "Daniel", "role": "chatter", "gap": 1.5}]},
+    {"id": "P10_triple_mixed_voices", "kind": "positive", "parts": [
+      {"say": "Did you manage to finish the report before the deadline or are we still waiting on the last section?", "voice": "Daniel", "role": "chatter"},
+      {"say": "Hey Freddy", "voice": "Moira", "role": "wake", "gap": 0.7},
+      {"say": "open my notes", "voice": "Moira", "role": "command", "gap": 0.2},
+      {"say": "No it is done, I just need to read it through once more and then I will send it over.", "voice": "Karen", "role": "chatter", "gap": 1.5},
+      {"say": "hey freddie", "voice": "Daniel", "role": "wake", "gap": 0.7},
+      {"say": "what time is it in Tokyo", "voice": "Daniel", "role": "command", "gap": 0.2},
+      {"say": "Perfect, thanks, that is really helpful and I appreciate you doing that so quickly.", "voice": "Samantha", "role": "chatter", "gap": 1.5},
+      {"say": "Hey Freddy", "voice": "Karen", "role": "wake", "gap": 0.7},
+      {"say": "call my brother", "voice": "Karen", "role": "command", "gap": 0.2},
+      {"say": "Okay see you later then, have a good evening.", "voice": "Moira", "role": "chatter", "gap": 1.5}]},
+    {"id": "N01_told_freddy", "kind": "negative", "parts": [
+      {"say": "I told Freddy about it yesterday and he said he would think it over", "voice": "Samantha", "role": "chatter"}]},
+    {"id": "N02_freddys_car", "kind": "negative", "parts": [
+      {"say": "Okay, ready, Freddy's car is outside so let's go", "voice": "Daniel", "role": "chatter"}]},
+    {"id": "N03_hey_fred", "kind": "negative", "parts": [
+      {"say": "Hey Fred, can you pass me the salt please", "voice": "Karen", "role": "chatter"}]},
+    {"id": "N04_hey_ready", "kind": "negative", "parts": [
+      {"say": "Hey, ready to go? We are going to be late for the movie", "voice": "Moira", "role": "chatter"}]},
+    {"id": "N05_chatter_freddy", "kind": "negative", "parts": [
+      {"say": "Did you see Freddy at the party? He brought his sister and Freddy said they might move to Berlin next year.", "voice": "Samantha", "role": "chatter"},
+      {"say": "Really, I had no idea. I always thought Freddy loved it here, and Freddy's the one who kept saying he would never leave.", "voice": "Daniel", "role": "chatter", "gap": 0.8}]},
+    {"id": "N06_tv_news", "kind": "negative", "parts": [
+      {"say": "Good evening. Officials said on Tuesday that heavy rain is expected across the region through the weekend, with flood warnings in place along several rivers. Meanwhile, markets closed higher after the central bank held interest rates steady, and the president will address the nation tomorrow regarding the new infrastructure bill. In sports, the home side secured a late victory in the final minute of play.", "voice": "Daniel", "rate": 190, "role": "chatter"}]},
+    {"id": "N07_music_tones", "kind": "negative", "parts": [{"tones": 15.0}]},
+    {"id": "N08_a_freddie_mercury", "kind": "negative", "note": "matcher edge case: 'a' is in the hey-family, so 'a Freddie' will match the rule", "parts": [
+      {"say": "Queen fans always love a Freddie Mercury song on a road trip", "voice": "Samantha", "role": "chatter"}]}
+  ]
+}

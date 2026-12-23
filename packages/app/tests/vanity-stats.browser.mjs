@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' });
+const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
 const out = process.env.SHOTS || '/tmp/vanity-stats';
 try {
   for (const [w, h] of [[1280, 800], [1600, 1000]]) for (const theme of ['light', 'dark']) for (const empty of [false, true]) {

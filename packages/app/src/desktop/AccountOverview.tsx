@@ -1,5 +1,6 @@
 import { UsageRing } from "./UsageRing";
-import { usageSummary, type UsageWindow } from "./usage";
+import { usageErrorSummary, usageSummary, type UsageWindow } from "./usage";
+import { readAccountUsage } from "./useAccountUsage";
 import { agentDisplayName } from "./types";
 import { availableResets, resetExpiry, resetOutcome, type ResetCredits } from "./reset-credits";
 import { useEffect, useRef, useState } from "react";
@@ -67,8 +68,7 @@ export function AccountOverview({ db, native, onManage }: {
       let result: Result;
       if (!native) result = { error: "Open the desktop app to retrieve account usage." };
       else {
-        try { result = { usage: await invoke<Usage>("account_usage", { account: account.id }) }; }
-        catch (e) { result = { error: String(e) }; }
+        result = await readAccountUsage(account.id) as Result;
       }
       if (native) reportUsageResult(account.id, result.error);
       if (!cancelled && request.current === serial)
@@ -109,12 +109,12 @@ export function AccountOverview({ db, native, onManage }: {
                 <UsageRing remaining={remaining} color={account.color} size={46}
                   label={`${agentDisplayName(account)}, ${line.label}, remaining capacity`}/>
                 <div className="account-usage-window-copy">
-                  <div><span>{line.label}</span><strong>{remaining === null ? "Remaining capacity unavailable" : `${Math.round(remaining)}% left`}</strong></div>
+                  <div><span>{line.label}</span><strong>{remaining === null ? "No percentage reported" : `${Math.round(remaining)}% left`}</strong></div>
                   <p>{line.resetText}</p>
                 </div>
               </div>;
             })}
-            {!usage.windows.length && <p className="capture-help">Usage limits unavailable</p>}
+            {!usage.windows.length && <p className="capture-help">This provider reported no usage limits</p>}
             {account.provider === "codex" && <div className="account-reset-credits">
               <strong>Banked free resets</strong>
               {usage.reset_credits ? <>
@@ -136,15 +136,14 @@ export function AccountOverview({ db, native, onManage }: {
                 </ul>}
                 {usage.reset_credits.available_count > availableResets(usage.reset_credits).length &&
                   <p className="capture-help">Expiry details unavailable for {usage.reset_credits.available_count - availableResets(usage.reset_credits).length} reset(s).</p>}
-              </> : <p className="capture-help">Reset balance and expiry dates unavailable from this account or CLI.</p>}
+              </> : <p className="capture-help">This account reports no banked resets.</p>}
             </div>}
             <small>Times shown in {Intl.DateTimeFormat().resolvedOptions().timeZone} · Updated {new Date(usage.checked_at).toLocaleTimeString([], { timeZoneName: "short" })}</small>
           </> : <div className="account-usage-unavailable" role="status">
-            <strong>{result ? "Usage unavailable" : "Loading usage…"}</strong>
+            <strong>{result ? usageErrorSummary(result.error, account.provider) : "Loading usage…"}</strong>
             <p>{result?.error || "Retrieving usage and reset times."}</p>
             {result?.error && canReconnect(account.provider) && needsReconnect(authOf(account.id)) && <ReconnectButton account={account.id} provider={account.provider}
               onReconnected={() => { setRefresh(n => n + 1); window.dispatchEvent(new Event("freddai:usage-refresh")); }}/>}
-            {result && <span>Reset time unavailable</span>}
           </div>}
         </section>;
       })}

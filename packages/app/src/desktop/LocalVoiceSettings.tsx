@@ -1,15 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
+import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Button } from "@freddai/ui/components/button";
 import { Field, FieldContent, FieldDescription, FieldLabel } from "@freddai/ui/components/field";
 import { Input } from "@freddai/ui/components/input";
 import { Switch } from "@freddai/ui/components/switch";
 import { Textarea } from "@freddai/ui/components/textarea";
+import { FreddyVoicePicker } from "../conversation/FreddyVoicePicker";
+import type { LocalSpeechRequest } from "../conversation/satelliteSpeech";
 import { loadAckCue, saveAckCue } from "../conversation/ackCue";
 import { TEST_SENTENCE, localVoice, tauriLocalSpeech, useLocalVoice, type LocalVoiceStatus } from "./localVoice";
 
 export const SPEECH_MODEL_CREDIT = "Speech model: Qwen3-TTS (Apache-2.0), run with mlx-audio.";
+const requestPreview: LocalSpeechRequest = (operation, input) => invoke("voice_local_remote", { operation, input });
 const TEST_TIMEOUT_MS = 30_000;
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 
@@ -18,7 +22,7 @@ export function localVoiceMissing(status: LocalVoiceStatus): string | null {
   if (status.setup === "installing") return "Setting up the voice engine…";
   if (status.setup === "failed") return "Setup failed. See below.";
   if (status.setup !== "ready") return "Set up the voice engine first.";
-  if (!status.voice) return "Add a voice first.";
+  if (!status.voice) return "Choose a voice first.";
   return null;
 }
 
@@ -95,12 +99,8 @@ export function LocalVoiceSettings() {
     </div>
 
     <div>
-      <strong>Voice</strong>
-      {status.voice ? <p className="capture-help">{status.voice.name}</p> : <p className="capture-help">No voice yet.</p>}
-      {status.voices.length > 1 && <select aria-label="Voice" className="voice-select" value={status.voice?.id ?? ""} disabled={busy} onChange={e => void localVoice.selectVoice(e.target.value)}>
-        {status.voices.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-      </select>}
-      {status.voice && <p className="capture-help">{status.voice.attribution}</p>}
+      <FreddyVoicePicker options={status} busy={busy || test.running}
+        selectVoice={id => void localVoice.selectVoice(id)} request={requestPreview} />
       <p className="capture-help">{SPEECH_MODEL_CREDIT}</p>
       {!adding && <Button variant="outline" size="sm" onClick={() => setAdding(true)}>Add voice…</Button>}
       {adding && <AddVoice busy={busy} onCancel={() => setAdding(false)} onAdd={async voice => { if (await localVoice.importVoice(voice)) setAdding(false); }} />}

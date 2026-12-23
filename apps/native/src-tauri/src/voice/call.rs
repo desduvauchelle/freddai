@@ -2,7 +2,9 @@
 //! in-order local Whisper transcription. Plain Rust; events go out through an `Emit` closure
 //! so there is no Tauri dependency here.
 
-use super::recorder::MIC_DENIED;
+use super::recorder::{default_input_name, mic_error_kind, mic_silent_message, MIC_DENIED, MIC_RESTRICTED};
+use super::mic_permission::{self, classify_silence, MicAuth, SilenceCause};
+use super::transcript_gate::{self, classify, SegmentStats};
 use coreaudio::audio_unit::audio_format::LinearPcmFlags;
 use coreaudio::audio_unit::render_callback::{data, Args};
 use coreaudio::audio_unit::{AudioUnit, Element, IOType, SampleFormat, Scope, StreamFormat};
@@ -14,19 +16,23 @@ use std::sync::{
     mpsc, Arc, Mutex,
 };
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub type Emit = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
-/// Shown when mic capture runs without echo cancellation (the UI also goes half-duplex).
+/// Shown when mic capture runs without echo cancellation.
 const HALF_DUPLEX_NOTICE: &str =
     "Echo cancellation isn't available with this mic. Use headphones, or Freddy may hear itself.";
+/// Shown when the voice model for onset confirmation cannot load or run (speech start is energy-only).
+const ONSET_CONFIRM_NOTICE: &str =
+    "Voice check unavailable: background noise may interrupt Freddy until it's restored.";
 const RATE: usize = 16_000;
 const WINDOW: usize = 320; // 20 ms
 const WINDOW_MS: u32 = 20;
+const PLAYBACK_START: Duration = Duration::from_millis(1250);
 const HANGOVER_MS: u32 = 100; // gap tolerated before an unconfirmed candidate is dropped
 const TAIL_KEEP_MS: u32 = 200;
-const DEFAULT_MIN_SPEECH_MS: u32 = 120;
+pub(crate) const DEFAULT_MIN_SPEECH_MS: u32 = 120;
 /// Voiced audio needed during trailing silence before it counts as resumed speech. Isolated
 /// bursts shorter than this (clicks, key presses) do not reset the silence countdown.
 const RESUME_SPEECH_MS: u32 = 200;
@@ -149,6 +155,7 @@ pub enum VadEvent {
     Calibrated(Calibration),
     SpeechStart {
         at_ms: u64,
+        info: StartInfo,
     },
     Segment {
         samples: Vec<f32>,
@@ -157,19 +164,111 @@ pub enum VadEvent {
     },
 }
 
+/// What the onset looked like when `SpeechStart` was announced; logged on `voice.call.speech_start`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StartInfo {
+    /// Time from the first energy window of the candidate to the announcement.
+    pub confirm_ms: u64,
+    /// RMS and sample peak of the window that triggered the announcement, and the on-threshold in force.
+    pub level: f32,
+    pub peak: f32,
+    pub on: f32,
+    /// Silero evidence so far (`None` when confirmation was off or unavailable and the announcement was energy-only).
+    pub max_prob: Option<f32>,
+    pub voiced_ms: u64,
+}
+
+/// Side-channel facts the caller must log (kept out of `VadEvent` so the event stream is unchanged).
+#[derive(Debug, Clone, PartialEq)]
+pub enum VadNote {
+    /// An energy candidate that held for `min_speech_ms` ended without voice evidence; no `SpeechStart` was sent.
+    OnsetUnconfirmed {
+        duration_ms: u64,
+        peak: f32,
+        avg_rms: f32,
+        max_prob: f32,
+        voiced_ms: u64,
+    },
+    PlaybackBurst {
+        energy_ms: u32,
+        longest_ms: u32,
+        voiced_ms: u64,
+    },
+    /// The voice model could not be used; onsets fall back to energy-only. Emitted once per Segmenter.
+    ConfirmUnavailable { reason: String },
+}
+
+/// Streaming source of per-frame speech probabilities (the seam for `silero::Stream`).
+pub trait VoiceProbe: Send {
+    /// Start a new candidate: forget audio and recurrent state.
+    fn reset(&mut self);
+    /// Feed 16 kHz samples; one probability per completed model frame.
+    fn push(&mut self, samples: &[f32]) -> Result<Vec<f32>, String>;
+    /// Duration of one returned probability.
+    fn frame_ms(&self) -> u64 {
+        32
+    }
+}
+
+impl VoiceProbe for super::silero::Stream {
+    fn reset(&mut self) {
+        super::silero::Stream::reset(self)
+    }
+    fn push(&mut self, samples: &[f32]) -> Result<Vec<f32>, String> {
+        super::silero::Stream::push(self, samples)
+    }
+}
+
+/// Voice evidence needed before `SpeechStart`: this much audio with probability >= `prob`.
+/// Tuned on the call-debug fixtures (see `onset_replay` in the tests below).
+#[derive(Debug, Clone, Copy)]
+pub struct ConfirmRule {
+    pub prob: f32,
+    pub voiced_ms: u64,
+}
+
+pub const CONFIRM_RULE: ConfirmRule = ConfirmRule {
+    prob: super::silero::VOICE_PROB,
+    voiced_ms: 64,
+};
+
+enum Confirm {
+    /// Energy-only (today's rule): tests and the pure-logic callers.
+    Off,
+    Probe(Box<dyn VoiceProbe>),
+    /// The probe failed (or never loaded): energy-only, already reported.
+    Unavailable,
+}
+
 struct Seg {
+    // Keep the strongest confirmed window for transcription; endpointing uses a decaying peak.
+    confirmed_peak: f32,
     buf: Vec<f32>,
     run_ms: u32,
+    during_start: bool,
+    continuous_ms: u32,
+    longest_ms: u32,
     resume_ms: u32,
     gap_ms: u32,
     silent_ms: u32,
     announced: bool,
     floor_start: f32,
     preroll_ms: u32,
+    /// `total_samples` ms at the start of the first energy window.
+    onset_ms: u64,
+    /// Voice evidence reached (always true without a probe).
+    voice_ok: bool,
+    probe_voiced_ms: u64,
+    probe_max_prob: f32,
+    probed: bool,
+    raw_peak: f32,
+    rms_sum: f32,
+    windows: u32,
 }
 
 pub struct Segmenter {
     cfg: VadConfig,
+    playback_starting: bool,
     carry: Vec<f32>,
     preroll: VecDeque<Vec<f32>>,
     floor: f32,
@@ -185,6 +284,9 @@ pub struct Segmenter {
     steady_ms: u32,
     calibrated: bool,
     cal_levels: Vec<f32>,
+    confirm: Confirm,
+    rule: ConfirmRule,
+    notes: Vec<VadNote>,
 }
 
 fn rms(s: &[f32]) -> f32 {
@@ -239,6 +341,17 @@ pub struct Calibration {
     pub window_ms: u32,
 }
 
+impl Seg {
+    // At playback startup, separated bursts can accumulate enough energy and Silero
+    // evidence to interrupt. Accept a continuous word immediately, or twice the
+    // usual energy duration across gaps. Never wait for a transcript or mute capture.
+    fn can_interrupt(&self) -> bool {
+        !self.during_start
+            || self.longest_ms >= DEFAULT_MIN_SPEECH_MS
+            || self.run_ms >= 2 * DEFAULT_MIN_SPEECH_MS
+    }
+}
+
 impl Segmenter {
     /// Starts by measuring the room for `CALIBRATION_MS`; no speech is detected until then.
     pub fn new(cfg: VadConfig) -> Self {
@@ -251,6 +364,7 @@ impl Segmenter {
     pub fn new_uncalibrated(cfg: VadConfig) -> Self {
         Self {
             cfg,
+            playback_starting: false,
             carry: Vec::new(),
             preroll: VecDeque::new(),
             floor: INITIAL_FLOOR,
@@ -266,7 +380,48 @@ impl Segmenter {
             steady_ms: 0,
             calibrated: true,
             cal_levels: Vec::new(),
+            confirm: Confirm::Off,
+            rule: CONFIRM_RULE,
+            notes: Vec::new(),
         }
+    }
+
+    /// Requires voice evidence from `probe` before `SpeechStart`. `Err` (model could not load) keeps the
+    /// energy-only rule and queues one `VadNote::ConfirmUnavailable`.
+    pub fn set_voice_probe(&mut self, probe: Result<Box<dyn VoiceProbe>, String>) {
+        match probe {
+            Ok(p) => self.confirm = Confirm::Probe(p),
+            Err(reason) => {
+                self.confirm = Confirm::Unavailable;
+                self.notes.push(VadNote::ConfirmUnavailable { reason });
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub fn set_confirm_rule(&mut self, rule: ConfirmRule) {
+        self.rule = rule;
+    }
+
+    #[cfg(test)]
+    /// True when onsets are announced on energy alone because the voice model was unavailable.
+    pub fn confirm_unavailable(&self) -> bool {
+        matches!(self.confirm, Confirm::Unavailable)
+    }
+
+    /// Notes queued since the last call.
+    pub fn take_notes(&mut self) -> Vec<VadNote> {
+        std::mem::take(&mut self.notes)
+    }
+
+    #[cfg(test)]
+    /// Pre-calibrated segmenter at a known ambient floor (offline replay of clips that lack a calibration lead-in).
+    pub fn new_with_floor(cfg: VadConfig, floor: f32) -> Self {
+        let mut s = Self::new_uncalibrated(cfg);
+        s.floor = floor.clamp(FLOOR_MIN, CAL_FLOOR_MAX);
+        s.minima = std::iter::repeat_n(s.floor / NOISE_BIAS, SUBWINDOW_KEEP).collect();
+        s.total_samples = WARMUP_MS * RATE as u64 / 1000;
+        s
     }
 
     pub fn is_calibrated(&self) -> bool {
@@ -334,7 +489,7 @@ impl Segmenter {
             floor_start,
             floor_end: self.floor,
             sustain_end: self.sustain_threshold(),
-            speech_peak: self.speech_peak,
+            speech_peak: self.seg.as_ref().map_or(0.0, |seg| seg.confirmed_peak),
             level: self.lvl,
         }
     }
@@ -443,17 +598,48 @@ impl Segmenter {
                 buf.extend_from_slice(&w);
                 self.speech_peak = lvl;
                 self.steady_ms = 0;
+                let probed = matches!(self.confirm, Confirm::Probe(_));
+                if let Confirm::Probe(p) = &mut self.confirm {
+                    p.reset();
+                }
                 self.seg = Some(Seg {
+                    confirmed_peak: lvl,
                     buf,
                     run_ms: WINDOW_MS,
+                    during_start: self.playback_starting,
+                    continuous_ms: WINDOW_MS,
+                    longest_ms: WINDOW_MS,
                     resume_ms: 0,
                     gap_ms: 0,
                     silent_ms: 0,
                     announced: false,
                     floor_start: floor,
                     preroll_ms,
+                    onset_ms: total_ms.saturating_sub(WINDOW_MS as u64),
+                    voice_ok: !probed,
+                    probe_voiced_ms: 0,
+                    probe_max_prob: 0.0,
+                    probed,
+                    raw_peak: 0.0,
+                    rms_sum: 0.0,
+                    windows: 0,
                 });
-                self.maybe_announce(total_ms, events);
+                if probed {
+                    // Stream pre-roll + first window so the model has context before the energy onset.
+                    if let Some(seg) = self.seg.as_mut() {
+                        let samples = std::mem::take(&mut seg.buf);
+                        probe_step(
+                            &mut self.confirm,
+                            &self.rule,
+                            seg,
+                            &samples,
+                            &mut self.notes,
+                        );
+                        seg.buf = samples;
+                    }
+                }
+                self.track_candidate(r, &w);
+                self.maybe_announce(total_ms, r, &w, on, events);
             } else {
                 self.preroll.push_back(w);
                 while self.preroll.len() > preroll_windows {
@@ -469,19 +655,56 @@ impl Segmenter {
             // Peak of confirmed speech only, decaying slowly; bursts in trailing silence don't count.
             let decay = (-(WINDOW_MS as f32) / PEAK_DECAY_MS).exp();
             self.speech_peak = lvl.max(self.speech_peak * decay);
+            seg.confirmed_peak = seg.confirmed_peak.max(lvl);
         }
         if !seg.announced {
+            seg.raw_peak = w.iter().fold(seg.raw_peak, |m, v| m.max(v.abs()));
+            seg.rms_sum += r;
+            seg.windows += 1;
             if voiced {
                 seg.silent_ms = 0;
                 seg.run_ms += WINDOW_MS;
+                seg.continuous_ms += WINDOW_MS;
+                seg.longest_ms = seg.longest_ms.max(seg.continuous_ms);
             } else {
+                seg.continuous_ms = 0;
                 seg.silent_ms += WINDOW_MS;
             }
-            if seg.silent_ms >= HANGOVER_MS {
-                self.seg = None; // cough/click: never reached min_speech_ms
+            if !seg.voice_ok {
+                probe_step(&mut self.confirm, &self.rule, seg, &w, &mut self.notes);
+            }
+            if seg.silent_ms >= HANGOVER_MS || seg.buf.len() >= max_samples {
+                // Cough/click that never reached min_speech_ms, or an energy candidate that never showed voice.
+                if seg.run_ms >= self.cfg.min_speech_ms && seg.probed && !seg.voice_ok {
+                    self.notes.push(VadNote::OnsetUnconfirmed {
+                        duration_ms: seg.buf.len() as u64 * 1000 / RATE as u64,
+                        peak: seg.raw_peak,
+                        avg_rms: seg.rms_sum / seg.windows.max(1) as f32,
+                        max_prob: seg.probe_max_prob,
+                        voiced_ms: seg.probe_voiced_ms,
+                    });
+                }
+                if seg.run_ms >= self.cfg.min_speech_ms && seg.voice_ok && !seg.can_interrupt() {
+                    self.notes.push(VadNote::PlaybackBurst {
+                        energy_ms: seg.run_ms,
+                        longest_ms: seg.longest_ms,
+                        voiced_ms: seg.probe_voiced_ms,
+                    });
+                }
+                // A candidate that was being voice-checked keeps its tail as pre-roll for whatever follows, so a
+                // dropped false start right before real speech does not eat the opening of that speech.
+                let tail: Vec<f32> = if seg.probed {
+                    std::mem::take(&mut seg.buf)
+                } else {
+                    Vec::new()
+                };
+                self.seg = None;
                 self.speech_peak = 0.0;
+                for win in tail.chunks_exact(WINDOW).rev().take(preroll_windows).rev() {
+                    self.preroll.push_back(win.to_vec());
+                }
             } else {
-                self.maybe_announce(total_ms, events);
+                self.maybe_announce(total_ms, r, &w, on, events);
             }
             return;
         }
@@ -520,16 +743,85 @@ impl Segmenter {
             let samples = std::mem::take(&mut seg.buf);
             seg.silent_ms = 0;
             let end = self.end_info(EndReason::MaxDuration, floor_start, 0, preroll_ms);
+            if let Some(seg) = self.seg.as_mut() {
+                seg.confirmed_peak = 0.0;
+            }
             events.push(segment_event(samples, end));
         }
     }
 
-    fn maybe_announce(&mut self, total_ms: u64, events: &mut Vec<VadEvent>) {
+    /// Candidate statistics for the first (opening) window.
+    fn track_candidate(&mut self, r: f32, w: &[f32]) {
         if let Some(seg) = self.seg.as_mut() {
-            if !seg.announced && seg.run_ms >= self.cfg.min_speech_ms {
+            seg.raw_peak = w.iter().fold(seg.raw_peak, |m, v| m.max(v.abs()));
+            seg.rms_sum += r;
+            seg.windows += 1;
+        }
+    }
+
+    /// `SpeechStart` once the energy rule (`min_speech_ms` of speech-band energy) AND the voice rule both hold.
+    fn maybe_announce(
+        &mut self,
+        total_ms: u64,
+        r: f32,
+        w: &[f32],
+        on: f32,
+        events: &mut Vec<VadEvent>,
+    ) {
+        if let Some(seg) = self.seg.as_mut() {
+            if !seg.announced
+                && seg.run_ms >= self.cfg.min_speech_ms
+                && seg.voice_ok
+                && seg.can_interrupt()
+            {
                 seg.announced = true;
-                events.push(VadEvent::SpeechStart { at_ms: total_ms });
+                events.push(VadEvent::SpeechStart {
+                    at_ms: total_ms,
+                    info: StartInfo {
+                        confirm_ms: total_ms.saturating_sub(seg.onset_ms),
+                        level: r,
+                        peak: w.iter().fold(0.0f32, |m, v| m.max(v.abs())),
+                        on,
+                        max_prob: seg.probed.then_some(seg.probe_max_prob),
+                        voiced_ms: seg.probe_voiced_ms,
+                    },
+                });
             }
+        }
+    }
+}
+
+/// Feeds candidate audio to the probe and updates the candidate's voice evidence. A probe error is reported
+/// once, switches the call to energy-only, and lets the current candidate through (fail open, loudly).
+fn probe_step(
+    confirm: &mut Confirm,
+    rule: &ConfirmRule,
+    seg: &mut Seg,
+    samples: &[f32],
+    notes: &mut Vec<VadNote>,
+) {
+    let Confirm::Probe(p) = confirm else {
+        seg.voice_ok = true;
+        return;
+    };
+    match p.push(samples) {
+        Ok(probs) => {
+            let frame_ms = p.frame_ms();
+            for prob in probs {
+                seg.probe_max_prob = seg.probe_max_prob.max(prob);
+                if prob >= rule.prob {
+                    seg.probe_voiced_ms += frame_ms;
+                }
+            }
+            if seg.probe_voiced_ms >= rule.voiced_ms {
+                seg.voice_ok = true;
+            }
+        }
+        Err(reason) => {
+            notes.push(VadNote::ConfirmUnavailable { reason });
+            *confirm = Confirm::Unavailable;
+            seg.probed = false;
+            seg.voice_ok = true;
         }
     }
 }
@@ -541,41 +833,6 @@ fn segment_event(samples: Vec<f32>, end: EndInfo) -> VadEvent {
         duration_ms,
         end,
     }
-}
-
-// ---------------------------------------------------------------------------------------------
-// Whisper silence hallucinations
-// ---------------------------------------------------------------------------------------------
-
-const HALLUCINATIONS: &[&str] = &[
-    "thank you",
-    "thanks",
-    "thanks for watching",
-    "thank you for watching",
-    "thank you so much for watching",
-    "you",
-    "bye",
-    "blank audio",
-    "silence",
-    "music",
-    "inaudible",
-];
-
-pub fn is_hallucination(text: &str) -> bool {
-    let norm: String = text
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() {
-                c.to_ascii_lowercase()
-            } else {
-                ' '
-            }
-        })
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    norm.is_empty() || HALLUCINATIONS.contains(&norm.as_str())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -630,6 +887,7 @@ struct Shared {
     emit: Emit,
     listening: AtomicBool,
     in_speech: AtomicBool,
+    playback_started: Mutex<Option<Instant>>,
     /// True until the call-start ambient calibration is done. The UI treats engine state "idle"
     /// as its "Starting call" phase, so `refresh` reports "idle" while this is set.
     calibrating: AtomicBool,
@@ -638,7 +896,18 @@ struct Shared {
 }
 
 impl Shared {
+    fn playback_starting(&self, now: Instant) -> bool {
+        self.playback_started
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .is_some_and(|start| now.saturating_duration_since(start) < PLAYBACK_START)
+    }
+
     fn set(&self, state: &'static str, error: Option<&str>) {
+        self.set_with_kind(state, error, None);
+    }
+
+    fn set_with_kind(&self, state: &'static str, error: Option<&str>, error_kind: Option<&str>) {
         let mut last = self.last.lock().unwrap_or_else(|p| p.into_inner());
         if *last == state && error.is_none() {
             return;
@@ -649,7 +918,10 @@ impl Shared {
             error.map(|e| format!(" error={e}")).unwrap_or_default()
         );
         let payload = match error {
-            Some(e) => json!({ "state": state, "error": e }),
+            Some(e) => match error_kind {
+                Some(k) => json!({ "state": state, "error": e, "errorKind": k }),
+                None => json!({ "state": state, "error": e }),
+            },
             None => json!({ "state": state }),
         };
         (self.emit)("voice-call://state", payload);
@@ -671,8 +943,9 @@ impl Shared {
     }
 
     fn fail(&self, msg: &str) {
-        eprintln!("voice.call.error error={msg}");
-        self.set("error", Some(msg));
+        let kind = mic_error_kind(msg);
+        eprintln!("voice.call.error error={msg}{}", kind.map(|k| format!(" error_kind={k}")).unwrap_or_default());
+        self.set_with_kind("error", Some(msg), kind);
     }
 }
 
@@ -692,6 +965,39 @@ struct ListeningChange {
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 
+/// A session that ended itself via `fatal`: its thread may still be releasing the AudioUnit.
+/// `start()` and `stop()` wait for it so two units are never alive at once.
+static CLOSING: Mutex<Option<(u64, JoinHandle<()>)>> = Mutex::new(None);
+const PREV_TEARDOWN_WAIT: Duration = Duration::from_secs(5);
+
+fn park_closing(id: u64, join: JoinHandle<()>) {
+    *CLOSING.lock().unwrap_or_else(|p| p.into_inner()) = Some((id, join));
+}
+
+/// Waits (polling `is_finished`, up to `max`) for a parked closing thread, then joins it.
+/// Err carries the stuck session id; the handle stays parked so a later call can retry.
+fn wait_prev_teardown(max: Duration) -> Result<(), u64> {
+    let Some((id, join)) = CLOSING.lock().unwrap_or_else(|p| p.into_inner()).take() else {
+        return Ok(());
+    };
+    let began = Instant::now();
+    while !join.is_finished() && began.elapsed() < max {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let finished = join.is_finished();
+    eprintln!(
+        "voice.call.prev_teardown_wait id={id} waited_ms={} finished={finished}",
+        began.elapsed().as_millis()
+    );
+    if finished {
+        let _ = join.join();
+        Ok(())
+    } else {
+        park_closing(id, join);
+        Err(id)
+    }
+}
+
 fn lock() -> std::sync::MutexGuard<'static, Option<Session>> {
     SESSION.lock().unwrap_or_else(|p| p.into_inner())
 }
@@ -707,6 +1013,7 @@ fn map_err(context: &str, e: impl std::fmt::Display) -> String {
     let lower = text.to_lowercase();
     if lower.contains("permission") || lower.contains("denied") || lower.contains("not authorized")
     {
+        eprintln!("voice.call.mic_denied_by_error_text status={} context=\"{context}\" error=\"{text}\"", mic_permission::status().as_str());
         MIC_DENIED.to_string()
     } else {
         format!("{context}: {text}")
@@ -735,10 +1042,97 @@ fn default_devices_summary() -> String {
         }
     };
     format!(
-        "input=[{}] output=[{}]",
+        "input=[{}] output=[{}] input_transport={}",
         describe(host.default_input_device(), true),
-        describe(host.default_output_device(), false)
+        describe(host.default_output_device(), false),
+        default_input_transport().map_or("unknown".to_string(), transport_fourcc)
     )
+}
+
+/// kAudioDeviceTransportTypeBluetooth ('blue') and kAudioDeviceTransportTypeBluetoothLE ('blea').
+const TRANSPORT_BLUETOOTH: u32 = 0x626c_7565;
+const TRANSPORT_BLUETOOTH_LE: u32 = 0x626c_6561;
+
+fn is_bluetooth_transport(t: u32) -> bool {
+    t == TRANSPORT_BLUETOOTH || t == TRANSPORT_BLUETOOTH_LE
+}
+
+/// Four-character code as text ("blue"); non-printable bytes fall back to hex.
+fn transport_fourcc(t: u32) -> String {
+    let b = t.to_be_bytes();
+    if b.iter().all(|c| c.is_ascii_graphic()) {
+        String::from_utf8_lossy(&b).into_owned()
+    } else {
+        format!("0x{t:08x}")
+    }
+}
+
+/// kAudioDevicePropertyTransportType of the default input device (None if it cannot be read).
+fn default_input_transport() -> Option<u32> {
+    use coreaudio::sys::{AudioObjectGetPropertyData, AudioObjectPropertyAddress};
+    let id = coreaudio::audio_unit::macos_helpers::get_default_device_id(true)?;
+    let addr = AudioObjectPropertyAddress {
+        mSelector: 0x7472_616e, // kAudioDevicePropertyTransportType 'tran'
+        mScope: 0x676c_6f62,    // kAudioObjectPropertyScopeGlobal 'glob'
+        mElement: 0,            // kAudioObjectPropertyElementMain
+    };
+    let mut value: u32 = 0;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    // SAFETY: `addr`, `value` and `size` are valid for the call; `value` is the 4-byte property type.
+    let status = unsafe {
+        AudioObjectGetPropertyData(
+            id,
+            &addr,
+            0,
+            std::ptr::null(),
+            &mut size,
+            &mut value as *mut u32 as *mut std::ffi::c_void,
+        )
+    };
+    (status == 0).then_some(value)
+}
+
+/// Running totals of what the capture callback has delivered, for the stall log.
+#[derive(Default, Clone, Copy, Debug, PartialEq)]
+struct MicStats {
+    callbacks: u64,
+    frames: u64,
+}
+
+impl MicStats {
+    fn record(&mut self, frames: usize) {
+        self.callbacks += 1;
+        self.frames += frames as u64;
+    }
+}
+
+/// A no-samples stall on a VoiceProcessingIO unit is recoverable by reopening as plain HAL;
+/// a stall on HAL (or after the one recovery) is fatal.
+fn stall_recoverable(kind: Capture) -> bool {
+    matches!(kind, Capture::Vpio(_))
+}
+
+/// Drops the AudioUnit on a detached thread: disposing a stalled VoiceProcessingIO unit can
+/// hang forever and must never block the call thread. The receiver fires when disposal finishes.
+fn reap_unit(unit: AudioUnit, id: u64, began: Instant) -> mpsc::Receiver<()> {
+    let (done_tx, done_rx) = mpsc::channel();
+    let handed = Instant::now();
+    let spawned = std::thread::Builder::new()
+        .name("voice-call-mic-reaper".into())
+        .spawn(move || {
+            drop(unit);
+            eprintln!(
+                "voice.call.mic_released id={id} elapsed_ms={} dispose_ms={}",
+                began.elapsed().as_millis(),
+                handed.elapsed().as_millis()
+            );
+            let _ = done_tx.send(());
+        });
+    if let Err(e) = spawned {
+        // The closure (and unit) was dropped inline by the failed spawn.
+        eprintln!("voice.call.mic_reaper_spawn_failed level=warn id={id} error=\"{e}\"");
+    }
+    done_rx
 }
 
 /// Sample rates a capture unit is asked to run at; anything outside is a bad device report.
@@ -756,10 +1150,92 @@ enum Capture {
     Hal,
 }
 
+/// Client stream formats applied before `initialize()`: (scope, element, sample_rate).
+/// VoiceProcessingIO has one client rate shared by both buses; leaving the speaker bus
+/// (Input scope / Output element) at its 44.1 kHz stereo default makes `initialize()` fail
+/// with -10875 (kAudioUnitErr_FailedInitialization) whenever the mic bus rate differs.
+fn client_format_plan(kind: Capture, rate: u32) -> Vec<(Scope, Element, u32)> {
+    let mut plan = vec![(Scope::Output, Element::Input, rate)];
+    if matches!(kind, Capture::Vpio(_)) {
+        plan.push((Scope::Input, Element::Output, rate));
+    }
+    plan
+}
+
+/// Numeric OSStatus and its symbolic name for a Core Audio error, for init-failure logs.
+fn os_status_text(e: &coreaudio::Error) -> String {
+    match e {
+        coreaudio::Error::AudioUnit(a) => {
+            format!("os_status={} os_status_name={a:?}", a.as_os_status())
+        }
+        other => format!("os_status=n/a os_status_name={other:?}"),
+    }
+}
+
+/// Other-audio ducking applies by default under VoiceProcessingIO: Apple's AudioUnitProperties.h
+/// documents the default as kAUVoiceIOOtherAudioDuckingLevelDefault ("typical voice chat").
+/// Mirrors AUVoiceIOOtherAudioDuckingConfiguration { Boolean; UInt32 }.
+#[repr(C)]
+struct VoiceIoDucking {
+    enable_advanced_ducking: u8,
+    ducking_level: u32,
+}
+const VOICE_IO_DUCKING_CONFIG_PROPERTY: u32 = 2108; // kAUVoiceIOProperty_OtherAudioDuckingConfiguration (macOS 14+)
+const VOICE_IO_DUCKING_LEVEL_MIN: u32 = 10; // kAUVoiceIOOtherAudioDuckingLevelMin
+
+/// Shared "where is the mic open right now" holder, readable from `start()` when the open hangs.
+type Progress = Arc<Mutex<String>>;
+
+/// Tracks the current AudioUnit step: records it for error text, publishes it to `Progress`,
+/// and logs it with the elapsed time since the open began.
+struct Stepper {
+    step: &'static str,
+    attempt: usize,
+    io: &'static str,
+    kind: String,
+    began: Instant,
+    progress: Progress,
+}
+
+impl Stepper {
+    fn new(
+        progress: &Progress,
+        began: Instant,
+        attempt: usize,
+        io: &'static str,
+        kind: String,
+    ) -> Self {
+        Stepper {
+            step: "create",
+            attempt,
+            io,
+            kind,
+            began,
+            progress: progress.clone(),
+        }
+    }
+    fn set(&mut self, step: &'static str) {
+        self.step = step;
+        let label = format!(
+            "{}:{}:{} (attempt {})",
+            self.io, self.kind, step, self.attempt
+        );
+        *self.progress.lock().unwrap_or_else(|p| p.into_inner()) = label;
+        eprintln!(
+            "voice.call.mic_step attempt={} io={} kind={} step={} elapsed_ms={}",
+            self.attempt,
+            self.io,
+            self.kind,
+            step,
+            self.began.elapsed().as_millis()
+        );
+    }
+}
+
 fn build_unit(
     kind: Capture,
     tx: mpsc::Sender<MicSamples>,
-    step: &mut &'static str,
+    st: &mut Stepper,
 ) -> Result<(AudioUnit, u32), coreaudio::Error> {
     use coreaudio::sys::{
         kAudioOutputUnitProperty_EnableIO, kAudioUnitProperty_StreamFormat,
@@ -767,20 +1243,20 @@ fn build_unit(
     };
     let mut unit = match kind {
         Capture::Vpio(_) => {
-            *step = "create";
+            st.set("create");
             AudioUnit::new(IOType::VoiceProcessingIO)?
         }
         Capture::Hal => {
-            *step = "create_hal";
+            st.set("create_hal");
             let id = coreaudio::audio_unit::macos_helpers::get_default_device_id(true).ok_or(
                 coreaudio::Error::AudioUnit(coreaudio::error::AudioUnitError::InvalidProperty),
             )?;
             coreaudio::audio_unit::macos_helpers::audio_unit_from_device_id(id, true)?
         }
     };
-    *step = "uninitialize";
+    st.set("uninitialize");
     unit.uninitialize()?;
-    *step = "enable_input_io";
+    st.set("enable_input_io");
     unit.set_property(
         kAudioOutputUnitProperty_EnableIO,
         Scope::Input,
@@ -790,7 +1266,7 @@ fn build_unit(
     let (rate, channels) = match kind {
         Capture::Vpio(r) => (r, 1u32),
         Capture::Hal => {
-            *step = "read_device_format";
+            st.set("read_device_format");
             let asbd: AudioStreamBasicDescription = unit.get_property(
                 kAudioUnitProperty_StreamFormat,
                 Scope::Input,
@@ -810,23 +1286,49 @@ fn build_unit(
             | LinearPcmFlags::IS_NON_INTERLEAVED,
         channels,
     };
-    *step = "set_stream_format";
-    unit.set_property(
-        kAudioUnitProperty_StreamFormat,
-        Scope::Output,
-        Element::Input,
-        Some(&format.to_asbd()),
-    )?;
-    *step = "set_input_callback";
+    st.set("set_stream_format");
+    for (scope, element, plan_rate) in client_format_plan(kind, rate) {
+        let f = StreamFormat {
+            sample_rate: plan_rate as f64,
+            ..format
+        };
+        unit.set_property(
+            kAudioUnitProperty_StreamFormat,
+            scope,
+            element,
+            Some(&f.to_asbd()),
+        )?;
+    }
+    if matches!(kind, Capture::Vpio(_)) {
+        // Our TTS plays on its own output path; keep VoiceProcessingIO from ducking it more than needed.
+        st.set("set_ducking");
+        let cfg = VoiceIoDucking {
+            enable_advanced_ducking: 0,
+            ducking_level: VOICE_IO_DUCKING_LEVEL_MIN,
+        };
+        if let Err(e) = unit.set_property(
+            VOICE_IO_DUCKING_CONFIG_PROPERTY,
+            Scope::Global,
+            Element::Output,
+            Some(&cfg),
+        ) {
+            // Property needs macOS 14+; not fatal, but never silent.
+            eprintln!(
+                "voice.call.ducking_config_failed level=warn error=\"{e}\" {}",
+                os_status_text(&e)
+            );
+        }
+    }
+    st.set("set_input_callback");
     unit.set_input_callback(move |mut args: Args<data::NonInterleaved<f32>>| {
         if let Some(samples) = args.data.channels_mut().next() {
             let _ = tx.send(samples.to_vec());
         }
         Ok(())
     })?;
-    *step = "initialize";
+    st.set("initialize");
     unit.initialize()?;
-    *step = "start";
+    st.set("start");
     unit.start()?;
     Ok((unit, rate))
 }
@@ -840,29 +1342,79 @@ fn default_input_rate() -> Option<u32> {
     usable_rate(cfg.sample_rate().0 as f64)
 }
 
+struct Opened {
+    unit: AudioUnit,
+    rate: u32,
+    /// `Some` when VoiceProcessingIO failed to open and plain capture runs instead (the user is told).
+    fallback: Option<String>,
+    kind: Capture,
+}
+
 /// Opens the mic. Returns `(unit, rate, fallback_reason)`; `fallback_reason` is `Some` when
 /// echo cancellation (VoiceProcessingIO) could not be used and plain capture is running instead.
-fn open_stream(tx: mpsc::Sender<MicSamples>) -> Result<(AudioUnit, u32, Option<String>), String> {
+#[cfg(test)]
+fn open_stream(
+    tx: mpsc::Sender<MicSamples>,
+    progress: &Progress,
+) -> Result<(AudioUnit, u32, Option<String>), String> {
+    open_stream_ex(tx, progress, false).map(|o| (o.unit, o.rate, o.fallback))
+}
+
+/// `hal_only` skips VoiceProcessingIO (stall recovery); Bluetooth inputs also skip it, silently,
+/// because the headset does its own echo cancellation and VPIO stalls on its 24 kHz HFP input.
+fn open_stream_ex(
+    tx: mpsc::Sender<MicSamples>,
+    progress: &Progress,
+    hal_only: bool,
+) -> Result<Opened, String> {
+    let began = Instant::now();
+    eprintln!("voice.call.mic_open_begin {}", default_devices_summary());
+    let bluetooth = default_input_transport().filter(|t| is_bluetooth_transport(*t));
+    if let Some(t) = bluetooth.filter(|_| !hal_only) {
+        eprintln!(
+            "voice.call.vpio_skipped reason=bluetooth_input transport={} {}",
+            transport_fourcc(t),
+            default_devices_summary()
+        );
+    }
+    let skip_vpio = hal_only || bluetooth.is_some();
     // VoiceProcessingIO keeps the input available for barge-in during speaker playback.
     // Each step is labelled so a failure says which AudioUnit call returned the OSStatus.
-    let mut attempts = vec![Capture::Vpio(48_000)];
-    if let Some(r) = default_input_rate().filter(|r| *r != 48_000) {
-        attempts.push(Capture::Vpio(r));
+    let mut attempts = Vec::new();
+    if !skip_vpio {
+        attempts.push(Capture::Vpio(48_000));
+        if let Some(r) = default_input_rate().filter(|r| *r != 48_000) {
+            attempts.push(Capture::Vpio(r));
+        }
     }
     let mut first_failure: Option<String> = None;
-    for kind in attempts {
-        let mut step = "create";
-        match build_unit(kind, tx.clone(), &mut step) {
+    for (idx, kind) in attempts.into_iter().enumerate() {
+        let mut st = Stepper::new(
+            progress,
+            began,
+            idx + 1,
+            "VoiceProcessingIO",
+            format!("{kind:?}"),
+        );
+        st.set("create");
+        match build_unit(kind, tx.clone(), &mut st) {
             Ok((unit, rate)) => {
                 eprintln!(
-                    "voice.call.mic_open io=VoiceProcessingIO rate={rate} {}",
+                    "voice.call.mic_opened io=VoiceProcessingIO rate={rate} {}",
                     default_devices_summary()
                 );
-                return Ok((unit, rate, None));
+                return Ok(Opened {
+                    unit,
+                    rate,
+                    fallback: None,
+                    kind,
+                });
             }
             Err(e) => {
+                let step = st.step;
                 eprintln!(
-                    "voice.call.mic_init_failed io=VoiceProcessingIO kind={kind:?} step={step} error=\"{e}\" error_debug={e:?} {}",
+                    "voice.call.mic_init_failed io=VoiceProcessingIO kind={kind:?} step={step} error=\"{e}\" error_debug={e:?} {} {}",
+                    os_status_text(&e),
                     default_devices_summary()
                 );
                 first_failure.get_or_insert_with(|| format!("vpio_{step}: {e}"));
@@ -870,16 +1422,37 @@ fn open_stream(tx: mpsc::Sender<MicSamples>) -> Result<(AudioUnit, u32, Option<S
         }
     }
     let reason = first_failure.unwrap_or_default();
-    let mut step = "create";
-    match build_unit(Capture::Hal, tx, &mut step) {
+    let mut st = Stepper::new(
+        progress,
+        began,
+        3,
+        "HalOutput",
+        format!("{:?}", Capture::Hal),
+    );
+    st.set("create_hal");
+    match build_unit(Capture::Hal, tx, &mut st) {
         Ok((unit, rate)) => {
             let devices = default_devices_summary();
-            eprintln!("voice.call.vpio_fallback level=warn reason=\"{reason}\" io=HalOutput rate={rate} {devices}");
-            Ok((unit, rate, Some(reason)))
+            eprintln!("voice.call.mic_opened io=HalOutput rate={rate} {devices}");
+            // Deliberate HAL (Bluetooth skip, or stall recovery which announces itself) is not a failure fallback.
+            let fallback = if skip_vpio {
+                None
+            } else {
+                eprintln!("voice.call.vpio_fallback level=warn reason=\"{reason}\" io=HalOutput rate={rate} {devices}");
+                Some(reason)
+            };
+            Ok(Opened {
+                unit,
+                rate,
+                fallback,
+                kind: Capture::Hal,
+            })
         }
         Err(e) => {
+            let step = st.step;
             eprintln!(
-                "voice.call.mic_init_failed io=HalOutput step={step} error=\"{e}\" error_debug={e:?} vpio_reason=\"{reason}\" {}",
+                "voice.call.mic_init_failed io=HalOutput step={step} error=\"{e}\" error_debug={e:?} {} vpio_reason=\"{reason}\" {}",
+                os_status_text(&e),
                 default_devices_summary()
             );
             Err(map_err(
@@ -892,18 +1465,44 @@ fn open_stream(tx: mpsc::Sender<MicSamples>) -> Result<(AudioUnit, u32, Option<S
     }
 }
 
+/// Reads the real microphone authorization before the mic is opened; asks once when undetermined.
+/// Runs on a blocking worker thread (never the capture loop), so waiting for the prompt is safe.
+fn mic_preflight() -> Result<(), String> {
+    let mut auth = mic_permission::status();
+    eprintln!("voice.call.mic_permission status={} phase=preflight", auth.as_str());
+    if auth == MicAuth::NotDetermined {
+        auth = mic_permission::request_blocking(Duration::from_secs(120));
+        eprintln!("voice.call.mic_permission status={} phase=requested", auth.as_str());
+    }
+    match auth {
+        MicAuth::Denied | MicAuth::NotDetermined => Err(MIC_DENIED.to_string()),
+        MicAuth::Restricted => Err(MIC_RESTRICTED.to_string()),
+        MicAuth::Authorized | MicAuth::Unknown => Ok(()),
+    }
+}
+
 pub fn start(
     root: &Path,
     emit: Emit,
     silence_ms: Option<u32>,
     min_speech_ms: Option<u32>,
 ) -> Result<(), String> {
+    // Before the lock: the system prompt can wait on the user for a long time and must not block `is_active`.
+    if !is_active() {
+        mic_preflight()?;
+    }
     let mut guard = lock();
     if guard.is_some() {
         return Err("A voice call is already running".into());
     }
     if super::recorder::is_recording() {
         return Err("Dictation is recording — finish it before starting a voice call".into());
+    }
+    if wait_prev_teardown(PREV_TEARDOWN_WAIT).is_err() {
+        eprintln!("voice.call.start_failed reason=prev_teardown_stuck");
+        return Err(
+            "The previous call is still releasing the microphone — try again in a moment".into(),
+        );
     }
     super::ready(root)?;
     let cfg = VadConfig::new(
@@ -918,6 +1517,7 @@ pub fn start(
         emit,
         listening: AtomicBool::new(true),
         in_speech: AtomicBool::new(false),
+        playback_started: Mutex::new(None),
         calibrating: AtomicBool::new(true),
         pending: AtomicUsize::new(0),
         last: Mutex::new("idle"),
@@ -925,9 +1525,24 @@ pub fn start(
     let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
     let (control, changes) = mpsc::channel();
     let (t_stop, t_shared, t_root) = (stop.clone(), shared.clone(), root.to_path_buf());
+    let progress: Progress = Arc::new(Mutex::new("not_started".to_string()));
+    let t_progress = progress.clone();
+    let start_began = Instant::now();
     let join = std::thread::Builder::new()
         .name("voice-call".into())
-        .spawn(move || run(id, t_root, cfg, t_stop, t_shared, ready_tx, changes))
+        .spawn(move || {
+            run(
+                id,
+                t_root,
+                cfg,
+                t_stop,
+                t_shared,
+                ready_tx,
+                changes,
+                t_progress,
+                start_began,
+            )
+        })
         .map_err(|e| format!("Could not start voice call thread: {e}"))?;
     match ready_rx.recv_timeout(Duration::from_secs(15)) {
         Ok(Ok(())) => {}
@@ -938,10 +1553,20 @@ pub fn start(
         }
         Err(_) => {
             stop.store(true, Ordering::SeqCst);
-            return Err("Timed out opening the microphone".into());
+            let stuck_at = progress.lock().unwrap_or_else(|p| p.into_inner()).clone();
+            eprintln!(
+                "voice.call.start_failed reason=timeout stuck_at=\"{stuck_at}\" elapsed_ms={} {}",
+                start_began.elapsed().as_millis(),
+                default_devices_summary()
+            );
+            return Err(format!(
+                "Timed out opening the microphone (stuck at {stuck_at})"
+            ));
         }
     }
-    super::transcribe::warm(root);
+    super::transcribe::set_desktop_call_active(true);
+    super::prewarm_call(root, "desktop");
+    super::call_debug::begin_desktop(root);
     eprintln!(
         "voice.call.start silence_ms={} min_speech_ms={}",
         cfg.silence_ms, cfg.min_speech_ms
@@ -959,13 +1584,59 @@ pub fn start(
 
 pub fn stop() -> Result<(), String> {
     let taken = lock().take();
+    super::transcribe::set_desktop_call_active(false);
     if let Some(s) = taken {
         s.stop.store(true, Ordering::SeqCst);
         let _ = s.join.join();
+        super::call_debug::end("desktop_call_stopped");
         eprintln!("voice.call.stop");
         s.shared.set("idle", None);
     }
+    // A self-ended session may still be releasing the mic; stop() returns only once it is gone.
+    if let Err(id) = wait_prev_teardown(PREV_TEARDOWN_WAIT) {
+        eprintln!("voice.call.stop_incomplete reason=prev_teardown_stuck id={id}");
+    }
     Ok(())
+}
+
+/// Logs a segmenter note; an unavailable voice model is also surfaced to the user (existing notice event).
+fn log_vad_note(shared: &Shared, note: &VadNote) {
+    match note {
+        VadNote::PlaybackBurst {
+            energy_ms,
+            longest_ms,
+            voiced_ms,
+        } => {
+            eprintln!("voice.call.playback_burst ts={} energy_ms={energy_ms} longest_ms={longest_ms} voiced_ms={voiced_ms}", epoch_ms());
+            super::call_debug::event(
+                "playback_burst",
+                json!({
+                    "energy_ms": energy_ms, "longest_ms": longest_ms, "voiced_ms": voiced_ms,
+                }),
+            );
+        }
+        VadNote::OnsetUnconfirmed {
+            duration_ms,
+            peak,
+            avg_rms,
+            max_prob,
+            voiced_ms,
+        } => {
+            eprintln!("voice.call.onset_unconfirmed duration_ms={duration_ms} peak={peak:.5} avg_rms={avg_rms:.5} max_prob={max_prob:.3} voiced_ms={voiced_ms}");
+            super::call_debug::event(
+                "onset_unconfirmed",
+                json!({"duration_ms": duration_ms, "peak": peak, "avg_rms": avg_rms, "max_prob": max_prob, "voiced_ms": voiced_ms}),
+            );
+        }
+        VadNote::ConfirmUnavailable { reason } => {
+            eprintln!("voice.call.onset_confirm_unavailable level=error reason=\"{}\" detail=\"speech start falls back to energy-only\"", reason.replace(['\n', '\r'], " "));
+            super::call_debug::event("onset_confirm_unavailable", json!({"reason": reason}));
+            (shared.emit)(
+                "voice-call://half-duplex",
+                json!({ "reason": "onset_confirm_unavailable", "message": ONSET_CONFIRM_NOTICE }),
+            );
+        }
+    }
 }
 
 /// Wall clock in epoch milliseconds, for lines that are lined up against the speech helper's own timestamps.
@@ -974,6 +1645,17 @@ fn epoch_ms() -> u128 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0)
+}
+
+/// Called on actual Mac playback events, independent of generation and queue time.
+pub(crate) fn set_playback(active: bool) {
+    if let Some(session) = lock().as_ref() {
+        *session
+            .shared
+            .playback_started
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = active.then(Instant::now);
+    }
 }
 
 pub fn set_listening(listening: bool) -> Result<(), String> {
@@ -990,6 +1672,11 @@ pub fn set_listening(listening: bool) -> Result<(), String> {
         .recv()
         .map_err(|_| "Microphone capture has stopped")?
 }
+
+/// Smart Turn context: a previous segment that ended less than this long before the current one started is prepended.
+pub(crate) const TURN_CONTEXT_GAP_MS: u128 = 3_000;
+/// Smart Turn only looks at the last 8 s at 16 kHz.
+pub(crate) const TURN_TAIL_SAMPLES: usize = 8 * 16_000;
 
 struct Job {
     id: u64,
@@ -1025,10 +1712,15 @@ fn log_segment(job: &Job, result: &str, text: &str) {
 fn dispatch_segment(shared: &Shared, job_tx: &mpsc::Sender<Job>, job: Job) -> bool {
     // Keep the historical ceiling in louder rooms, but admit quiet speech with
     // clear contrast against the room both before and after the utterance.
+    super::call_debug::desktop_segment(job.id, &job.samples, job.duration_ms, job.reason);
     let floor = job.floor_start.max(job.floor_end);
     let threshold = quiet_threshold(floor);
     eprintln!("voice.call.segment_gate id={} peak={:.5} floor={:.5} threshold={:.5} start_threshold={:.5} accepted={}", job.id, job.peak, floor, threshold, start_threshold(floor), job.peak >= threshold);
     if job.peak < threshold {
+        super::call_debug::event(
+            "segment_skipped",
+            json!({"id": job.id.to_string(), "source": "desktop", "reason": "quiet", "peak": job.peak, "floor": floor, "threshold": threshold}),
+        );
         log_segment(&job, "skipped_quiet", "");
         eprintln!("voice.call.segment_skipped reason=quiet id={} duration_ms={} peak={:.5} floor={:.5} quiet_threshold={:.5} start_threshold={:.5}", job.id, job.duration_ms, job.peak, floor, threshold, start_threshold(floor));
         (shared.emit)(
@@ -1053,16 +1745,27 @@ fn run(
     shared: Arc<Shared>,
     ready_tx: mpsc::Sender<Result<(), String>>,
     changes: mpsc::Receiver<ListeningChange>,
+    progress: Progress,
+    start_began: Instant,
 ) {
     let (tx, rx) = mpsc::channel::<MicSamples>();
-    let (mut stream, rate, fallback) = match open_stream(tx) {
-        Ok(v) => v,
+    let mut rx = rx;
+    let (mut stream, mut rate, fallback, mut kind) = match open_stream_ex(tx, &progress, false) {
+        Ok(o) => (o.unit, o.rate, o.fallback, o.kind),
         Err(e) => {
             let _ = ready_tx.send(Err(e));
             return;
         }
     };
-    let _ = ready_tx.send(Ok(()));
+    if ready_tx.send(Ok(())).is_err() || stop.load(Ordering::SeqCst) {
+        // start() already gave up (timeout) or stop() raced us: release the mic and exit now.
+        eprintln!(
+            "voice.call.mic_open_late elapsed_ms={}",
+            start_began.elapsed().as_millis()
+        );
+        let _ = reap_unit(stream, id, start_began);
+        return;
+    }
     if let Some(reason) = &fallback {
         (shared.emit)(
             "voice-call://half-duplex",
@@ -1074,29 +1777,110 @@ fn run(
     let (job_tx, job_rx) = mpsc::channel::<Job>();
     let (w_stop, w_shared, w_root) = (stop.clone(), shared.clone(), root);
     let worker = std::thread::Builder::new().name("voice-call-transcribe".into()).spawn(move || {
+        // Tail (<= 8 s) of the previous Silero-accepted segment and the epoch ms it ended, for Smart Turn context.
+        let mut prev_tail: Option<(Vec<f32>, u128)> = None;
         while let Ok(job) = job_rx.recv() {
-            let result = if w_stop.load(Ordering::SeqCst) { None } else { Some(super::transcribe::transcribe_samples(&w_root, &job.samples)) };
+            let job_started = Instant::now();
+            // Real-voice check before STT: loud non-speech (door slam) passes the energy VAD but not Silero.
+            let mut not_voice = false;
+            let mut silero_ms = 0u64;
+            let mut voiced_ms: Option<u64> = None;
+            if !w_stop.load(Ordering::SeqCst) {
+                let silero_started = Instant::now();
+                let silero_res = super::silero::analyze(&job.samples);
+                silero_ms = silero_started.elapsed().as_millis() as u64;
+                match silero_res {
+                    Ok(v) => {
+                        voiced_ms = Some(v.voiced_ms);
+                        eprintln!("voice.call.voice_gate id={} voiced_ms={} max_prob={:.3} duration_ms={} accepted={}", job.id, v.voiced_ms, v.max_prob, job.duration_ms, v.is_voice());
+                        if !v.is_voice() {
+                            not_voice = true;
+                            super::call_debug::event("transcript_ready", json!({"id": job.id.to_string(), "source": "desktop", "text": "", "empty": true, "gate_result": "not_voice", "turn_score": null, "audio_ms": job.duration_ms, "decode_ms": 0, "silero_ms": silero_ms, "parakeet_ms": 0, "smart_turn_ms": 0, "total_ms": job_started.elapsed().as_millis() as u64}));
+                            log_segment(&job, "skipped_not_voice", "");
+                            eprintln!("voice.call.segment_skipped reason=not_voice id={} duration_ms={} voiced_ms={} max_prob={:.3}", job.id, job.duration_ms, v.voiced_ms, v.max_prob);
+                            (w_shared.emit)("voice-call://skipped", json!({ "id": job.id, "reason": "not_voice", "durationMs": job.duration_ms }));
+                        }
+                    }
+                    // Fail open but loud: the segment still goes to STT.
+                    Err(e) => eprintln!("voice.call.voice_gate_error id={} duration_ms={} error={}", job.id, job.duration_ms, e.replace(['\n', '\r'], " ")),
+                }
+            }
+            // Silero (above) already rejected non-speech. Smart Turn v3 (end-of-turn probability) and Parakeet now run
+            // CONCURRENTLY on the same samples. Smart Turn fails loud: on error the segment goes out with `turnComplete: null`.
+            let mut turn_complete: Option<f32> = None;
+            let run_turn = !not_voice && !w_stop.load(Ordering::SeqCst);
+            let mut ctx: Vec<f32> = Vec::new();
+            if run_turn {
+                let start_ts = job.end_ts.saturating_sub(job.duration_ms as u128);
+                if let Some((tail, prev_end)) = &prev_tail {
+                    // Previous segment ended < 3 s before this one started: give the model that audio, with the gap as silence.
+                    let gap_ms = start_ts.saturating_sub(*prev_end);
+                    if gap_ms < TURN_CONTEXT_GAP_MS {
+                        ctx.extend_from_slice(tail);
+                        ctx.resize(ctx.len() + (gap_ms as usize) * 16, 0.0);
+                    }
+                }
+                ctx.extend_from_slice(&job.samples);
+            }
+            let run_stt = !not_voice && !w_stop.load(Ordering::SeqCst);
+            let (turn_res, result, turn_ms, stt_ms) = std::thread::scope(|sc| {
+                let turn_h = run_turn.then(|| sc.spawn(|| {
+                    let s = Instant::now();
+                    (super::smart_turn::analyze(&ctx), s.elapsed().as_millis() as u64)
+                }));
+                let s = Instant::now();
+                let result = if run_stt { Some(super::transcribe::transcribe_samples(&w_root, &job.samples)) } else { None };
+                // First dictionary load failure in this process: tell the user once (the transcript itself stays raw).
+                if let Some(message) = super::transcribe::take_dictionary_notice() {
+                    (w_shared.emit)("voice-call://dictionary-notice", json!({ "message": message }));
+                }
+                let stt_ms = s.elapsed().as_millis() as u64;
+                let (turn_res, turn_ms) = match turn_h {
+                    Some(h) => h.join().map(|(r, ms)| (Some(r), ms)).unwrap_or((Some(Err("Smart Turn thread panicked".into())), 0)),
+                    None => (None, 0),
+                };
+                (turn_res, result, turn_ms, stt_ms)
+            });
+            match turn_res {
+                Some(Ok(v)) => {
+                    turn_complete = Some(v.probability);
+                    eprintln!("voice.call.turn_model id={} prob={:.3} elapsed_ms={} samples={}", job.id, v.probability, v.elapsed_ms, ctx.len());
+                }
+                Some(Err(e)) => eprintln!("voice.call.turn_model_error level=error id={} samples={} error={}", job.id, ctx.len(), e.replace(['\n', '\r'], " ")),
+                None => {}
+            }
+            if run_turn {
+                prev_tail = Some((ctx[ctx.len() - ctx.len().min(TURN_TAIL_SAMPLES)..].to_vec(), job.end_ts));
+            }
+            super::transcribe::log_event("voice.call.gated_timing", &format!("source=desktop id={} audio_ms={} decode_ms=0 silero_ms={silero_ms} parakeet_ms={stt_ms} smart_turn_ms={turn_ms} total_ms={}", job.id, job.duration_ms, job_started.elapsed().as_millis()));
             let mut failed = false;
             match result {
                 None => {}
                 Some(Ok(t)) => {
                     let text = t.text.trim();
-                    if text.is_empty() {
-                        log_segment(&job, "skipped_empty", "");
-                        eprintln!("voice.call.segment_skipped reason=empty id={} duration_ms={}", job.id, job.duration_ms);
-                        (w_shared.emit)("voice-call://skipped", json!({ "id": job.id, "reason": "empty", "durationMs": job.duration_ms }));
-                    } else if is_hallucination(text) {
-                        log_segment(&job, "skipped_hallucination", text);
-                        eprintln!("voice.call.segment_skipped reason=hallucination id={} duration_ms={}", job.id, job.duration_ms);
-                        (w_shared.emit)("voice-call://skipped", json!({ "id": job.id, "reason": "hallucination", "durationMs": job.duration_ms }));
+                    let stats = SegmentStats {
+                        duration_ms: Some(job.duration_ms),
+                        peak: Some(job.peak),
+                        floor: Some(job.floor_start.max(job.floor_end)),
+                        voiced_ms,
+                    };
+                    let rejected = classify(text, &stats);
+                    super::call_debug::event("transcript_ready", json!({"id": job.id.to_string(), "source": "desktop", "text": text, "raw_text": t.raw.as_ref().map(|r| r.text.trim()), "dictionary_applied": t.raw.is_some(), "empty": rejected.is_some() || text.is_empty(), "gate_result": if rejected.is_some() { "junk_transcript" } else { "ok" }, "turn_score": turn_complete, "audio_ms": job.duration_ms, "decode_ms": 0, "silero_ms": silero_ms, "parakeet_ms": stt_ms, "smart_turn_ms": turn_ms, "total_ms": job_started.elapsed().as_millis() as u64}));
+                    if let Some(reason) = rejected {
+                        let r = reason.as_str();
+                        log_segment(&job, &format!("skipped_{r}"), text);
+                        transcript_gate::log_drop(job.id, reason, &stats, text);
+                        eprintln!("voice.call.segment_skipped reason={r} id={} duration_ms={}", job.id, job.duration_ms);
+                        (w_shared.emit)("voice-call://skipped", json!({ "id": job.id, "reason": r, "durationMs": job.duration_ms }));
                     } else if !w_stop.load(Ordering::SeqCst) {
                         log_segment(&job, "text", text);
                         eprintln!("voice.call.segment id={} duration_ms={} chars={}", job.id, job.duration_ms, text.chars().count());
-                        (w_shared.emit)("voice-call://segment", json!({ "id": job.id, "text": text, "durationMs": job.duration_ms }));
+                        (w_shared.emit)("voice-call://segment", json!({ "id": job.id, "text": text, "durationMs": job.duration_ms, "turnComplete": turn_complete }));
                     }
                 }
                 Some(Err(e)) => {
                     failed = true;
+                    super::call_debug::event("transcript_ready", json!({"id": job.id.to_string(), "source": "desktop", "text": "", "empty": true, "gate_result": "error", "error": e.to_string()}));
                     log_segment(&job, "transcription_failed", &e.to_string());
                     w_shared.pending.fetch_sub(1, Ordering::SeqCst);
                     w_shared.fail(&format!("Transcription failed: {e}"));
@@ -1110,6 +1894,11 @@ fn run(
     });
 
     let mut seg = Segmenter::new(cfg);
+    // SpeechStart needs voice evidence: a private Silero stream, loaded now so no candidate pays for it.
+    seg.set_voice_probe(super::silero::Stream::new().map(|s| Box::new(s) as Box<dyn VoiceProbe>));
+    for note in seg.take_notes() {
+        log_vad_note(&shared, &note);
+    }
     let mut resampler = Resampler::new(rate);
     let mut next_id = 1u64;
     let (mut raw_total, mut raw_nonzero) = (0usize, false);
@@ -1117,16 +1906,24 @@ fn run(
     let mut meter_samples = 0usize;
     let mut forced_notified = false;
     let mut last_diag = std::time::Instant::now();
+    // Raw sample peak (max abs) since the last vad line: tells real silence from quiet speech next to the rms `level`.
+    let mut window_peak = 0.0f32;
     let mut last_logged_floor = 0.0f32;
     let fatal = |msg: String| {
         shared.fail(&msg);
         let mut g = lock();
         if g.as_ref().map(|s| s.id == id).unwrap_or(false) {
-            // Self-teardown: leave the error state visible; a later start() works again.
-            *g = None;
+            // Self-teardown: leave the error state visible; a later start() works again
+            // once the thread has released the mic (start() waits on CLOSING).
+            if let Some(sess) = g.take() {
+                park_closing(sess.id, sess.join);
+            }
         }
     };
     let mut last_input = std::time::Instant::now();
+    let mut stats = MicStats::default();
+    let mut stalled = false;
+    let mut silent_reopened = false;
     loop {
         if stop.load(Ordering::SeqCst) {
             break;
@@ -1184,7 +1981,45 @@ fn run(
             Err(mpsc::RecvTimeoutError::Timeout)
                 if listening && last_input.elapsed() > Duration::from_secs(5) =>
             {
-                fatal("Voice-processing microphone stopped delivering samples".into());
+                let since_ms = last_input.elapsed().as_millis();
+                let vpio = stall_recoverable(kind);
+                eprintln!(
+                    "voice.call.{} level=warn callbacks={} samples={} since_last_ms={since_ms} kind={kind:?}",
+                    if vpio { "vpio_stall" } else { "mic_stall" },
+                    stats.callbacks,
+                    stats.frames
+                );
+                if vpio {
+                    // Reopen as plain HAL; the stalled unit goes to the reaper (its dispose may hang).
+                    let (tx2, rx2) = mpsc::channel::<MicSamples>();
+                    match open_stream_ex(tx2, &progress, true) {
+                        Ok(o) => {
+                            let old = std::mem::replace(&mut stream, o.unit);
+                            let _ = reap_unit(old, id, start_began);
+                            rx = rx2;
+                            rate = o.rate;
+                            kind = o.kind;
+                            resampler = Resampler::new(rate);
+                            meter_samples = 0;
+                            last_input = std::time::Instant::now();
+                            eprintln!("voice.call.vpio_fallback level=warn reason=stall io=HalOutput rate={rate} {}", default_devices_summary());
+                            (shared.emit)(
+                                "voice-call://half-duplex",
+                                json!({ "reason": "vpio_stall", "message": HALF_DUPLEX_NOTICE }),
+                            );
+                            continue;
+                        }
+                        Err(e) => eprintln!(
+                            "voice.call.vpio_fallback_failed level=warn reason=stall error=\"{e}\""
+                        ),
+                    }
+                }
+                stalled = true;
+                fatal(if vpio {
+                    "Voice-processing microphone stopped delivering samples".into()
+                } else {
+                    "Microphone stopped delivering samples".into()
+                });
                 break;
             }
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
@@ -1193,19 +2028,73 @@ fn run(
                 break;
             }
         };
+        stats.record(audio.len());
         raw_total += audio.len();
         raw_nonzero |= audio.iter().any(|s| *s != 0.0);
-        // macOS delivers exact digital silence when the app lacks microphone permission.
+        window_peak = audio.iter().fold(window_peak, |m, s| m.max(s.abs()));
+        // Exact digital silence is either a missing permission or a device sending zeros: the real status decides.
         if !raw_nonzero && raw_total >= rate as usize * 2 {
-            fatal(MIC_DENIED.into());
-            break;
+            let auth = mic_permission::status();
+            let device = default_input_name();
+            let transport = default_input_transport().map_or("unknown".to_string(), transport_fourcc);
+            let zero_ms = raw_total as u64 * 1000 / rate as u64;
+            eprintln!(
+                "voice.call.mic_silent level=error status={} device=\"{device}\" transport={transport} zero_ms={zero_ms} io={kind:?} reopened={silent_reopened}",
+                auth.as_str()
+            );
+            match classify_silence(auth) {
+                SilenceCause::PermissionDenied | SilenceCause::UnknownLegacyDenied => {
+                    fatal(MIC_DENIED.into());
+                    break;
+                }
+                SilenceCause::PermissionRestricted => {
+                    fatal(MIC_RESTRICTED.into());
+                    break;
+                }
+                SilenceCause::DeviceSilent if !silent_reopened => {
+                    // Permission is granted: reopen the input once (plain HAL, as stall recovery does) and give it another window.
+                    silent_reopened = true;
+                    let (tx2, rx2) = mpsc::channel::<MicSamples>();
+                    match open_stream_ex(tx2, &progress, true) {
+                        Ok(o) => {
+                            let old = std::mem::replace(&mut stream, o.unit);
+                            let _ = reap_unit(old, id, start_began);
+                            rx = rx2;
+                            rate = o.rate;
+                            kind = o.kind;
+                            resampler = Resampler::new(rate);
+                            meter_samples = 0;
+                            raw_total = 0;
+                            raw_nonzero = false;
+                            last_input = std::time::Instant::now();
+                            eprintln!("voice.call.mic_silent_reopen device=\"{device}\" io=HalOutput rate={rate}");
+                            continue;
+                        }
+                        Err(e) => {
+                            eprintln!("voice.call.mic_silent_reopen_failed level=error device=\"{device}\" error=\"{e}\"");
+                            fatal(mic_silent_message(&device));
+                            break;
+                        }
+                    }
+                }
+                SilenceCause::DeviceSilent => {
+                    fatal(mic_silent_message(&device));
+                    break;
+                }
+            }
         }
         meter_samples += audio.len();
         if meter_samples >= rate as usize / 20 {
             meter_samples = 0;
             (shared.emit)("voice-call://level", json!({ "level": rms(&audio) }));
         }
-        for ev in seg.feed(&resampler.push(&audio)) {
+        // Latch at candidate onset so a burst cannot pass by straddling the boundary.
+        seg.playback_starting = shared.playback_starting(Instant::now());
+        let vad_events = seg.feed(&resampler.push(&audio));
+        for note in seg.take_notes() {
+            log_vad_note(&shared, &note);
+        }
+        for ev in vad_events {
             match ev {
                 VadEvent::Calibrated(c) => {
                     eprintln!(
@@ -1216,9 +2105,16 @@ fn run(
                     shared.calibrating.store(false, Ordering::SeqCst);
                     shared.refresh();
                 }
-                VadEvent::SpeechStart { at_ms } => {
-                    eprintln!("voice.call.speech_start at_ms={at_ms} ts={}", epoch_ms());
-                    (shared.emit)("voice-call://speech-start", json!({ "atMs": at_ms }));
+                VadEvent::SpeechStart { at_ms, info } => {
+                    eprintln!(
+                        "voice.call.speech_start at_ms={at_ms} ts={} confirm_ms={} level={:.5} peak={:.5} on={:.5} max_prob={} voiced_ms={}",
+                        epoch_ms(), info.confirm_ms, info.level, info.peak, info.on,
+                        info.max_prob.map_or("none".to_string(), |p| format!("{p:.3}")), info.voiced_ms
+                    );
+                    (shared.emit)(
+                        "voice-call://speech-start",
+                        json!({ "atMs": at_ms, "confirmedAtMs": epoch_ms() }),
+                    );
                 }
                 VadEvent::Segment {
                     samples,
@@ -1261,9 +2157,10 @@ fn run(
             last_diag = std::time::Instant::now();
             let d = seg.diag();
             eprintln!(
-                "voice.call.vad state={} level={:.5} floor={:.5} on={:.5} sustain={:.5} speech_peak={:.5} silent_ms={}",
-                d.state, d.level, d.floor, d.on, d.sustain, d.speech_peak, d.silent_ms
+                "voice.call.vad state={} level={:.5} peak={:.5} floor={:.5} on={:.5} sustain={:.5} speech_peak={:.5} silent_ms={}",
+                d.state, d.level, window_peak, d.floor, d.on, d.sustain, d.speech_peak, d.silent_ms
             );
+            window_peak = 0.0;
             if seg.is_calibrated()
                 && last_logged_floor > 0.0
                 && (d.floor / last_logged_floor - 1.0).abs() >= FLOOR_LOG_CHANGE
@@ -1281,19 +2178,117 @@ fn run(
             shared.refresh();
         }
     }
-    drop(stream);
+    // Dispose off-thread so a hung AudioUnit never blocks exit; a healthy unit finishes well inside the grace.
+    let released = reap_unit(stream, id, start_began);
+    if !stalled {
+        let _ = released.recv_timeout(Duration::from_millis(750));
+    }
     drop(job_tx);
     drop(worker);
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn bluetooth_transport_classification() {
+        assert!(is_bluetooth_transport(u32::from_be_bytes(*b"blue")));
+        assert!(is_bluetooth_transport(u32::from_be_bytes(*b"blea")));
+        assert!(!is_bluetooth_transport(u32::from_be_bytes(*b"bltn"))); // built-in
+        assert!(!is_bluetooth_transport(u32::from_be_bytes(*b"usb ")));
+        assert_eq!(transport_fourcc(u32::from_be_bytes(*b"blue")), "blue");
+        assert_eq!(transport_fourcc(0), "0x00000000");
+    }
+
+    #[test]
+    fn stall_recovery_only_for_vpio_and_stats_accumulate() {
+        assert!(stall_recoverable(Capture::Vpio(48_000)));
+        assert!(!stall_recoverable(Capture::Hal));
+        let mut s = MicStats::default();
+        s.record(480);
+        s.record(480);
+        assert_eq!(
+            s,
+            MicStats {
+                callbacks: 2,
+                frames: 960
+            }
+        );
+    }
+
+    /// Regression pin: both VoiceProcessingIO buses must get a client format at the same rate,
+    /// otherwise initialize() fails with -10875 on every route.
+    #[test]
+    fn vpio_client_formats_cover_both_buses_at_one_rate() {
+        for rate in [16_000u32, 44_100, 48_000] {
+            let plan = client_format_plan(Capture::Vpio(rate), rate);
+            assert!(plan
+                .iter()
+                .any(|(s, e, _)| matches!((s, e), (Scope::Output, Element::Input))));
+            assert!(plan
+                .iter()
+                .any(|(s, e, _)| matches!((s, e), (Scope::Input, Element::Output))));
+            assert!(plan.iter().all(|(_, _, r)| *r == rate), "{plan:?}");
+        }
+        let hal = client_format_plan(Capture::Hal, 44_100);
+        assert_eq!(hal.len(), 1, "HAL unit has no speaker bus to format");
+    }
+
+    #[test]
+    fn prev_teardown_wait_joins_finished_and_reports_stuck() {
+        assert!(
+            wait_prev_teardown(Duration::from_millis(50)).is_ok(),
+            "nothing parked"
+        );
+        park_closing(900, std::thread::spawn(|| {}));
+        assert!(wait_prev_teardown(Duration::from_secs(2)).is_ok());
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        park_closing(
+            901,
+            std::thread::spawn(move || {
+                let _ = release_rx.recv();
+            }),
+        );
+        assert_eq!(wait_prev_teardown(Duration::from_millis(60)), Err(901));
+        // Still parked: a later wait succeeds once the thread is released.
+        release_tx.send(()).unwrap();
+        assert!(wait_prev_teardown(Duration::from_secs(2)).is_ok());
+    }
+
+    #[test]
+    fn os_status_text_names_failed_initialization() {
+        let e = coreaudio::Error::AudioUnit(coreaudio::error::AudioUnitError::FailedInitialization);
+        let t = os_status_text(&e);
+        assert!(
+            t.contains("os_status=-10875") && t.contains("FailedInitialization"),
+            "{t}"
+        );
+    }
+
+    /// Manual: initializes VoiceProcessingIO on the real default devices and asserts no fallback.
+    /// `cargo test -p freddai-native --lib vpio_init_live -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn vpio_init_live() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (unit, rate, fallback) = open_stream(tx, &Progress::default()).expect("open_stream");
+        let got = rx.recv_timeout(std::time::Duration::from_secs(3));
+        eprintln!(
+            "LIVE vpio rate={rate} fallback={fallback:?} first_chunk={:?}",
+            got.as_ref().map(|v| v.len())
+        );
+        drop(unit);
+        assert!(fallback.is_none(), "VPIO fell back: {fallback:?}");
+        assert!(got.is_ok());
+    }
+
     /// Manual: opens the real default mic and reports which path ran. `cargo test -p freddai-native mic_open_live -- --ignored --nocapture`
     #[test]
     #[ignore]
     fn mic_open_live() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let (unit, rate, fb) = super::open_stream(tx).expect("open_stream");
+        let (unit, rate, fb) = super::open_stream(tx, &Progress::default()).expect("open_stream");
         let got = rx
             .recv_timeout(std::time::Duration::from_secs(3))
             .map(|v| v.len());
@@ -1302,12 +2297,44 @@ mod tests {
         assert!(got.is_ok());
     }
 
+    /// Manual: keeps the real default mic open for 15s and fails on any gap over 1s
+    /// (the Bluetooth/VPIO stall stopped samples after ~4s).
+    /// `cargo test -p freddai-native --lib mic_sustained_live -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn mic_sustained_live() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (unit, rate, fb) = super::open_stream(tx, &Progress::default()).expect("open_stream");
+        let t0 = std::time::Instant::now();
+        let (mut chunks, mut frames, mut max_gap, mut last) = (0usize, 0usize, 0u128, t0);
+        while t0.elapsed() < std::time::Duration::from_secs(15) {
+            if let Ok(chunk) = rx.recv_timeout(std::time::Duration::from_millis(200)) {
+                chunks += 1;
+                frames += chunk.len();
+                max_gap = max_gap.max(last.elapsed().as_millis());
+                last = std::time::Instant::now();
+            }
+        }
+        max_gap = max_gap.max(last.elapsed().as_millis());
+        let t = std::time::Instant::now();
+        drop(unit);
+        eprintln!(
+            "LIVE rate={rate} fallback={fb:?} chunks={chunks} frames={frames} max_gap_ms={max_gap} dispose_ms={}",
+            t.elapsed().as_millis()
+        );
+        assert!(
+            chunks > 0 && max_gap < 1000,
+            "mic stalled: max_gap_ms={max_gap}"
+        );
+    }
+
     /// Runs Core Audio's actual capture stream across a pause and resume.
     #[test]
     #[ignore]
     fn mic_pause_resume_live() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let (mut unit, rate, fallback) = super::open_stream(tx).expect("open_stream");
+        let (mut unit, rate, fallback) =
+            super::open_stream(tx, &Progress::default()).expect("open_stream");
         let wait = std::time::Duration::from_secs(2);
         assert!(!rx.recv_timeout(wait).expect("initial capture").is_empty());
         unit.stop().expect("pause capture");
@@ -1329,7 +2356,7 @@ mod tests {
     #[ignore]
     fn calibration_live() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let (unit, rate, fb) = super::open_stream(tx).expect("open_stream");
+        let (unit, rate, fb) = super::open_stream(tx, &Progress::default()).expect("open_stream");
         let mut resampler = Resampler::new(rate);
         let mut audio = Vec::new();
         let t0 = std::time::Instant::now();
@@ -1513,28 +2540,6 @@ mod tests {
         assert!(s.feed(&silence(2000)).is_empty());
     }
 
-    #[test]
-    fn filters_whisper_hallucinations() {
-        for t in [
-            "Thank you.",
-            "Thanks for watching!",
-            "[BLANK_AUDIO]",
-            "you",
-            " You. ",
-            "Thank you for watching.",
-            "",
-        ] {
-            assert!(is_hallucination(t), "{t:?}");
-        }
-        for t in [
-            "Thank you for the summary",
-            "open the settings",
-            "you there?",
-        ] {
-            assert!(!is_hallucination(t), "{t:?}");
-        }
-    }
-
     // ---- Realistic room fixtures (deterministic) -------------------------------------------
 
     struct Rng(u32);
@@ -1631,6 +2636,21 @@ mod tests {
         }
         out
     }
+    #[test]
+    fn interruption_onset_is_prompt_and_quiet_room_never_interrupts() {
+        let parts = vec![room(2000, 0.001, 1), speech(800), room(2000, 0.001, 2)];
+        let starts: Vec<_> = run_timed(&parts)
+            .into_iter()
+            .filter_map(|(at, event)| matches!(event, VadEvent::SpeechStart { .. }).then_some(at))
+            .collect();
+        assert_eq!(starts.len(), 1, "speech starts at {starts:?}");
+        assert!(
+            (2000..=2200).contains(&starts[0]),
+            "speech starts at {starts:?}"
+        );
+        eprintln!("confirmed onset {} ms after speech began", starts[0] - 2000);
+    }
+
     fn end_times(ev: &[(u64, VadEvent)]) -> Vec<u64> {
         ev.iter()
             .filter(|(_, e)| matches!(e, VadEvent::Segment { .. }))
@@ -1875,12 +2895,27 @@ mod tests {
                 emit,
                 listening: AtomicBool::new(true),
                 in_speech: AtomicBool::new(false),
+                playback_started: Mutex::new(None),
                 calibrating: AtomicBool::new(false),
                 pending: AtomicUsize::new(0),
                 last: Mutex::new("listening"),
             },
             events,
         )
+    }
+
+    #[test]
+    fn playback_start_window_covers_both_stops_and_ends_with_playback() {
+        let (shared, _) = shared_with_events();
+        let now = Instant::now();
+        assert!(!shared.playback_starting(now));
+        *shared.playback_started.lock().unwrap() = Some(now);
+        for ms in [0, 859, 1024] {
+            assert!(shared.playback_starting(now + Duration::from_millis(ms)));
+        }
+        assert!(!shared.playback_starting(now + PLAYBACK_START));
+        *shared.playback_started.lock().unwrap() = None;
+        assert!(!shared.playback_starting(now + Duration::from_millis(500)));
     }
 
     #[test]
@@ -2181,5 +3216,633 @@ mod tests {
         let ev = feed_all(&mut s, &parts);
         assert_eq!(starts(&ev), 0);
         assert!(segments(&ev).is_empty());
+    }
+}
+
+/// Onset voice-confirmation: synthetic tests (fake probability source, no model) and the env-gated fixture replay.
+#[cfg(test)]
+mod onset_confirm_tests {
+    use super::*;
+
+    fn cfg() -> VadConfig {
+        VadConfig::new(1000, DEFAULT_MIN_SPEECH_MS)
+    }
+    fn quiet(ms: usize) -> Vec<f32> {
+        (0..ms * 16)
+            .map(|i| if i % 2 == 0 { 0.0005 } else { -0.0005 })
+            .collect()
+    }
+    fn loud(ms: usize) -> Vec<f32> {
+        (0..ms * 16).map(|i| 0.1 * (i as f32 * 0.2).sin()).collect()
+    }
+
+    /// Probability 0.9 for frames that start at or after `voice_from_ms` of the candidate stream, else 0.01.
+    struct Fake {
+        voice_from_ms: u64,
+        fed: usize,
+        fail_after_frames: Option<usize>,
+        frames: usize,
+    }
+    impl Fake {
+        fn new(voice_from_ms: u64) -> Self {
+            Self {
+                voice_from_ms,
+                fed: 0,
+                fail_after_frames: None,
+                frames: 0,
+            }
+        }
+    }
+    impl VoiceProbe for Fake {
+        fn reset(&mut self) {
+            self.fed = 0;
+        }
+        fn push(&mut self, samples: &[f32]) -> Result<Vec<f32>, String> {
+            let before = self.fed / 512;
+            self.fed += samples.len();
+            let mut out = Vec::new();
+            for f in before..self.fed / 512 {
+                self.frames += 1;
+                if self.fail_after_frames.is_some_and(|n| self.frames > n) {
+                    return Err("fake probe failure".into());
+                }
+                out.push(if f as u64 * 32 >= self.voice_from_ms {
+                    0.9
+                } else {
+                    0.01
+                });
+            }
+            Ok(out)
+        }
+    }
+
+    fn feed_all(s: &mut Segmenter, parts: &[Vec<f32>]) -> Vec<VadEvent> {
+        let mut out = Vec::new();
+        for p in parts {
+            for c in p.chunks(1600) {
+                out.extend(s.feed(c));
+            }
+        }
+        out
+    }
+    fn starts(ev: &[VadEvent]) -> Vec<StartInfo> {
+        ev.iter()
+            .filter_map(|e| {
+                if let VadEvent::SpeechStart { info, .. } = e {
+                    Some(*info)
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+    fn segs(ev: &[VadEvent]) -> Vec<&Vec<f32>> {
+        ev.iter()
+            .filter_map(|e| {
+                if let VadEvent::Segment { samples, .. } = e {
+                    Some(samples)
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+    fn with_probe(p: Fake) -> Segmenter {
+        let mut s = Segmenter::new_uncalibrated(cfg());
+        s.set_voice_probe(Ok(Box::new(p)));
+        s
+    }
+
+    #[test]
+    fn playback_start_rejects_fragmented_bursts_even_when_silero_fires() {
+        // 20 ms energy windows from the original stop and its interrupted retry.
+        for pattern in ["VVVVV----V-VVVVV", "VVV---VVV"] {
+            let mut s = with_probe(Fake::new(300));
+            s.playback_starting = true;
+            let mut parts = vec![quiet(600)];
+            parts.extend(
+                pattern
+                    .chars()
+                    .map(|c| if c == 'V' { loud(20) } else { quiet(20) }),
+            );
+            parts.push(quiet(1500));
+            let ev = feed_all(&mut s, &parts);
+            assert!(
+                starts(&ev).is_empty() && segs(&ev).is_empty(),
+                "{pattern}: {:?}",
+                starts(&ev)
+            );
+            assert!(matches!(
+                s.take_notes().as_slice(),
+                [VadNote::PlaybackBurst { .. }]
+            ));
+            let mut normal = with_probe(Fake::new(300));
+            assert_eq!(starts(&feed_all(&mut normal, &parts)).len(), 1);
+        }
+    }
+
+    #[test]
+    fn playback_start_policy_is_latched_at_candidate_onset() {
+        let mut s = with_probe(Fake::new(300));
+        s.playback_starting = true;
+        let mut ev = feed_all(&mut s, &[quiet(600), loud(60)]);
+        s.playback_starting = false;
+        ev.extend(feed_all(&mut s, &[quiet(60), loud(60), quiet(1500)]));
+        assert!(starts(&ev).is_empty());
+        assert_eq!(
+            starts(&feed_all(&mut s, &[loud(60), quiet(60), loud(60)])).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn playback_start_allows_immediate_barge_in_and_keeps_the_first_word() {
+        let mut s = with_probe(Fake::new(300));
+        s.playback_starting = true;
+        let ev = feed_all(&mut s, &[quiet(600), loud(180), quiet(1500)]);
+        assert_eq!(starts(&ev)[0].confirm_ms, 120);
+        assert_eq!(&segs(&ev)[0][4800..4800 + 2880], loud(180));
+    }
+
+    #[test]
+    fn playback_start_allows_sustained_speech_with_short_gaps() {
+        let mut s = with_probe(Fake::new(300));
+        s.playback_starting = true;
+        let ev = feed_all(
+            &mut s,
+            &[
+                quiet(600),
+                loud(80),
+                quiet(20),
+                loud(80),
+                quiet(20),
+                loud(80),
+            ],
+        );
+        assert_eq!(starts(&ev).len(), 1);
+    }
+
+    #[test]
+    fn noise_burst_without_voice_is_never_announced_and_is_logged_as_unconfirmed() {
+        let mut s = with_probe(Fake::new(u64::MAX));
+        let ev = feed_all(&mut s, &[quiet(600), loud(800), quiet(1500)]);
+        assert!(starts(&ev).is_empty(), "no SpeechStart for unvoiced energy");
+        assert!(
+            segs(&ev).is_empty(),
+            "no Segment for a candidate that never announced"
+        );
+        assert!(!s.in_speech());
+        let notes = s.take_notes();
+        assert!(
+            matches!(notes.as_slice(), [VadNote::OnsetUnconfirmed { duration_ms, max_prob, voiced_ms: 0, .. }] if *duration_ms >= 800 && *max_prob < 0.5),
+            "{notes:?}"
+        );
+    }
+
+    #[test]
+    fn voice_arriving_200ms_into_the_candidate_announces_then_and_keeps_the_opening() {
+        let lead = quiet(600);
+        // Probe stream = 300 ms pre-roll + candidate: voice starts 200 ms after the energy onset.
+        let mut s = with_probe(Fake::new(300 + 200));
+        let ev = feed_all(&mut s, &[lead.clone(), loud(1000), quiet(1500)]);
+        let st = starts(&ev);
+        assert_eq!(st.len(), 1, "{ev:?}");
+        assert!(
+            (200..=400).contains(&st[0].confirm_ms),
+            "confirm_ms={}",
+            st[0].confirm_ms
+        );
+        assert!(st[0].max_prob.unwrap() >= 0.5 && st[0].voiced_ms >= 64);
+        let segs = segs(&ev);
+        assert_eq!(segs.len(), 1);
+        let seg = segs[0];
+        assert_eq!(
+            &seg[..4800],
+            &lead[lead.len() - 4800..],
+            "segment starts at the pre-roll before the onset"
+        );
+        assert!(
+            seg.len() >= 4800 + 1000 * 16,
+            "earlier 200 ms and the rest of the speech are kept"
+        );
+        assert!(s.take_notes().is_empty());
+    }
+
+    #[test]
+    fn plain_voiced_onset_announces_within_the_configured_confirm_time() {
+        let mut s = with_probe(Fake::new(300));
+        let ev = feed_all(&mut s, &[quiet(600), loud(1000), quiet(1500)]);
+        let st = starts(&ev);
+        assert_eq!(st.len(), 1);
+        assert!(
+            st[0].confirm_ms <= DEFAULT_MIN_SPEECH_MS as u64 + 30,
+            "confirm_ms={}",
+            st[0].confirm_ms
+        );
+        assert!(st[0].on > 0.0 && st[0].level > 0.0 && st[0].peak > 0.0);
+        assert_eq!(segs(&ev).len(), 1);
+    }
+
+    #[test]
+    fn unavailable_model_falls_back_to_energy_only_and_reports_once() {
+        let mut s = Segmenter::new_uncalibrated(cfg());
+        s.set_voice_probe(Err("no model".into()));
+        assert!(s.confirm_unavailable());
+        let ev = feed_all(
+            &mut s,
+            &[quiet(600), loud(800), quiet(1500), loud(800), quiet(1500)],
+        );
+        let st = starts(&ev);
+        assert_eq!(st.len(), 2);
+        assert!(st.iter().all(|i| i.max_prob.is_none()));
+        let notes = s.take_notes();
+        assert_eq!(
+            notes,
+            vec![VadNote::ConfirmUnavailable {
+                reason: "no model".into()
+            }]
+        );
+    }
+
+    #[test]
+    fn probe_failing_mid_call_fails_open_and_reports_once() {
+        let mut p = Fake::new(u64::MAX);
+        p.fail_after_frames = Some(3);
+        let mut s = with_probe(p);
+        let ev = feed_all(
+            &mut s,
+            &[quiet(600), loud(800), quiet(1500), loud(800), quiet(1500)],
+        );
+        assert_eq!(
+            starts(&ev).len(),
+            2,
+            "both candidates announce on energy once the probe is gone"
+        );
+        let notes = s.take_notes();
+        assert_eq!(notes.len(), 1);
+        assert!(
+            matches!(&notes[0], VadNote::ConfirmUnavailable { reason } if reason.contains("fake probe failure"))
+        );
+        assert!(s.confirm_unavailable());
+    }
+
+    // ----- fixture replay (env-gated, file reading only: no audio device is opened) -----
+
+    fn read_wav16k(path: &Path) -> Option<Vec<f32>> {
+        let b = std::fs::read(path).ok()?;
+        let pos = b.windows(4).position(|w| w == b"data")? + 8;
+        Some(
+            b[pos..]
+                .chunks_exact(2)
+                .map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0)
+                .collect(),
+        )
+    }
+
+    struct Clip {
+        class: &'static str,
+        why: String,
+        text: String,
+        samples: Vec<f32>,
+        path: PathBuf,
+    }
+
+    fn load_clips(dir: &Path, prefix: &str) -> Vec<Clip> {
+        const ECHO_SESSIONS: [&str; 3] = ["07-57-11_0404a9", "07-59-35_616395", "08-04-33_ca67c5"];
+        const ECHO_TEXTS: [&str; 5] = ["yeah.", "ready?", "okay.", "i'll check.", "a flat."];
+        let mut clips = Vec::new();
+        let mut sessions: Vec<PathBuf> = std::fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with(prefix))
+            })
+            .collect();
+        sessions.sort();
+        for sd in sessions {
+            let Ok(text) = std::fs::read_to_string(sd.join("events.jsonl")) else {
+                continue;
+            };
+            let (mut recv, mut tr, mut skip) = (
+                std::collections::HashMap::new(),
+                std::collections::HashMap::new(),
+                std::collections::HashMap::new(),
+            );
+            for l in text.lines() {
+                let Ok(j) = serde_json::from_str::<Value>(l) else {
+                    continue;
+                };
+                if j["source"] != "desktop" {
+                    continue;
+                }
+                let id = j["id"].as_str().unwrap_or("").to_string();
+                match j["event"].as_str() {
+                    Some("segment_received") => {
+                        recv.insert(id, j["file"].as_str().unwrap_or("").to_string());
+                    }
+                    Some("transcript_ready") => {
+                        tr.insert(id, j);
+                    }
+                    Some("segment_skipped") => {
+                        skip.insert(id, j);
+                    }
+                    _ => {}
+                }
+            }
+            let echo_session = ECHO_SESSIONS
+                .iter()
+                .any(|e| sd.to_string_lossy().contains(e));
+            for (id, file) in recv {
+                let Some(path) = [sd.join("audio").join(&file), sd.join(&file)]
+                    .into_iter()
+                    .find(|p| p.exists())
+                else {
+                    continue;
+                };
+                let (class, why, text): (&'static str, String, String) =
+                    if let Some(s) = skip.get(&id) {
+                        (
+                            "NOISE",
+                            format!("skipped_{}", s["reason"].as_str().unwrap_or("")),
+                            String::new(),
+                        )
+                    } else if let Some(t) = tr.get(&id) {
+                        let txt = t["text"].as_str().unwrap_or("").trim().to_string();
+                        let gate = t["gate_result"].as_str().unwrap_or("").to_string();
+                        if gate == "ok" && !txt.is_empty() {
+                            if echo_session && ECHO_TEXTS.contains(&txt.to_lowercase().as_str()) {
+                                ("ECHO", gate, txt)
+                            } else {
+                                ("GENUINE", gate, txt)
+                            }
+                        } else {
+                            (
+                                "NOISE",
+                                if gate.is_empty() {
+                                    "empty".into()
+                                } else {
+                                    gate
+                                },
+                                txt,
+                            )
+                        }
+                    } else {
+                        continue;
+                    };
+                if let Some(samples) = read_wav16k(&path) {
+                    clips.push(Clip {
+                        class,
+                        why,
+                        text,
+                        samples,
+                        path,
+                    });
+                }
+            }
+        }
+        clips
+    }
+
+    /// Shares one Silero session across all replayed Segmenters.
+    #[derive(Clone)]
+    struct SharedStream(Arc<Mutex<super::super::silero::Stream>>);
+    impl VoiceProbe for SharedStream {
+        fn reset(&mut self) {
+            self.0.lock().unwrap().reset()
+        }
+        fn push(&mut self, s: &[f32]) -> Result<Vec<f32>, String> {
+            self.0.lock().unwrap().push(s)
+        }
+    }
+
+    struct Outcome {
+        announced: bool,
+        confirm_ms: Option<u64>,
+        preroll_kept: Option<bool>,
+        first_segment: Option<Vec<f32>>,
+        unconfirmed: usize,
+    }
+
+    /// Feeds one clip (300 ms pre-roll + speech + <=200 ms tail) plus 1.5 s of silence through a fresh Segmenter.
+    fn replay_clip(samples: &[f32], rule: Option<(SharedStream, ConfirmRule)>) -> Outcome {
+        let levels: Vec<f32> = samples.chunks_exact(WINDOW).take(15).map(rms).collect();
+        let floor = calibrate_floor(&levels);
+        let mut s = Segmenter::new_with_floor(cfg(), floor);
+        let playback = std::env::var_os("FREDDAI_REPLAY_PLAYBACK_START").is_some();
+        if let Some((probe, r)) = rule {
+            s.set_voice_probe(Ok(Box::new(probe)));
+            s.set_confirm_rule(r);
+        }
+        let mut ev = Vec::new();
+        for c in samples
+            .chunks(320)
+            .chain(std::iter::repeat_n(&[0.0f32; 320][..], 80))
+        {
+            s.playback_starting = playback
+                && s.total_samples * 1000 / (RATE as u64)
+                    < WARMUP_MS + PLAYBACK_START.as_millis() as u64;
+            ev.extend(s.feed(c));
+        }
+        let info = starts(&ev).first().copied();
+        let first_segment = segs(&ev).first().map(|v| (*v).clone());
+        let n = samples.len().min(4800);
+        let preroll_kept = first_segment
+            .as_ref()
+            .map(|g| g.len() >= n && g[..n] == samples[..n]);
+        let unconfirmed = s
+            .take_notes()
+            .iter()
+            .filter(|n| matches!(n, VadNote::OnsetUnconfirmed { .. }))
+            .count();
+        Outcome {
+            announced: info.is_some(),
+            confirm_ms: info.map(|i| i.confirm_ms),
+            preroll_kept,
+            first_segment,
+            unconfirmed,
+        }
+    }
+
+    fn pct(v: &mut [u64], p: f64) -> u64 {
+        if v.is_empty() {
+            return 0;
+        }
+        v.sort();
+        v[(((v.len() - 1) as f64) * p).round() as usize]
+    }
+
+    /// `FREDDAI_CALL_DEBUG_DIR=<.../call-debug> [FREDDAI_CALL_DEBUG_PREFIX=2026-12-15_] cargo test -p freddai-native --lib onset_confirm_tests::onset_replay -- --ignored --nocapture`
+    /// Set FREDDAI_REPLAY_PLAYBACK_START=1 to simulate playback starting at the first sample.
+    /// Reads WAV clips in place; never opens an audio device and never copies audio.
+    #[test]
+    #[ignore]
+    fn onset_replay() {
+        let Ok(dir) = std::env::var("FREDDAI_CALL_DEBUG_DIR") else {
+            eprintln!("onset_replay: FREDDAI_CALL_DEBUG_DIR not set, skipping");
+            return;
+        };
+        let prefix =
+            std::env::var("FREDDAI_CALL_DEBUG_PREFIX").unwrap_or_else(|_| "2026-12-15_".into());
+        let clips = load_clips(Path::new(&dir), &prefix);
+        let stream = SharedStream(Arc::new(Mutex::new(
+            super::super::silero::Stream::new().expect("silero"),
+        )));
+        let settings: Vec<(String, Option<ConfirmRule>)> =
+            std::iter::once(("OLD energy-only".to_string(), None))
+                .chain(
+                    [
+                        (0.5f32, 32u64),
+                        (0.5, 64),
+                        (0.5, 96),
+                        (0.5, 128),
+                        (0.6, 64),
+                        (0.7, 64),
+                        (0.4, 64),
+                    ]
+                    .into_iter()
+                    .map(|(p, v)| {
+                        (
+                            format!("NEW prob>={p} voiced>={v}ms"),
+                            Some(ConfirmRule {
+                                prob: p,
+                                voiced_ms: v,
+                            }),
+                        )
+                    }),
+                )
+                .collect();
+        println!(
+            "clips: {} ({})",
+            clips.len(),
+            ["GENUINE", "NOISE", "ECHO"]
+                .iter()
+                .map(|c| format!("{c}={}", clips.iter().filter(|k| k.class == *c).count()))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        for (name, rule) in &settings {
+            println!("\n=== {name}");
+            println!(
+                "{:<8} {:>5} {:>9} {:>8} {:>8} {:>8} {:>10} {:>9}",
+                "class", "n", "announced", "med_ms", "p90_ms", "max_ms", "preroll_ok", "unconfirm"
+            );
+            let mut survivors = Vec::new();
+            let mut misses = Vec::new();
+            for class in ["GENUINE", "ECHO", "NOISE"] {
+                let (mut n, mut ann, mut kept, mut kept_n, mut unconf) = (0, 0, 0, 0, 0);
+                let mut lat = Vec::new();
+                for c in clips.iter().filter(|c| c.class == class) {
+                    n += 1;
+                    let o = replay_clip(&c.samples, rule.map(|r| (stream.clone(), r)));
+                    unconf += o.unconfirmed;
+                    if o.announced {
+                        ann += 1;
+                        lat.extend(o.confirm_ms);
+                        if let Some(k) = o.preroll_kept {
+                            kept_n += 1;
+                            kept += k as usize;
+                        }
+                    }
+                    if class == "NOISE" && o.announced {
+                        survivors.push(format!("{} [{}]", c.path.display(), c.why));
+                    }
+                    if class == "GENUINE" && !o.announced {
+                        misses.push(format!("{} text={:?}", c.path.display(), c.text));
+                    }
+                }
+                println!(
+                    "{class:<8} {n:>5} {ann:>9} {:>8} {:>8} {:>8} {:>10} {:>9}",
+                    pct(&mut lat.clone(), 0.5),
+                    pct(&mut lat.clone(), 0.9),
+                    pct(&mut lat, 1.0),
+                    format!("{kept}/{kept_n}"),
+                    unconf
+                );
+            }
+            for s in survivors.iter().take(12) {
+                println!("  NOISE announced: {s}");
+            }
+            for m in misses.iter().take(12) {
+                println!("  GENUINE missed: {m}");
+            }
+        }
+        // Outliers of the shipped rule: slow or pre-roll-clipped GENUINE clips and surviving NOISE, with Silero's whole-clip stats.
+        println!(
+            "\n=== outliers under the shipped rule (prob>={} voiced>={}ms)",
+            CONFIRM_RULE.prob, CONFIRM_RULE.voiced_ms
+        );
+        for c in &clips {
+            let o = replay_clip(&c.samples, Some((stream.clone(), CONFIRM_RULE)));
+            let slow = o.confirm_ms.is_some_and(|m| m > 200);
+            let clipped = o.preroll_kept == Some(false);
+            let survivor = c.class == "NOISE" && o.announced;
+            let missed = c.class != "NOISE" && !o.announced;
+            if slow || clipped || survivor || missed {
+                let v = super::super::silero::analyze(&c.samples).ok();
+                let old = replay_clip(&c.samples, None);
+                if clipped {
+                    let off = |o: &Outcome| {
+                        o.first_segment.as_ref().and_then(|g| {
+                            c.samples
+                                .windows(320)
+                                .step_by(320)
+                                .position(|w| w == &g[..320])
+                                .map(|i| i * 20)
+                        })
+                    };
+                    println!("  clipped detail: new seg starts at clip ms {:?} len_ms={:?}; old preroll_kept={:?} starts at {:?} len_ms={:?}; clip first-300ms rms={:.5}", off(&o), o.first_segment.as_ref().map(|g| g.len() / 16), old.preroll_kept, off(&old), old.first_segment.as_ref().map(|g| g.len() / 16), rms(&c.samples[..4800.min(c.samples.len())]));
+                }
+                println!(
+                    "{} {} [{}] {}/{} confirm_ms={:?} old_confirm_ms={:?} preroll_kept={:?} clip_ms={} clip_voiced_ms={:?} clip_max_prob={:?} text={:?}",
+                    c.class, if slow { "SLOW" } else if clipped { "CLIPPED" } else if survivor { "SURVIVOR" } else { "MISSED" },
+                    c.why, c.path.parent().and_then(|p| p.parent()).and_then(|p| p.file_name()).unwrap().to_string_lossy(), c.path.file_name().unwrap().to_string_lossy(),
+                    o.confirm_ms, old.confirm_ms, o.preroll_kept, c.samples.len() / 16, v.map(|v| v.voiced_ms), v.map(|v| (v.max_prob * 1000.0).round() / 1000.0), c.text
+                );
+            }
+        }
+        // Opening words: transcribe the NEW rule's first segment of five genuine clips in-process with the local
+        // model (FREDDAI_ONSET_STT_ROOT = the voice root holding settings.json + models/). Nothing is written to disk.
+        if let Ok(root) = std::env::var("FREDDAI_ONSET_STT_ROOT") {
+            let mut n = 0;
+            // The clips whose segment now starts later than the clip start come first (worst case for opening words).
+            let mut order: Vec<&Clip> = clips
+                .iter()
+                .filter(|c| c.class == "GENUINE" && c.samples.len() > 16_000 * 3)
+                .collect();
+            order.sort_by_key(|c| {
+                replay_clip(&c.samples, Some((stream.clone(), CONFIRM_RULE))).preroll_kept
+                    != Some(false)
+            });
+            for c in order {
+                let o = replay_clip(&c.samples, Some((stream.clone(), CONFIRM_RULE)));
+                let Some(seg) = o.first_segment else { continue };
+                let norm = |t: &str| {
+                    t.split_whitespace()
+                        .take(4)
+                        .map(|w| {
+                            w.trim_matches(|ch: char| !ch.is_alphanumeric())
+                                .to_lowercase()
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                };
+                let got = super::super::transcribe::transcribe_samples(Path::new(&root), &seg)
+                    .map(|t| t.text)
+                    .unwrap_or_else(|e| format!("<error {e}>"));
+                println!(
+                    "STT {n} preroll_kept={:?} logged={:?} new_segment={:?} first4_match={}",
+                    o.preroll_kept,
+                    norm(&c.text),
+                    norm(&got),
+                    norm(&c.text) == norm(&got)
+                );
+                n += 1;
+                if n >= 7 {
+                    break;
+                }
+            }
+        }
     }
 }

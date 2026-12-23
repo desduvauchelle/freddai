@@ -1,8 +1,9 @@
+import { Switch } from "@freddai/ui/components/switch";
 import { ColorField } from "./ColorField";
 import { removeConnection } from "./account-removal";
 import { canReconnect } from "./reconnect";
 import { ReconnectButton } from "./ReconnectButton";
-import { checkAccountAuth, needsReconnect, reportLoginSuccess, useAccountAuthStore, type AccountAuth } from "./accountAuth";
+import { checkAccountAuth, isCheckFailure, needsReconnect, reportLoginSuccess, useAccountAuthStore, type AccountAuth } from "./accountAuth";
 import { agentDisplayName, resolveAccount } from "./types";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -12,7 +13,7 @@ import { Input } from "@freddai/ui/components/input";
 import { AddConnectionDialog, type ExistingSignIn, type Installation } from "./AddConnectionDialog";
 import { BROWSER_LOGIN_PROVIDERS as BROWSER_LOGIN, providerNames as names } from "./accountProviders";
 const IMPORTED_LOGIN_HELP = "This account uses a login copied from Terminal by an older version. It still works. Sign in again to give it its own login.";
-import { Plus, RefreshCw, GripVertical, Pencil, Trash2, ShieldCheck, ShieldAlert, Loader2 } from "lucide-react";
+import { Plus, RefreshCw, GripVertical, Pencil, Trash2, ShieldCheck, ShieldAlert, Loader2, RotateCw } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@freddai/ui/components/tooltip";
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
@@ -284,9 +285,9 @@ export function AccountSetup({
     await checkAccount(id);
     setJustChecked(s => ({ ...s, [id]: Date.now() }));
   }
-  const readyAccounts = db.accounts.filter((a) => authOf(a.id).status === "valid");
+  const readyAccounts = db.accounts.filter((a) => !a.disabled && authOf(a.id).status === "valid");
   const newThreadAccount = db.accounts.find((a) => a.id === resolveAccount(db));
-  const summary = readyAccounts.length
+  const summary = newThreadAccount?.disabled ? `${agentDisplayName(newThreadAccount)} is disabled. Choose another account for new threads or enable it here.` : readyAccounts.length
     ? `${readyAccounts.length} account${readyAccounts.length === 1 ? "" : "s"} ready${
         newThreadAccount ? ` · New threads use ${agentDisplayName(newThreadAccount)}` : ""
       }`
@@ -318,26 +319,41 @@ export function AccountSetup({
           </div>
           <p
             role="status"
-            className={`setup-account-status${signed ? " is-ready" : needsReconnect(auth) ? " is-expired inline-error" : ""}`}
+            className={`setup-account-status${a.disabled ? "" : signed ? " is-ready" : needsReconnect(auth) ? " is-expired inline-error" : ""}`}
             title={
               auth.checkedAt && !checking
                 ? `Last checked at ${new Date(auth.checkedAt).toLocaleTimeString()}`
                 : undefined
             }
           >
-            {status}
+            {a.disabled ? "Disabled · Existing work continues. Sign-in and history are kept." : status}
           </p>
         </div>
         <div className="setup-account-actions">
+          <Switch aria-label={`Enable ${displayName}`} checked={!a.disabled} disabled={pending || !native}
+            onCheckedChange={enabled => void runRow(a.id, async () => {
+              await invoke("set_account_enabled", { account: a.id, enabled });
+              await onRefresh();
+            })} />
           <span className="setup-action-signin">{isPending && !a.config_home ? (
             BROWSER_LOGIN.includes(a.provider) && <Button type="button" size="sm" variant="outline" disabled={pending || !native}
               onClick={() => void run(async () => { await invoke("cancel_login", { account: a.id }); })}>Cancel sign-in</Button>
           ) : canReconnect(a.provider) && (!a.config_home || needsReconnect(auth)) ? (
-            <ReconnectButton account={a.id} provider={a.provider} label="Sign in again" variant={needsReconnect(auth) ? "default" : "outline"}
-              onReconnected={() => { void onRefresh(); }} />
+            // The check itself failed (not an auth failure): retrying the check is primary, signing in again stays available as a secondary icon.
+            <>
+              {isCheckFailure(auth) && <Button type="button" size="sm" variant="default" disabled={pending || !native || checking} onClick={() => void checkNow(a.id)}>Check again</Button>}
+              <ReconnectButton account={a.id} provider={a.provider} label="Sign in again" variant={needsReconnect(auth) && !isCheckFailure(auth) ? "default" : "outline"} iconOnly={signed || isCheckFailure(auth)}
+                onReconnected={() => { void onRefresh(); }} />
+            </>
           ) : !a.config_home && !canReconnect(a.provider) && (signed || needsReconnect(auth)) && (
-            <Button type="button" size="sm" variant={signed ? "outline" : "default"} disabled={pending || !native}
-              onClick={() => void run(() => login(a.id))}>{signed ? "Sign in again" : "Sign in"}</Button>
+            signed ? <TooltipProvider><Tooltip>
+              <TooltipTrigger asChild>
+                <Button type="button" size="icon-sm" variant="ghost" disabled={pending || !native} aria-label="Sign in again"
+                  onClick={() => void run(() => login(a.id))}><RotateCw size={14} aria-hidden="true" /></Button>
+              </TooltipTrigger>
+              <TooltipContent side="top" sideOffset={6}>Sign in again</TooltipContent>
+            </Tooltip></TooltipProvider> : <Button type="button" size="sm" variant="default" disabled={pending || !native}
+              onClick={() => void run(() => login(a.id))}>Sign in</Button>
           )}</span>
           <TooltipProvider><Tooltip>
             <TooltipTrigger asChild>

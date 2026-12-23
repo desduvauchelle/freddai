@@ -1,21 +1,4 @@
-/* Hover row (mouse) and long-press sheet (touch) for Quote / Copy on a chat message. */
-article[data-message-actions] { position: relative; }
-.message-actions {
-  position: absolute; top: -14px; right: 8px; z-index: 2; display: inline-flex; gap: 2px; padding: 2px;
-  border: 1px solid var(--adaptive-border, var(--border)); border-radius: 8px;
-  background: var(--adaptive-background, var(--background)); color: var(--adaptive-text, var(--foreground));
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--adaptive-text, #000) 18%, transparent);
-  opacity: 0; pointer-events: none; transition: opacity .12s ease-out;
-}
-article[data-message-actions]:hover > .message-actions,
-article[data-message-actions]:focus-within > .message-actions { opacity: 1; pointer-events: auto; }
-.message-actions button {
-  display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px;
-  border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer;
-}
-.message-actions button:hover { background: var(--adaptive-surface, var(--muted)); }
-.message-actions button:focus-visible { outline: 2px solid var(--ring, currentColor); outline-offset: 1px; }
-@media (prefers-reduced-motion: reduce) { .message-actions { transition: none; } }
+/* Right-click menu (mouse) and long-press sheet (touch) for Quote / Copy on a chat message. */
 
 .message-copy-note { display: block; margin-top: 4px; color: var(--adaptive-muted, inherit); font-size: 11.5px; }
 .message-copy-note[role="alert"] { color: var(--destructive, inherit); }

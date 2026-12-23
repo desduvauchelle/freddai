@@ -58,3 +58,9 @@ it('with an older Mac host (capability 1) keeps one agent per row, sends the leg
   fireEvent.click(screen.getByRole('button', { name: 'Save task preferences' }));
   await waitFor(() => expect(saveTaskRouting).toHaveBeenCalledWith({ coding: { account: 'a2', level: 'smart' } }));
 });
+it('shows the needs attention badge for a disabled-only category and none for a healthy one', async () => {
+  const snap = { ...data, accounts: [{ id: 'a1', name: 'Work', provider: 'claude' }, { id: 'a2', name: 'Home', provider: 'codex', disabled: true }], taskRouting: { coding: { accounts: ['a1'], level: 'auto' as const }, research: { accounts: ['a2'], level: 'auto' as const } } };
+  await openTaskPreferences({ saveTaskRouting: vi.fn(), snapshot: vi.fn().mockResolvedValue(snap) });
+  expect(screen.getByTestId('task-route-warning-research').textContent).toBe('Needs attention');
+  expect(screen.queryByTestId('task-route-warning-coding')).toBeNull();
+});

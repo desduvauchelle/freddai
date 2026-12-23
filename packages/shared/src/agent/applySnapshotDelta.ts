@@ -51,7 +51,8 @@ export function applySnapshotDelta(prev: Database, reply: SnapshotReply): Databa
   return { ...prev, ...(rest as Partial<Database>), sessions: ordered };
 }
 
-const transcriptComplete = (s: Session) => s.transcriptLoaded === true && s.messages.length >= (s.summary?.message_count ?? 0);
+// A windowed thread (`historyBefore` set) holds its newest messages only, by design.
+const transcriptComplete = (s: Session) => s.transcriptLoaded === true && (!!s.historyBefore || s.messages.length >= (s.summary?.message_count ?? 0));
 
 /** Open threads whose complete message list the client holds (sent as `loadedThreads`). The host sends every
  * other open thread whole, so a thread opened, reopened or found short is never patched with a delta. */
@@ -64,7 +65,7 @@ export function heldTranscripts(db: Database, open: readonly string[]): string[]
 export function shortTranscripts(db: Database, open: readonly string[]): { thread: string; messages: number; expected: number }[] {
   return open.flatMap(id => {
     const s = db.sessions.find(t => t.id === id);
-    if (!s || s.transcriptLoaded !== true || !s.summary || s.messages.length >= s.summary.message_count) return [];
+    if (!s || s.transcriptLoaded !== true || !s.summary || s.historyBefore || s.messages.length >= s.summary.message_count) return [];
     return [{ thread: id, messages: s.messages.length, expected: s.summary.message_count }];
   });
 }

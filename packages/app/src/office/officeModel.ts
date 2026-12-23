@@ -23,16 +23,10 @@ export type OfficeAgent = {
 export type ProjectTotals = { msgs: number; threads: number; working: number };
 export type OfficeRoom = { projectId: string; name: string; color: string; totals: ProjectTotals; agents: OfficeAgent[] };
 export type OfficeShrine = { entries: { id: string; name: string; projectName: string; due: number; variant: number }[]; next: number | null };
-/** A Commander proposal as the office needs it: only pending `freddai_start_task` holds become desk cards. */
-export type OfficeProposal = { id: string; tool: string; summary: string; project: string | null; arguments?: Record<string, unknown>; status: string };
-/** Sticky-note card for a held task. `projectId` is null when the target project has no room (card goes to the lobby). */
-export type OfficeCard = { id: string; proposalId: string; title: string; projectId: string | null };
 /** The single Commander character: working while any of its threads runs, otherwise idle at its desk. */
 export type OfficeCommander = { projectId: string; name: string; state: "working" | "idle"; stateLabel: string; running: number };
 export type OfficeModel = {
   commander: OfficeCommander | null;
-  /** Pending held start-task proposals, oldest first. */
-  cards: OfficeCard[];
   /** One room per project, in the order of the `projects` array. Never filtered or re-sorted by activity. */
   rooms: OfficeRoom[];
   /** Every character: desk (working/starting/failed), lounge (needs-you), lobby (queued) and finished threads heading for the tray. */
@@ -43,7 +37,7 @@ export type OfficeModel = {
 };
 
 export const STATE_LABEL: Record<OfficeAgentState, string> = {
-  working: "Working", "needs-you": "Needs you", review: "Ready for review", done: "Done", failed: "Failed", idle: "Idle", starting: "Starting",
+  working: "Working", "needs-you": "Waiting for answer", review: "Ready for review", done: "Done", failed: "Failed", idle: "Idle", starting: "Starting",
 };
 export const STATE_CUE: Record<OfficeAgentState, string> = { working: "...", "needs-you": "?", review: "R", done: "✓", failed: "!", idle: "z", starting: "…" };
 
@@ -86,22 +80,16 @@ export const totalsLabel = (t: ProjectTotals) => `${t.msgs} msg${t.msgs === 1 ? 
 const PLACE: Partial<Record<OfficeAgentState, OfficePlace>> = { working: "desk", failed: "desk", "needs-you": "lounge", starting: "desk", review: "tray", done: "tray" };
 
 /**
- * Threads -> characters, one room per project. Pure; `now` is injectable.
+ * Threads -> characters, one room per project. Pure; `now` is injectable. Proposals never become office cards.
  * `queued` lists thread ids that have queued runs: an otherwise settled thread with one waits in the lobby instead of leaving (a first-run `starting` thread goes straight to its desk).
  */
-export function officeModel(sessions: readonly Session[], projects: readonly Project[], now: number = Date.now(), schedules: readonly OfficeSchedule[] = [], queued: ReadonlySet<string> = new Set(), proposals: readonly OfficeProposal[] = []): OfficeModel {
+export function officeModel(sessions: readonly Session[], projects: readonly Project[], now: number = Date.now(), schedules: readonly OfficeSchedule[] = [], queued: ReadonlySet<string> = new Set()): OfficeModel {
   const byId = new Map(projects.map(p => [p.id, p] as const));
   const totals = projectTotals(sessions, projects);
   const found: OfficeAgent[] = [];
   const boss = projects.find(p => p.kind === "commander");
   const running = boss ? sessions.filter(t => t.project === boss.id && live(t) && homeRunState(t) === "running").length : 0;
   const commander: OfficeCommander | null = boss ? { projectId: boss.id, name: boss.name, state: running ? "working" : "idle", stateLabel: running ? "Working" : "Idle", running } : null;
-  const cards = proposals.filter(p => p.status === "pending" && p.tool === "freddai_start_task").map((p): OfficeCard => {
-    const target = p.project ? byId.get(p.project) : undefined;
-    const args = p.arguments ?? {};
-    const title = typeof args.title === "string" && args.title.trim() ? args.title.trim() : p.summary;
-    return { id: `card:${p.id}`, proposalId: p.id, title, projectId: target && target.kind !== "commander" ? target.id : null };
-  });
   for (const t of sessions) {
     const project = byId.get(t.project);
     if (!project || project.kind === "commander" || (project.kind as string | null | undefined) === "manager" || !live(t)) continue;
@@ -119,7 +107,7 @@ export function officeModel(sessions: readonly Session[], projects: readonly Pro
   const rooms = projects.map((p): OfficeRoom => ({ projectId: p.id, name: p.name, color: p.color, totals: totals.get(p.id)!, agents: agents.filter(a => a.projectId === p.id && a.place === "desk") }));
   const entries = schedules.filter(s => s.enabled).map(s => ({ id: s.id, name: s.name, projectName: byId.get(s.project)?.name ?? s.project, due: s.next_due, variant: hash(s.id) % 4 })).sort((a, b) => a.due - b.due || a.id.localeCompare(b.id));
   const shrine = entries.length ? { entries, next: entries[0].due } : null;
-  const working = agents.filter(a => a.state === "working").length, waiting = needs.length;
-  const summary = [working ? `${working} working` : "", waiting ? `${waiting} need${waiting === 1 ? "s" : ""} you` : ""].filter(Boolean).join(" · ") || (agents.length ? "All settled" : "Office is empty");
-  return { rooms, agents, tray, shrine, summary, commander, cards };
+  const working = agents.filter(a => a.state === "working").length;
+  const summary = working ? `${working} working` : needs.length ? "Nothing running" : agents.length ? "All settled" : "Office is empty";
+  return { rooms, agents, tray, shrine, summary, commander };
 }

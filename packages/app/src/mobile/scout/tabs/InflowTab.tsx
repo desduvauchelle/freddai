@@ -10,7 +10,7 @@ import { ProposalRow } from '../components/ProposalRow';
 import { ItemSheet } from '../components/ItemSheet';
 import { useProposalActions } from '../components/use-proposal-actions';
 import { FilteredEmpty, useInboxScope } from '../components/InboxScope';
-import { accountOf, dateTimeLabel, draftProblem, isOpenState, outgoingCount, senderOf } from '../components/scout-format';
+import { accountOf, dateTimeLabel, draftProblem, isOpenProposal, outgoingCount, senderOf } from '../components/scout-format';
 
 type Saved = { open: Proposal[]; handled: Proposal[]; inbox: ItemsFile | null; bucketNames: Map<string, string>; historyError?: string };
 const DAY = 86_400_000;
@@ -82,8 +82,8 @@ export function InflowTab({ client }: ScoutTabProps) {
   // The inbox of a row is its email's own `sourceId`; a proposal whose email is gone has no inbox and shows only under "All inboxes".
   const inInbox = (p: Proposal) => scope.matches(items.get(p.item_id)?.sourceId);
   const visible = all.filter(inInbox);
-  const waiting = visible.filter(p => isOpenState(p.state));
-  const handled = visible.filter(p => !isOpenState(p.state) && p.state !== 'rejected').slice(0, 30);
+  const waiting = visible.filter(isOpenProposal);
+  const handled = visible.filter(p => !isOpenProposal(p) && p.state !== 'rejected').slice(0, 30);
   const filtered = scope.filter !== 'all';
   const groups = useMemo(() => {
     const m = new Map<string, Proposal[]>();

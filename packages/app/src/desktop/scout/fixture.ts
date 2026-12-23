@@ -2,7 +2,7 @@
  * Deterministic sample data reproducing the V6 design: 142 in since 11:40 PM, 118 handled by 7 buckets,
  * 15 waiting, 9 to check. No Math.random, no Date.now. Shown with a "sample data" label until real files exist.
  */
-import { NOW, SRC, WS, fixtureBuckets, fixtureRulesLearned } from "./fixture-buckets";
+import { NOW, SRC, WS, fixtureBuckets, fixtureInboxFor, fixtureRulesLearned } from "./fixture-buckets";
 import { ACCOUNT, LABEL, P, SINCE, at, handledItems, item, supportHistory, toCheckItems, waitingItems } from "./fixture-items";
 import type { InflowCheck, Item, ItemData, ItemStatus, ItemType, ScoutState, Source, SourceKind, Workspace } from "./types";
 
@@ -90,7 +90,10 @@ function checks(): InflowCheck[] {
 
 export function fixtureState(): ScoutState {
   // An item belongs to its inbox's workspace.
-  const items = [...toCheckItems(), ...handledItems(), ...waitingItems(), ...supportHistory(), ...overviewItems()].map(i => (WS_OF_SOURCE[i.sourceId] ? { ...i, workspaceId: WS_OF_SOURCE[i.sourceId]! } : i));
+  // An item is in its inbox's workspace, and a bucket belongs to exactly one inbox, so mail a bucket owns is from that inbox.
+  const items = [...toCheckItems(), ...handledItems(), ...waitingItems(), ...supportHistory(), ...overviewItems()]
+    .map(i => (i.ownerBucketId ? { ...i, sourceId: fixtureInboxFor(i.ownerBucketId, i.sourceId) } : i))
+    .map(i => (WS_OF_SOURCE[i.sourceId] ? { ...i, workspaceId: WS_OF_SOURCE[i.sourceId]! } : i));
   return {
     sample: true,
     items: { version: 3, generated: NOW, lastSyncedAt: NOW - 2 * MIN, sources: SOURCES.map(s => ({ ...s })), workspaces: WORKSPACES.map(w => ({ ...w })), items },

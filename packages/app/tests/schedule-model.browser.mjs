@@ -5,7 +5,7 @@ const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const out = process.env.SHOTS || new URL('../../../target/schedule-model-shots/', import.meta.url).pathname;
 mkdirSync(out, {recursive:true});
 const url = state => 'http://127.0.0.1:1420/@fs'+new URL('./fixtures/schedule-model.html',import.meta.url).pathname+(state?`?state=${state}`:'');
-const browser = await chromium.launch({headless:true,...(process.env.NO_CHANNEL?{}:{channel:'chrome'})});
+const browser = await chromium.launch({headless:true,...(process.env.NO_CHANNEL?{}:{channel:process.env.PLAYWRIGHT_CHANNEL || undefined})});
 try {
   const page = await browser.newPage();
   const open = async (state, width) => {

@@ -1,6 +1,16 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+repo="$PWD"
+# One foreground lease around the whole run: an exclusive iPad simulator (or FREDDAI_SIM_DEVICE) plus the layout-test slot.
+# The nested ios-sim-fixture.sh reuses this lease. FREDDAI_BUILDQ_BIN is overridable only so tests can print the argv.
+if [ "${FREDDAI_LAYOUT_LEASED:-}" != 1 ] || [ -z "${FREDDAI_BUILDQ_LEASE:-}" ]; then
+  read -r -a bq <<<"${FREDDAI_BUILDQ_BIN:-python3 $repo/scripts/buildq.py}"
+  sim_args=(--sim-family ipad)
+  if [ -n "${FREDDAI_SIM_DEVICE:-}" ]; then sim_args=(--sim "$FREDDAI_SIM_DEVICE"); fi
+  FREDDAI_LAYOUT_LEASED=1 exec "${bq[@]}" lease --reuse-env "${sim_args[@]}" --resource ios-layout-tests --hold-timeout 3600 \
+    --label "ios layout tests ${1:-}" -- bash "$repo/scripts/test-ios-layout.sh" "$@"
+fi
 export FREDDAI_REPO_ROOT="$PWD"
 device="${FREDDAI_SIM_DEVICE:-}"
 if [ -z "$device" ]; then

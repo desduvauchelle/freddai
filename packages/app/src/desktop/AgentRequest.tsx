@@ -6,6 +6,7 @@ import { ScrollArea } from "@freddai/ui/components/scroll-area";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@freddai/ui/components/tooltip";
 import { isCarriedOver, type Pending } from "./types";
 import { CollapsibleCommand } from "./ApprovalContext";
+import { haptic } from "../mobile/native-shell";
 export type RequestQuestion = { id?: string; question: string; header?: string; options?: { label: string; description?: string }[] };
 /** What a pending request is asking, derived once so the inline card and the approval toast word it identically. */
 export function describeRequest(pending: Pending, provider: string) {
@@ -50,6 +51,7 @@ export function Permission({
   async function reply(allow: boolean, values: Record<string, unknown>, scope?: "session") {
     if (locked.current) return;
     locked.current = true;
+    haptic(); // Allow / decline / send answers; a no-op outside the native shell.
     setError(""); setDecision({ allow, sent: false, scope });
     try {
       await (scope ? onReply(allow, values, scope) : onReply(allow, values));
@@ -59,7 +61,7 @@ export function Permission({
       setError(e instanceof Error ? e.message : String(e));
     }
   }
-  if (decision) return <section className="approval-card" aria-label="Agent request"><p role="status">{decision.allow ? (pending.method === "item/tool/requestUserInput" || pending.request?.tool_name === "AskUserQuestion" ? "Answers submitted" : decision.scope === "session" ? "Allowed for this session" : "Allowed once") : "Declined"}{decision.sent ? (isCarriedOver(pending) && decision.allow ? " · Resuming the agent…" : isCarriedOver(pending) ? "" : " · Waiting for agent…") : " · Sending…"}</p></section>;
+  if (decision) return <section className="approval-card" aria-label="Agent request"><p role="status">{decision.allow ? (pending.method === "item/tool/requestUserInput" || pending.request?.tool_name === "AskUserQuestion" ? "Answers submitted" : decision.scope === "session" ? (pending.freddai?.schedule_scope ? "Allowed for this schedule" : "Allowed for this session") : "Allowed once") : "Declined"}{decision.sent ? (isCarriedOver(pending) && decision.allow ? " · Resuming the agent…" : isCarriedOver(pending) ? "" : " · Waiting for agent…") : " · Sending…"}</p></section>;
   const { raw, questions, isElicitation, isQuestion, reason, command, carried, tool, heading } = describeRequest(pending, provider);
   const schema = (raw.requestedSchema || {}) as { properties?: Record<string, { type?: string; title?: string; description?: string; enum?: unknown[] }>; required?: string[] };
   const fields = Object.entries(schema.properties || {});
@@ -71,7 +73,11 @@ export function Permission({
   const sessionScopeUnavailable = pending.freddai?.session_scope_unavailable;
   const safeguard = pending.freddai?.safeguard;
   const canAllowForSession = !isQuestion && !carried && (!isElicitation || mcpToolApproval);
-  const sessionScopeDescription = mcpToolApproval
+  // A run of a schedule: the host remembers an allowed kind for the schedule's later runs until its prompt changes.
+  const scheduleScope = !!pending.freddai?.schedule_scope;
+  const sessionScopeDescription = scheduleScope
+    ? "Allows later requests of the same kind in this run and in this schedule's future runs, until the schedule's prompt changes."
+    : mcpToolApproval
     ? `Allows later tool approvals from ${tool} in this conversation until the provider session changes or Freddai’s host restarts.`
     : "Allows later requests of the same kind in this session.";
   async function allow(scope?: "session") {
@@ -127,9 +133,10 @@ export function Permission({
                 variant="outline"
                 key={o.label}
                 aria-pressed={answers[q.id || q.question] === o.label}
-                onClick={() =>
-                  setAnswers((a) => ({ ...a, [q.id || q.question]: o.label }))
-                }
+                onClick={() => {
+                  haptic();
+                  setAnswers((a) => ({ ...a, [q.id || q.question]: o.label }));
+                }}
               >
                 {o.label}
               </Button>
@@ -158,7 +165,7 @@ export function Permission({
         </>
       )}
       {error && <p role="alert">{error}</p>}
-      {canAllowForSession && (sessionScopeUnavailable || mcpToolApproval) && <p role="note">{sessionScopeUnavailable || sessionScopeDescription}</p>}
+      {canAllowForSession && (sessionScopeUnavailable || mcpToolApproval || scheduleScope) && <p role="note">{sessionScopeUnavailable || sessionScopeDescription}</p>}
       <div className="approval-actions">
         {!isQuestion && !carried
           ? <IconAction label="Allow once" variant="default" icon={<Check size={16} aria-hidden="true" />} onClick={() => void allow()} disabled={allowDisabled} />
@@ -171,7 +178,7 @@ export function Permission({
         {onOpenThread && <IconAction label="Open thread" variant="ghost" icon={<ArrowUpRight size={16} aria-hidden="true" />} onClick={onOpenThread} />}
         {canAllowForSession && (
           <Button variant="outline" onClick={() => void allow("session")} disabled={allowDisabled || !!sessionScopeUnavailable} title={sessionScopeUnavailable || sessionScopeDescription}>
-            Allow for this session
+            {scheduleScope ? "Allow for this schedule" : "Allow for this session"}
           </Button>
         )}
       </div>

@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { Eye, EyeOff, Maximize2, Minus, Plus, ScanLine, Volume2, VolumeX, X } from "lucide-react";
+import { Eye, EyeOff, Maximize2, Minus, Plus, ScanLine, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createOfficeSound, readSoundEnabled, writeSoundEnabled, type OfficeSound, type SoundKind } from "../officeShared/sound";
 import { formatProjectName } from "../projectName";
@@ -10,13 +10,14 @@ import { dueLabel, shrineCountLabel, shrineEntries } from "./shrine";
 import { OfficeMenu } from "../officeShared/OfficeMenu";
 import { useCampus, type CampusTip } from "./useCampus";
 import { OfficeVersionPicker } from "../officeShared/OfficeVersionPicker";
+import { OfficeExitButton, useEscapeToExit } from "../officeShared/OfficeExitButton";
 import "../office/office.css";
 import "../officeShared/officeShared.css";
 import "./office7.css";
 
 const FOCUSABLE = "button:not([disabled]), select:not([disabled]), [role='button'][tabindex='0']";
 const COUNT_PARTS: { state: OfficeAgent["state"]; label: string }[] = [
-  { state: "working", label: "working" }, { state: "needs-you", label: "needs you" }, { state: "review", label: "review" },
+  { state: "working", label: "working" }, { state: "needs-you", label: "waiting for answer" }, { state: "review", label: "review" },
   { state: "failed", label: "failed" }, { state: "starting", label: "starting" }, { state: "done", label: "done" },
 ];
 function countsFor(agents: readonly OfficeAgent[]): string {
@@ -94,7 +95,7 @@ function Tooltip({ tip, shrine }: { tip: CampusTip | null; shrine: ShrineInfo })
   return null;
 }
 
-type Shell = Pick<OfficeProps, "renderTaskControls">;
+type Shell = Pick<OfficeProps, "renderTaskControls" | "fitStage">;
 
 /** Order panel for the building the user clicked (only when the shell can give orders). The old project-chip row is gone. */
 function OrderPanel({ projects, selected, shell, floating, onListening }: { projects: readonly SceneProject[]; selected: string | null; shell: Shell; floating?: boolean; onListening: (v: boolean) => void }) {
@@ -134,7 +135,7 @@ function MiniCard({ model, projects, shell, recent, schedules, now, onOpenThread
   const [sound, toggleSound] = useCampusSound(model.agents, expanded);
   const shrine = useShrineInfo(schedules, now);
   const campus = useCampus({
-    mode: "mini", projects: scene, reduced, paused: expanded, selected, schedules, now,
+    mode: "mini", fitStage: shell.fitStage, projects: scene, reduced, paused: expanded, selected, schedules, now,
     onAgent: a => onOpenThread(a.threadId), onBuilding: id => setSelected(s => (s === id ? null : id)), onBackground: onExpand,
   });
   return <section className="office7-mini" aria-label="Office">
@@ -164,8 +165,8 @@ function Overlay({ model, projects, recent, shell, schedules, now, onOpen, onClo
     close.current?.focus();
     return () => { previous?.focus?.(); };
   }, []);
+  useEscapeToExit(onClose);
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); onClose(); return; }
     if ((e.target as HTMLElement).tagName === "SELECT" && e.key !== "Tab") return;
     if (e.key === "+" || e.key === "=") { campus.zoomIn(); return; }
     if (e.key === "-" || e.key === "_") { campus.zoomOut(); return; }
@@ -191,12 +192,12 @@ function Overlay({ model, projects, recent, shell, schedules, now, onOpen, onClo
       <button type="button" className="office-btn" aria-label="Zoom in" title="Zoom in (+)" onClick={campus.zoomIn}><Plus size={13} aria-hidden="true" /></button>
       <button type="button" className="office-btn" aria-label="Fit to window" title="Fit (0)" onClick={campus.fit}><ScanLine size={13} aria-hidden="true" /></button>
       <OfficeVersionPicker />
-      <button ref={close} type="button" className="office-btn" aria-label="Close office" title="Close (Esc)" onClick={onClose}><X size={13} aria-hidden="true" /></button>
     </footer>
+    <OfficeExitButton buttonRef={close} onClick={onClose} />
   </div>, document.body);
 }
 
-export function Office7({ sessions, projects: sourceProjects, projectNameUppercase = false, schedules, queuedThreadIds, now, variant, onOpenThread, onExpand, onClose, renderTaskControls, proposals }: OfficeProps) {
+export function Office7({ fitStage, sessions, projects: sourceProjects, projectNameUppercase = false, schedules, queuedThreadIds, now, variant, onOpenThread, onExpand, onClose, renderTaskControls }: OfficeProps) {
   const allProjects = useMemo(() => sourceProjects.map(p => ({ ...p, name: formatProjectName(p.name, projectNameUppercase) })), [sourceProjects, projectNameUppercase]);
   const clock = now ?? Date.now();
   const [recentOnly, setRecentOnly] = useState(true);
@@ -204,13 +205,13 @@ export function Office7({ sessions, projects: sourceProjects, projectNameUpperca
   const workplace = useMemo(() => allProjects.filter(p => p.kind !== "commander" && p.kind !== "manager"), [allProjects]);
   const projects = useMemo(() => (recentOnly ? workplace.filter(p => !p.dashboard_hidden) : workplace), [recentOnly, workplace, sessions, schedules, clock, queuedThreadIds]);
   const slim = useMemo(() => projects.map(p => ({ id: p.id, name: p.name, color: p.color })), [projects]);
-  const model = useMemo(() => officeModel(sessions, projects, clock, schedules, queuedThreadIds, proposals), [sessions, projects, clock, schedules, queuedThreadIds, proposals]);
+  const model = useMemo(() => officeModel(sessions, projects, clock, schedules, queuedThreadIds), [sessions, projects, clock, schedules, queuedThreadIds]);
   const recent: RecentProps = { recentOnly, hidden: workplace.length - projects.length, onToggle: toggleRecent };
   const [expanded, setExpanded] = useState(false);
   const closeFull = useCallback(() => { setExpanded(false); onClose?.(); }, [onClose]);
   const openFromFull = useCallback((id: string) => { closeFull(); onOpenThread(id); }, [closeFull, onOpenThread]);
   const expand = useCallback(() => { setExpanded(true); onExpand?.(); }, [onExpand]);
-  const shell: Shell = { renderTaskControls };
+  const shell: Shell = { renderTaskControls, fitStage };
   if (variant === "full") return <Overlay model={model} projects={slim} recent={recent} shell={shell} schedules={schedules} now={clock} onOpen={openFromFull} onClose={closeFull} />;
   return <MiniCard model={model} projects={slim} shell={shell} recent={recent} schedules={schedules} now={clock} onOpenThread={onOpenThread} onExpand={expand} expanded={expanded}>
     {expanded && <Overlay model={model} projects={slim} recent={recent} shell={shell} schedules={schedules} now={clock} onOpen={openFromFull} onClose={closeFull} />}

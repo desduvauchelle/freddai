@@ -205,6 +205,27 @@ pub fn archive_each(root: &Path, account: &str, message_ids: &[String]) -> R<Val
         json!({"message_ids": message_ids, "removed_labels": ["INBOX"], "archived": ok, "failed": failed.iter().map(|(id, e)| json!({"id": id, "error": e})).collect::<Vec<_>>()}),
     )
 }
+/// Marks messages read (removes `UNREAD`), and with `archive` also takes them out of the inbox (removes `INBOX`; the mail
+/// stays in All Mail, so it is still searchable, and nothing is trashed). One modify call per message removes both labels
+/// together, so a message is never left half done. A partial failure is a result: `done` lists the ids that changed and
+/// `failed` carries `{id, error}` for the rest. Removing a label is idempotent, so retrying only the failed ids is safe.
+/// Validation and account errors stay errors.
+pub fn mark_read_each(
+    root: &Path,
+    account: &str,
+    message_ids: &[String],
+    archive: bool,
+) -> R<Value> {
+    let removed: Vec<String> = if archive {
+        vec!["UNREAD".into(), "INBOX".into()]
+    } else {
+        vec!["UNREAD".into()]
+    };
+    let (ok, failed) = modify_each(root, account, message_ids, &[], &removed)?;
+    Ok(
+        json!({"message_ids": message_ids, "removed_labels": removed, "done": ok, "failed": failed.iter().map(|(id, e)| json!({"id": id, "error": e})).collect::<Vec<_>>()}),
+    )
+}
 pub fn restore(root: &Path, account: &str, message_ids: &[String]) -> R<Value> {
     modify(root, account, message_ids, &["INBOX".into()], &[])?;
     Ok(json!({"message_ids": message_ids, "added_labels": ["INBOX"]}))
@@ -690,7 +711,39 @@ fn agent_row(m: &Value, include_body: bool) -> Option<Value> {
     if include_body {
         row["body"] = json!(m["messageText"].as_str().unwrap_or(""));
     }
+    flag_labels(&mut row, &m["labelIds"]);
     Some(row)
+}
+/// Adds `labels` (the provider's `labelIds` verbatim, `[]` if absent) and, only for an unsent draft, `draft: true`.
+fn flag_labels(row: &mut Value, labels: &Value) {
+    let labels = if labels.is_array() {
+        labels.clone()
+    } else {
+        json!([])
+    };
+    if labels
+        .as_array()
+        .is_some_and(|l| l.iter().any(|x| x == "DRAFT"))
+    {
+        row["draft"] = json!(true);
+    }
+    row["labels"] = labels;
+}
+/// Appends `n` to the result's `notice` (the MCP layer may add its own; `annotate_mail_result` keeps both).
+fn push_notice(out: &mut Value, n: &str) {
+    out["notice"] = json!(match out["notice"].as_str().filter(|s| !s.is_empty()) {
+        Some(prior) => format!("{prior} {n}"),
+        None => n.to_owned(),
+    });
+}
+fn draft_notice(drafts: usize, total: usize) -> String {
+    if total == 1 {
+        "This message is an unsent draft (draft: true); it has not been sent.".into()
+    } else if drafts == 1 {
+        format!("1 of {total} messages is an unsent draft (draft: true); it has not been sent.")
+    } else {
+        format!("{drafts} of {total} messages are unsent drafts (draft: true); they have not been sent.")
+    }
 }
 fn address_string(v: &Value) -> String {
     let one = |a: &Value| match (
@@ -717,39 +770,112 @@ fn thread_row(m: &Value, include_body: bool) -> Value {
             .or_else(|| m["html"].as_str())
             .unwrap_or(""));
     }
+    flag_labels(&mut row, &m["labels"]);
     row
 }
 
-/// `freddai_mail_read`: read-only. A list (`query`, paged) or, with `thread_id`, one whole thread of the requested mailbox,
-/// through that mailbox's own connection after its identity was verified.
+/// `freddai_mail_read` / `freddai_mail_search` on a services mailbox: read-only. A list (`query`, paged), one whole thread
+/// (`thread_id`) or one message (`message_id`) of the requested mailbox, through that mailbox's own connection after its
+/// identity was verified. Nothing is omitted, scoped or truncated without a `notice` saying so.
 pub fn agent_read(root: &Path, args: &Value) -> R<Value> {
+    let id_arg = |k: &str| {
+        args[k]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    let (thread_id, message_id) = (id_arg("thread_id"), id_arg("message_id"));
+    if thread_id.is_some() && message_id.is_some() {
+        return Err("Supply exactly one of message_id or thread_id".into());
+    }
     let vb = open_verified(root, args["account"].as_str().unwrap_or(""), Purpose::Read)?;
-    let thread_id = args["thread_id"]
-        .as_str()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
     let include_body = args["include_body"]
         .as_bool()
-        .unwrap_or(thread_id.is_some());
-    let mut out = json!({"account": vb.requested, "verified_address": vb.address, "connected_account_id": vb.connected_account_id()});
+        .unwrap_or(thread_id.is_some() || message_id.is_some());
+    let cid = vb.connected_account_id();
+    let mut out = json!({"account": vb.requested, "verified_address": vb.address, "connected_account_id": cid});
+    let log = |op: &str,
+               what: Value,
+               provider: usize,
+               rows: &[Value],
+               dropped: usize,
+               has_more: bool| {
+        let drafts = rows.iter().filter(|r| r["draft"] == true).count();
+        crate::scout_log::event(
+            &json!({"event": "mail.services_read", "op": op, "connected_account_id": cid, "query_or_id": what,
+                "provider_messages": provider, "returned": rows.len(), "drafts": drafts, "dropped": dropped, "has_more": has_more}),
+        );
+    };
+    if let Some(mid) = message_id {
+        check_hex("message_id", &mid)?;
+        let data = vb
+            .mb
+            .call(
+                "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID",
+                json!({"message_id": mid, "format": "full", "user_id": "me"}),
+            )
+            .map_err(|e| format!("Cannot read message {mid}: {e}"))?;
+        let d = unwrap_data(&data);
+        let has_id = d["messageId"]
+            .as_str()
+            .or_else(|| d["id"].as_str())
+            .is_some_and(|s| !s.is_empty());
+        let parsed = if has_id {
+            parse_message_opts(d, true)?
+        } else {
+            None
+        };
+        let Some(p) = parsed else {
+            return Err(format!(
+                "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID returned no usable message for {mid}: {}",
+                excerpt(&data)
+            ));
+        };
+        let row = thread_row(&p, include_body);
+        log(
+            "message",
+            json!(mid),
+            1,
+            std::slice::from_ref(&row),
+            0,
+            false,
+        );
+        if row["draft"] == true {
+            push_notice(&mut out, &draft_notice(1, 1));
+        }
+        out["thread_id"] = p["thread_id"].clone();
+        out["message_id"] = json!(mid);
+        out["message_count"] = json!(1);
+        out["messages"] = json!([row]);
+        out["next_page_token"] = Value::Null;
+        return Ok(out);
+    }
     if let Some(t) = thread_id {
-        let th = thread_with(&vb.mb, Some(t), None)?;
+        let th = thread_with_opts(&vb.mb, Some(&t), None, true)?;
         let rows: Vec<Value> = th["messages"]
             .as_array()
             .into_iter()
             .flatten()
             .map(|m| thread_row(m, include_body))
             .collect();
+        let drafts = rows.iter().filter(|r| r["draft"] == true).count();
+        log("thread", json!(t), rows.len(), &rows, 0, false);
+        if drafts > 0 {
+            push_notice(&mut out, &draft_notice(drafts, rows.len()));
+        }
+        out["message_count"] = json!(rows.len());
         out["messages"] = json!(rows);
         out["thread_id"] = th["thread_id"].clone();
         out["next_page_token"] = Value::Null;
         return Ok(out);
     }
-    let query = args["query"]
+    let given = args["query"]
         .as_str()
         .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("in:inbox");
+        .filter(|s| !s.is_empty());
+    let default_scope = given.is_none();
+    let query = given.unwrap_or("in:inbox");
     let max = args["max_results"].as_u64().unwrap_or(10).clamp(1, 50);
     let page = fetch_page_with(
         &vb.mb,
@@ -759,13 +885,50 @@ pub fn agent_read(root: &Path, args: &Value) -> R<Value> {
         args["page_token"].as_str(),
         include_body,
     )?;
-    out["messages"] = json!(page["messages"]
+    let provider = page["messages"].as_array().map_or(0, Vec::len);
+    let rows: Vec<Value> = page["messages"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|m| agent_row(m, include_body))
-        .collect::<Vec<_>>());
-    out["next_page_token"] = page.get("nextPageToken").cloned().unwrap_or(Value::Null);
+        .collect();
+    let dropped = provider - rows.len();
+    let next = page["nextPageToken"].as_str().filter(|t| !t.is_empty());
+    let has_more = next.is_some();
+    log("search", json!(query), provider, &rows, dropped, has_more);
+    out["query_used"] = json!(query);
+    out["default_scope_applied"] = json!(default_scope);
+    out["returned"] = json!(rows.len());
+    out["result_size_estimate"] = page
+        .get("resultSizeEstimate")
+        .cloned()
+        .unwrap_or(Value::Null);
+    out["has_more"] = json!(has_more);
+    out["next_page_token"] = next.map_or(Value::Null, |t| json!(t));
+    if default_scope {
+        push_notice(&mut out, "No query given: searched in:inbox only. Sent, archived and draft mail is not included; pass a query such as in:anywhere to widen.");
+    }
+    if has_more {
+        push_notice(&mut out, "More results exist beyond this page; pass next_page_token as page_token to read the next page.");
+    }
+    let drafts = rows.iter().filter(|r| r["draft"] == true).count();
+    if drafts > 0 {
+        push_notice(
+            &mut out,
+            &format!(
+                "{drafts} of {} rows are unsent drafts (draft: true); they have not been sent.",
+                rows.len()
+            ),
+        );
+    }
+    if dropped > 0 {
+        out["dropped_rows"] = json!(dropped);
+        push_notice(
+            &mut out,
+            &format!("{dropped} provider message(s) had no id and are not listed (dropped_rows)."),
+        );
+    }
+    out["messages"] = json!(rows);
     Ok(out)
 }
 
@@ -783,7 +946,7 @@ pub fn agent_draft(root: &Path, args: &Value) -> R<Value> {
             other => other.clone(),
         };
     }
-    for f in ["subject", "body", "thread_id"] {
+    for f in ["subject", "body", "thread_id", "attachments"] {
         p[f] = args[f].clone();
     }
     let o = parse_outgoing(&p, true)?;
@@ -791,12 +954,65 @@ pub fn agent_draft(root: &Path, args: &Value) -> R<Value> {
         return Err("to: at least one recipient is required".into());
     }
     let vb = open_verified(root, args["account"].as_str().unwrap_or(""), Purpose::Draft)?;
-    let created = draft_with(&vb.mb, &o, &[])?;
+    // Uploads happen before the draft exists: a bad path or failed upload errors out and no draft is created.
+    let files = prepare_attachments(
+        root,
+        args["account"].as_str().unwrap_or(""),
+        "GMAIL_CREATE_EMAIL_DRAFT",
+        &o.attachments,
+    )?;
+    let created = draft_with(&vb.mb, &o, &files)?;
     let mut out = json!({"account": vb.requested, "verified_address": vb.address, "connected_account_id": vb.connected_account_id(), "draft_id": created["draft_id"], "sent": false});
+    if !files.is_empty() {
+        out["attachments"] = json!(files.iter().map(|f| f["name"].clone()).collect::<Vec<_>>());
+    }
     if let Some(w) = created.get("warning") {
         out["warning"] = w.clone();
     }
     Ok(out)
+}
+
+// Access for the host-run `form_draft` step (`scout_form_draft.rs`), which holds an identity-verified mailbox.
+
+/// Every message of a thread, drafts included (the read-back and the already-handled check need to see them).
+pub(crate) fn thread_keeping_drafts(mb: &Mailbox, thread_id: &str) -> R<Value> {
+    check_hex("thread_id", thread_id)?;
+    thread_with_opts(mb, Some(thread_id), None, true)
+}
+/// One page of a raw Gmail search (`GMAIL_FETCH_EMAILS`) with its `nextPageToken`.
+pub(crate) fn search_page(
+    mb: &Mailbox,
+    account: &str,
+    query: &str,
+    page_token: Option<&str>,
+) -> R<Value> {
+    fetch_page_with(mb, account, Some(query), Some(100), page_token, false)
+}
+/// The reply draft of `o` in its thread: `{draft_id, message_id?, thread_id}` (ids as the provider returned them).
+pub(crate) fn reply_draft_ids(mb: &Mailbox, o: &Outgoing, files: &[Value]) -> R<Value> {
+    let tid = reply_thread(mb, o)?;
+    let data = mb.call(
+        "GMAIL_CREATE_EMAIL_DRAFT",
+        draft_call(o, Some(&tid), files),
+    )?;
+    let d = unwrap_data(&data);
+    let id = d["id"].as_str().ok_or_else(|| {
+        format!(
+            "GMAIL_CREATE_EMAIL_DRAFT returned no draft id: {}",
+            excerpt(&data)
+        )
+    })?;
+    let pick = |a: &Value, b: &Value| {
+        a.as_str()
+            .or_else(|| b.as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    Ok(json!({
+        "draft_id": id,
+        "message_id": pick(&d["message"]["id"], &d["messageId"]),
+        "thread_id": pick(&d["message"]["threadId"], &d["threadId"]).unwrap_or(tid),
+    }))
 }
 
 fn unwrap_data(v: &Value) -> &Value {
@@ -938,13 +1154,18 @@ fn date_ms(m: &Value, hdr: Option<&str>) -> i64 {
 /// One Composio message (`GMAIL_FETCH_MESSAGE_BY_THREAD_ID` / `..._BY_MESSAGE_ID` shape) as the Scout
 /// message object; `None` for drafts.
 pub fn parse_message(m: &Value) -> R<Option<Value>> {
+    parse_message_opts(m, false)
+}
+/// `parse_message`; with `keep_drafts` a DRAFT-labelled message is returned too (its `labels` carry `DRAFT`).
+/// Only the agent read tools pass `true`: Scout sync/triage must never see unsent drafts.
+fn parse_message_opts(m: &Value, keep_drafts: bool) -> R<Option<Value>> {
     let labels: Vec<&str> = m["labelIds"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
         .collect();
-    if labels.contains(&"DRAFT") {
+    if !keep_drafts && labels.contains(&"DRAFT") {
         return Ok(None);
     }
     let id = m["messageId"]
@@ -1018,6 +1239,9 @@ pub fn parse_message(m: &Value) -> R<Option<Value>> {
 
 /// Builds `{thread_id, subject, messages}` from the pages of `GMAIL_FETCH_MESSAGE_BY_THREAD_ID`.
 pub fn parse_thread(thread_id: &str, pages: &[Value]) -> R<Value> {
+    parse_thread_opts(thread_id, pages, false)
+}
+fn parse_thread_opts(thread_id: &str, pages: &[Value], keep_drafts: bool) -> R<Value> {
     let mut messages: Vec<Value> = vec![];
     for page in pages {
         for m in unwrap_data(page)["messages"]
@@ -1025,7 +1249,7 @@ pub fn parse_thread(thread_id: &str, pages: &[Value]) -> R<Value> {
             .into_iter()
             .flatten()
         {
-            if let Some(p) = parse_message(m)? {
+            if let Some(p) = parse_message_opts(m, keep_drafts)? {
                 messages.push(p);
             }
         }
@@ -1085,6 +1309,15 @@ pub fn thread(
 }
 /// `thread` on an already opened (and, for the agent tools, identity-verified) mailbox.
 fn thread_with(mb: &Mailbox, thread_id: Option<&str>, message_id: Option<&str>) -> R<Value> {
+    thread_with_opts(mb, thread_id, message_id, false)
+}
+/// `thread_with`; `keep_drafts` returns unsent drafts too (agent read tools only).
+fn thread_with_opts(
+    mb: &Mailbox,
+    thread_id: Option<&str>,
+    message_id: Option<&str>,
+    keep_drafts: bool,
+) -> R<Value> {
     let tid = match thread_id {
         Some(t) => t.to_owned(),
         None => thread_of_message(mb, message_id.unwrap_or_default())?,
@@ -1119,7 +1352,7 @@ fn thread_with(mb: &Mailbox, thread_id: Option<&str>, message_id: Option<&str>) 
             excerpt(&pages[0])
         ));
     }
-    parse_thread(&tid, &pages)
+    parse_thread_opts(&tid, &pages, keep_drafts)
 }
 
 /// `freddai_scout_read_mail`: recent inbox messages of ONE services-connected Gmail account, read
@@ -1184,6 +1417,9 @@ fn fetch_page_with(
     let mut out = json!({"account": want, "count": messages.len(), "messages": messages});
     if let Some(t) = inner["nextPageToken"].as_str().filter(|t| !t.is_empty()) {
         out["nextPageToken"] = json!(t);
+    }
+    if let Some(n) = inner["resultSizeEstimate"].as_u64() {
+        out["resultSizeEstimate"] = json!(n);
     }
     Ok(out)
 }
@@ -1551,6 +1787,12 @@ pub fn prepare_attachments(
     if paths.is_empty() {
         return Ok(vec![]);
     }
+    if paths.len() > 1 {
+        return Err(format!(
+            "attachments: {} files given, but only one attachment per email is supported on connected-service mailboxes (the provider rejects a list); send one file, or zip them (nothing was sent)",
+            paths.len()
+        ));
+    }
     let mut total = 0u64;
     for p in paths {
         let meta = std::fs::metadata(p)
@@ -1583,6 +1825,18 @@ pub fn prepare_attachments(
             Ok(json!({"name": name, "mimetype": mime, "s3key": key}))
         })
         .collect()
+}
+
+/// The Composio `attachment` argument. Verified live against `GMAIL_CREATE_EMAIL_DRAFT`: a single
+/// `{name, mimetype, s3key}` object is accepted, a list (even of one) is rejected at execution with
+/// "Input should be a valid dictionary or instance of FileUploadable" although the published schema
+/// lists an array. So one file goes as an object; [`prepare_attachments`] refuses more than one.
+fn attachment_arg(files: &[Value]) -> Option<Value> {
+    match files {
+        [] => None,
+        [one] => Some(one.clone()),
+        many => Some(json!(many)),
+    }
 }
 
 fn recipients(args: &mut Value, to: &[String], cc: &[String], bcc: &[String]) {
@@ -1621,8 +1875,8 @@ pub fn send_call(o: &Outgoing, thread_id: Option<&str>, files: &[Value]) -> (&'s
         }
     };
     recipients(&mut args, &o.to, &o.cc, &o.bcc);
-    if !files.is_empty() {
-        args["attachment"] = json!(files);
+    if let Some(a) = attachment_arg(files) {
+        args["attachment"] = a;
     }
     (slug, args)
 }
@@ -1667,8 +1921,8 @@ pub fn draft_call(o: &Outgoing, thread_id: Option<&str>, files: &[Value]) -> Val
         Some(t) => args["thread_id"] = json!(t),
         None => args["subject"] = json!(o.subject.clone().unwrap_or_default()),
     }
-    if !files.is_empty() {
-        args["attachment"] = json!(files);
+    if let Some(a) = attachment_arg(files) {
+        args["attachment"] = a;
     }
     args
 }
@@ -1721,6 +1975,7 @@ pub enum Unsubscribe {
     Mailto {
         to: String,
         subject: String,
+        body: String,
     },
     HttpGet(String),
 }
@@ -1740,7 +1995,9 @@ fn percent_decode(s: &str) -> String {
                 continue;
             }
         }
-        out.push(if b[i] == b'+' { b' ' } else { b[i] });
+        // RFC 6068: `+` is a literal plus in mailto URIs (only `%xx` is decoded). Opaque list tokens
+        // such as `unsubscribe+TOKEN@host` break if it becomes a space.
+        out.push(b[i]);
         i += 1;
     }
     String::from_utf8_lossy(&out).into_owned()
@@ -1782,16 +2039,22 @@ pub fn parse_list_unsubscribe(header: &str, post: Option<&str>) -> Option<Unsubs
         let (addr, query) = rest.split_once('?').unwrap_or((rest, ""));
         let to = percent_decode(addr).trim().to_owned();
         if to.contains('@') {
-            let subject = query
-                .split('&')
-                .find_map(|kv| {
-                    kv.split_once('=')
-                        .filter(|(k, _)| k.eq_ignore_ascii_case("subject"))
-                        .map(|(_, v)| percent_decode(v))
-                })
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| "unsubscribe".into());
-            return Some(Unsubscribe::Mailto { to, subject });
+            let field = |name: &str| {
+                query
+                    .split('&')
+                    .find_map(|kv| {
+                        kv.split_once('=')
+                            .filter(|(k, _)| k.eq_ignore_ascii_case(name))
+                            .map(|(_, v)| percent_decode(v))
+                    })
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "unsubscribe".into())
+            };
+            return Some(Unsubscribe::Mailto {
+                to,
+                subject: field("subject"),
+                body: field("body"),
+            });
         }
     }
     https.map(Unsubscribe::HttpGet)
@@ -1819,8 +2082,278 @@ fn find_headers(data: &Value) -> Option<&Vec<Value>> {
     .find_map(Value::as_array)
 }
 
+/// Scheme kinds (`https`, `mailto`, ...) of a List-Unsubscribe header value; never the URLs themselves.
+fn list_scheme_kinds(list: &str) -> Vec<String> {
+    let mut kinds: Vec<String> = Vec::new();
+    for part in list.split(['<', '>', ',']).map(str::trim) {
+        if let Some((scheme, _)) = part.split_once(':') {
+            let scheme = scheme.to_lowercase();
+            if matches!(scheme.as_str(), "https" | "http" | "mailto") && !kinds.contains(&scheme) {
+                kinds.push(scheme);
+            }
+        }
+    }
+    kinds
+}
+
+/// The `scout.unsubscribe.no_route` event: what was available when no unsubscribe route could be found.
+fn no_route_event(
+    message_id: &str,
+    list: &str,
+    has_post: bool,
+    html_len: usize,
+    text_len: usize,
+    candidates: &[Value],
+) -> Value {
+    json!({
+        "event": "scout.unsubscribe.no_route",
+        "message_id": message_id,
+        "has_list_unsubscribe_header": !list.is_empty(),
+        "list_unsubscribe_schemes": list_scheme_kinds(list),
+        "has_list_unsubscribe_post": has_post,
+        "html_len": html_len,
+        "text_len": text_len,
+        "footer_candidates": candidates,
+    })
+}
+
+/// The user-facing "nothing found" error, saying exactly what was checked.
+fn no_route_message(
+    list: &str,
+    redacted: bool,
+    has_help: bool,
+    no_html: bool,
+    link_count: usize,
+) -> String {
+    let header = if redacted {
+        "the mail provider hid the List-Unsubscribe URL".to_string()
+    } else if list.is_empty() {
+        if has_help {
+            "no List-Unsubscribe header; the sender only offers a subscription-management page"
+                .to_string()
+        } else {
+            "no List-Unsubscribe header".to_string()
+        }
+    } else {
+        "the List-Unsubscribe header has no usable link".to_string()
+    };
+    let body = if no_html {
+        "no HTML body to search".to_string()
+    } else {
+        format!("no unsubscribe link among {link_count} links in the HTML")
+    };
+    format!("No unsubscribe link in the headers or message ({header}; {body})")
+}
+
+/// How an unsubscribe failure should be treated by the caller (retry later, stop trying, or no route at all).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnsubFailKind {
+    /// Server or network trouble (HTTP 5xx/429/408, timeout, DNS): worth trying again later.
+    Transient,
+    /// The sender's page gave a definitive "no" (HTTP 4xx, no form, ambiguous choices, JavaScript only, blocked).
+    Unavailable,
+    /// Nothing to try: no usable link in the headers or the message.
+    NoRoute,
+}
+
+impl UnsubFailKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            UnsubFailKind::Transient => "transient",
+            UnsubFailKind::Unavailable => "unavailable",
+            UnsubFailKind::NoRoute => "no_route",
+        }
+    }
+}
+
+/// Every HTTP status code that follows a "returned HTTP " in the text (the error may join several failures).
+fn http_codes(lower: &str) -> Vec<u16> {
+    lower
+        .match_indices("returned http ")
+        .filter_map(|(i, p)| {
+            let d: String = lower[i + p.len()..]
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect();
+            d.parse().ok()
+        })
+        .collect()
+}
+
+const NETWORK_PHRASES: [&str; 5] = [
+    "could not be reached",
+    "unsubscribe page request failed",
+    "cannot resolve unsubscribe domain",
+    "cannot open unsubscribe page",
+    "cannot read unsubscribe page",
+];
+
+fn transient_code(code: u16) -> bool {
+    matches!(code, 408 | 429) || (500..600).contains(&code)
+}
+
+/// Classifies the `Err(String)` returned by [`unsubscribe`] (also error strings stored by older builds).
+/// The error may join several failures: any transient part makes it `Transient`; the no-route message is `NoRoute`;
+/// recognised definitive outcomes are `Unavailable`; anything else (incl. a failed mailto send) is `None`, a real failure.
+pub fn classify_unsubscribe_error(err: &str) -> Option<UnsubFailKind> {
+    let l = err.to_lowercase();
+    // A mail-connector send failure is always a real, visible failure, whatever else the text says.
+    if l.contains("email unsubscribe failed") {
+        return None;
+    }
+    let codes = http_codes(&l);
+    if codes.iter().any(|c| transient_code(*c)) || NETWORK_PHRASES.iter().any(|p| l.contains(p)) {
+        return Some(UnsubFailKind::Transient);
+    }
+    if l.trim_start()
+        .starts_with("no unsubscribe link in the headers or message")
+    {
+        return Some(UnsubFailKind::NoRoute);
+    }
+    if codes.iter().any(|c| (400..500).contains(c))
+        || l.contains("automatic retries never send email")
+        || l.contains("page did not confirm unsubscribe")
+        || l.contains("cross-site form redirect")
+        || l.contains("non-public unsubscribe destination")
+        || l.contains("exceeded the navigation limit")
+        || l.contains("mail provider hid the list-unsubscribe url")
+    {
+        return Some(UnsubFailKind::Unavailable);
+    }
+    None
+}
+
+/// Short stable machine name for logs and UI: `http_500`, `http_400`, `network`, `no_form`, `ambiguous_choices`,
+/// `javascript_page`, `provider_hid_url` (only when nothing more specific is known), `no_route`, `mailto_send_failed`,
+/// `blocked_destination`, `too_many_redirects`, `form_not_confirmed`, `other`. The legacy "Page did not confirm ...
+/// (the mail provider hid the List-Unsubscribe URL ...)" string reports `no_form`, the page-level cause.
+pub fn unsubscribe_error_reason(err: &str) -> String {
+    let l = err.to_lowercase();
+    if l.contains("email unsubscribe failed") {
+        return "mailto_send_failed".into();
+    }
+    let codes = http_codes(&l);
+    if let Some(c) = codes.iter().find(|c| transient_code(**c)) {
+        return format!("http_{c}");
+    }
+    if l.contains("automatic retries never send email") {
+        return "mailto_only".into();
+    }
+    if NETWORK_PHRASES.iter().any(|p| l.contains(p)) {
+        return "network".into();
+    }
+    if l.trim_start()
+        .starts_with("no unsubscribe link in the headers or message")
+    {
+        return "no_route".into();
+    }
+    if l.contains("email unsubscribe failed") {
+        return "mailto_send_failed".into();
+    }
+    if let Some(c) = codes.iter().find(|c| (400..500).contains(*c)) {
+        return format!("http_{c}");
+    }
+    let r = if l.contains("built by javascript") {
+        "javascript_page"
+    } else if l.contains("possible unsubscribe actions") {
+        "ambiguous_choices"
+    } else if l.contains("page did not confirm unsubscribe") {
+        "no_form"
+    } else if l.contains("non-public unsubscribe destination") || l.contains("cross-site form redirect") {
+        "blocked_destination"
+    } else if l.contains("exceeded the navigation limit") {
+        "too_many_redirects"
+    } else if l.contains("did not show an unsubscribed state") {
+        "form_not_confirmed"
+    } else if l.contains("mail provider hid the list-unsubscribe url") {
+        "provider_hid_url"
+    } else {
+        "other"
+    };
+    r.into()
+}
+
+/// `unsubscribe_web::follow`; tests may replace the network with a fixed answer (`test_support::set_web`).
+fn web_follow(
+    raw: String,
+    email: String,
+    one_click: bool,
+    source: &'static str,
+    attempts: Arc<std::sync::atomic::AtomicU32>,
+) -> Result<u16, String> {
+    #[cfg(test)]
+    if let Some(r) = test_support::web_override() {
+        return r;
+    }
+    unsubscribe_web::follow(raw, email, one_click, source, attempts)
+}
+/// Error of a web-only run whose only route is an email address (automatic retries never send email).
+pub const WEB_ONLY_MAILTO: &str = "The only unsubscribe route is an email address, and automatic retries never send email";
+
+/// What the run saw, for the single `scout.unsubscribe.result` event.
+#[derive(Default)]
+struct UnsubTrace {
+    attempts: Arc<std::sync::atomic::AtomicU32>,
+    one_click_advertised: bool,
+    header_redacted: bool,
+    had_footer_link: bool,
+    had_mailto: bool,
+    /// A mailto route existed but this call was web-only.
+    mailto_skipped: bool,
+}
+
 /// Irreversible. Reads the message headers and unsubscribes by the best available method.
+/// Logs one `scout.unsubscribe.result` event per call (and one `scout.unsubscribe.attempt` per HTTP request).
 pub fn unsubscribe(root: &Path, account: &str, message_id: &str) -> R<Value> {
+    unsubscribe_with(root, account, message_id, true)
+}
+/// `unsubscribe`; `allow_mailto: false` = web routes only (one-click, footer and header links). The host's automatic
+/// re-attempts use it: they never send an email.
+pub fn unsubscribe_with(root: &Path, account: &str, message_id: &str, allow_mailto: bool) -> R<Value> {
+    let mut trace = UnsubTrace::default();
+    let res = unsubscribe_run(root, account, message_id, allow_mailto, &mut trace);
+    let mut ev = json!({
+        "event": "scout.unsubscribe.result",
+        "message_id": message_id,
+        "attempts": trace.attempts.load(std::sync::atomic::Ordering::Relaxed),
+        "one_click_advertised": trace.one_click_advertised,
+        "header_redacted": trace.header_redacted,
+        "had_footer_link": trace.had_footer_link,
+        "had_mailto": trace.had_mailto,
+    });
+    let o = ev.as_object_mut().expect("object");
+    if trace.mailto_skipped {
+        o.insert("mailto_skipped".into(), json!(true));
+    }
+    match &res {
+        Ok(v) => {
+            let mailto = v["method"] == "mailto";
+            o.insert(
+                "outcome".into(),
+                if mailto { "mailto_requested" } else { "confirmed" }.into(),
+            );
+            o.insert("kind".into(), Value::Null);
+        }
+        Err(e) => {
+            o.insert("outcome".into(), "failed".into());
+            o.insert(
+                "kind".into(),
+                classify_unsubscribe_error(e)
+                    .map(|k| k.as_str())
+                    .unwrap_or("unclassified")
+                    .into(),
+            );
+            o.insert("reason".into(), unsubscribe_error_reason(e).into());
+            // Redacted like the per-attempt events: the joined text can carry a connector error that echoes an address.
+            o.insert("error".into(), unsubscribe_web::redact_text(e).into());
+            o.insert("level".into(), "error".into());
+        }
+    }
+    crate::scout_log::event(&ev);
+    res
+}
+
+fn unsubscribe_run(root: &Path, account: &str, message_id: &str, allow_mailto: bool, trace: &mut UnsubTrace) -> R<Value> {
     if !is_hex_id(message_id) {
         return Err(format!(
             "message_id: {message_id:?} is not a Gmail id (hex)"
@@ -1836,9 +2369,17 @@ pub fn unsubscribe(root: &Path, account: &str, message_id: &str) -> R<Value> {
     })?;
     let list = header(headers, "List-Unsubscribe").unwrap_or("");
     let target = parse_list_unsubscribe(list, header(headers, "List-Unsubscribe-Post"));
+    trace.one_click_advertised = matches!(target, Some(Unsubscribe::OneClick(_)));
+    trace.header_redacted = list.contains("REDACTED");
     let mut failures = Vec::new();
     if let Some(Unsubscribe::OneClick(url)) = target {
-        match unsubscribe_web::follow(url.clone(), account.to_owned(), true) {
+        match web_follow(
+            url.clone(),
+            account.to_owned(),
+            true,
+            "header",
+            trace.attempts.clone(),
+        ) {
             Ok(s) => {
                 return Ok(
                     json!({"method":"one_click","target":url,"http_status":s,"message_id":message_id,"irreversible":true}),
@@ -1854,16 +2395,25 @@ pub fn unsubscribe(root: &Path, account: &str, message_id: &str) -> R<Value> {
         .split(['<', '>', ','])
         .map(str::trim)
         .find(|v| v.starts_with("https://"));
+    let footer_link = unsubscribe_web::footer(&html, "https://");
+    trace.had_footer_link = footer_link.is_some();
     let mut visited = Vec::new();
-    for url in unsubscribe_web::footer(&html, "https://")
+    for (url, source) in footer_link
         .into_iter()
-        .chain(header_url.map(str::to_owned))
+        .map(|u| (u, "footer"))
+        .chain(header_url.map(|u| (u.to_owned(), "header")))
     {
         if visited.contains(&url) {
             continue;
         }
         visited.push(url.clone());
-        match unsubscribe_web::follow(url.clone(), account.to_owned(), false) {
+        match web_follow(
+            url.clone(),
+            account.to_owned(),
+            false,
+            source,
+            trace.attempts.clone(),
+        ) {
             Ok(s) => {
                 return Ok(
                     json!({"http_status":s,"method":"web_confirmed","target":url,"message_id":message_id,"irreversible":true}),
@@ -1877,12 +2427,42 @@ pub fn unsubscribe(root: &Path, account: &str, message_id: &str) -> R<Value> {
         _ => unsubscribe_web::footer(&html, "mailto:")
             .and_then(|link| parse_list_unsubscribe(&link, None)),
     };
-    if let Some(Unsubscribe::Mailto { to, subject }) = mailto {
-        mb.call(
+    trace.had_mailto = mailto.is_some();
+    if mailto.is_some() && !allow_mailto {
+        trace.mailto_skipped = true;
+        return Err(if failures.is_empty() {
+            WEB_ONLY_MAILTO.to_owned()
+        } else {
+            failures.join(". ")
+        });
+    }
+    if let Some(Unsubscribe::Mailto { to, subject, body }) = mailto {
+        let domain = to.rsplit('@').next().unwrap_or("").to_string();
+        let started = std::time::Instant::now();
+        trace
+            .attempts
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let sent = mb.call(
             "GMAIL_SEND_EMAIL",
-            json!({"recipient_email":to,"subject":subject,"body":"unsubscribe"}),
-        )
-        .map_err(|e| {
+            json!({"recipient_email":to,"subject":subject,"body":body}),
+        );
+        let mut ev = json!({
+            "event": "scout.unsubscribe.attempt",
+            "method": "mailto",
+            "recipient_domain": domain,
+            "outcome": if sent.is_ok() { "mailto_requested" } else { "mailto_failed" },
+            "elapsed_ms": started.elapsed().as_millis() as u64,
+        });
+        if let Err(e) = &sent {
+            let o = ev.as_object_mut().expect("object");
+            o.insert(
+                "error".into(),
+                unsubscribe_web::redact_text(e.as_str()).chars().take(200).collect::<String>().into(),
+            );
+            o.insert("level".into(), "error".into());
+        }
+        crate::scout_log::event(&ev);
+        sent.map_err(|e| {
             format!(
                 "{}Email unsubscribe failed: {e}",
                 failures
@@ -1895,8 +2475,30 @@ pub fn unsubscribe(root: &Path, account: &str, message_id: &str) -> R<Value> {
             json!({"method":"mailto","target":to,"http_status":null,"message_id":message_id,"irreversible":true}),
         );
     }
+    // Composio replaces https List-Unsubscribe URLs with `***REDACTED***`, so one-click is impossible
+    // for those messages. Say so rather than leaving only a generic page error.
+    let redacted = list.contains("REDACTED");
+    let help = header(headers, "List-Help");
     Err(if failures.is_empty() {
-        "No unsubscribe link in the headers or message".into()
+        let mut text = String::new();
+        let _ = collect_body(&message["payload"], "text/plain", &mut text, message_id);
+        let (link_count, candidates) = unsubscribe_web::link_diagnostics(&html);
+        let has_post = header(headers, "List-Unsubscribe-Post").is_some();
+        let event = no_route_event(
+            message_id,
+            list,
+            has_post,
+            html.len(),
+            text.len(),
+            &candidates,
+        );
+        crate::scout_log::event(&event);
+        no_route_message(list, redacted, help.is_some(), html.is_empty(), link_count)
+    } else if redacted {
+        format!(
+            "{} (the mail provider hid the List-Unsubscribe URL, so one-click was not possible)",
+            failures.join(". ")
+        )
     } else {
         failures.join(". ")
     })
@@ -1913,6 +2515,17 @@ pub(crate) mod test_support {
     use std::sync::Mutex;
 
     pub type Handler = Box<dyn Fn(&str, &Value) -> R<Value> + Send + Sync>;
+    thread_local! {
+        /// Called with the path of every upload; an `Err` fails that upload (a test double for "the file changed" or "the upload broke").
+        pub static UPLOAD_HOOK: std::cell::RefCell<Option<Box<dyn Fn(&Path) -> R<()>>>> = const { std::cell::RefCell::new(None) };
+    }
+    thread_local! {
+        static LAST_ACCOUNT: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    }
+    /// The connected account id (`ca_0`, `ca_1`, ...) of the tool call a handler is answering right now, so a double can keep one mailbox per account.
+    pub fn handler_account() -> Option<String> {
+        LAST_ACCOUNT.with(|a| a.borrow().clone())
+    }
     /// Connector double: one active Gmail account per email given; records every executed tool.
     pub struct MockConnector {
         pub accounts: Vec<String>,
@@ -1992,6 +2605,7 @@ pub(crate) mod test_support {
                 None,
                 json!(path.to_string_lossy()),
             ));
+            UPLOAD_HOOK.with(|h| h.borrow().as_ref().map_or(Ok(()), |f| f(path)))?;
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("f");
             Ok((
                 format!("s3/{name}"),
@@ -2010,8 +2624,19 @@ pub(crate) mod test_support {
                 account.map(str::to_owned),
                 arguments.clone(),
             ));
+            LAST_ACCOUNT.with(|a| *a.borrow_mut() = account.map(str::to_owned));
             (self.handler)(slug, &arguments)
         }
+    }
+    thread_local! {
+        static WEB_OVERRIDE: std::cell::RefCell<Option<Result<u16, String>>> = const { std::cell::RefCell::new(None) };
+    }
+    /// Makes every unsubscribe web request of this thread answer `r` without touching the network (`None`: real requests).
+    pub fn set_web(r: Option<Result<u16, String>>) {
+        WEB_OVERRIDE.with(|w| *w.borrow_mut() = r);
+    }
+    pub(super) fn web_override() -> Option<Result<u16, String>> {
+        WEB_OVERRIDE.with(|w| w.borrow().clone())
     }
     pub fn install(c: Arc<dyn ServiceConnector>) {
         TEST_CONNECTOR.with(|t| *t.borrow_mut() = Some(c));
@@ -2047,14 +2672,38 @@ mod tests {
             parse_list_unsubscribe(h, None),
             Some(Unsubscribe::Mailto {
                 to: "leave@news.example.com".into(),
-                subject: "Unsubscribe me".into()
+                subject: "Unsubscribe me".into(),
+                body: "x".into()
             })
         );
         assert_eq!(
             parse_list_unsubscribe("<mailto:a@b.co>", None),
             Some(Unsubscribe::Mailto {
                 to: "a@b.co".into(),
-                subject: "unsubscribe".into()
+                subject: "unsubscribe".into(),
+                body: "unsubscribe".into()
+            })
+        );
+    }
+    /// Real Circle shape (token redacted): the `+` in the local part is a literal plus, not a space.
+    #[test]
+    fn list_unsubscribe_mailto_keeps_plus_in_local_part() {
+        let h = "<https://x.example/u>, <mailto:unsubscribe+AbCd_EfGh-123@notification.circle.so>";
+        assert_eq!(
+            parse_list_unsubscribe(h, None),
+            Some(Unsubscribe::Mailto {
+                to: "unsubscribe+AbCd_EfGh-123@notification.circle.so".into(),
+                subject: "unsubscribe".into(),
+                body: "unsubscribe".into()
+            })
+        );
+        let h = "<mailto:a+b@c.example?subject=un%2Bsub&body=remove+me%21>";
+        assert_eq!(
+            parse_list_unsubscribe(h, None),
+            Some(Unsubscribe::Mailto {
+                to: "a+b@c.example".into(),
+                subject: "un+sub".into(),
+                body: "remove+me!".into()
             })
         );
     }
@@ -2087,7 +2736,7 @@ mod tests {
     }
     #[test]
     fn percent_decoding() {
-        assert_eq!(percent_decode("a%20b+c%2"), "a b c%2");
+        assert_eq!(percent_decode("a%20b+c%2"), "a b+c%2");
     }
 
     fn tmp() -> std::path::PathBuf {
@@ -2164,6 +2813,187 @@ mod tests {
             6,
             "every id attempted despite failures"
         );
+        uninstall();
+    }
+
+    fn modify_calls(m: &MockConnector) -> Vec<(Option<String>, Value)> {
+        let mut v: Vec<(Option<String>, Value)> = m
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .inspect(|c| assert_eq!(c.0, "GMAIL_ADD_LABEL_TO_EMAIL", "only modify calls"))
+            .map(|c| (c.1.clone(), c.2.clone()))
+            .collect();
+        v.sort_by_key(|c| c.1["message_id"].to_string());
+        v
+    }
+
+    #[test]
+    fn mark_read_removes_only_unread_with_one_modify_per_message() {
+        let m = MockConnector::new(&["me@x.com"], Box::new(|_, _| Ok(json!({}))));
+        install(m.clone());
+        let root = tmp();
+        let ids = vec!["18f0a".to_string(), "18f0b".to_string()];
+        let v = mark_read_each(&root, "me@x.com", &ids, false).unwrap();
+        assert_eq!(v["removed_labels"], json!(["UNREAD"]));
+        assert_eq!(v["done"], json!(ids));
+        assert_eq!(v["failed"], json!([]));
+        let calls = modify_calls(&m);
+        assert_eq!(calls.len(), 2, "one modify per message");
+        for (c, id) in calls.iter().zip(&ids) {
+            assert_eq!(
+                c.1,
+                json!({"message_id": id, "add_label_ids": [], "remove_label_ids": ["UNREAD"]}),
+                "INBOX stays"
+            );
+        }
+        uninstall();
+    }
+
+    #[test]
+    fn mark_read_and_archive_removes_both_labels_in_one_call_without_add_or_trash() {
+        let m = MockConnector::new(&["me@x.com"], Box::new(|_, _| Ok(json!({}))));
+        install(m.clone());
+        let root = tmp();
+        let ids = vec!["18f0a".to_string(), "18f0b".to_string()];
+        let v = mark_read_each(&root, "me@x.com", &ids, true).unwrap();
+        assert_eq!(v["removed_labels"], json!(["UNREAD", "INBOX"]));
+        assert_eq!(v["done"], json!(ids));
+        let calls = modify_calls(&m);
+        assert_eq!(
+            calls.len(),
+            2,
+            "one modify per message, both labels together"
+        );
+        for (c, id) in calls.iter().zip(&ids) {
+            assert_eq!(
+                c.1,
+                json!({"message_id": id, "add_label_ids": [], "remove_label_ids": ["UNREAD", "INBOX"]})
+            );
+        }
+        assert!(m.slugs().iter().all(|s| s != "GMAIL_MOVE_TO_TRASH"));
+        uninstall();
+    }
+
+    #[test]
+    fn mark_read_routes_to_the_requested_account_among_two() {
+        let m = MockConnector::new(&["me@x.com", "Lucy@y.com"], Box::new(|_, _| Ok(json!({}))));
+        install(m.clone());
+        let root = tmp();
+        let ids = vec!["18f0a".to_string()];
+        mark_read_each(&root, "lucy@y.com", &ids, true).unwrap();
+        mark_read_each(&root, "me@x.com", &ids, false).unwrap();
+        let calls = m.calls.lock().unwrap().clone();
+        assert_eq!(
+            calls[0].1.as_deref(),
+            Some("ca_1"),
+            "lucy@y.com is the second connection"
+        );
+        assert_eq!(calls[1].1.as_deref(), Some("ca_0"));
+        assert!(mark_read_each(&root, "other@x.com", &ids, false)
+            .unwrap_err()
+            .contains("not an active Gmail account"));
+        assert!(
+            mark_read_each(&root, "me@x.com", &["not-hex".into()], false)
+                .unwrap_err()
+                .contains("not a Gmail id")
+        );
+        assert_eq!(
+            m.calls.lock().unwrap().len(),
+            2,
+            "validation errors make no call"
+        );
+        uninstall();
+    }
+
+    #[test]
+    fn mark_read_failure_is_per_message_and_the_others_are_done() {
+        let m = MockConnector::new(
+            &["me@x.com"],
+            Box::new(|_, a| {
+                if a["message_id"] == json!("0bad") {
+                    Err("quota".into())
+                } else {
+                    Ok(json!({}))
+                }
+            }),
+        );
+        install(m.clone());
+        let root = tmp();
+        let ids: Vec<String> = ["a1", "0bad", "a2"].iter().map(|s| s.to_string()).collect();
+        let v = mark_read_each(&root, "me@x.com", &ids, true).unwrap();
+        assert_eq!(v["done"], json!(["a1", "a2"]));
+        assert_eq!(v["failed"], json!([{"id": "0bad", "error": "quota"}]));
+        assert_eq!(m.calls.lock().unwrap().len(), 3, "every id attempted");
+        uninstall();
+    }
+
+    /// The mock has no search, so keep Gmail label state in the handler: a message matches `archived_query(None)` when
+    /// it has none of INBOX, SPAM, TRASH, DRAFT, SENT, and it is still present (not trashed).
+    #[test]
+    fn mark_read_and_archive_leaves_mail_searchable_as_archived_and_not_in_inbox() {
+        use std::collections::{BTreeSet, HashMap};
+        use std::sync::{Arc, Mutex};
+        let state: Arc<Mutex<HashMap<String, BTreeSet<String>>>> = Arc::default();
+        for id in ["18f0a", "18f0b"] {
+            state.lock().unwrap().insert(
+                id.into(),
+                ["INBOX", "UNREAD", "CATEGORY_UPDATES"]
+                    .iter()
+                    .map(|s| s.to_string())
+                    .collect(),
+            );
+        }
+        let st = state.clone();
+        let m = MockConnector::new(
+            &["me@x.com"],
+            Box::new(move |slug, a| {
+                let mut g = st.lock().unwrap();
+                let id = a["message_id"].as_str().unwrap_or_default().to_string();
+                match slug {
+                    "GMAIL_ADD_LABEL_TO_EMAIL" => {
+                        let labels = g.get_mut(&id).ok_or("not found")?;
+                        for l in a["remove_label_ids"].as_array().unwrap() {
+                            labels.remove(l.as_str().unwrap());
+                        }
+                        for l in a["add_label_ids"].as_array().unwrap() {
+                            labels.insert(l.as_str().unwrap().to_string());
+                        }
+                        Ok(json!({}))
+                    }
+                    "GMAIL_MOVE_TO_TRASH" => {
+                        g.get_mut(&id).ok_or("not found")?.insert("TRASH".into());
+                        Ok(json!({}))
+                    }
+                    _ => Ok(json!({})),
+                }
+            }),
+        );
+        install(m);
+        let root = tmp();
+        let ids = vec!["18f0a".to_string(), "18f0b".to_string()];
+        mark_read_each(&root, "me@x.com", &ids, true).unwrap();
+        // archived_query(None) is "-in:inbox -in:spam -in:trash -in:drafts -in:sent": mirror it on the labels.
+        assert!(archived_query(None).starts_with("-in:inbox"));
+        let excluded = ["INBOX", "SPAM", "TRASH", "DRAFT", "SENT"];
+        for id in &ids {
+            let g = state.lock().unwrap();
+            let labels = g.get(id).expect("message still exists in All Mail");
+            assert!(
+                !labels.contains("INBOX") && !labels.contains("UNREAD"),
+                "{labels:?}"
+            );
+            assert!(!labels.contains("TRASH"));
+            assert!(
+                !excluded.iter().any(|l| labels.contains(*l)),
+                "matches the archived query"
+            );
+            assert!(
+                labels.contains("CATEGORY_UPDATES"),
+                "other labels untouched"
+            );
+        }
         uninstall();
     }
 
@@ -2790,11 +3620,101 @@ mod tests {
         );
         assert_eq!(
             unsubscribe(&root, "me@x.com", "bb").unwrap_err(),
-            "No unsubscribe link in the headers or message"
+            "No unsubscribe link in the headers or message (no List-Unsubscribe header; no HTML body to search)"
         );
         assert!(unsubscribe(&root, "me@x.com", "cc")
             .unwrap_err()
             .contains("returned no headers"));
+        uninstall();
+    }
+
+    #[test]
+    fn classify_unsubscribe_errors() {
+        use UnsubFailKind::*;
+        let hid = "Page did not confirm unsubscribe or offer a single supported unsubscribe action (it showed no unsubscribe form or confirmation text) (the mail provider hid the List-Unsubscribe URL, so one-click was not possible)";
+        let table: Vec<(&str, Option<UnsubFailKind>, &str)> = vec![
+            ("Unsubscribe page returned HTTP 500 Internal Server Error", Some(Transient), "http_500"),
+            ("Unsubscribe page at x.com returned HTTP 502 Bad Gateway", Some(Transient), "http_502"),
+            ("Unsubscribe page at x.com returned HTTP 429 Too Many Requests", Some(Transient), "http_429"),
+            ("Unsubscribe page at x.com returned HTTP 408 Request Timeout", Some(Transient), "http_408"),
+            ("Unsubscribe page returned HTTP 400 Bad Request", Some(Unavailable), "http_400"),
+            ("Unsubscribe page at x.com returned HTTP 404 Not Found", Some(Unavailable), "http_404"),
+            ("Unsubscribe page at x.com could not be reached (timed out)", Some(Transient), "network"),
+            ("Unsubscribe page request failed", Some(Transient), "network"),
+            ("Cannot resolve unsubscribe domain", Some(Transient), "network"),
+            ("Cannot open unsubscribe page", Some(Transient), "network"),
+            (hid, Some(Unavailable), "no_form"),
+            ("Page did not confirm unsubscribe or offer a single supported unsubscribe action (it asked for: Find concerts, Yes, unsubscribe me, Your Privacy Choices)", Some(Unavailable), "no_form"),
+            ("Page did not confirm unsubscribe or offer a single supported unsubscribe action (it offered 2 possible unsubscribe actions and none could be picked safely)", Some(Unavailable), "ambiguous_choices"),
+            ("Page did not confirm unsubscribe or offer a single supported unsubscribe action (it is built by JavaScript and shows no form or confirmation text in its HTML)", Some(Unavailable), "javascript_page"),
+            ("Cross-site form redirect", Some(Unavailable), "blocked_destination"),
+            ("Non-public unsubscribe destination", Some(Unavailable), "blocked_destination"),
+            ("Unsubscribe flow exceeded the navigation limit", Some(Unavailable), "too_many_redirects"),
+            ("(the mail provider hid the List-Unsubscribe URL, so one-click was not possible)", Some(Unavailable), "provider_hid_url"),
+            ("No unsubscribe link in the headers or message (no List-Unsubscribe header; no HTML body to search)", Some(NoRoute), "no_route"),
+            ("Unsubscribe POST: Unsubscribe page returned HTTP 503 Service Unavailable. Page did not confirm unsubscribe or offer a single supported unsubscribe action (it showed no unsubscribe form or confirmation text)", Some(Transient), "http_503"),
+            ("Unsubscribe page at x.com returned HTTP 400 Bad Request. Unsubscribe page at y.com returned HTTP 500 Internal Server Error", Some(Transient), "http_500"),
+            ("Unsubscribe page returned HTTP 400 Bad Request. Email unsubscribe failed: boom", None, "mailto_send_failed"),
+            ("Email unsubscribe failed: boom", None, "mailto_send_failed"),
+            ("Email unsubscribe failed: Unsubscribe page at x.com returned HTTP 500 Internal Server Error", None, "mailto_send_failed"),
+            ("Unsubscribe page at x.com returned HTTP 500 Internal Server Error. Email unsubscribe failed: boom", None, "mailto_send_failed"),
+            (WEB_ONLY_MAILTO, Some(Unavailable), "mailto_only"),
+            ("something unexpected", None, "other"),
+        ];
+        for (err, kind, reason) in table {
+            assert_eq!(classify_unsubscribe_error(err), kind, "{err}");
+            assert_eq!(unsubscribe_error_reason(err), reason, "{err}");
+        }
+        assert_eq!(Transient.as_str(), "transient");
+        assert_eq!(Unavailable.as_str(), "unavailable");
+        assert_eq!(NoRoute.as_str(), "no_route");
+    }
+
+    #[test]
+    fn unsubscribe_no_route_event_and_error_text() {
+        let html = "<html><body><a href='https://n.example/prefs/manage?token=SECRET'>Manage your e-mail settings</a><a href='https://n.example/home'>Home</a><a href='/x'>Se d\u{e9}sabonner</a></body></html>";
+        let (n, cands) = unsubscribe_web::link_diagnostics(html);
+        assert_eq!(n, 3);
+        assert_eq!(cands.len(), 2);
+        assert_eq!(cands[0]["href"], "n.example/prefs/manage");
+        assert_eq!(cands[0]["text"], "Manage your e-mail settings");
+        let ev = no_route_event(
+            "aa",
+            "<https://n.example/u?t=SECRET>, <mailto:bye@n.example>",
+            true,
+            html.len(),
+            0,
+            &cands,
+        );
+        assert_eq!(ev["event"], "scout.unsubscribe.no_route");
+        assert_eq!(ev["message_id"], "aa");
+        assert_eq!(ev["has_list_unsubscribe_header"], true);
+        assert_eq!(ev["list_unsubscribe_schemes"], json!(["https", "mailto"]));
+        assert_eq!(ev["has_list_unsubscribe_post"], true);
+        assert_eq!(ev["html_len"], html.len());
+        assert_eq!(ev["text_len"], 0);
+        assert!(!ev.to_string().contains("SECRET"));
+        assert_eq!(
+            no_route_message("", false, false, false, 3),
+            "No unsubscribe link in the headers or message (no List-Unsubscribe header; no unsubscribe link among 3 links in the HTML)"
+        );
+        // End to end: a message with HTML and no header reports the link count.
+        install(MockConnector::new(
+            &["me@x.com"],
+            Box::new(move |slug, _| match slug {
+                "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID" => Ok(
+                    json!({"payload":{"headers":[{"name":"Subject","value":"hi"}],"mimeType":"text/html","body":{"data":"PGE-"}}}),
+                ),
+                _ => Ok(json!({})),
+            }),
+        ));
+        let err = unsubscribe(&tmp(), "me@x.com", "aa").unwrap_err();
+        assert!(
+            err.starts_with(
+                "No unsubscribe link in the headers or message (no List-Unsubscribe header;"
+            ),
+            "{err}"
+        );
         uninstall();
     }
 
@@ -2953,7 +3873,8 @@ mod tests {
             assert_eq!(a["thread_id"], "1a");
             assert_eq!(a["message_body"], "Hello");
             assert_eq!(a["recipient_email"], "a@x.com");
-            assert_eq!(a["attachment"], json!(files));
+            assert_eq!(a["attachment"], files[0]);
+            assert!(a["attachment"].is_object());
             assert!(a.get("subject").is_none());
         }
         let (slug, a) = send_call(&out(json!({"mode":"forward","message_id":"1b"})), None, &[]);
@@ -3007,7 +3928,29 @@ mod tests {
         )
         .unwrap_err();
         assert!(missing.contains("nothing was sent"), "{missing}");
+        let two = prepare_attachments(
+            &root,
+            "me@x.com",
+            "T",
+            &[file.to_string_lossy().into(), file.to_string_lossy().into()],
+        )
+        .unwrap_err();
+        assert!(
+            two.contains("only one attachment") && two.contains("nothing was sent"),
+            "{two}"
+        );
         uninstall();
+    }
+
+    #[test]
+    fn attachment_arg_is_an_object_for_one_file_and_absent_for_none() {
+        let f = json!({"name":"f.pdf","mimetype":"application/pdf","s3key":"k"});
+        assert_eq!(attachment_arg(&[]), None);
+        assert_eq!(attachment_arg(&[f.clone()]), Some(f.clone()));
+        let o = out(json!({"mode":"new"}));
+        assert_eq!(draft_call(&o, None, &[f.clone()])["attachment"], f);
+        assert!(draft_call(&o, None, &[]).get("attachment").is_none());
+        assert_eq!(send_call(&o, None, &[f.clone()]).1["attachment"], f);
     }
 
     #[test]

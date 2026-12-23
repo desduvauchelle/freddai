@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { addSource, approveSuggestion, dismissSuggestion, exampleOf, isStepEnabled, removeSource, reorderSteps, setExample, toggleStep } from "./bucket-model";
+import { approveSuggestion, dismissSuggestion, exampleOf, isStepEnabled, reorderSteps, setExample, setInbox, toggleStep } from "./bucket-model";
 import { loadBucketSkillContexts } from "./bucket-skills";
 import type { Bucket } from "../types";
 
@@ -46,10 +46,9 @@ describe("steps and sources", () => {
     expect(toggleStep(b(), "a", true).steps[0].enabled).toBe(true);
     expect(() => toggleStep(b(), "zzz")).toThrow(/not in bucket/);
   });
-  it("adds and removes sources without duplicates", () => {
-    expect(addSource(b(), "s1").sourceIds).toEqual(["s1"]);
-    expect(addSource(b(), "s2").sourceIds).toEqual(["s1", "s2"]);
-    expect(removeSource(b(), "s1").sourceIds).toEqual([]);
+  it("setInbox always leaves exactly one inbox", () => {
+    expect(setInbox(b(), "s1").sourceIds).toEqual(["s1"]);
+    expect(setInbox(setInbox(b(), "s1"), "s2").sourceIds).toEqual(["s2"]);
   });
 });
 

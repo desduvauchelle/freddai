@@ -21,6 +21,10 @@ final class ShowAndTellUITests: XCTestCase {
     let png = XCUIScreen.main.screenshot()
     let a = XCTAttachment(screenshot: png); a.name = name; a.lifetime = .keepAlways; add(a)
     try? png.pngRepresentation.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
+    #if targetEnvironment(simulator)
+    let kind = UIDevice.current.userInterfaceIdiom == .pad ? "pad" : "phone"
+    try? png.pngRepresentation.write(to: URL(fileURLWithPath: "\(dir)/\(kind)-\(name).png"))
+    #endif
   }
   private func log(_ s: String) { print("SHOWANDTELLFACT \(s)") }
 
@@ -57,14 +61,18 @@ final class ShowAndTellUITests: XCTestCase {
     app = XCUIApplication(bundleIdentifier: appID)
     if terminate { app.terminate() }
     app.launch()
-    let menu = app.buttons["Threads"]
-    if menu.waitForExistence(timeout: 20) { menu.tap() }
-    let tile = app.buttons["companion-dashboard"]
-    if tile.waitForExistence(timeout: 5) { tile.tap() }
+    if webButton("Show and tell").waitForExistence(timeout: 5) { return }
+    app.showOverview(timeout: 20)
     XCTAssertTrue(app.scrollViews["dashboard-scroll"].waitForExistence(timeout: 15), "dashboard did not appear")
   }
 
   private func openShowAndTell() {
+    let entry = webButton("Show and tell")
+    if entry.exists && entry.isHittable {
+      entry.tap()
+      XCTAssertTrue(el("Show and tell").waitForExistence(timeout: 10))
+      return
+    }
     let scroll = app.scrollViews["dashboard-scroll"]
     let button = app.buttons["Show and tell"]
     XCTAssertTrue(button.waitForExistence(timeout: 10), "dashboard has no Show and tell button")
@@ -90,7 +98,7 @@ final class ShowAndTellUITests: XCTestCase {
           else { log("no known button in alert; tapping first"); alert.buttons.firstMatch.tap(); accepted = true }
         }
       }
-      if accepted && el("Stop recording").exists { return true }
+      if el("Stop recording").exists { return true }
       usleep(300_000)
     }
     return accepted
@@ -131,7 +139,7 @@ final class ShowAndTellUITests: XCTestCase {
     choose.tap()
     let cell = app.images.matching(NSPredicate(format: "label CONTAINS[c] %@", "video")).firstMatch
     let any = app.scrollViews.images.firstMatch
-    if !cell.waitForExistence(timeout: 15) { _ = any.waitForExistence(timeout: 10) }
+    if !cell.waitForExistence(timeout: 75) { XCTAssertTrue(any.waitForExistence(timeout: 15), "Photos did not load any videos") }
     log("picker: videoCell=\(cell.exists) anyImage=\(any.exists)")
     shoot("a-photos-picker")
     (cell.exists ? cell : any).tap()
@@ -168,11 +176,32 @@ final class ShowAndTellUITests: XCTestCase {
     XCTAssertTrue(el("Project").waitForExistence(timeout: 5), "send step shows no project picker")
   }
 
+  func testFloatingStopAndPreview() {
+    launch()
+    openShowAndTell()
+    startRecording()
+    webButton("Back").tap()
+    let stop = app.buttons["Stop Show and tell"].firstMatch
+    XCTAssertTrue(stop.waitForExistence(timeout: 5))
+    shoot("floating-stop")
+    stop.tap()
+    let preview = webButton("Preview recording")
+    let failed = el("That video couldn't be read")
+    if !preview.waitForExistence(timeout: 6) && failed.exists { pickFromPhotos() }
+    XCTAssertTrue(preview.waitForExistence(timeout: 30))
+    tapWeb(preview)
+    sleep(1)
+    shoot("preview-player")
+    XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'Pause' OR label CONTAINS[c] 'Play' OR label CONTAINS[c] 'Close'")).firstMatch.exists)
+  }
+
   // MARK: A + B
 
   func testRecordWithTapsThenSend() throws {
     launch()
     recordWalkToSendStep(taps: true)
+    XCTAssertTrue(webButton("Preview recording").exists)
+    XCTAssertTrue(webButton("Discard recording").exists)
     shoot("a-send-step")
     log("send step reached")
     let sendBtn = webButton("Send to Mac")
@@ -254,10 +283,7 @@ final class ShowAndTellUITests: XCTestCase {
     app = XCUIApplication(bundleIdentifier: appID)
     app.activate()   // no terminate/reinstall: keep the pairing and whatever state the app is in
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "companion app did not come to the foreground")
-    let menu = app.buttons["Threads"]
-    if menu.waitForExistence(timeout: 15) { menu.tap() }
-    let tile = app.buttons["companion-dashboard"]
-    if tile.waitForExistence(timeout: 5) { tile.tap() }
+    app.showOverview(timeout: 20)
     if app.scrollViews["dashboard-scroll"].waitForExistence(timeout: 15) { openShowAndTell() }
     else if webButton("Show and tell").waitForExistence(timeout: 5) { webButton("Show and tell").tap() }
     XCTAssertTrue(el("Show and tell").waitForExistence(timeout: 10), "Show and tell screen not open")

@@ -12,6 +12,8 @@ pub struct ThreadListSettings {
     pub recent_finished: usize,
     #[serde(default)]
     pub project_name_uppercase: bool,
+    #[serde(default)]
+    pub show_routine_chief_updates: bool,
 }
 
 // A separate file lets either UI change order without replacing other sidebar settings.

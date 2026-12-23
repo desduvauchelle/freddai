@@ -1,182 +1,590 @@
 import UIKit
 
 /// Call controls that take the place of the composer (in a thread and on the dashboard) while the call belongs to the screen on view (iPhone and iPad alike):
-/// status + pause/resume + timer, then icon-only buttons (Speak replies, Just listen, End call) and any call error. Driven by `CallState` from `set_mode`; the timer ticks natively.
+/// a status row (who is heard chip, the voice ribbon with the phase label centred over it, timer chip), then icon-only buttons (Mute, Speak replies, Just listen, End call) and any call error. Driven by `CallState` from `set_mode`; the timer ticks natively.
 /// Nothing here ever moves: every element has a reserved slot that is always laid out, and content appears and disappears by alpha (0.15s), never by `isHidden`.
 /// A call error floats above the status row (bottom-anchored, growing upward), so it cannot shift the row or the buttons.
 final class CallControlsView: UIView {
+  /// The ribbon's display link only runs while it is effectively visible; a paused link cannot see a parent become visible, so forward every change.
+  override var isHidden: Bool { didSet { ribbon.visibilityChanged() } }
+  override var alpha: CGFloat { didSet { ribbon.visibilityChanged() } }
+  static let cardRadius: CGFloat = 28
+  private static let statusHeight: CGFloat = 40
   var onAction: ((String) -> Void)?
-  private let dot = UIView()
-  /// Live microphone bars (native `CompanionVoiceCall` meter); the dot stays only for errors.
-  private let wave = CallWaveView(bars: 9, height: 24)
+  /// Validated files picked with the "+" button (refused ones are already discarded and explained).
+  var onFilesPicked: (([AttachedFile]) -> Void)?
+  /// "remove" or "retry" with the attachment's file path, from a chip.
+  var onAttachmentAction: ((String, String) -> Void)?
+  /// The card's height changed because the chip row (or the model row) appeared or went away; the shell re-measures the page's bottom inset.
+  var onHeightChange: (() -> Void)?
+  /// Returns the top-most presented controller (set by the shell) so pickers and alerts stack over any sheet.
+  var presenterProvider: (() -> UIViewController?)?
+  /// Chip row: 56 pt of chips plus 8 pt before the status row; zero when nothing is attached.
+  static let attachRowHeight: CGFloat = 56
+  static let attachRowSpacing: CGFloat = 8
+  private let attachPicker = AttachmentPicker()
+  private let attachButton = UIButton(type: .system)
+  private let attachScroll = UIScrollView()
+  private let attachStack = UIStackView()
+  private var chips: [String: AttachmentChip] = [:]
+  private var lastHeightKey = ""
+  /// Voice ribbon (native `CompanionVoiceCall` meter drives it); the status chips and phase label sit over it.
+  private let ribbon = CallRibbonView(height: 40)
+  private let chipDot = UIView()
+  private let whoLabel = UILabel()
   private let statusLabel = UILabel()
+  private let interruptButton = UIButton(type: .system)
   private let timerLabel = UILabel()
   private let errorLabel = UILabel()
   private let retryButton = UIButton(type: .system)
   private let dismissButton = UIButton(type: .system)
   private let errorRow = UIStackView()
   private let errorCard = UIView()
+  private let modelButton = UIButton(type: .system)
+  private let debugButton = UIButton(type: .system)
   private let speakButton = UIButton(type: .system)
   private let listenButton = UIButton(type: .system)
+  private let standbyButton = UIButton(type: .system)
   private let listenLabel = UILabel()
-  private let muteButton = UIButton(type: .system)
+  private let muteButton = CallMuteButton(type: .system)
   private let endButton = UIButton(type: .system)
   private let root = UIStackView()
+  private var modelRow: UIView?
+  // Mode switching (iPad landscape compact one-row bar vs the tall card): the SAME control instances are re-parented between the two layouts.
+  private let leftChip = CallChip(), rightChip = CallChip()
+  private let statusRow = UIView()
+  /// Master Chief "this one" chip: one non-interactive row above the status row, hidden (no space) unless the web layer sent a focus.
+  let focusChip = CallFocusChipView()
+  private let buttons = UIStackView()
+  private let modelGroup = UIStackView()
+  private let compactRow = UIStackView()
+  private let statusHost = UIView()
+  private let statusGroup = UIStackView()
+  private let captionHost = UIView()
+  private var tallStatus: [NSLayoutConstraint] = []
+  private var tallModel: [NSLayoutConstraint] = []
+  private var lastModelChipLog = ""
+  private var compactExtra: [NSLayoutConstraint] = []
+  private var circleSizes: [NSLayoutConstraint] = []
+  private var endWidth: NSLayoutConstraint!, endHeight: NSLayoutConstraint!
+  private var rootInsets: [NSLayoutConstraint] = []
+  private var cardMaxWidth: NSLayoutConstraint!
+  private var captionShown = false
+  /// True while the one-row iPad landscape bar is in use (see `CompanionLayout.usesCompactCallBar`); set by the shell on every layout pass.
+  private(set) var compact = false
+  static let compactMaxWidth: CGFloat = 800
+  static let compactControlSize: CGFloat = 44
+  static let buttonSize: CGFloat = 54
+  /// Compact debug-recording button: icon only, 44 pt square (the minimum tap target).
+  static let debugButtonSize: CGFloat = 44
+  static let cardMargin: CGFloat = 12
+  /// Gap between the card and the top of the home-indicator safe area.
+  static let homeIndicatorGap: CGFloat = 6
+  /// Room above the card that belongs to this view (the attached error tab grows into it, never into the layout).
+  static let errorHeadroom: CGFloat = 0
+  static let errorTuck: CGFloat = 26
+  /// Visible fill of the round buttons on the card.
+  static let circleFill = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.12) : UIColor(white: 0, alpha: 0.09) }
+  private let card = UIView()
+  /// The floating card inside this (transparent, full-width) view: the call transition grows into and shrinks out of its frame.
+  var cardView: UIView { card }
+  /// Snapshot of the card without its live blur (a snapshot of a blur renders as a grey wash); the tint, hairline and controls are kept.
+  func snapshotCardWithoutGlass() -> UIView? {
+    material.isHidden = true
+    errorMaterial.isHidden = true
+    defer { material.isHidden = false; errorMaterial.isHidden = false }
+    return card.snapshotView(afterScreenUpdates: true)
+  }
+  private let cardClip = UIView()
+  private let cardTint = UIView()
+  private let material = UIVisualEffectView(effect: nil)
+  private let errorMaterial = UIVisualEffectView(effect: nil)
+  private let errorTint = UIView()
+  private let errorIcon = UIImageView(image: UIImage(systemName: "exclamationmark.circle.fill"))
   private var timer: Timer?
   private(set) var state = CallState.none
 
   override init(frame: CGRect) {
     super.init(frame: frame)
-    backgroundColor = ComposerView.threadBackground
+    // A floating rounded glass card inset from the screen sides and lifted above the home indicator; the view itself is transparent
+    // so the page scrolls visibly behind and around it. Reduce Transparency falls back to an opaque card.
+    backgroundColor = .clear
+    card.translatesAutoresizingMaskIntoConstraints = false
+    // `card` carries the soft shadow (so it cannot clip); `cardClip` holds glass + tint + hairline, clipped to the rounded shape.
+    card.layer.shadowOffset = CGSize(width: 0, height: 4)
+    card.layer.shadowRadius = 20
+    cardClip.translatesAutoresizingMaskIntoConstraints = false
+    cardClip.layer.cornerRadius = Self.cardRadius
+    cardClip.layer.cornerCurve = .continuous
+    cardClip.clipsToBounds = true
+    cardClip.layer.borderWidth = 0.5
+    cardClip.isUserInteractionEnabled = false
+    cardTint.translatesAutoresizingMaskIntoConstraints = false
+    cardTint.isUserInteractionEnabled = false
+    card.addSubview(cardClip)
+    material.translatesAutoresizingMaskIntoConstraints = false
+    material.isUserInteractionEnabled = false
+    cardClip.addSubview(material)
+    cardClip.addSubview(cardTint)
+    addSubview(card)
+    NSLayoutConstraint.activate([
+      cardClip.leadingAnchor.constraint(equalTo: card.leadingAnchor), cardClip.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+      cardClip.topAnchor.constraint(equalTo: card.topAnchor), cardClip.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+      material.leadingAnchor.constraint(equalTo: cardClip.leadingAnchor), material.trailingAnchor.constraint(equalTo: cardClip.trailingAnchor),
+      material.topAnchor.constraint(equalTo: cardClip.topAnchor), material.bottomAnchor.constraint(equalTo: cardClip.bottomAnchor),
+      cardTint.leadingAnchor.constraint(equalTo: cardClip.leadingAnchor), cardTint.trailingAnchor.constraint(equalTo: cardClip.trailingAnchor),
+      cardTint.topAnchor.constraint(equalTo: cardClip.topAnchor), cardTint.bottomAnchor.constraint(equalTo: cardClip.bottomAnchor),
+    ])
+    applyTransparency()
+    NotificationCenter.default.addObserver(self, selector: #selector(applyTransparency), name: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil)
     accessibilityIdentifier = "call-controls"
 
-    dot.layer.cornerRadius = 4
-    dot.widthAnchor.constraint(equalToConstant: 8).isActive = true
-    dot.heightAnchor.constraint(equalToConstant: 8).isActive = true
-    // Layout-stable status row: fixed-width wave slot, label slot and timer slot, so only the waveform bars ever move.
-    statusLabel.font = .systemFont(ofSize: 15)
+    // Layout-stable status row: [chip][ribbon + centred label][chip], fixed slots; only the ribbon and label contents ever change.
+    // The phase caption sits BELOW the ribbon (never over it): a footnote-size semibold label that follows Dynamic Type, one line, with its own reserved row.
+    statusLabel.font = UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .systemFont(ofSize: 13, weight: .semibold))
+    statusLabel.adjustsFontForContentSizeCategory = true
     statusLabel.textColor = .label
     statusLabel.lineBreakMode = .byTruncatingTail
     statusLabel.adjustsFontSizeToFitWidth = true
     statusLabel.minimumScaleFactor = 0.8
-    statusLabel.textAlignment = .left
-    statusLabel.widthAnchor.constraint(equalToConstant: 126).isActive = true
+    statusLabel.numberOfLines = 2
+    statusLabel.heightAnchor.constraint(greaterThanOrEqualToConstant: 18).isActive = true
+    statusLabel.textAlignment = .center
+    statusLabel.accessibilityIdentifier = "call-phase"
+    statusLabel.translatesAutoresizingMaskIntoConstraints = false
+    statusLabel.setContentCompressionResistancePriority(.required, for: .vertical)
     timerLabel.font = .monospacedDigitSystemFont(ofSize: 15, weight: .medium)
     timerLabel.textColor = .secondaryLabel
-    timerLabel.textAlignment = .right
-    timerLabel.widthAnchor.constraint(equalToConstant: 48).isActive = true
-    let waveSlot = UIView()
-    waveSlot.translatesAutoresizingMaskIntoConstraints = false
-    wave.translatesAutoresizingMaskIntoConstraints = false
-    dot.translatesAutoresizingMaskIntoConstraints = false
-    waveSlot.addSubview(wave); waveSlot.addSubview(dot)
-    NSLayoutConstraint.activate([
-      waveSlot.widthAnchor.constraint(equalToConstant: 46), waveSlot.heightAnchor.constraint(equalToConstant: 24),
-      wave.leadingAnchor.constraint(equalTo: waveSlot.leadingAnchor), wave.centerYAnchor.constraint(equalTo: waveSlot.centerYAnchor),
-      dot.centerXAnchor.constraint(equalTo: waveSlot.centerXAnchor), dot.centerYAnchor.constraint(equalTo: waveSlot.centerYAnchor),
-    ])
-    configure(muteButton, id: "call-mute", label: "Pause listening", action: "mute")
-    muteButton.widthAnchor.constraint(equalToConstant: 44).isActive = true
-    muteButton.heightAnchor.constraint(equalToConstant: 44).isActive = true
-    let statusStack = UIStackView(arrangedSubviews: [waveSlot, statusLabel, muteButton, timerLabel])
-    statusStack.axis = .horizontal; statusStack.alignment = .center; statusStack.spacing = 8
-    statusStack.translatesAutoresizingMaskIntoConstraints = false
-    let statusRow = UIView()
-    statusRow.addSubview(statusStack)
-    NSLayoutConstraint.activate([
-      statusStack.centerXAnchor.constraint(equalTo: statusRow.centerXAnchor),
-      statusStack.topAnchor.constraint(equalTo: statusRow.topAnchor), statusStack.bottomAnchor.constraint(equalTo: statusRow.bottomAnchor),
-      statusStack.leadingAnchor.constraint(greaterThanOrEqualTo: statusRow.leadingAnchor),
-    ])
+    timerLabel.textAlignment = .center
+    timerLabel.translatesAutoresizingMaskIntoConstraints = false
 
-    listenLabel.font = .preferredFont(forTextStyle: .footnote)
-    listenLabel.adjustsFontForContentSizeCategory = true
+    // The ribbon fades in under the chips' inner 16pt.
+    ribbon.edgeInset = CallChip.width - 16
+    ribbon.translatesAutoresizingMaskIntoConstraints = false
+    chipDot.layer.cornerRadius = 3.5
+    chipDot.translatesAutoresizingMaskIntoConstraints = false
+    whoLabel.font = .systemFont(ofSize: 10.5, weight: .semibold)
+    whoLabel.textColor = .secondaryLabel
+    whoLabel.adjustsFontSizeToFitWidth = true
+    whoLabel.minimumScaleFactor = 0.7
+    whoLabel.translatesAutoresizingMaskIntoConstraints = false
+    leftChip.addSubview(chipDot); leftChip.addSubview(whoLabel)
+    rightChip.addSubview(timerLabel)
+    NSLayoutConstraint.activate([
+      chipDot.widthAnchor.constraint(equalToConstant: 7), chipDot.heightAnchor.constraint(equalToConstant: 7),
+      chipDot.leadingAnchor.constraint(equalTo: leftChip.leadingAnchor, constant: 9), chipDot.centerYAnchor.constraint(equalTo: leftChip.centerYAnchor),
+      whoLabel.leadingAnchor.constraint(equalTo: chipDot.trailingAnchor, constant: 6), whoLabel.trailingAnchor.constraint(lessThanOrEqualTo: leftChip.trailingAnchor, constant: -6),
+      whoLabel.centerYAnchor.constraint(equalTo: leftChip.centerYAnchor),
+      timerLabel.centerXAnchor.constraint(equalTo: rightChip.centerXAnchor), timerLabel.centerYAnchor.constraint(equalTo: rightChip.centerYAnchor),
+    ])
+    statusRow.translatesAutoresizingMaskIntoConstraints = false
+    interruptButton.translatesAutoresizingMaskIntoConstraints = false
+    interruptButton.accessibilityLabel = "Interrupt reply"
+    interruptButton.accessibilityIdentifier = "call-interrupt"
+    interruptButton.addAction(UIAction { [weak self] _ in self?.onAction?("interruptReply") }, for: .touchUpInside)
+    for v in [ribbon, leftChip, rightChip, interruptButton] as [UIView] { statusRow.addSubview(v) }
+    tallStatus = [
+      ribbon.leadingAnchor.constraint(equalTo: statusRow.leadingAnchor), ribbon.trailingAnchor.constraint(equalTo: statusRow.trailingAnchor),
+      ribbon.topAnchor.constraint(equalTo: statusRow.topAnchor), ribbon.bottomAnchor.constraint(equalTo: statusRow.bottomAnchor),
+      leftChip.leadingAnchor.constraint(equalTo: statusRow.leadingAnchor), leftChip.centerYAnchor.constraint(equalTo: statusRow.centerYAnchor),
+      rightChip.trailingAnchor.constraint(equalTo: statusRow.trailingAnchor), rightChip.centerYAnchor.constraint(equalTo: statusRow.centerYAnchor),
+      interruptButton.leadingAnchor.constraint(equalTo: statusRow.leadingAnchor), interruptButton.trailingAnchor.constraint(equalTo: statusRow.trailingAnchor),
+      interruptButton.topAnchor.constraint(equalTo: statusRow.topAnchor), interruptButton.bottomAnchor.constraint(equalTo: statusRow.bottomAnchor),
+    ]
+    NSLayoutConstraint.activate(tallStatus)
+    muteButton.addAction(UIAction { [weak self] _ in self?.onAction?("mute") }, for: .touchUpInside)
+
+    // Small caption under the status row (Tap to interrupt / mic off / just-listen words). Always laid out in a fixed slot, alpha only.
+    listenLabel.font = .systemFont(ofSize: 12, weight: .regular)
+    listenLabel.adjustsFontForContentSizeCategory = false
     listenLabel.textColor = .secondaryLabel
     listenLabel.numberOfLines = 1
     listenLabel.lineBreakMode = .byTruncatingHead
     listenLabel.textAlignment = .center
     listenLabel.accessibilityIdentifier = "call-listen-preview"
-    // Reserved single-line slot: always laid out (empty when not just-listening) so the buttons never move.
-    listenLabel.heightAnchor.constraint(equalToConstant: ceil(UIFont.preferredFont(forTextStyle: .footnote).lineHeight)).isActive = true
+    listenLabel.heightAnchor.constraint(equalToConstant: 16).isActive = true
 
     errorLabel.font = .preferredFont(forTextStyle: .footnote)
     errorLabel.adjustsFontForContentSizeCategory = true
-    errorLabel.textColor = .systemRed
+    errorLabel.textColor = .label
     errorLabel.numberOfLines = 0
     errorLabel.accessibilityIdentifier = "call-error"
+    errorLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    errorIcon.tintColor = .systemRed
+    errorIcon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
+    errorIcon.setContentHuggingPriority(.required, for: .horizontal)
+    errorIcon.setContentCompressionResistancePriority(.required, for: .horizontal)
     retryButton.setTitle("Retry", for: .normal)
-    retryButton.titleLabel?.font = .preferredFont(forTextStyle: .footnote)
+    retryButton.titleLabel?.font = .preferredFont(forTextStyle: .footnote).withWeight(.semibold)
     retryButton.addAction(UIAction { [weak self] _ in self?.onAction?("callRetry") }, for: .touchUpInside)
     retryButton.setContentHuggingPriority(.required, for: .horizontal)
+    retryButton.setContentCompressionResistancePriority(.required, for: .horizontal)
     dismissButton.setImage(UIImage(systemName: "xmark.circle.fill"), for: .normal)
-    dismissButton.tintColor = .secondaryLabel
+    dismissButton.tintColor = .tertiaryLabel
     dismissButton.accessibilityLabel = "Dismiss error"
     dismissButton.addAction(UIAction { [weak self] _ in self?.onAction?("callDismissError") }, for: .touchUpInside)
-    errorRow.axis = .horizontal; errorRow.alignment = .top; errorRow.spacing = 8
-    for v in [errorLabel, retryButton, dismissButton] { errorRow.addArrangedSubview(v) }
-    // Overlay card above the status row: not part of the stack, so it never takes part in the layout of the controls.
-    errorCard.backgroundColor = .secondarySystemBackground
-    errorCard.layer.cornerRadius = 12
+    dismissButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+    errorRow.axis = .horizontal; errorRow.alignment = .top; errorRow.spacing = 10
+    for v in [errorIcon, errorLabel, retryButton, dismissButton] { errorRow.addArrangedSubview(v) }
+    errorIcon.setContentHuggingPriority(.required, for: .horizontal)
+    // Attached tab: same width and corner language as the card, tucked behind its top edge (the card's tint hides the overlap) and growing upward from it, so it never
+    // takes part in the layout of the controls. Tinted glass with a red wash.
     errorCard.alpha = 0
     errorCard.isUserInteractionEnabled = false
+    errorCard.layer.cornerRadius = Self.cardRadius
+    errorCard.layer.cornerCurve = .continuous
+    errorCard.clipsToBounds = true
+    errorCard.layer.borderWidth = 0.5
+    errorMaterial.translatesAutoresizingMaskIntoConstraints = false
+    errorMaterial.isUserInteractionEnabled = false
+    errorTint.translatesAutoresizingMaskIntoConstraints = false
+    errorTint.isUserInteractionEnabled = false
     errorRow.translatesAutoresizingMaskIntoConstraints = false
     errorCard.translatesAutoresizingMaskIntoConstraints = false
-    errorCard.addSubview(errorRow)
+    errorCard.addSubview(errorMaterial); errorCard.addSubview(errorTint); errorCard.addSubview(errorRow)
     NSLayoutConstraint.activate([
-      errorRow.topAnchor.constraint(equalTo: errorCard.topAnchor, constant: 10), errorRow.bottomAnchor.constraint(equalTo: errorCard.bottomAnchor, constant: -10),
-      errorRow.leadingAnchor.constraint(equalTo: errorCard.leadingAnchor, constant: 12), errorRow.trailingAnchor.constraint(equalTo: errorCard.trailingAnchor, constant: -12),
+      errorMaterial.leadingAnchor.constraint(equalTo: errorCard.leadingAnchor), errorMaterial.trailingAnchor.constraint(equalTo: errorCard.trailingAnchor),
+      errorMaterial.topAnchor.constraint(equalTo: errorCard.topAnchor), errorMaterial.bottomAnchor.constraint(equalTo: errorCard.bottomAnchor),
+      errorTint.leadingAnchor.constraint(equalTo: errorCard.leadingAnchor), errorTint.trailingAnchor.constraint(equalTo: errorCard.trailingAnchor),
+      errorTint.topAnchor.constraint(equalTo: errorCard.topAnchor), errorTint.bottomAnchor.constraint(equalTo: errorCard.bottomAnchor),
+      errorRow.topAnchor.constraint(equalTo: errorCard.topAnchor, constant: 14),
+      errorRow.bottomAnchor.constraint(equalTo: errorCard.bottomAnchor, constant: -(Self.errorTuck + 12)),
+      errorRow.leadingAnchor.constraint(equalTo: errorCard.leadingAnchor, constant: 18), errorRow.trailingAnchor.constraint(equalTo: errorCard.trailingAnchor, constant: -14),
     ])
 
+    configure(modelButton, id: "call-model", label: "Model for next turn", action: "callModel")
+    var model = UIButton.Configuration.plain()
+    model.baseForegroundColor = .secondaryLabel
+    model.image = UIImage(systemName: "chevron.down")
+    model.imagePlacement = .trailing
+    model.imagePadding = 5
+    model.contentInsets = NSDirectionalEdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 10)
+    model.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 10, weight: .bold)
+    model.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = UIFont.systemFont(ofSize: 13, weight: .medium); return a }
+    model.background.backgroundColor = UIColor.label.withAlphaComponent(0.07)
+    model.background.cornerRadius = 15
+    // One line that truncates in the middle (keeps both the model name and its effort suffix); the button takes whatever width the row leaves.
+    model.titleLineBreakMode = .byTruncatingMiddle
+    modelButton.configuration = model
+    modelButton.setContentHuggingPriority(.required, for: .horizontal)
+    modelButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    modelButton.titleLabel?.numberOfLines = 1
+    // Compact attach button between the dropdown and the debug button: icon only, 44 x 44, opens the composer's attach menu.
+    configure(attachButton, id: "call-attach", label: "Add attachment", action: nil)
+    attachButton.configuration?.image = UIImage(systemName: "plus")
+    attachButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+    attachButton.setContentHuggingPriority(.required, for: .horizontal)
+    attachButton.showsMenuAsPrimaryAction = true
+    attachPicker.present = { [weak self] controller in self?.presentOnTop(controller) }
+    attachPicker.onFiles = { [weak self] files in self?.picked(files) }
+    attachPicker.onError = { [weak self] message in self?.showAlert(title: "Couldn’t attach", message: message) }
+    attachButton.menu = UIMenu(children: AttachmentMenu.actions(
+      picker: attachPicker,
+      remaining: { [weak self] in AttachmentLimits.maxFiles - (self?.state.attachments.count ?? 0) },
+      onFull: { [weak self] in self?.showAlert(title: "Attachment limit reached", message: "You can attach up to \(AttachmentLimits.maxFiles) files to one message.") }))
+    // Compact record button beside the dropdown: fixed 44x44, icon only; the label states the state.
+    configure(debugButton, id: "call-debug", label: "Debug recording, off", action: "callDebug")
+    debugButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+    debugButton.setContentHuggingPriority(.required, for: .horizontal)
+    configure(muteButton, id: "call-mute", label: "Mute", action: nil)
     configure(speakButton, id: "call-speak", label: "Speak replies", action: "speak")
     configure(listenButton, id: "call-listen", label: "Just listen", action: "listenOnly")
     listenButton.toolTip = "Just listen — talk as long as you want, press again to send"
+    // Standby Mode (opt-in, phone calls): audio stays on the phone until "Hey Freddy". Hidden when the web layer reports no standby support.
+    configure(standbyButton, id: "call-standby", label: "Standby mode", action: "standby")
+    standbyButton.isHidden = true
     configure(endButton, id: "call-end", label: "End call", action: "hangup")
     var end = UIButton.Configuration.filled()
     end.image = UIImage(systemName: "phone.down.fill")
     end.baseBackgroundColor = .systemRed; end.baseForegroundColor = .white; end.cornerStyle = .capsule
     Self.compact(&end)
     endButton.configuration = end
-    let buttons = UIStackView(arrangedSubviews: [speakButton, listenButton, endButton])
-    buttons.axis = .horizontal; buttons.alignment = .fill; buttons.distribution = .fillEqually; buttons.spacing = 8
+    for b in [muteButton, speakButton, listenButton, standbyButton, endButton] { buttons.addArrangedSubview(b) }
+    buttons.axis = .horizontal; buttons.alignment = .center; buttons.distribution = .equalSpacing
+    for b in [muteButton, speakButton, listenButton, standbyButton] {
+      circleSizes.append(b.widthAnchor.constraint(equalToConstant: Self.buttonSize))
+      circleSizes.append(b.heightAnchor.constraint(equalToConstant: Self.buttonSize))
+    }
+    endWidth = endButton.widthAnchor.constraint(equalToConstant: 96)
+    endHeight = endButton.heightAnchor.constraint(equalToConstant: Self.buttonSize)
+    NSLayoutConstraint.activate(circleSizes + [endWidth, endHeight])
 
-    root.axis = .vertical; root.spacing = 10
-    for v in [statusRow, listenLabel, buttons] { root.addArrangedSubview(v) }
-    root.translatesAutoresizingMaskIntoConstraints = false
-    addSubview(root)
-    addSubview(errorCard)
-    NSLayoutConstraint.activate([
-      errorCard.leadingAnchor.constraint(equalTo: root.leadingAnchor), errorCard.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-      errorCard.bottomAnchor.constraint(equalTo: root.topAnchor, constant: -8),
-      statusRow.heightAnchor.constraint(equalToConstant: 44),
-      root.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor, constant: 16),
-      root.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -16),
-      root.topAnchor.constraint(equalTo: topAnchor, constant: 12),
-      root.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -10),
-      buttons.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+    // [model dropdown (flexible, truncates)] [debug button (44 x 44)] on one row, centred as a group and never wider than the card.
+    let modelRow = UIView()
+    modelRow.translatesAutoresizingMaskIntoConstraints = false
+    modelButton.translatesAutoresizingMaskIntoConstraints = false
+    debugButton.translatesAutoresizingMaskIntoConstraints = false
+    attachButton.translatesAutoresizingMaskIntoConstraints = false
+    for b in [modelButton, attachButton, debugButton] { modelGroup.addArrangedSubview(b) }
+    modelGroup.axis = .horizontal; modelGroup.alignment = .center; modelGroup.spacing = 6
+    modelGroup.translatesAutoresizingMaskIntoConstraints = false
+    modelRow.addSubview(modelGroup)
+    tallModel = [
+      modelGroup.centerXAnchor.constraint(equalTo: modelRow.centerXAnchor), modelGroup.centerYAnchor.constraint(equalTo: modelRow.centerYAnchor),
+      modelGroup.leadingAnchor.constraint(greaterThanOrEqualTo: modelRow.leadingAnchor), modelGroup.trailingAnchor.constraint(lessThanOrEqualTo: modelRow.trailingAnchor),
+    ]
+    NSLayoutConstraint.activate(tallModel + [
+      modelButton.heightAnchor.constraint(equalToConstant: 30),
+      debugButton.widthAnchor.constraint(equalToConstant: Self.debugButtonSize), debugButton.heightAnchor.constraint(equalToConstant: Self.debugButtonSize),
+      attachButton.widthAnchor.constraint(equalToConstant: Self.debugButtonSize), attachButton.heightAnchor.constraint(equalToConstant: Self.debugButtonSize),
+      modelRow.heightAnchor.constraint(equalToConstant: Self.debugButtonSize),
     ])
+    self.modelRow = modelRow
+
+    // Chip row above the status row: collapses completely (hidden arranged view) when nothing is attached; the card is bottom anchored so it grows upward.
+    attachScroll.translatesAutoresizingMaskIntoConstraints = false
+    attachScroll.showsHorizontalScrollIndicator = false
+    attachScroll.alwaysBounceHorizontal = false
+    attachScroll.clipsToBounds = true
+    attachScroll.isHidden = true
+    attachScroll.accessibilityIdentifier = "call-attachments"
+    attachStack.axis = .horizontal; attachStack.spacing = 8; attachStack.alignment = .fill
+    attachStack.translatesAutoresizingMaskIntoConstraints = false
+    attachScroll.addSubview(attachStack)
+    NSLayoutConstraint.activate([
+      attachStack.leadingAnchor.constraint(equalTo: attachScroll.contentLayoutGuide.leadingAnchor), attachStack.trailingAnchor.constraint(equalTo: attachScroll.contentLayoutGuide.trailingAnchor),
+      attachStack.topAnchor.constraint(equalTo: attachScroll.contentLayoutGuide.topAnchor), attachStack.bottomAnchor.constraint(equalTo: attachScroll.contentLayoutGuide.bottomAnchor),
+      attachStack.heightAnchor.constraint(equalTo: attachScroll.frameLayoutGuide.heightAnchor),
+      attachScroll.heightAnchor.constraint(equalToConstant: Self.attachRowHeight),
+    ])
+
+    root.axis = .vertical; root.spacing = 0
+    for v in [attachScroll, focusChip, statusRow, statusLabel, listenLabel, modelRow, buttons] { root.addArrangedSubview(v) }
+    root.setCustomSpacing(Self.attachRowSpacing, after: attachScroll)
+    root.setCustomSpacing(2, after: statusRow)
+    root.setCustomSpacing(2, after: statusLabel)
+    root.setCustomSpacing(2, after: listenLabel)
+    root.setCustomSpacing(4, after: modelRow)
+    root.translatesAutoresizingMaskIntoConstraints = false
+    card.addSubview(root)
+    insertSubview(errorCard, belowSubview: card)
+    let bottomEqual = card.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -Self.cardMargin)
+    bottomEqual.priority = .defaultHigh
+    let widthFill = card.widthAnchor.constraint(equalTo: widthAnchor, constant: -2 * Self.cardMargin)
+    widthFill.priority = .defaultHigh
+    cardMaxWidth = card.widthAnchor.constraint(lessThanOrEqualToConstant: 560)
+    rootInsets = [
+      root.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 18),
+      root.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -18),
+      root.topAnchor.constraint(equalTo: card.topAnchor, constant: 14),
+      root.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -16),
+    ]
+    NSLayoutConstraint.activate(rootInsets + [
+      card.centerXAnchor.constraint(equalTo: centerXAnchor),
+      cardMaxWidth,
+      widthFill,
+      card.leadingAnchor.constraint(greaterThanOrEqualTo: safeAreaLayoutGuide.leadingAnchor, constant: Self.cardMargin),
+      card.topAnchor.constraint(equalTo: topAnchor, constant: Self.errorHeadroom),
+      // Above the home indicator with a small gap; without one (iPad windows) the plain margin applies.
+      card.bottomAnchor.constraint(lessThanOrEqualTo: safeAreaLayoutGuide.bottomAnchor, constant: -Self.homeIndicatorGap),
+      card.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -Self.cardMargin),
+      bottomEqual,
+      errorCard.leadingAnchor.constraint(equalTo: card.leadingAnchor), errorCard.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+      errorCard.bottomAnchor.constraint(equalTo: card.topAnchor, constant: Self.errorTuck),
+      statusRow.heightAnchor.constraint(equalToConstant: Self.statusHeight),
+    ])
+    buildCompact()
     apply(.none)
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-  deinit { timer?.invalidate() }
+  deinit { timer?.invalidate(); NotificationCenter.default.removeObserver(self) }
 
-  private func configure(_ b: UIButton, id: String, label: String, action: String) {
+  @objc private func applyTransparency() {
+    let opaque = UIAccessibility.isReduceTransparencyEnabled
+    if opaque {
+      material.effect = nil; errorMaterial.effect = nil
+      cardClip.backgroundColor = .secondarySystemBackground
+      cardTint.isHidden = true
+      errorCard.backgroundColor = .secondarySystemBackground
+    } else {
+      // System glass on iOS 26+, ultra-thin material before; both clipped to the rounded card.
+      if #available(iOS 26.0, *) {
+        material.effect = UIGlassEffect(); errorMaterial.effect = UIGlassEffect()
+        material.cornerConfiguration = .corners(radius: .fixed(Self.cardRadius))
+        errorMaterial.cornerConfiguration = .corners(radius: .fixed(Self.cardRadius))
+      } else {
+        material.effect = UIBlurEffect(style: .systemUltraThinMaterial); errorMaterial.effect = UIBlurEffect(style: .systemUltraThinMaterial)
+      }
+      cardClip.backgroundColor = .clear
+      cardTint.isHidden = false
+      errorCard.backgroundColor = .clear
+    }
+    updateChipColors()
+  }
+
+  // MARK: Compact one-row bar (iPad landscape)
+
+  private func refreshCaptionAlpha() {
+    let shown = captionShown, swap = compact
+    fade { self.listenLabel.alpha = shown ? 1 : 0; self.statusLabel.alpha = (swap && shown) ? 0 : 1 }
+  }
+
+  /// One-time construction of the compact row's own containers; the controls themselves are moved in by `setCompact`.
+  private func buildCompact() {
+    compactRow.axis = .horizontal; compactRow.alignment = .center; compactRow.spacing = 12
+    compactRow.translatesAutoresizingMaskIntoConstraints = false
+    statusHost.translatesAutoresizingMaskIntoConstraints = false
+    statusGroup.axis = .horizontal; statusGroup.alignment = .center; statusGroup.spacing = 8
+    statusGroup.translatesAutoresizingMaskIntoConstraints = false
+    captionHost.translatesAutoresizingMaskIntoConstraints = false
+    captionHost.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    // The caption gives way first (truncates); the model button keeps its minimum width.
+    captionHost.setContentCompressionResistancePriority(UILayoutPriority(249), for: .horizontal)
+    statusHost.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    statusHost.setContentCompressionResistancePriority(UILayoutPriority(249), for: .horizontal)
+    statusLabel.setContentCompressionResistancePriority(UILayoutPriority(248), for: .horizontal)
+    listenLabel.setContentCompressionResistancePriority(UILayoutPriority(248), for: .horizontal)
+    listenLabel.adjustsFontSizeToFitWidth = true
+    listenLabel.minimumScaleFactor = 0.75
+    statusHost.addSubview(statusGroup)
+    let minCaption = captionHost.widthAnchor.constraint(greaterThanOrEqualToConstant: 56)
+    minCaption.priority = .defaultHigh
+    let minModel = modelButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 96)
+    minModel.priority = .defaultHigh
+    compactExtra = [
+      statusGroup.leadingAnchor.constraint(equalTo: statusHost.leadingAnchor), statusGroup.trailingAnchor.constraint(equalTo: statusHost.trailingAnchor),
+      statusGroup.topAnchor.constraint(equalTo: statusHost.topAnchor), statusGroup.bottomAnchor.constraint(equalTo: statusHost.bottomAnchor),
+      statusHost.heightAnchor.constraint(equalToConstant: Self.compactControlSize),
+      ribbon.widthAnchor.constraint(equalToConstant: 96),
+      minCaption, minModel,
+    ]
+  }
+
+  /// Switches between the tall card and the compact one-row bar. Idempotent; the same control instances move, so state (mute, speak, listen, model, attachments, timer) is untouched.
+  func setCompact(_ on: Bool) {
+    guard on != compact else { return }
+    compact = on
+    let animate = window != nil && !isHidden && alpha > 0.01 && !Motion.reduced && UIView.areAnimationsEnabled
+    UIView.performWithoutAnimation { self.rebuildForMode() }
+    apply(state)   // re-derives the mode-specific caption text and alphas from the unchanged state
+    onHeightChange?()
+    if animate {
+      setNeedsLayout()
+      UIView.animate(withDuration: 0.25, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) { self.superview?.layoutIfNeeded(); self.layoutIfNeeded() }
+    } else { setNeedsLayout() }
+  }
+
+  private func rebuildForMode() {
+    let tall: [UIView?] = [statusRow, statusLabel, listenLabel, modelRow, buttons]
+    for case let v? in tall { root.removeArrangedSubview(v) }
+    root.removeArrangedSubview(compactRow)
+    if compact {
+      NSLayoutConstraint.deactivate(tallStatus + tallModel)
+      for v in [statusRow, statusLabel, listenLabel, leftChip, ribbon, rightChip, interruptButton, modelGroup, buttons] as [UIView] { v.removeFromSuperview() }
+      modelRow?.removeFromSuperview()
+      compactRow.removeFromSuperview()
+      for v in statusGroup.arrangedSubviews { statusGroup.removeArrangedSubview(v); v.removeFromSuperview() }
+      captionHost.addSubview(statusLabel); captionHost.addSubview(listenLabel)
+      for l in [statusLabel, listenLabel] { l.textAlignment = .left }
+      statusLabel.numberOfLines = 1
+      statusHost.addSubview(interruptButton)
+      for v in [leftChip, ribbon, captionHost, rightChip] as [UIView] { statusGroup.addArrangedSubview(v) }
+      compactRow.addArrangedSubview(statusHost)
+      compactRow.addArrangedSubview(modelGroup)
+      compactRow.addArrangedSubview(buttons)
+      root.addArrangedSubview(compactRow)
+      ribbon.setHeight(28)
+      ribbon.edgeInset = 10
+      rightChip.widthConstraint.constant = 56
+      for c in circleSizes { c.constant = Self.compactControlSize }
+      endWidth.constant = 72; endHeight.constant = Self.compactControlSize
+      buttons.distribution = .fill; buttons.spacing = 8
+      cardMaxWidth.constant = Self.compactMaxWidth
+      rootInsets[0].constant = 14; rootInsets[1].constant = -14; rootInsets[2].constant = 8; rootInsets[3].constant = -8
+      compactCaptionConstraints = [
+        statusLabel.leadingAnchor.constraint(equalTo: captionHost.leadingAnchor), statusLabel.trailingAnchor.constraint(equalTo: captionHost.trailingAnchor),
+        statusLabel.centerYAnchor.constraint(equalTo: captionHost.centerYAnchor),
+        listenLabel.leadingAnchor.constraint(equalTo: captionHost.leadingAnchor), listenLabel.trailingAnchor.constraint(equalTo: captionHost.trailingAnchor),
+        listenLabel.centerYAnchor.constraint(equalTo: captionHost.centerYAnchor),
+        interruptButton.leadingAnchor.constraint(equalTo: statusHost.leadingAnchor), interruptButton.trailingAnchor.constraint(equalTo: statusHost.trailingAnchor),
+        interruptButton.topAnchor.constraint(equalTo: statusHost.topAnchor), interruptButton.bottomAnchor.constraint(equalTo: statusHost.bottomAnchor),
+      ]
+      NSLayoutConstraint.activate(compactExtra + compactCaptionConstraints)
+    } else {
+      NSLayoutConstraint.deactivate(compactExtra + compactCaptionConstraints)
+      compactCaptionConstraints.removeAll()
+      for v in [statusLabel, listenLabel, leftChip, ribbon, rightChip, interruptButton, modelGroup, buttons] as [UIView] { v.removeFromSuperview() }
+      for v in statusGroup.arrangedSubviews { statusGroup.removeArrangedSubview(v) }
+      compactRow.removeFromSuperview()
+      for l in [statusLabel, listenLabel] { l.textAlignment = .center }
+      // The tall card lets a long status ("Standby · say “Hey Freddy”" at large type) wrap to a second line instead of truncating; it grows upward, the control row stays put.
+      statusLabel.numberOfLines = 2
+      for v in [ribbon, leftChip, rightChip, interruptButton] as [UIView] { statusRow.addSubview(v) }
+      modelRow?.addSubview(modelGroup)
+      NSLayoutConstraint.activate(tallStatus + tallModel)
+      let order: [UIView?] = [statusRow, statusLabel, listenLabel, modelRow, buttons]
+      for case let v? in order { root.addArrangedSubview(v) }
+      ribbon.setHeight(40)
+      ribbon.edgeInset = CallChip.width - 16
+      rightChip.widthConstraint.constant = CallChip.width
+      for c in circleSizes { c.constant = Self.buttonSize }
+      endWidth.constant = 96; endHeight.constant = Self.buttonSize
+      buttons.distribution = .equalSpacing; buttons.spacing = 0
+      cardMaxWidth.constant = 560
+      rootInsets[0].constant = 18; rootInsets[1].constant = -18; rootInsets[2].constant = 14; rootInsets[3].constant = -16
+    }
+    root.setCustomSpacing(Self.attachRowSpacing, after: attachScroll)
+    root.setCustomSpacing(2, after: statusRow)
+    root.setCustomSpacing(2, after: statusLabel)
+    root.setCustomSpacing(2, after: listenLabel)
+    if let modelRow { root.setCustomSpacing(4, after: modelRow) }
+  }
+  private var compactCaptionConstraints: [NSLayoutConstraint] = []
+
+  private func configure(_ b: UIButton, id: String, label: String, action: String?) {
     var c = UIButton.Configuration.tinted()
     c.cornerStyle = .capsule
     c.baseForegroundColor = .label
-    c.baseBackgroundColor = .secondarySystemFill
+    c.baseBackgroundColor = Self.circleFill
     Self.compact(&c)
+    c.background.backgroundColorTransformer = nil
     b.configuration = c
     b.accessibilityIdentifier = id
     b.accessibilityLabel = label
     b.toolTip = label
-    b.addAction(UIAction { [weak self] _ in self?.onAction?(action) }, for: .touchUpInside)
+    if let action = action { b.addAction(UIAction { [weak self] _ in self?.onAction?(action) }, for: .touchUpInside) }
   }
 
   /// Icon-only buttons: no title, a 20pt icon and a 44pt+ tap target; the accessibility label and tooltip carry the meaning.
   private static func compact(_ c: inout UIButton.Configuration) {
-    c.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 8, bottom: 12, trailing: 8)
-    c.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)
+    c.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
+    c.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 21, weight: .semibold)
+  }
+
+  /// The tall card's button row: with Standby shown the 4 circles + End (~312 pt) no longer fit a 320 pt screen, so the circles (never below 44 pt) and the End pill shrink to keep at least `minGap` between controls.
+  private func fitButtonRow() {
+    guard !compact, !circleSizes.isEmpty, bounds.width > 0 else { return }
+    let n = CGFloat([muteButton, speakButton, listenButton, standbyButton].filter { !$0.isHidden }.count)
+    let avail = min(bounds.width - 2 * Self.cardMargin, 560) - 36
+    let minGap: CGFloat = 6
+    var size = Self.buttonSize, end: CGFloat = 96
+    if n * size + end + n * minGap > avail {
+      end = 72
+      size = max(44, floor((avail - end - n * minGap) / n))
+      end = max(52, min(end, avail - n * size - n * minGap))
+    }
+    guard circleSizes.first?.constant != size || endWidth.constant != end else { return }
+    for c in circleSizes { c.constant = size }
+    endWidth.constant = end; endHeight.constant = size
+  }
+
+  override func layoutSubviews() {
+    fitButtonRow()
+    super.layoutSubviews()
+    card.layer.shadowPath = UIBezierPath(roundedRect: card.bounds, cornerRadius: Self.cardRadius).cgPath
+    // Diagnosis: where the model chip and its title actually land (logged only when it changes).
+    if !modelButton.isHidden, modelButton.window != nil {
+      let t = modelButton.titleLabel
+      let line = "call.model_chip layout button=\(NSCoder.string(for: modelButton.frame)) title=\(t.map { NSCoder.string(for: $0.frame) } ?? "nil") text=\(t?.text.map { "\"\($0)\"" } ?? "nil") group=\(NSCoder.string(for: modelGroup.frame)) row=\(modelRow.map { NSCoder.string(for: $0.frame) } ?? "nil") compact=\(compact)"
+      if line != lastModelChipLog { lastModelChipLog = line; NavLog.note(line) }
+    }
   }
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
     if window == nil { stopTimer() } else if state.active { startTimer() }
-  }
-
-  /// Plain-words phase for callers that send no `label` (the dashboard call reports only its phase).
-  private static func defaultLabel(_ phase: String) -> String {
-    switch phase {
-    case "starting": return "Starting call"
-    case "listening", "justListening": return "Listening"
-    case "hearing": return "Hearing you"
-    case "transcribing": return "Transcribing"
-    case "working": return "Agent working"
-    case "speaking": return "Speaking"
-    case "paused": return "Paused"
-    case "error": return "Error"
-    default: return phase.capitalized
-    }
+    applyDebug(state)
   }
 
   /// Alpha changes animate over 0.15s (instant while off screen); layout is never touched.
@@ -184,18 +592,60 @@ final class CallControlsView: UIView {
     if window == nil { changes() } else { UIView.animate(withDuration: 0.15, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction], animations: changes) }
   }
 
-  func apply(_ new: CallState) {
+  func apply(_ new: CallState, localControl: Bool = false) {
+    let direct = state.muted != new.muted || state.unmuting != new.unmuting ||
+      state.listenOnly != new.listenOnly || state.listenPending != new.listenPending || state.listenSending != new.listenSending
     state = new
-    let failing = new.phase == "error" || new.error != nil
-    dot.backgroundColor = .systemRed
-    // Error: the wave fades and the red dot takes the same slot.
-    wave.style = new.waveStyle
-    fade { self.wave.alpha = failing ? 0 : 1; self.dot.alpha = failing ? 1 : 0 }
-    let text = new.label ?? Self.defaultLabel(new.phase)
-    if statusLabel.text != text {
-      if window == nil || Motion.reduced { statusLabel.text = text }
-      else { UIView.transition(with: statusLabel, duration: 0.15, options: [.transitionCrossDissolve, .allowUserInteraction]) { self.statusLabel.text = text } }
+    if direct {
+      // Do not leave a fading "mic is off" caption or slashed mic over live input.
+      UIView.performWithoutAnimation {
+        self.listenLabel.layer.removeAllAnimations()
+        self.statusLabel.layer.removeAllAnimations()
+        self.whoLabel.layer.removeAllAnimations()
+        self.render(new, direct: true, localControl: localControl)
+        self.muteButton.layoutIfNeeded()
+        self.muteButton.imageView?.layer.removeAllAnimations()
+      }
+    } else {
+      render(new, direct: false, localControl: localControl)
     }
+  }
+
+  private func applyModel(_ new: CallState) {
+    let modelHidden = new.modelLabel == nil && !new.debugAvailable && !new.attachAvailable
+    modelRow?.isHidden = modelHidden
+    modelGroup.isHidden = modelHidden
+    applyAttach(new)
+    focusChip.apply(label: new.focusLabel, state: new.focusState, locked: new.focusLocked)
+    modelButton.isHidden = new.modelLabel == nil
+    modelButton.configuration?.title = new.modelLabel
+    modelButton.accessibilityValue = new.modelLabel
+    NavLog.note("call.model_chip apply label=\(new.modelLabel.map { "\"\($0)\" len=\($0.count)" } ?? "nil") hidden=\(modelButton.isHidden) compact=\(compact) configTitle=\(modelButton.configuration?.title.map { "\"\($0)\"" } ?? "nil")")
+    applyDebug(new)
+  }
+
+  private func render(_ new: CallState, direct: Bool, localControl: Bool) {
+    if !localControl { applyModel(new) }
+    let failing = new.phase == "error" || new.error != nil
+    let speaking = new.phase == "speaking"
+    interruptButton.isHidden = !speaking
+    ribbon.style = new.ribbonStyle
+    ribbon.visibilityChanged()
+    let text = new.statusText
+    if statusLabel.text != text {
+      if direct || window == nil || Motion.reduced { statusLabel.text = text }
+      else { UIView.transition(with: statusLabel, duration: 0.15, options: [.transitionCrossDissolve, .allowUserInteraction]) { self.statusLabel.text = text } }
+      if window != nil && !isHidden && UIAccessibility.isVoiceOverRunning && (new.phase == "working" || new.phase == "responding") {
+        UIAccessibility.post(notification: .announcement, argument: text)
+      }
+    }
+    let who = new.whoText.uppercased()
+    if whoLabel.text != who {
+      if direct || window == nil || Motion.reduced { whoLabel.text = who }
+      else { UIView.transition(with: whoLabel, duration: 0.15, options: [.transitionCrossDissolve, .allowUserInteraction]) { self.whoLabel.text = who } }
+    }
+    updateChipColors()
+    ribbon.setNeedsDisplay()
     let hasError = new.error?.isEmpty == false
     if hasError { errorLabel.text = new.error }
     errorCard.isUserInteractionEnabled = hasError
@@ -217,37 +667,202 @@ final class CallControlsView: UIView {
     var listen: UIButton.Configuration = new.listenOnly ? .filled() : .tinted()
     listen.cornerStyle = .capsule
     Self.compact(&listen)
-    listen.image = UIImage(systemName: "ear")
+    // While it is on, this same control is the Send action; while the last words are still landing it is a disabled "Sending…".
+    listen.image = UIImage(systemName: new.listenSending ? "ellipsis" : (new.listenOnly ? "paperplane.fill" : "ear"))
     listen.baseForegroundColor = new.listenOnly ? .white : .label
-    listen.baseBackgroundColor = new.listenOnly ? .systemPurple : .secondarySystemFill
+    listen.baseBackgroundColor = new.listenOnly ? .systemPurple : Self.circleFill
+    if new.listenPending { listen.image = UIImage(systemName: "ellipsis") }
     listenButton.configuration = listen
+    listenButton.isEnabled = !new.listenSending && !new.listenPending
+    let listenText = new.listenPending ? "Updating…" : new.listenSending ? "Sending…" : (new.listenOnly ? "Send" : "Just listen")
+    listenButton.accessibilityLabel = listenText
+    listenButton.toolTip = new.listenOnly ? listenText : "Just listen — talk as long as you want, press again to send"
     listenButton.accessibilityValue = new.listenOnly ? "On" : "Off"
-    listenButton.accessibilityTraits = new.listenOnly ? [.button, .selected] : .button
-    // Reserved single-line slot: the text is only swapped while Just listen is on, and fades out with its last value.
-    if new.listenOnly {
+    listenButton.accessibilityTraits = !listenButton.isEnabled ? [.button, .notEnabled] : (new.listenOnly ? [.button, .selected] : .button)
+    // Standby Mode: filled while on; absent state (`standby == nil`) means this call has no Standby Mode, so the button is not shown.
+    let standbyOn = new.standby == true
+    standbyButton.isHidden = new.standby == nil
+    var standby: UIButton.Configuration = standbyOn ? .filled() : .tinted()
+    standby.cornerStyle = .capsule
+    Self.compact(&standby)
+    standby.image = UIImage(systemName: standbyOn ? "moon.zzz.fill" : "moon.zzz")
+    standby.baseForegroundColor = standbyOn ? .white : .label
+    standby.baseBackgroundColor = standbyOn ? .systemIndigo : Self.circleFill
+    standbyButton.configuration = standby
+    standbyButton.accessibilityLabel = "Standby mode"
+    standbyButton.toolTip = standbyOn ? "Standby mode is on — say “Hey Freddy” to talk" : "Standby mode — audio stays on this phone until you say “Hey Freddy”"
+    standbyButton.accessibilityValue = standbyOn ? "On" : "Off"
+    standbyButton.accessibilityTraits = standbyOn ? [.button, .selected] : .button
+    // Reserved single-line slot: text is only swapped while muted / Just listen is on, and fades out with its last value.
+    listenLabel.accessibilityLabel = nil
+    if speaking {
+      listenLabel.lineBreakMode = .byTruncatingTail
+      // With voice barge-in armed, talking interrupts too: the caption must not claim that tapping is required (the tap control stays).
+      listenLabel.text = new.voiceInterrupt ? "Speaking" : "Tap to interrupt"
+    } else if new.muted {
+      listenLabel.lineBreakMode = .byTruncatingTail
+      let full = "Your mic is off. Master Chief can't hear you"
+      // The compact bar's caption slot is narrow: the short form shows, the full sentence stays the spoken label.
+      listenLabel.text = compact ? "Mic is off" : full
+      listenLabel.accessibilityLabel = full
+    } else if new.listenOnly {
+      listenLabel.lineBreakMode = .byTruncatingHead
       let preview = new.listenPreview ?? ""
       listenLabel.text = "\(new.listenWords) \(new.listenWords == 1 ? "word" : "words")" + (preview.isEmpty ? "" : " · \(preview)")
     }
-    fade { self.listenLabel.alpha = new.listenOnly ? 1 : 0 }
-    var mute = muteButton.configuration ?? .tinted()
-    mute.image = UIImage(systemName: new.muted ? "play.fill" : "pause.fill")
+    captionShown = speaking || new.muted || new.listenOnly
+    if direct && !captionShown { listenLabel.text = nil }
+    refreshCaptionAlpha()
+    var mute: UIButton.Configuration = new.muted ? .filled() : .tinted()
+    mute.cornerStyle = .capsule
+    Self.compact(&mute)
+    mute.image = UIImage(systemName: new.muted ? "mic.slash.fill" : "mic.fill")
     mute.baseForegroundColor = new.muted ? .systemRed : .label
+    mute.baseBackgroundColor = new.muted ? .white : Self.circleFill
+    if new.unmuting { mute.image = UIImage(systemName: "ellipsis") }
     muteButton.configuration = mute
-    let muteLabel = new.muted ? "Resume listening" : "Pause listening"
-    muteButton.accessibilityLabel = muteLabel
-    muteButton.toolTip = muteLabel
-    muteButton.accessibilityValue = new.muted ? "Listening paused" : nil
+    muteButton.ringed = new.muted
+    muteButton.accessibilityLabel = new.unmuting ? "Cancel unmute" : new.muted ? "Unmute" : "Mute"
+    muteButton.toolTip = muteButton.accessibilityLabel
+    muteButton.accessibilityTraits = new.muted ? [.button, .selected] : .button
     refreshTime()
     if new.active { startTimer() } else { stopTimer() }
+    #if targetEnvironment(simulator)
+    if ControlProbe.enabled && new.active {
+      let p = ControlProbe.shared
+      p.applied("\(new.muted) \(new.listenOnly) \(new.unmuting) \(new.listenPending)")
+      if !p.running && new.inline {
+        p.running = true
+        for i in 0..<16 {
+          DispatchQueue.main.asyncAfter(deadline:.now()+2+Double(i)*0.76) {
+            p.note("tap \(i)")
+            (i%4 < 2 ? self.muteButton : self.listenButton).sendActions(for:.touchUpInside)
+            p.note("returned")
+            DispatchQueue.main.async { p.note("main") }
+          }
+        }
+      }
+    }
+    #endif
   }
 
-  /// The error card floats above this view's bounds, so taps on it must still reach it.
+  private func applyAttach(_ new: CallState) {
+    attachButton.isHidden = !new.attachAvailable
+    let count = new.attachments.count
+    let text = count > 0 ? "Add attachment, \(count) attached" : "Add attachment"
+    attachButton.accessibilityLabel = text
+    attachButton.toolTip = text
+    // Chips: diffed by path so unchanged chips (and their thumbnails) are never rebuilt.
+    let keep = Set(new.attachments.map(\.path))
+    for (path, chip) in chips where !keep.contains(path) { chip.removeFromSuperview(); chips[path] = nil }
+    for (index, item) in new.attachments.enumerated() {
+      let chip: AttachmentChip
+      if let existing = chips[item.path] { chip = existing } else {
+        let path = item.path
+        chip = AttachmentChip(file: item.file) { [weak self] in self?.onAttachmentAction?("remove", path) }
+        chip.onRetry = { [weak self] in self?.onAttachmentAction?("retry", path) }
+        chips[path] = chip
+      }
+      if index < attachStack.arrangedSubviews.count, attachStack.arrangedSubviews[index] === chip {} else {
+        attachStack.removeArrangedSubview(chip)
+        attachStack.insertArrangedSubview(chip, at: min(index, attachStack.arrangedSubviews.count))
+      }
+      chip.setUpload(state: item.state, progress: item.progress)
+    }
+    attachScroll.isHidden = new.attachments.isEmpty
+    attachScroll.isAccessibilityElement = false
+    let key = "\(!attachScroll.isHidden)|\(modelRow?.isHidden ?? true)|\(compact)|\(!focusChip.isHidden)"
+    if key != lastHeightKey {
+      let first = lastHeightKey.isEmpty
+      lastHeightKey = key
+      if !first { setNeedsLayout(); onHeightChange?() }
+    }
+  }
+
+  private func presentOnTop(_ controller: UIViewController) {
+    let root = window?.rootViewController
+    guard let top = presenterProvider?() ?? TopPresenter.topMost(from: root) else { NavLog.diag("call.attach.present.failed no presenter for \(type(of: controller))"); return }
+    top.present(controller, animated: true)
+  }
+
+  private func showAlert(title: String, message: String) {
+    let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: "OK", style: .default))
+    presentOnTop(alert)
+  }
+
+  /// Screens picked files against the shared limits (counting what is already attached); refused files are discarded and explained in one alert.
+  private func picked(_ files: [AttachedFile]) {
+    let screened = AttachmentLimits.screen(files, existing: state.attachments.map(\.file))
+    if !screened.accepted.isEmpty { onFilesPicked?(screened.accepted) }
+    if !screened.problems.isEmpty { showAlert(title: "Some files weren’t attached", message: screened.problems.joined(separator: "\n")) }
+  }
+
+  /// Debug recording button: outline ring when off, filled red record dot with a red wash when on (shape and fill differ, not just colour), a slow pulse unless Reduce Motion.
+  private func applyDebug(_ new: CallState) {
+    debugButton.isHidden = !new.debugAvailable
+    var c = debugButton.configuration ?? .tinted()
+    // Off: a ring with a centre dot (outline). On: a solid red disc. The shapes differ, so the state never relies on colour alone.
+    c.image = UIImage(systemName: new.debug ? "circle.fill" : "record.circle")
+    c.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: new.debug ? 15 : 19, weight: .semibold)
+    c.baseForegroundColor = new.debug ? .systemRed : .label
+    c.baseBackgroundColor = new.debug ? UIColor.systemRed.withAlphaComponent(0.2) : Self.circleFill
+    debugButton.configuration = c
+    let text = new.debug ? "Debug recording, on" : "Debug recording, off"
+    debugButton.accessibilityLabel = text
+    debugButton.toolTip = text
+    debugButton.accessibilityValue = nil
+    debugButton.accessibilityTraits = new.debug ? [.button, .selected] : .button
+    debugButton.layer.removeAnimation(forKey: "pulse")
+    debugButton.alpha = 1
+    if new.debug && !Motion.reduced && window != nil {
+      let pulse = CABasicAnimation(keyPath: "opacity")
+      pulse.fromValue = 1; pulse.toValue = 0.7; pulse.duration = 1.1; pulse.autoreverses = true; pulse.repeatCount = .infinity
+      debugButton.layer.add(pulse, forKey: "pulse")
+    }
+  }
+
+  /// The view is transparent around the card (the page scrolls behind it and stays touchable); only the card and the attached error tab take touches.
   override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-    super.point(inside: point, with: event) || (errorCard.alpha > 0 && errorCard.frame.contains(point))
+    card.frame.contains(point) || (errorCard.alpha > 0 && errorCard.frame.contains(point))
+  }
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    // A 44pt-tall tap area for the slim model pill.
+    if !attachButton.isHidden, !modelGroup.isHidden, modelGroup.window != nil {
+      let f = attachButton.convert(attachButton.bounds, to: self)
+      if f.contains(point) { return attachButton }
+    }
+    if !debugButton.isHidden, !modelGroup.isHidden, modelGroup.window != nil {
+      let f = debugButton.convert(debugButton.bounds, to: self)
+      if f.contains(point) { return debugButton }
+    }
+    if !modelButton.isHidden, !modelGroup.isHidden, modelGroup.window != nil, modelButton.isEnabled {
+      let f = modelButton.convert(modelButton.bounds, to: self).insetBy(dx: -8, dy: -7)
+      if f.contains(point) { return modelButton }
+    }
+    return super.hitTest(point, with: event)
   }
 
   /// Called by the native call meter (main thread, ~25 Hz). `level` is the recorder's 0...1 input level.
-  func setLevel(_ level: CGFloat) { wave.push(level) }
+  func setLevel(_ level: CGFloat) { ribbon.push(level) }
+
+  private func updateChipColors() {
+    let dot = ribbon.accent
+    chipDot.backgroundColor = dot
+    chipDot.layer.shadowColor = dot.cgColor
+    chipDot.layer.shadowOffset = .zero; chipDot.layer.shadowRadius = 4; chipDot.layer.shadowOpacity = 0.9
+    // Halo behind the label in the page colour so the strands never fight the text.
+    statusLabel.layer.shadowColor = ComposerView.threadBackground.resolvedColor(with: traitCollection).cgColor
+    let dark = traitCollection.userInterfaceStyle == .dark
+    let edge = (dark ? UIColor(white: 1, alpha: 0.08) : UIColor(white: 0, alpha: 0.06)).cgColor
+    cardClip.layer.borderColor = edge
+    cardTint.backgroundColor = ComposerView.threadBackground.withAlphaComponent(dark ? 0.72 : 0.74)
+    card.layer.shadowColor = UIColor.black.cgColor
+    card.layer.shadowOpacity = dark ? 0.25 : 0.10
+    errorCard.layer.borderColor = UIColor.systemRed.withAlphaComponent(dark ? 0.35 : 0.3).cgColor
+    errorTint.backgroundColor = UIColor.systemRed.withAlphaComponent(dark ? 0.2 : 0.12)
+  }
+  override func traitCollectionDidChange(_ previous: UITraitCollection?) { super.traitCollectionDidChange(previous); updateChipColors() }
 
   private func refreshTime() {
     let text: String
@@ -265,217 +880,180 @@ final class CallControlsView: UIView {
 }
 
 extension CallState {
-  /// Waveform look for this call state. Colour semantics follow the desktop: purple just-listening, amber hearing, green listening.
-  var waveStyle: CallWaveView.Style {
-    if phase == "error" || error != nil { return .error }
-    if muted || phase == "paused" { return .paused }
+  var showsResponseStatus: Bool { phase == "working" || phase == "responding" || phase == "speaking" }
+
+  /// Standby Mode is on and native is waiting for "Hey Freddy" (the web layer reports phase "standby" only then).
+  var standbyWaiting: Bool { standby == true && phase == "standby" }
+
+  var statusText: String {
+    // A brief web-layer line ("Didn't catch that…") replaces the standing hint; the plain "Standby" label does not.
+    if standbyWaiting, label == nil || label == "Standby" { return "Standby · say “Hey Freddy”" }
+    if standby == true, standbyState == "awake", phase == "listening" { return standbyRepeat ? "Say that again" : "Listening…" }
+    if let label { return label }
+    switch phase {
+    case "starting": return "Starting call…"
+    case "justListening": return "Just listening"
+    case "hearing": return "Hearing you"
+    case "working": return "Thinking…"
+    case "responding": return "Responding…"
+    case "deliveryIssue": return "Delivery issue"
+    case "paused": return "Muted"
+    case "standby": return "Standby · say “Hey Freddy”"
+    default: return phase.capitalized
+    }
+  }
+
+  /// Ribbon look for this call state. Colour semantics follow the desktop: purple just-listening, amber hearing, blue speaking, green listening.
+  var ribbonStyle: CallRibbonView.Style {
+    if phase == "error" || phase == "deliveryIssue" || error != nil { return .error }
     if phase == "speaking" { return .speaking }
+    if showsResponseStatus { return .working }
+    if muted || phase == "paused" { return .muted }
     if listenOnly { return .justListening }
+    if standbyWaiting { return .standby }
     return phase == "hearing" ? .hearing : .listening
   }
+  /// What the left chip names: who is being heard right now.
+  var whoText: String {
+    if unmuting { return "Opening…" }
+    if phase == "error" { return "No mic" }
+    if phase == "speaking" { return "Master Chief" }
+    if muted || phase == "paused" { return "Mic off" }
+    if phase == "hearing" { return "You" }
+    if standbyWaiting { return "Standby" }
+    return "Mic on"
+  }
 }
 
-/// Mirrored bar waveform, drawn into one shape layer and driven by a display link that sleeps whenever it is off screen or settled.
-/// The newest mic level enters at the centre bar and ripples outward under a bell envelope; bars ease toward their targets
-/// (fast attack, slower release). Silent listening breathes gently, Freddy speaking shimmers, paused and error are a flat line.
-/// The size is fixed (`init(bars:height:)`), so no state ever changes layout.
-final class CallWaveView: UIView {
-  enum Style: Equatable { case listening, hearing, justListening, speaking, paused, error }
-
-  private static let barWidth: CGFloat = 3, gap: CGFloat = 2
-  private static let attack: CGFloat = 0.06, release: CGFloat = 0.2, colorTau: CGFloat = 0.12
-  private static let shiftInterval: CFTimeInterval = 0.05
-
-  var style: Style = .listening { didSet { if style != oldValue { retarget(animated: window != nil) } } }
-
-  private let barCount: Int
-  private let barHeight: CGFloat
-  private let mid: Int
-  private let envelope: [CGFloat]
-  private let shape = CAShapeLayer()
-  /// Ripple history by distance from the centre bar (index 0 = newest level).
-  private var ripple: [CGFloat]
-  private var shown: [CGFloat]
-  private var peak: CGFloat = 0
-  private var sinceShift: CFTimeInterval = 0
-  private var clock: CFTimeInterval = 0
-  private var lastStamp: CFTimeInterval = 0
-  private var rgba: [CGFloat] = [0, 0.8, 0.3, 1]
-  private var targetRGBA: [CGFloat] = [0, 0.8, 0.3, 1]
-  private var link: CADisplayLink?
-  private var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
-
-  init(bars: Int = 9, height: CGFloat = 24) {
-    let n = max(3, bars | 1)   // odd, so there is a true centre bar
-    barCount = n
-    barHeight = height
-    mid = n / 2
-    envelope = (0...n / 2).map { d in
-      let x = CGFloat(d) / CGFloat(max(1, n / 2))
-      return 0.3 + 0.7 * exp(-x * x * 1.6)
-    }
-    ripple = [CGFloat](repeating: 0, count: n / 2 + 1)
-    shown = [CGFloat](repeating: 0, count: n)
-    super.init(frame: .zero)
-    isAccessibilityElement = false
-    accessibilityIdentifier = "call-wave"
-    isOpaque = false
-    layer.addSublayer(shape)
-    shape.actions = ["path": NSNull(), "fillColor": NSNull(), "position": NSNull(), "bounds": NSNull()]
-    NotificationCenter.default.addObserver(self, selector: #selector(motionChanged), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
-    retarget(animated: false)
+/// Fixed-width translucent pill used for the symmetric chips on both sides of the ribbon.
+final class CallChip: UIView {
+  static let width: CGFloat = 84, height: CGFloat = 28
+  let content = UIView()
+  private(set) var widthConstraint: NSLayoutConstraint!
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    layer.cornerRadius = Self.height / 2
+    layer.borderWidth = 1
+    layer.cornerCurve = .continuous
+    translatesAutoresizingMaskIntoConstraints = false
+    widthConstraint = widthAnchor.constraint(equalToConstant: Self.width)
+    NSLayoutConstraint.activate([widthConstraint, heightAnchor.constraint(equalToConstant: Self.height)])
+    updateColors()
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-  deinit { link?.invalidate(); NotificationCenter.default.removeObserver(self) }
-
-  override var intrinsicContentSize: CGSize {
-    CGSize(width: CGFloat(barCount) * Self.barWidth + CGFloat(barCount - 1) * Self.gap, height: barHeight)
+  private func updateColors() {
+    let dark = traitCollection.userInterfaceStyle == .dark
+    backgroundColor = dark ? UIColor(white: 1, alpha: 0.05) : UIColor(white: 0, alpha: 0.04)
+    layer.borderColor = (dark ? UIColor(white: 1, alpha: 0.09) : UIColor(white: 0, alpha: 0.08)).cgColor
   }
+  override func traitCollectionDidChange(_ previous: UITraitCollection?) { super.traitCollectionDidChange(previous); updateColors() }
+}
 
-  /// Native mic level, 0...1 (main thread). Only the listening styles react to it.
-  func push(_ level: CGFloat) {
-    guard !reduceMotion else { return }
-    switch style {
-    case .listening, .hearing, .justListening: break
-    default: return
-    }
-    peak = max(peak, min(1, level * 3))
-    wake()
-  }
-
-  override var isHidden: Bool { didSet { if isHidden { link?.isPaused = true } else { wake() } } }
-
+/// Mute button: tinted capsule normally; while muted a white capsule with a red slashed mic and a red ring + glow.
+final class CallMuteButton: UIButton {
+  var ringed = false { didSet { updateRing() } }
   override func layoutSubviews() {
     super.layoutSubviews()
-    shape.frame = bounds
-    redraw()
+    layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: bounds.height / 2).cgPath
   }
-  override func didMoveToWindow() {
-    super.didMoveToWindow()
-    if window == nil { link?.invalidate(); link = nil } else { retarget(animated: false); wake() }
-  }
-  override func traitCollectionDidChange(_ previous: UITraitCollection?) {
-    super.traitCollectionDidChange(previous)
-    retarget(animated: false)
-  }
-  override func tintColorDidChange() { super.tintColorDidChange(); retarget(animated: false) }
-  @objc private func motionChanged() { retarget(animated: false); wake() }
-
-  private func resolvedColor() -> [CGFloat] {
-    let base: UIColor
-    switch style {
-    case .listening: base = .systemGreen
-    case .hearing: base = .systemOrange
-    case .justListening: base = .systemPurple
-    case .speaking: base = tintColor ?? .systemBlue
-    case .paused: base = UIColor.systemGray.withAlphaComponent(0.4)
-    case .error: base = .systemRed
-    }
-    var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-    base.resolvedColor(with: traitCollection).getRed(&r, green: &g, blue: &b, alpha: &a)
-    return [r, g, b, a]
-  }
-
-  private func retarget(animated: Bool) {
-    targetRGBA = resolvedColor()
-    if !animated || reduceMotion { rgba = targetRGBA }
-    if reduceMotion { settleStatic() }
-    wake()
-  }
-
-  /// Reduce Motion: one gently shaped frame, no display link.
-  private func settleStatic() {
-    for i in 0..<barCount {
-      switch style {
-      case .paused, .error: shown[i] = 0
-      default: shown[i] = 0.1 + 0.4 * envelope[abs(i - mid)]
-      }
-    }
-    redraw()
-  }
-
-  private var animatesForever: Bool {
-    switch style {
-    case .paused, .error: return false
-    default: return true
-    }
-  }
-
-  private func wake() {
-    guard window != nil else { return }
-    if reduceMotion { link?.invalidate(); link = nil; redraw(); return }
-    if link == nil {
-      let proxy = LinkTarget(self)
-      let l = CADisplayLink(target: proxy, selector: #selector(LinkTarget.tick(_:)))
-      l.add(to: .main, forMode: .common)
-      link = l
-      lastStamp = 0
-    }
-    link?.isPaused = false
-  }
-
-  fileprivate func step(_ stamp: CFTimeInterval) {
-    let dt = lastStamp == 0 ? 1.0 / 60 : min(0.05, stamp - lastStamp)
-    lastStamp = stamp
-    clock += dt
-    sinceShift += dt
-    if sinceShift >= Self.shiftInterval {
-      sinceShift = 0
-      for d in stride(from: ripple.count - 1, to: 0, by: -1) { ripple[d] = ripple[d - 1] }
-      ripple[0] = peak; peak = 0
-    }
-    let t = CGFloat(clock)
-    var settled = true
-    for i in 0..<barCount {
-      let d = abs(i - mid)
-      let fi = CGFloat(i)
-      let target: CGFloat
-      switch style {
-      case .listening, .hearing, .justListening:
-        let breath = 0.15 * (0.5 + 0.5 * sin(t * 2.4 - fi * 0.75)) * (0.6 + 0.4 * envelope[d])
-        target = max(ripple[d] * envelope[d], breath)
-      case .speaking:
-        let s = (sin(t * 3.1 + fi * 0.9) + 0.7 * sin(t * 5.3 - fi * 1.4) + 0.5 * sin(t * 1.7 + fi * 0.5)) / 2.2
-        target = (0.45 + 0.35 * s) * envelope[d]
-      case .paused, .error:
-        target = 0
-      }
-      let tau = target > shown[i] ? Self.attack : Self.release
-      shown[i] += (target - shown[i]) * (1 - exp(-CGFloat(dt) / tau))
-      if abs(target - shown[i]) > 0.002 { settled = false }
-    }
-    let k = 1 - exp(-CGFloat(dt) / Self.colorTau)
-    for c in 0..<4 {
-      rgba[c] += (targetRGBA[c] - rgba[c]) * k
-      if abs(targetRGBA[c] - rgba[c]) > 0.003 { settled = false }
-    }
-    redraw()
-    if settled && !animatesForever && peak == 0 { link?.isPaused = true; lastStamp = 0 }
-  }
-
-  private func redraw() {
-    let w = Self.barWidth
-    let path = UIBezierPath()
-    let midY = bounds.height / 2
-    for i in 0..<barCount {
-      let h = w + (barHeight - w) * min(1, max(0, shown[i]))
-      let rect = CGRect(x: CGFloat(i) * (w + Self.gap), y: midY - h / 2, width: w, height: h)
-      path.append(UIBezierPath(roundedRect: rect, cornerRadius: w / 2))
-    }
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    shape.path = path.cgPath
-    shape.fillColor = UIColor(red: rgba[0], green: rgba[1], blue: rgba[2], alpha: rgba[3]).cgColor
-    CATransaction.commit()
-  }
-
-  /// Weak target so the display link never keeps the view alive.
-  private final class LinkTarget: NSObject {
-    weak var owner: CallWaveView?
-    init(_ owner: CallWaveView) { self.owner = owner; super.init() }
-    @objc func tick(_ l: CADisplayLink) {
-      guard let owner = owner else { l.invalidate(); return }
-      owner.step(l.timestamp)
-    }
+  private func updateRing() {
+    layer.borderWidth = ringed ? 2 : 0
+    layer.borderColor = UIColor.systemRed.withAlphaComponent(0.55).cgColor
+    layer.cornerRadius = bounds.height / 2
+    layer.shadowColor = UIColor.systemRed.cgColor
+    layer.shadowOffset = .zero
+    layer.shadowRadius = 10
+    layer.shadowOpacity = ringed ? 0.4 : 0
   }
 }
+
+private extension UIFont {
+  func withWeight(_ weight: UIFont.Weight) -> UIFont { UIFont.systemFont(ofSize: pointSize, weight: weight) }
+}
+
+
+/// The "this one" chip: scope glyph + the web-worded label ("Fix login", "No thread in focus", ...). Non-interactive, one line, tail truncation.
+/// Thread/project: secondary label colour; none/unavailable: tertiary (muted); locked (the user is speaking): primary label colour.
+final class CallFocusChipView: UIView {
+  static let height: CGFloat = 22
+  let label = UILabel()
+  let icon = UIImageView()
+  private(set) var isLocked = false
+  private(set) var focusState: String?
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    accessibilityIdentifier = "call-focus"
+    isAccessibilityElement = true
+    accessibilityTraits = .staticText
+    isUserInteractionEnabled = false
+    translatesAutoresizingMaskIntoConstraints = false
+    icon.contentMode = .scaleAspectFit
+    icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+    icon.image = UIImage(systemName: "scope")
+    icon.setContentHuggingPriority(.required, for: .horizontal)
+    icon.setContentCompressionResistancePriority(.required, for: .horizontal)
+    icon.translatesAutoresizingMaskIntoConstraints = false
+    icon.accessibilityIdentifier = "call-focus-icon"
+    label.font = UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .systemFont(ofSize: 13, weight: .semibold))
+    label.adjustsFontForContentSizeCategory = true
+    label.lineBreakMode = .byTruncatingTail
+    label.numberOfLines = 1
+    label.setContentCompressionResistancePriority(UILayoutPriority(1), for: .horizontal)
+    label.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    label.translatesAutoresizingMaskIntoConstraints = false
+    label.accessibilityIdentifier = "call-focus-label"
+    addSubview(icon); addSubview(label)
+    // Centred as a group; the label truncates before the group can touch the edges.
+    let group = UILayoutGuide(); addLayoutGuide(group)
+    NSLayoutConstraint.activate([
+      group.centerXAnchor.constraint(equalTo: centerXAnchor),
+      group.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor), group.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+      icon.leadingAnchor.constraint(equalTo: group.leadingAnchor), icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+      label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 5), label.trailingAnchor.constraint(equalTo: group.trailingAnchor),
+      label.centerYAnchor.constraint(equalTo: centerYAnchor),
+      heightAnchor.constraint(greaterThanOrEqualToConstant: Self.height),
+      topAnchor.constraint(lessThanOrEqualTo: label.topAnchor, constant: -2), bottomAnchor.constraint(greaterThanOrEqualTo: label.bottomAnchor, constant: 2),
+    ])
+    isHidden = true
+  }
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+  func apply(label text: String?, state: String?, locked: Bool) {
+    guard let text, !text.isEmpty else { isHidden = true; label.text = nil; focusState = nil; isLocked = false; accessibilityLabel = nil; return }
+    isHidden = false
+    label.text = text
+    focusState = state
+    isLocked = locked
+    let muted = state == "none" || state == "unavailable"
+    let color: UIColor = locked ? .label : (muted ? .tertiaryLabel : .secondaryLabel)
+    label.textColor = color
+    icon.tintColor = color
+    accessibilityLabel = state == "thread" ? "Master Chief will treat \(text) as this one" : text
+    accessibilityValue = locked ? "Locked while you speak" : nil
+  }
+}
+
+#if targetEnvironment(simulator)
+final class ControlProbe: NSObject, CallCapturing {
+  static let enabled = ProcessInfo.processInfo.environment["FDPROBE"] == "1"
+  static let shared = ControlProbe()
+  static var started = false
+  var running = false, isRecording = false
+  var onTick: ((TimeInterval) -> Void)?, onLimit: (() -> Void)?, onTrouble: ((String) -> Void)?
+  var level: CGFloat = 0
+  func start(meterInterval: TimeInterval) throws { isRecording = true; note("open") }
+  func stop() -> (url:URL,durationMs:Int)? { cancel(); return nil }
+  func cancel() { isRecording = false; note("closed") }
+  var last = ""
+  func note(_ s:String) { print("FDCTRL \(Date().timeIntervalSince1970*1000) \(s)"); fflush(stdout) }
+  func applied(_ s:String) {
+    if last == s { return }
+    last = s
+    note("apply "+s)
+    let link = CADisplayLink(target:self, selector:#selector(frame(_:)))
+    link.add(to:.main, forMode:.common)
+  }
+  @objc func frame(_ link:CADisplayLink) { note("frame"); link.invalidate() }
+}
+#endif

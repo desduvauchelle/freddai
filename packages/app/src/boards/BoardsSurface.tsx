@@ -2,6 +2,8 @@ import { ArrowLeft, X } from "lucide-react";
 import { Button } from "@freddai/ui/components/button";
 import { BoardsHub, type BoardsFilter } from "./BoardsHub";
 import { BoardView } from "./BoardView";
+import { BoardChatSplit } from "./BoardChatSplit";
+import type { BoardChatHost } from "./board-chat";
 import type { BoardsClient, BoardsState } from "./boards-api";
 import "./boards.css";
 
@@ -23,14 +25,21 @@ type Props = {
   projectName?: (id: string) => string | undefined;
   /** Opens the board in its own native window (Mac only). */
   onOpenInWindow?: (id: string) => Promise<unknown>;
+  /** Adds a Chat button to each board that opens a chat about it beside (or switched with) the board. */
+  chat?: BoardChatHost;
+  /** Panel width from which the chat sits beside the board (default: BOARD_CHAT_WIDE_AT). */
+  chatWideAt?: number;
 };
 
 /** The hub or one board in the main area of the Mac and the full-screen Boards screen of the companion. */
-export function BoardsSurface({ state, client, filter, title = "Boards", boardId, hub = true, onOpenBoard, onClose, desktop, sheet, projectName, onOpenInWindow }: Props) {
+export function BoardsSurface({ state, client, filter, title = "Boards", boardId, hub = true, onOpenBoard, onClose, desktop, sheet, projectName, onOpenInWindow, chat, chatWideAt }: Props) {
   const board = boardId ? state.boards.find(p => p.id === boardId) : undefined;
   if (boardId) {
     const back = hub ? () => onOpenBoard(null) : onClose;
-    if (board) return <BoardView key={board.id} board={board} client={client} desktop={desktop} sheet={sheet} projectName={projectName} onOpenInWindow={onOpenInWindow} onBack={back} onChanged={state.reload} onOpenBoard={id => onOpenBoard(id)} backLabel={hub ? "Back to boards" : "Close"} />;
+    if (board) {
+      const view = (extra?: { onChat: () => void; chatOpen: boolean }) => <BoardView key={board.id} board={board} client={client} desktop={desktop} sheet={sheet} projectName={projectName} onOpenInWindow={onOpenInWindow} onBack={back} onChanged={state.reload} onOpenBoard={id => onOpenBoard(id)} backLabel={hub ? "Back to boards" : "Close"} onChat={extra?.onChat} chatOpen={extra?.chatOpen} />;
+      return chat ? <BoardChatSplit key={board.id} board={board} host={chat} renderBoard={view} wideAt={chatWideAt} /> : view();
+    }
     return <section className="board-view" data-desktop={desktop || undefined} aria-label="Board">
       <header className="board-view-header"><Button variant="ghost" size="icon" className="board-tap" aria-label="Back" onClick={back}>{desktop ? <X /> : <ArrowLeft />}</Button><div className="board-view-title"><h1>Board</h1></div></header>
       <div className="boards-body"><p className={state.loaded ? "board-inline-error" : "boards-empty"} role={state.loaded ? "alert" : "status"}>{state.loaded ? "This board no longer exists." : "Loading board…"}</p></div>

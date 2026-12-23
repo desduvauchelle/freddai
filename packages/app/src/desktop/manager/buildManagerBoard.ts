@@ -2,7 +2,6 @@
 import type { Project, Schedule, Session } from "../types";
 import { cadenceSummary, lastRunSummary, relativeTime, scheduleStatus } from "../schedule-status";
 import type { Todo } from "../commander/api";
-import { alsoTitles, groupReviewTodos } from "../commander/reviewGroups";
 import type { ManagerBoard, ManagerItem, ProjectRef, RecurringItem } from "./types";
 
 /** The slice of a Session the board reads; the mobile CompanionThread satisfies it too. */
@@ -26,9 +25,8 @@ export function agoLabel(at: number, now: number): string {
 
 function timestamp(iso: string): number { const t = Date.parse(iso); return Number.isFinite(t) ? t : 0; }
 
-export function managerSummary(counts: { needs: number; running: number; done: number }): string {
+export function managerSummary(counts: { running: number; done: number }): string {
   const parts = [
-    counts.needs && `${counts.needs} ${counts.needs === 1 ? "needs" : "need"} you`,
     counts.running && `${counts.running} running`,
     counts.done && `${counts.done} done this week`,
   ].filter(Boolean);
@@ -37,27 +35,24 @@ export function managerSummary(counts: { needs: number; running: number; done: n
 
 type Entry = { at: number; item: ManagerItem };
 
-/** Maps threads and to-dos to board entries, newest first. Callers pre-filter by project. */
+/**
+ * Maps threads and to-dos to board entries, newest first. Callers pre-filter by project.
+ * A thread that is waiting on a prompt or failed is not a board row (it stays in the thread lists), and neither is a `needs_review` to-do:
+ * the desktop Board lists those in a headingless group of rows at its very end, outside every section and count.
+ */
 function collectEntries(threads: ManagerThread[], todos: ManagerTodo[], now: number, tag: (projectId: string | null | undefined) => ProjectRef | undefined): Entry[] {
   const entries: Entry[] = [];
   const add = (at: number, projectId: string | null | undefined, item: Omit<ManagerItem, "updated" | "project">) => entries.push({ at, item: { ...item, updated: agoLabel(at, now), project: tag(projectId) } });
   for (const t of threads) {
     const base = { id: `thread:${t.id}`, title: t.title || "Untitled thread", kind: "task" as const, threadId: t.id };
-    if (t.pending != null) add(t.updated, t.project, { ...base, section: "needs_you", detail: "Waiting for your approval" });
-    else if (t.status === "failed") add(t.updated, t.project, { ...base, section: "needs_you", detail: t.error || "The last run failed", severity: "high" });
-    else if (BUSY.includes(t.status)) add(t.updated, t.project, { ...base, section: "in_progress", detail: t.status === "starting" ? "Starting" : t.status === "running" ? "Running" : "Waiting", live: RUNNING.includes(t.status) });
+    if (t.pending != null || t.status === "failed") continue;
+    if (BUSY.includes(t.status)) add(t.updated, t.project, { ...base, section: "in_progress", detail: t.status === "starting" ? "Starting" : t.status === "running" ? "Running" : "Waiting", live: RUNNING.includes(t.status) });
     else if (t.status === "done" && now - t.updated <= DONE_WINDOW_MS) add(t.updated, t.project, { ...base, section: "done" });
   }
-  // Review to-dos for one thread are one item: the primary's row carries the others' titles as "Also:".
-  const groups = groupReviewTodos(todos), mergedAway = new Set(groups.flatMap(g => g.merged.map(t => t.id)));
   for (const todo of todos) {
-    if (mergedAway.has(todo.id)) continue;
     const at = timestamp(todo.updated_at);
     const base = { id: `todo:${todo.id}`, title: todo.title, kind: "task" as const, detail: todo.description ?? undefined, source: "To-do", threadId: todo.thread ?? undefined };
-    if (todo.status === "needs_review") {
-      const also = alsoTitles(todo.title, groups.find(g => g.primary.id === todo.id)?.merged ?? []);
-      add(at, todo.project, { ...base, ...(also.length ? { detail: [todo.description, `Also: ${also.join(" · ")}`].filter(Boolean).join("\n") } : {}), section: "needs_you" });
-    }
+    if (todo.status === "needs_review") continue;
     else if (todo.status === "in_progress") add(at, todo.project, { ...base, ...(todo.review_requested_at ? { detail: "Master Chief is checking the result" } : {}), section: "in_progress", live: !!todo.thread && threads.some(t => t.id === todo.thread && RUNNING.includes(t.status)) });
     else if (todo.status === "open") add(at, todo.project, { ...base, section: "next" });
     else if (todo.status === "done" && now - at <= DONE_WINDOW_MS) {
@@ -95,12 +90,12 @@ export function buildManagerBoard(input: {
   const count = (s: ManagerItem["section"]) => items.filter(i => i.section === s).length;
   return {
     project: { name: project.name, color: project.color },
-    summary: managerSummary({ needs: count("needs_you"), running: count("in_progress"), done: count("done") }),
+    summary: managerSummary({ running: count("in_progress"), done: count("done") }),
     watchLabel: "Watching", items, recurring: recurringFor(input.schedules.filter(s => s.project === project.id), now), watch: [], chat: [],
   };
 }
 
-/** The side-panel Board: In progress / Next / Done / Recurring. Needs-you items are deliberately absent (they live in the Needs you tab). */
+/** The side-panel Board: In progress / Next / Done / Recurring. Threads that are waiting or failed are not rows (they sit in the thread lists). */
 export type ChiefBoard = { in_progress: ManagerItem[]; next: ManagerItem[]; done: ManagerItem[]; recurring: RecurringItem[] };
 
 /**

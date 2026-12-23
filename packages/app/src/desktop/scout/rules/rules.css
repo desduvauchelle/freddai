@@ -63,6 +63,10 @@
 .rl-tabs-list { align-self: flex-start; }
 .rl-tab-panel { padding-top: 8px; min-width: 0; }
 .rl-when-rules { display: flex; flex-direction: column; gap: 4px; }
+.rl-when-option { display: flex; align-items: flex-start; gap: 10px; margin-top: 4px; }
+.rl-when-option > [data-slot="switch"] { margin-top: 2px; }
+.rl-when-option-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rl-when-option-label { font-size: 13px; font-weight: 500; cursor: pointer; }
 .rl-conditions { margin: 0; padding-left: 18px; font-size: 12.5px; }
 .rl-row-chip { display: flex; min-width: 0; max-width: 100%; }
 .rl-row-chip .ibf-chip { max-width: 100%; }

@@ -1,5 +1,6 @@
 import { isCarriedOver } from "@freddai/shared/agent/types";
 import { scoutOriginKind, type ScoutOriginKind } from "../../../scoutThreads";
+import { automaticBucketThread, hiddenFromDashboard, type BucketScheduleSource } from "../../../scoutBucketThreads";
 
 /** The fields of a host session the Conversations view reads. The desktop `Session` and the phone's snapshot sessions both fit. */
 export interface ConversationSession {
@@ -11,9 +12,22 @@ export interface ConversationSession {
   pending?: unknown;
   deleted_at?: number | null;
   origin?: { kind?: string | null } | string | null;
+  /** The schedule that started the thread; with `schedules` it identifies Scout-bucket poll threads. */
+  schedule_id?: string | null;
+  error?: string | null;
+  summary?: { last_assistant_text?: string | null; user_message_count?: number | null } | null;
+  messages?: readonly { role: string; text: string; origin?: string }[] | null;
 }
 
-export interface ConversationRow { id: string; title: string; project: string; kind: ScoutOriginKind; kindLabel: "Run" | "Skill"; status: string; updated: number }
+export type ConversationKind = ScoutOriginKind | "bucket_schedule";
+export type ConversationKindLabel = "Run" | "Skill" | "Schedule";
+export interface ConversationRow {
+  id: string; title: string; project: string; kind: ConversationKind; kindLabel: ConversationKindLabel; status: string; updated: number;
+  /** Scout bucket a schedule poll thread works for (`kind` "bucket_schedule" only). */
+  bucketId?: string;
+  /** A finished poll that found nothing ("No important updates."): the view collapses these behind one toggle per bucket. */
+  quiet?: boolean;
+}
 
 export const KIND_LABELS: Record<ScoutOriginKind, "Run" | "Skill"> = { scout_run: "Run", scout_skill: "Skill" };
 
@@ -22,15 +36,31 @@ export function conversationStatus(s: Pick<ConversationSession, "status" | "pend
   return isCarriedOver(s.pending) || (s.pending && s.status !== "done" && s.status !== "failed") ? "waiting" : s.status;
 }
 
-/** Scout automation threads, newest activity first. Deleted threads are left out. */
-export function conversationRows(sessions: readonly ConversationSession[] | undefined): ConversationRow[] {
+/**
+ * Scout automation threads, newest activity first: threads Scout started (runs, skills) and threads of a cron schedule that polls a
+ * Scout bucket (`schedules` identify them). Deleted threads are left out. Quiet finished polls are flagged `quiet`.
+ */
+export function conversationRows(sessions: readonly ConversationSession[] | undefined, schedules?: BucketScheduleSource): ConversationRow[] {
   const rows: ConversationRow[] = [];
   for (const s of sessions ?? []) {
+    if (s.deleted_at) continue;
+    const base = { id: s.id, title: s.title?.trim() || "Untitled thread", project: s.project ?? "", status: conversationStatus(s), updated: s.updated ?? 0 };
     const kind = scoutOriginKind(s);
-    if (!kind || s.deleted_at) continue;
-    rows.push({ id: s.id, title: s.title?.trim() || "Untitled thread", project: s.project ?? "", kind, kindLabel: KIND_LABELS[kind], status: conversationStatus(s), updated: s.updated ?? 0 });
+    if (kind) { rows.push({ ...base, kind, kindLabel: KIND_LABELS[kind] }); continue; }
+    const auto = automaticBucketThread(s, schedules);
+    if (auto?.kind !== "bucket_schedule") continue;
+    const running = s.status === "starting" || s.status === "running";
+    rows.push({ ...base, kind: "bucket_schedule", kindLabel: "Schedule", bucketId: auto.bucketId, quiet: !running && hiddenFromDashboard(s, schedules) });
   }
   return rows.sort((a, b) => b.updated - a.updated || a.id.localeCompare(b.id));
+}
+
+/** The quiet polls grouped by bucket, biggest group first, with the bucket's name (the id when the bucket is unknown). */
+export function quietGroups(rows: readonly ConversationRow[], buckets: readonly { id: string; name: string }[] = []): { bucketId: string; name: string; rows: ConversationRow[] }[] {
+  const groups = new Map<string, ConversationRow[]>();
+  for (const r of rows) if (r.quiet && r.bucketId) groups.set(r.bucketId, [...(groups.get(r.bucketId) ?? []), r]);
+  return [...groups].map(([bucketId, list]) => ({ bucketId, name: buckets.find(b => b.id === bucketId)?.name ?? bucketId, rows: list }))
+    .sort((a, b) => b.rows.length - a.rows.length || a.bucketId.localeCompare(b.bucketId));
 }
 
 /**

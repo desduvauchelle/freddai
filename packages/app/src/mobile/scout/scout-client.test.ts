@@ -101,6 +101,13 @@ describe('scout-client against the fixture client', () => {
     await expect(scout.loadAutoState({} as CompanionClient)).rejects.toThrow('cannot reach Scout');
   });
 
+  it('marks only selected feed posts and counts each once', async () => {
+    const client = fixture();
+    expect(await scout.markFeedRead(client, ['f-1'])).toEqual({ marked: 1 });
+    expect(await scout.markFeedRead(client, ['f-1'])).toEqual({ marked: 0 });
+    expect((await scout.listFeed(client)).entries.filter(e => e.read).map(e => e.id)).toEqual(['f-1']);
+  });
+
   it('the ScoutOperation union is exactly the Rust allowlist', async () => {
     const rust = (await import('node:fs')).readFileSync(`${process.cwd()}/../../apps/native/src-tauri/src/companion_operations.rs`, 'utf8');
     const block = /SCOUT_PHONE_OPERATIONS: &\[&str\] = &\[([\s\S]*?)\];/.exec(rust)![1]!;
@@ -110,6 +117,6 @@ describe('scout-client against the fixture client', () => {
     const tsNames = [...union.matchAll(/'([a-z_]+)'/g)].map(m => m[1]!).sort();
     expect(tsNames).toEqual(names);
     const typed: ScoutOperation[] = tsNames as ScoutOperation[];
-    expect(typed).toHaveLength(27);
+    expect(typed).toHaveLength(28);
   });
 });

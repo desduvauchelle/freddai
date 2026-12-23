@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const browser = process.env.FREDDAI_BROWSER_ENGINE === 'webkit' ? await webkit.launch() : await chromium.launch({ channel: 'chrome' });
+const browser = process.env.FREDDAI_BROWSER_ENGINE === 'webkit' ? await webkit.launch() : await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
 try {
   for (const appearance of ['light', 'dark']) for (const width of [320, 430, 768, 1024, 1440]) {
     const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: width < 1100 });

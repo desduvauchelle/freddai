@@ -31,6 +31,8 @@ export type LocalSpeechIo = {
   status(): Promise<LocalVoiceStatus>;
   warm(): Promise<void>;
   speak(sentence: LocalSentence): Promise<void>;
+  /** Optional (satellite speech only): hold playback of `utterance` until `until` settles true; synthesis may start at once. */
+  holdPlayback?(utterance: string, until: Promise<boolean>): void;
   finish(utterance: string): Promise<void>;
   stop(utterance?: string): Promise<void>;
   release(): Promise<void>;
@@ -139,6 +141,7 @@ export function localIoFromSpeech(output: SpeechOutput): LocalSpeechIo {
     status: async () => ({ enabled: true, setup: "ready", setupStep: null, setupError: null, voice: { id: output.kind, name: "Mac voice", attribution: "" }, voices: [], engine: "ready", engineError: null }),
     warm: () => output.warm(),
     speak: ({ utterance, seq, text, join, textTs }) => join || textTs !== undefined ? output.speak(utterance, seq, text, { ...(join ? { join } : {}), ...(textTs !== undefined ? { textTs } : {}) }) : output.speak(utterance, seq, text),
+    ...(output.holdPlayback ? { holdPlayback: (utterance: string, until: Promise<boolean>) => output.holdPlayback!(utterance, until) } : {}),
     finish: utterance => output.finish(utterance),
     stop: () => output.stop(),
     release: () => output.release(),

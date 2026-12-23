@@ -91,6 +91,42 @@ pub fn load(root: &Path, id: &str) -> Result<(Attachment, Vec<u8>, PathBuf), Str
     }
     Ok((a, data, path))
 }
+/// JSON schema for the optional `attachments` argument of the delegation tools.
+pub fn ids_schema() -> serde_json::Value {
+    serde_json::json!({"type":"array","items":{"type":"string","minLength":1},"maxItems":20,"description":"Ids of attachments (e.g. images the user dropped into the call) to give the agent; copy them from the [Call attachments: …] note."})
+}
+/// Parse and validate the optional `attachments` argument (a list of staged attachment ids).
+/// Every id must exist and load; a bad id is a loud error naming it, never silently dropped.
+pub fn ids_from_args(root: &Path, args: &serde_json::Value) -> Result<Vec<String>, String> {
+    let list = match args.get("attachments") {
+        None | Some(serde_json::Value::Null) => return Ok(vec![]),
+        Some(serde_json::Value::Array(list)) => list,
+        Some(_) => return Err("attachments must be an array of attachment ids".into()),
+    };
+    if list.len() > 20 {
+        return Err("Attach at most 20 files per message".into());
+    }
+    let mut ids: Vec<String> = Vec::new();
+    let mut total = 0u64;
+    for item in list {
+        let id = item
+            .as_str()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .ok_or("attachments must be an array of attachment ids (non-empty strings)")?;
+        if ids.iter().any(|x| x == id) {
+            continue;
+        }
+        let (a, _, _) = load(root, id)
+            .map_err(|e| format!("Attachment id \"{id}\" cannot be used: {e}. Copy ids exactly from the [Call attachments: …] note."))?;
+        total += a.bytes;
+        ids.push(id.to_owned());
+    }
+    if total > 100 * 1024 * 1024 {
+        return Err("Attachments exceed 100 MB per message".into());
+    }
+    Ok(ids)
+}
 pub fn blocks(
     root: &Path,
     ids: &[String],

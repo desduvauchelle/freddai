@@ -190,16 +190,29 @@ pub(crate) fn spawn(rt: Runtime) {
         loop {
             tick(&rt);
             if n.is_multiple_of(POLL_EVERY) {
-                if let Err(e) = poll(&rt) {
-                    crate::scout_log::event(
-                        &json!({"event": "scout.newsletter.poll_failed", "error": e}),
-                    );
-                }
+                scheduled_check(&rt);
             }
             n = n.wrapping_add(1);
             std::thread::sleep(TICK);
         }
     });
+}
+
+/// The timer's scheduled check (every `POLL_EVERY` ticks, so it runs with the Scout pane closed): the newsletter poll, then
+/// a revisit of every run parked by "Only after marked as read" (`after_read::revisit_all`, the same one `sync_now` runs).
+pub(super) fn scheduled_check(rt: &Runtime) -> Value {
+    if let Err(e) = poll(rt) {
+        crate::scout_log::event(&json!({"event": "scout.newsletter.poll_failed", "error": e}));
+    }
+    // Best-effort unsubscribe re-attempts, old failures reclassified, skill threads cut off by a restart (also runs once at host start: the first tick).
+    super::unsub_soft::run_periodic(rt, "host_timer", true);
+    let out = super::after_read::revisit_all(rt, "host_timer");
+    if out["checked"].as_u64().unwrap_or(0) > 0 || out.get("errors").is_some() {
+        crate::scout_log::event(
+            &json!({"event": "scout.after_read.revisit", "via": "host_timer", "result": out}),
+        );
+    }
+    out
 }
 
 /// May the poll check `source` for `bucket`? Only a live Gmail service source the bucket lists in `sourceIds` (the strict

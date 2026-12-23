@@ -170,6 +170,8 @@ class Player:
         self.had_prev = False      # a chunk of the current utterance has already played
         self.last_end_ts = None    # epoch ms when the last non-silent sample leaves the device
         self.gen_active = False    # a chunk is being generated: keep the device open
+        self._open_lock = threading.Lock()   # serialises PortAudio re-init + stream open
+        self._last_device = None   # describe_output_device() of the previous stream
 
     # -- helpers (call with L held) --
     def busy(self):
@@ -204,20 +206,45 @@ class Player:
     # -- stream lifecycle (called WITHOUT L held; opening can be slow) --
     def ensure_stream(self):
         import sounddevice as sd
-        with L:
-            if self.stream is not None:
-                self.idle_since = now()
-                return
-        s = sd.OutputStream(samplerate=SR, channels=1, dtype="float32", callback=self._cb, latency=0.1)
-        s.start()
-        with L:
-            if self.stream is None:
-                self.stream = s
-                self.idle_since = now()
-                s = None
-        if s is not None:  # lost a race with another opener
-            s.close()
-        log("audio_open", samplerate=SR)
+        from audio_device import describe_output_device, device_changed
+        with self._open_lock:
+            with L:
+                if self.stream is not None:
+                    self.idle_since = now()
+                    return
+            # No stream is open: PortAudio only reads the system default output at initialisation, so re-initialise it
+            # now, otherwise a default-device change since the last stream (headphones connected) is never seen.
+            reinit_error = None
+            try:
+                sd._terminate()
+                sd._initialize()
+            except Exception as e:
+                reinit_error = repr(e)
+                log("audio_reinit_failed", error=reinit_error)
+            dev = None
+            try:
+                dev = describe_output_device(sd.query_devices(kind="output"))
+            except Exception as e:
+                log("audio_device_query_failed", error=repr(e))
+            try:
+                s = sd.OutputStream(samplerate=SR, channels=1, dtype="float32", callback=self._cb, latency=0.1,
+                                    device=dev["device_index"] if dev else None)
+                s.start()
+            except Exception as e:
+                log("audio_open_failed", error=repr(e), device=dev["device"] if dev else None,
+                    device_index=dev["device_index"] if dev else None, reinit_error=reinit_error)
+                raise
+            changed = device_changed(self._last_device, dev) if dev else False
+            if dev:
+                self._last_device = dev
+            with L:
+                if self.stream is None:
+                    self.stream = s
+                    self.idle_since = now()
+                    s = None
+            if s is not None:  # lost a race with another opener
+                s.close()
+            log("audio_open", samplerate=SR, changed=changed, reinit_error=reinit_error, **(dev or {}))
 
     def close_if_idle(self):
         with L:
@@ -934,7 +961,7 @@ def _synth(model, ref_audio, ref_text, interval, u, seq, text, t_enq, meta=None)
     try:
         PLAYER.ensure_stream()
     except Exception as e:
-        emit_error("audio_device", f"cannot open default output device: {e!r}", u.id, fatal=False)
+        emit_error("audio_device", f"cannot open default output device: {e!r} (last device: {PLAYER._last_device})", u.id, fatal=False)
         kill_utterance(u, "stopped")
         return
     first_of_utt = seq == 0 or u.n_gen == 0

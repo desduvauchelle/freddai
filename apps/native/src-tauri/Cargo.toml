@@ -9,6 +9,7 @@ name = "freddai_native_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
+cc = "1"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
@@ -51,8 +52,15 @@ subtle = "2"
 objc2 = "0.6"
 block2 = "0.6"
 objc2-web-kit = { version = "0.3", default-features = false, features = ["WKWebViewConfiguration"] }
+# Phone push via the user's private CloudKit database (src/companion_cloudpush.rs).
+objc2-foundation = "0.3"
+objc2-cloud-kit = { version = "0.3", default-features = false, features = ["block2", "CKContainer", "CKDatabase", "CKDatabaseOperation", "CKOperation", "CKModifyRecordsOperation", "CKRecord", "CKRecordID", "CKRecordZone", "CKRecordZoneID", "CKError"] }
 # Local push-to-talk dictation (src/voice). macOS only so the iOS build never compiles whisper.cpp.
 transcribe-rs = { version = "=0.3.11", default-features = false, features = ["whisper-metal", "onnx"] }
+# Silero VAD (src/voice/silero.rs). Same exact version transcribe-rs already uses, so one ONNX Runtime build.
+ort = "=2.0.0-rc.12"
+# Smart Turn log-mel front end (src/voice/smart_turn.rs). Already in the lockfile via transcribe-rs.
+realfft = "3"
 cpal = "0.15"
 coreaudio-rs = "0.11"
 # Show and tell global shortcut (src/show_and_tell). Desktop only; registered from Rust so no capability entry is needed.
@@ -62,6 +70,8 @@ symphonia = { version = "0.5", default-features = false, features = ["wav", "pcm
 
 [target.'cfg(target_os = "ios")'.dependencies]
 security-framework = "3"
+objc2 = "0.6"
+block2 = "0.6"
 
 [target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
 tauri-plugin-native-shell = { path = "plugins/native-shell" }

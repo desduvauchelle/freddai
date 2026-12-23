@@ -1,0 +1,12 @@
+/* Advice, not an error: one muted line that never pushes the composer around. */
+.usage-notice { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0 34px 4px; padding: 0 10px; color: var(--adaptive-muted, #aaa7b4); font-size: 12px; line-height: 1.35; }
+.usage-notice svg { flex: none; color: #cba765; }
+.usage-notice button { flex: 1 1 0; min-width: 0; min-height: 24px; padding: 2px 0; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.usage-notice[data-open] { align-items: flex-start; }
+.usage-notice[data-open] svg { margin-top: 5px; }
+.usage-notice[data-open] button { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
+.usage-notice button:focus-visible { outline: 2px solid #b59ae9; outline-offset: -2px; }
+.companion .usage-notice { flex: none; margin: 0 0 4px; padding-inline: 8px; }
+/* Advice, not a control the user must hit: it stays one text line tall instead of the phone's 44px button height. */
+.companion .usage-notice button, .thread-conversation-footer > .usage-notice button { min-height: 26px; height: auto; width: auto; }
+.thread-conversation-footer > .usage-notice { margin: 0; }

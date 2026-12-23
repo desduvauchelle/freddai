@@ -31,7 +31,7 @@ function setup(opts: { speak?: boolean } = {}) {
     listen: vi.fn(async h => { handler = h; return () => {}; }), local,
   };
   const thread: CallThread = { isBusy: () => false, stopTurn: vi.fn(async () => {}), sendText: vi.fn(async () => {}) };
-  const c = new VoiceCallController(io, () => thread, { speak: opts.speak ?? false, mode: "queue", local: true });
+  const c = new VoiceCallController(io, () => thread, { speak: opts.speak ?? true, mode: "queue", local: true });
   const emit = (e: CallEvent) => handler(e);
   /** One captured user segment, the way the desktop engine reports it. */
   const segmentEnds = async () => { emit({ type: "state", state: "speech" }); emit({ type: "state", state: "transcribing" }); await vi.advanceTimersByTimeAsync(0); };

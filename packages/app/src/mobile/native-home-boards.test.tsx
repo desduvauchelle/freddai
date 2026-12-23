@@ -21,12 +21,13 @@ const callIo = vi.hoisted(() => ({
 }));
 vi.mock('./companion-call', () => ({ companionCallIo: () => ({ ...callIo, listen: async (handler: typeof callIo.handler) => { callIo.handler = handler; return () => {}; } }) }));
 vi.mock('./native-shell', () => ({
+  nativeFocusFields: () => ({}),
   hasNativeVoiceCall: () => false, hasNativeDashboardContent: () => true, isNativeShell: () => true, probeNativeShell: async () => true, useNativeShell: () => true,
   setWebOverlay: async () => {}, onWebOverlayClosed: async () => () => {}, setMode: shell.setMode, setComposerText: shell.setComposerText, discardFiles: shell.discardFiles, pickOption: shell.pickOption,
   setVoice: shell.setVoice, appendComposerText: shell.appendComposerText, onVoiceRecorded: shell.on('voiceRecorded'), onVoiceError: shell.on('voiceError'),
   setDashboard: shell.setDashboard, onDashboardAction: shell.on('dashboardAction'), consumePendingNotification: shell.consumePendingNotification,
   setConnection: vi.fn(async () => {}), setThreads: vi.fn(async () => {}), setThreadMeta: vi.fn(async () => {}),
-  onNavBack: shell.on('navBack'), onDiagBatch: shell.on('diagBatch'), onComposerSend: shell.on('composerSend'), onConnectionTap: shell.on('connectionTap'), onThreadAction: shell.on('threadAction'), onSelectThread: shell.on('selectThread'),
+  onNavBack: shell.on('navBack'), onDiagBatch: shell.on('diagBatch'), onComposerSend: shell.on('composerSend'), onConnectionTap: shell.on('connectionTap'), onConnectionRetry: shell.on('connectionRetry'), onComposerDraft: shell.on('composerDraft'), onThreadAction: shell.on('threadAction'), onSelectThread: shell.on('selectThread'),
   onSearch: shell.on('search'), onSetFilter: shell.on('setFilter'), onNewThread: shell.on('newThread'), onMoveProject: shell.on('moveProject'), onShowOlder: shell.on('showOlder'), onShowLess: shell.on('showLess'), onSetView: shell.on('setView'), onRecentPage: shell.on('recentPage'), onDashboard: shell.on('dashboard'),
 }));
 import { MobileApp } from './MobileApp';
@@ -47,6 +48,8 @@ const boardsClient = (boards = [global], over: Partial<BoardsClient> = {}): Boar
   get: vi.fn(async id => ({ board: structuredClone(boards.find(p => p.id === id)!), html })),
   refresh: vi.fn(async id => ({ board: boards.find(p => p.id === id)! })),
   action: vi.fn(async () => ({ deleted: true as const })),
+  data: vi.fn(async () => null),
+  setScope: vi.fn(async id => ({ board: boards.find(p => p.id === id)! })),
   pinToDashboard: vi.fn(async id => ({ board: boards.find(p => p.id === id)! })), unpinFromDashboard: vi.fn(async id => ({ board: boards.find(p => p.id === id)! })), ...over,
 });
 const clientWith = (boards: BoardsClient | undefined): CompanionClient => ({ ...disconnectedClient, snapshot: async () => structuredClone(data), models: async () => [], ...(boards ? { boards } : {}) });

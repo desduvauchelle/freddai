@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { Attachment, Bucket, Item, Message, Person, RunStep, Source } from "../types";
 import { MailThread } from "../mail/MailThread";
 import { dateTimeText, rangeText, whenText } from "./header";
-import { ProposalStepLog, ProposalTargets } from "../proposals/ProposalParts";
+import { OpenAutomationThread, ProposalStepLog, ProposalTargets } from "../proposals/ProposalParts";
 import { userExcluded } from "../model";
 import type { ProposalView } from "../proposals/proposals-model";
 import { decodeHtmlEntities } from "../html-entities";
@@ -123,7 +123,7 @@ export function ClosestBuckets({ item, buckets }: { item: Item; buckets?: Bucket
   );
 }
 
-function DraftBlock({ item, onDraftChange }: { item: Item; onDraftChange: (id: string, body: string) => void }) {
+function DraftBlock({ item, onDraftChange, proposal, onOpenThread }: { item: Item; onDraftChange: (id: string, body: string) => void; proposal?: ProposalView; onOpenThread?: (threadId: string) => void }) {
   const draft = item.draft;
   const [body, setBody] = useState(draft?.body ?? "");
   // The chat can rewrite the draft; follow it unless the textarea has focus.
@@ -132,7 +132,7 @@ function DraftBlock({ item, onDraftChange }: { item: Item; onDraftChange: (id: s
   const waiting = draft.status === "waiting";
   return (
     <section className="sit-draft" aria-label="Draft">
-      <header><h4>Draft</h4><span className={`sit-status${waiting ? " sit-status-wait" : ""}`}>{waiting ? "Waits for your OK" : draft.status[0]!.toUpperCase() + draft.status.slice(1)}</span></header>
+      <header><h4>Draft</h4><span className={`sit-status${waiting ? " sit-status-wait" : ""}`}>{waiting ? "Waits for your OK" : draft.status[0]!.toUpperCase() + draft.status.slice(1)}</span><OpenAutomationThread proposal={proposal} onOpenThread={onOpenThread} /></header>
       <dl className="sit-kv">
         <dt>From</dt><dd>{draft.from}</dd>
         <dt>To</dt><dd>{draft.to.join(", ")}</dd>
@@ -225,7 +225,7 @@ export function ItemLeft({ item, bucket, now, onDraftChange, onOpenBucket, onOpe
       <Did item={item} bucket={bucket} onOpenBucket={onOpenBucket} onOpenThread={onOpenThread} proposal={proposal} />
       <ClosestBuckets item={item} buckets={buckets} />
       {proposal && <ProposalTargets proposal={proposal} />}
-      <DraftBlock item={item} onDraftChange={onDraftChange} />
+      <DraftBlock item={item} onDraftChange={onDraftChange} proposal={proposal} onOpenThread={onOpenThread} />
     </div>
   );
 }

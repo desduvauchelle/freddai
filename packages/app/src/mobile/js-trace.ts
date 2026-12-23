@@ -1,4 +1,5 @@
 import { invoke as coreInvoke, type InvokeArgs, type InvokeOptions } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 
 /**
  * JS-side trace that does NOT go through Tauri IPC (on iOS every invoke is a fetch to ipc://, which is what we are
@@ -18,9 +19,29 @@ const polls = new Map<string, number>();
 let seq = 0, started = 0, ended = 0, errors = 0, lastEndAt = 0;
 let installed = false, wrapped = false;
 let timer: ReturnType<typeof setInterval> | undefined;
+let unlistenTransport: (() => void) | undefined;
 
 const win = (): DiagWindow | null => (typeof window === 'undefined' ? null : (window as DiagWindow));
 const clip = (value: unknown, max: number) => String(value ?? '').replace(/\s+/g, ' ').slice(0, max);
+
+/** Formats a `companion-transport` event from the Rust client (mobile.rs `emit_transport`) as a trace line (without the timestamp). */
+export function formatTransportEvent(payload: unknown): string {
+  const p = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
+  const kind = clip(p.kind || 'unknown', 20);
+  const keys = kind === 'changed' ? ['from', 'to', 'reason', 'op'] : kind === 'probe' ? ['result', 'elapsed_ms', 'op'] : Object.keys(p).filter(k => k !== 'kind');
+  return `transport.${kind}${keys.map(k => ` ${clip(k, 20)}=${clip(p[k], 80)}`).join('')}`;
+}
+
+/** Forwards the Rust client's transport changes and LAN probes into the diag stream (so a fallback off the LAN shows in the Mac's native.log). */
+function listenTransport(): void {
+  stopListeningTransport();
+  let stale = false;
+  unlistenTransport = () => { stale = true; };
+  listen('companion-transport', event => jsTrace(formatTransportEvent(event.payload)))
+    .then(un => { if (stale) un(); else unlistenTransport = () => { stale = true; un(); }; })
+    .catch(error => jsTrace(`transport.listen_failed err=${clip(error instanceof Error ? error.message : error, 120)}`));
+}
+function stopListeningTransport(): void { unlistenTransport?.(); unlistenTransport = undefined; }
 
 /** Posts `<epoch ms> <line>` to the native diag log (iOS only) and the console. Never throws. */
 export function jsTrace(line: string): void {
@@ -112,6 +133,7 @@ export function installJsTrace(): void {
     const reason = event.reason;
     jsTrace(`js.unhandledrejection reason=${clip(reason instanceof Error ? `${reason.name}: ${reason.message}` : typeof reason === 'string' ? reason : safeJson(reason), 200)}`);
   });
+  listenTransport();
   jsTrace(`jstrace.installed wrapped=${wrapped}`);
 }
 
@@ -124,6 +146,7 @@ export function tracePoll(name: string, running: boolean, reason = 'cleanup'): v
 /** Test hook. */
 export function resetJsTraceForTests(): void {
   if (timer) clearInterval(timer);
+  stopListeningTransport();
   timer = undefined; pending.clear(); polls.clear();
   seq = started = ended = errors = lastEndAt = 0; installed = wrapped = false;
 }
@@ -146,3 +169,6 @@ export function withIpcTimeout<T>(op: string, ms: number, promise: Promise<T>): 
     );
   });
 }
+
+// Hot reload: drop the old listener so reloaded modules do not stack duplicates.
+(import.meta as { hot?: { dispose(cb: () => void): void } }).hot?.dispose(stopListeningTransport);

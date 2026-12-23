@@ -1,11 +1,12 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DashboardCall, serialDispatch } from './DashboardCall';
-import { SEND_DELAY_MS, type CallEvent, type CallIo } from './voiceCall';
+import { SEND_DELAY_MS, clearListenSessions, type CallEvent, type CallIo } from './voiceCall';
+import { deliverCallText, type CallDelivery } from './callDelivery';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); clearListenSessions(); });
 
 describe('dashboard Master Chief calls', () => {
   it('serializes rapid project requests and continues after a failed dispatch', async () => {
@@ -92,13 +93,13 @@ describe('dashboard Master Chief calls', () => {
     const controls = within(within(slot).getByRole('region', { name: 'Call with Master Chief' }));
     expect(screen.queryByLabelText('Master Chief call')).toBeNull();
     fireEvent.click(controls.getByRole('button', { name: /^(Speak|Stop speaking) replies$/ }));
-    fireEvent.click(controls.getByRole('button', { name: 'Pause listening' }));
+    fireEvent.click(controls.getByRole('button', { name: 'Mute' }));
     await act(async () => { emit({ type: 'segment', text: 'Keep listening while I browse' }); await vi.advanceTimersByTimeAsync(SEND_DELAY_MS); });
     expect(sendText).toHaveBeenCalledTimes(1);
     ui.rerender(<DashboardCall {...props} composerSlot={null} />);
     expect(screen.getByLabelText('Master Chief call')).toBeTruthy();
     ui.rerender(<DashboardCall {...props} composerSlot={slot} />);
-    expect(within(slot).getByRole('button', { name: 'Resume listening' })).toBeTruthy();
+    expect(within(slot).getByRole('button', { name: 'Unmute' })).toBeTruthy();
     fireEvent.click(within(slot).getByRole('button', { name: 'End call' }));
     expect(io.stop).toHaveBeenCalledTimes(1);
     expect(io.start).toHaveBeenCalledTimes(1);
@@ -117,12 +118,27 @@ describe('dashboard Master Chief calls', () => {
       expect(screen.queryByText(/Details/)).toBeNull();
       await act(async () => { await vi.advanceTimersByTimeAsync(65_000); });
       expect(screen.getByLabelText('Call duration').textContent).toBe('1:05');
-      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Pause listening' })); });
-      expect(screen.getByRole('button', { name: 'Resume listening' })).toBeTruthy();
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Mute' })); });
+      expect(screen.getByRole('button', { name: 'Unmute' })).toBeTruthy();
       expect(pill.getAttribute('data-phase')).toBe('paused');
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'End call' })); });
       expect(io.stop).toHaveBeenCalled();
       expect(screen.queryByLabelText('Master Chief call')).toBeNull();
+    });
+
+    it("the pill's Just listen button shows the 'Shut up and listen' tooltip on focus, keeps its label, has no native title, and still toggles", async () => {
+      vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+      vi.useFakeTimers();
+      const { io } = makeIo();
+      render(<DashboardCall visible enabled io={io} sendText={async () => {}} view={baseView} />);
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Call Master Chief' })); });
+      const ear = screen.getByRole('button', { name: 'Just listen' });
+      expect(ear.getAttribute('title')).toBeNull();
+      expect(ear.getAttribute('aria-pressed')).toBe('false');
+      await act(async () => { ear.focus(); });
+      expect(screen.getAllByText('Shut up and listen').length).toBeGreaterThan(0);
+      await act(async () => { fireEvent.click(ear); });
+      expect(screen.getByRole('button', { name: 'Just listen' }).getAttribute('aria-pressed')).toBe('true');
     });
 
     it('draws no pill with the native header but the call stays controllable by window events', async () => {
@@ -174,7 +190,7 @@ describe('dashboard Master Chief calls', () => {
     });
   });
 
-  it.each([false, true])('shows Stop speaking on the host while the voice talks, without the satellite toggles (native header %s)', async hideLauncher => {
+  it.each([false, true])('never shows a Stop speaking button while the voice talks, nor the satellite toggles (native header %s)', async hideLauncher => {
     vi.useFakeTimers();
     const { io, emit } = makeIo();
     render(<DashboardCall visible enabled hideLauncher={hideLauncher} io={io} sendText={async () => {}} view={baseView} />);
@@ -183,8 +199,7 @@ describe('dashboard Master Chief calls', () => {
     await act(async () => { emit({ type: 'tts-start' }); });
     expect(screen.queryByRole('button', { name: /^(Speak|Stop speaking) replies$/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Acknowledgement sound' })).toBeNull();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop speaking' })); });
-    expect(io.stopSpeaking).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Stop speaking' })).toBeNull();
   });
 
   it.each([false, true])('forwards ordinary speech to Commander without wake words or spoken replies (native header %s)', async hideLauncher => {
@@ -202,5 +217,61 @@ describe('dashboard Master Chief calls', () => {
     expect(launch).not.toHaveBeenCalled();
     expect(io.speak).not.toHaveBeenCalled();
     expect(io.setListening).not.toHaveBeenCalled();
+  });
+});
+
+describe('call utterances steer into a running turn', () => {
+  // Mirrors the wiring in DesktopApp.sendToCommander: steer_message while the thread is busy, a plain queue_message/launch otherwise.
+  const makeSend = (invoke: (command: string, args: unknown) => Promise<unknown>) => (busy: boolean) => deliverCallText({
+    busy,
+    steer: () => invoke('steer_message', { session: 't', prompt: 'add search', options: {} }),
+    send: async () => { await invoke('queue_message', { session: 't', prompt: 'add search', options: {} }); return 'queue' as CallDelivery; },
+  });
+  const logged = () => vi.mocked(console.info).mock.calls.map(c => String(c[0]));
+  const spyInfo = () => vi.spyOn(console, 'info').mockImplementation(() => {});
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('steers each busy correction once', async () => {
+    const invoke = vi.fn(async (_c: string, _a: unknown) => null);
+    for (let i = 0; i < 3; i++) await expect(makeSend(invoke)(true)).resolves.toBe('steer');
+    expect(invoke.mock.calls.map(c => c[0])).toEqual(['steer_message', 'steer_message', 'steer_message']);
+    expect(invoke.mock.calls[0][1]).toMatchObject({ prompt: 'add search', options: {} });
+  });
+
+  it('keeps the plain send path (no auto_dispatch) when the thread is idle', async () => {
+    const invoke = vi.fn(async (_c: string, _a: unknown) => null);
+    await expect(makeSend(invoke)(false)).resolves.toBe('queue');
+    expect(invoke.mock.calls.map(c => c[0])).toEqual(['queue_message']);
+    expect(invoke.mock.calls[0][1]).toMatchObject({ options: {} });
+    expect((invoke.mock.calls[0][1] as { options: object }).options).not.toHaveProperty('auto_dispatch');
+  });
+
+  it('surfaces a steering error and does not fall back to a second send', async () => {
+    const invoke = vi.fn(async (command: string) => { if (command === 'steer_message') throw new Error('queue refused'); return null; });
+    await expect(makeSend(invoke)(true)).rejects.toThrow('queue refused');
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  async function startCall(sendText: (t: string) => Promise<CallDelivery | void>) {
+    vi.useFakeTimers();
+    const { io, emit } = (() => { let e!: (event: CallEvent) => void; const io: CallIo = { start: vi.fn(async () => {}), stop: vi.fn(async () => {}), setListening: vi.fn(async () => {}), speak: vi.fn(async () => {}), stopSpeaking: vi.fn(async () => {}), listen: vi.fn(async h => { e = h; return () => {}; }) }; return { io, emit: (ev: CallEvent) => e(ev) }; })();
+    render(<DashboardCall visible enabled hideLauncher io={io} sendText={sendText} view={{ busy: true, messages: [] }} />);
+    await act(async () => { window.dispatchEvent(new Event('freddai:start-dashboard-call')); });
+    await act(async () => { emit({ type: 'segment', text: 'add search' }); await vi.advanceTimersByTimeAsync(SEND_DELAY_MS); });
+  }
+
+  it('logs which path each utterance took in voice_send', async () => {
+    spyInfo();
+    await startCall(async () => 'queue');
+    const line = logged().find(l => l.startsWith('voice_send '))!;
+    expect(JSON.parse(line.slice('voice_send '.length))).toMatchObject({ text: 'add search', delivery: 'queue' });
+  });
+
+  it('shows a send failure in the call UI and logs delivery failed', async () => {
+    spyInfo(); vi.spyOn(console, 'error').mockImplementation(() => {});
+    await startCall(async () => { throw new Error('provider refused the message'); });
+    expect(screen.getAllByText(/Could not send speech: provider refused the message/).length).toBeGreaterThan(0);
+    const line = logged().find(l => l.startsWith('voice_send '))!;
+    expect(JSON.parse(line.slice('voice_send '.length))).toMatchObject({ delivery: 'failed' });
   });
 });

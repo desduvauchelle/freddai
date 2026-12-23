@@ -28,7 +28,7 @@ it("uses remaining capacity consistently for each quota window, footer text and 
 it("does not describe unknown capacity as empty or exhausted", async () => {
   invoke.mockRejectedValue("Unavailable");
   const view = render(<PolledFooter accounts={[account]} native onOpen={() => {}}/>);
-  expect(await screen.findByRole("button", { name: /Usage unavailable/ })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: /Usage check failed/ })).toBeTruthy();
   expect(view.container.querySelector('.usage-ring-fill')).toBeNull();
 });
 it("draws the context circle as capacity left while preserving token details", () => {

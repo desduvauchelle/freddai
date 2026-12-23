@@ -11,6 +11,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
 
 /// Keychain service name used by the macOS store.
@@ -185,6 +186,113 @@ impl SecretStore for FileSecretStore {
     }
 }
 
+/// True for a cargo test or example binary (`.../target/**/deps/<bin>` or `.../examples/<bin>`).
+/// Those are ad-hoc signed with a new code hash per build, so the Keychain prompts every run.
+pub fn is_cargo_test_binary(exe: &Path) -> bool {
+    let Some(parent) = exe.parent() else {
+        return false;
+    };
+    let dir = parent.file_name().and_then(|n| n.to_str());
+    if !matches!(dir, Some("deps") | Some("examples")) {
+        return false;
+    }
+    parent
+        .ancestors()
+        .skip(1)
+        .any(|a| a.file_name().and_then(|n| n.to_str()) == Some("target"))
+}
+
+/// Why real Keychain access is refused in this process, or None when allowed.
+/// Deliberately has no environment override.
+pub fn real_keychain_block_reason() -> Option<String> {
+    static REASON: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    REASON
+        .get_or_init(|| {
+            let exe = std::env::current_exe().ok()?;
+            if !is_cargo_test_binary(&exe) {
+                return None;
+            }
+            let name = exe.file_name().and_then(|n| n.to_str()).unwrap_or("?");
+            Some(format!(
+                "Real Keychain access is blocked in cargo test/example binaries ({name}): they are ad-hoc signed with a new code hash on every build, so macOS prompts for the login password on every run and Always Allow cannot stick. Inject a MemorySecretStore in tests; for real mailbox/connector work use the running Freddai app (freddai_mail_* MCP tools)."
+            ))
+        })
+        .clone()
+}
+
+/// Process-wide pause after the user denies a Keychain prompt, so one denial is not followed by a prompt storm.
+pub const KEYCHAIN_DENIAL_COOLDOWN: Duration = Duration::from_secs(60);
+
+pub struct DenialCooldown {
+    last: Mutex<Option<Instant>>,
+}
+
+impl DenialCooldown {
+    pub const fn new() -> Self {
+        DenialCooldown {
+            last: Mutex::new(None),
+        }
+    }
+    pub fn note_denied(&self, now: Instant) {
+        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
+    }
+    pub fn remaining(&self, now: Instant) -> Option<Duration> {
+        let last = (*self.last.lock().unwrap_or_else(|e| e.into_inner()))?;
+        KEYCHAIN_DENIAL_COOLDOWN.checked_sub(now.saturating_duration_since(last))
+            .filter(|d| !d.is_zero())
+    }
+}
+
+#[cfg(target_os = "macos")]
+static KEYCHAIN_DENIAL: DenialCooldown = DenialCooldown::new();
+
+/// errSecUserCanceled, errSecAuthFailed, errSecInteractionNotAllowed.
+#[cfg(target_os = "macos")]
+fn is_denial_code(code: i32) -> bool {
+    matches!(code, -128 | -25293 | -25308)
+}
+
+/// Err when the Keychain must not be touched (test binary, or a recent denial).
+#[cfg(target_os = "macos")]
+fn keychain_gate(service: &str, name: &str) -> Result<(), String> {
+    if let Some(reason) = real_keychain_block_reason() {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            let exe = std::env::current_exe()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default();
+            log_event(
+                "keychain_blocked_test_binary",
+                json!({ "service": service, "exe": exe }),
+            );
+        });
+        return Err(format!(
+            "Keychain access blocked for {name} (service {service}): {reason}"
+        ));
+    }
+    if let Some(left) = KEYCHAIN_DENIAL.remaining(Instant::now()) {
+        let ago = KEYCHAIN_DENIAL_COOLDOWN.saturating_sub(left).as_secs();
+        return Err(format!(
+            "Keychain access was denied {ago}s ago; not asking again for another {}s (service {service}, item {name})",
+            left.as_secs()
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn keychain_error(op: &str, service: &str, name: &str, e: &security_framework::base::Error) -> String {
+    let code = e.code();
+    if is_denial_code(code) {
+        KEYCHAIN_DENIAL.note_denied(Instant::now());
+        log_event(
+            "keychain_access_denied",
+            json!({ "service": service, "code": code }),
+        );
+    }
+    format!("Keychain {op} failed for {name}: {e} (code {code})")
+}
+
 /// macOS Keychain generic passwords: service `com.freddai.google`, account = the secret name.
 #[cfg(target_os = "macos")]
 pub struct KeychainSecretStore {
@@ -213,23 +321,26 @@ impl SecretStore for KeychainSecretStore {
     }
     fn get(&self, name: &str) -> Result<Option<String>, String> {
         use security_framework::passwords::get_generic_password;
+        keychain_gate(self.service, name)?;
         match get_generic_password(self.service, name) {
             Ok(bytes) => String::from_utf8(bytes)
                 .map(Some)
                 .map_err(|e| format!("Keychain item for {name} is not valid UTF-8: {e}")),
             Err(e) if e.code() == ERR_SEC_ITEM_NOT_FOUND => Ok(None),
-            Err(e) => Err(format!("Keychain read failed for {name}: {e}")),
+            Err(e) => Err(keychain_error("read", self.service, name, &e)),
         }
     }
     fn set(&self, name: &str, value: &str) -> Result<(), String> {
+        keychain_gate(self.service, name)?;
         security_framework::passwords::set_generic_password(self.service, name, value.as_bytes())
-            .map_err(|e| format!("Keychain write failed for {name}: {e}"))
+            .map_err(|e| keychain_error("write", self.service, name, &e))
     }
     fn delete(&self, name: &str) -> Result<(), String> {
+        keychain_gate(self.service, name)?;
         match security_framework::passwords::delete_generic_password(self.service, name) {
             Ok(()) => Ok(()),
             Err(e) if e.code() == ERR_SEC_ITEM_NOT_FOUND => Ok(()),
-            Err(e) => Err(format!("Keychain delete failed for {name}: {e}")),
+            Err(e) => Err(keychain_error("delete", self.service, name, &e)),
         }
     }
 }
@@ -494,4 +605,52 @@ pub fn config_set(
         ctx.secrets.set(CLIENT_SECRET_KEY, secret)?;
     }
     config_get(ctx)
+}
+
+#[cfg(test)]
+mod keychain_guard_tests {
+    use super::*;
+
+    #[test]
+    fn classifies_cargo_test_binaries() {
+        for p in [
+            "/x/freddai/target/debug/deps/tmp_draft_attach-133b7ef39539258b",
+            "/x/target/release/examples/foo",
+            "/x/target/aarch64-apple-darwin/debug/deps/freddai_core-abc",
+        ] {
+            assert!(is_cargo_test_binary(Path::new(p)), "{p}");
+        }
+        for p in [
+            "/Users/u/Library/Application Support/com.freddai.desktop/host-binaries/freddai-e350.app/Contents/MacOS/freddai-native",
+            "/x/target/debug/freddai-native",
+            "/Applications/Freddai.app/Contents/MacOS/freddai-native",
+        ] {
+            assert!(!is_cargo_test_binary(Path::new(p)), "{p}");
+        }
+    }
+
+    #[test]
+    fn blocked_under_cargo_test() {
+        assert!(real_keychain_block_reason().is_some());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn keychain_store_refuses_without_calling_security() {
+        let s = KeychainSecretStore::with_service("com.freddai.test-guard");
+        assert!(s.get("x").unwrap_err().contains("blocked"));
+        assert!(s.set("x", "y").unwrap_err().contains("blocked"));
+        assert!(s.delete("x").unwrap_err().contains("blocked"));
+    }
+
+    #[test]
+    fn denial_cooldown() {
+        let c = DenialCooldown::new();
+        let t = Instant::now();
+        assert_eq!(c.remaining(t), None);
+        c.note_denied(t);
+        let left = c.remaining(t + Duration::from_secs(10)).unwrap();
+        assert_eq!(left, Duration::from_secs(50));
+        assert_eq!(c.remaining(t + Duration::from_secs(61)), None);
+    }
 }

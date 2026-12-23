@@ -1,8 +1,8 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { resetCommanderStore } from "./commander/useCommander";
+afterEach(() => resetCommanderStore()); // the Master Chief store is module-level: keep tests independent
 import { HomeView } from "./HomeView";
-import { TooltipProvider } from "@freddai/ui/components/tooltip";
-import { HomeViewMenu } from "./HomeViewMenu";
 import { HomeTitlebarControls } from "./HomeTitlebarControls";
 import { HOME_COLUMNS_KEY, columnsTemplate } from "./home-columns";
 import { STUDIO_OFFICE_HEIGHT_KEY, STUDIO_VIEW_KEY } from "./studio-home";
@@ -15,7 +15,7 @@ const NOW = new Date(2026, 10, 4, 15, 0).getTime();
 const project = (id: string, name: string, over: Partial<Project> = {}): Project => ({ id, name, path: `/p/${id}`, color: "#888", policy: "inherit", account: null, last: null, ...over });
 const account: Account = { id: "a", name: "Main", provider: "claude", color: "#fff" };
 const thread = (id: string, over: Partial<Session> = {}): Session => ({ id, title: `Title ${id}`, project: "alpha", account: "a", status: "done", updated: NOW - 1000, provider_id: null, messages: [], pending: null, error: null, ...over });
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async (_cmd: string, args: { date: string }) => ({ date: args.date, summary: null, running: false, error: null, threads: 0 })) }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async (cmd: string, args: { date: string }) => cmd.startsWith("commander_") ? null : ({ date: args.date, summary: null, running: false, error: null, threads: 0 }) ) }));
 vi.mock("./Dormouse", () => ({ Dormouse: ({ label }: { label: string }) => <div data-testid="dormouse" aria-label={label} /> }));
 vi.mock("./VoiceControls", () => ({ MicButton: () => null, VoiceNotice: () => null }));
 HTMLElement.prototype.scrollIntoView ??= () => {};
@@ -35,8 +35,37 @@ describe("Studio home", () => {
     expect(screen.getByRole("complementary", { name: "Master Chief" })).toBeTruthy();
     expect(screen.getByRole("radiogroup", { name: "Dashboard view" })).toBeTruthy();
     expect(screen.getByRole("region", { name: "Stats and summaries" })).toBeTruthy();
-    expect(screen.getByRole("region", { name: "Virtual Office" })).toBeTruthy();
+    const office = screen.getByRole("region", { name: "Virtual Office" });
+    expect(office.closest(".studio-right")).toBeTruthy();
+    expect(office.closest(".studio-split")).toBe(screen.getByRole("complementary", { name: "Master Chief" }).parentElement);
     expect(screen.queryByRole("region", { name: "Needs you" })).toBeNull();
+  });
+
+  it("the switcher offers By project, Overview and Scout; Scout swaps the cards, filters and stats for the Scout slot and persists", () => {
+    const slot = vi.fn();
+    render(<HomeView {...props([thread("1")])} scoutSlotRef={slot} />);
+    const switcher = screen.getByRole("radiogroup", { name: "Dashboard view" });
+    expect(within(switcher).getAllByRole("radio").map(r => r.textContent)).toEqual(["By project", "Overview", "Scout"]);
+    expect(screen.queryByRole("region", { name: "Scout pane" })).toBeNull();
+    fireEvent.click(within(switcher).getByRole("radio", { name: "Scout" }));
+    const pane = screen.getByRole("region", { name: "Scout pane" });
+    expect(slot).toHaveBeenCalledWith(pane);
+    expect(pane.parentElement?.classList.contains("studio-scout")).toBe(true);
+    expect(localStorage.getItem(STUDIO_VIEW_KEY)).toBe("scout");
+    expect(screen.queryByRole("article", { name: "Project Alpha" })).toBeNull();
+    expect(screen.getByRole("group", { name: "Filter" })).toBeTruthy(); // the scope bar scopes the Office above, so it stays in Scout
+    expect(screen.queryByRole("region", { name: "Stats and summaries" })).toBeNull();
+    fireEvent.click(within(switcher).getByRole("radio", { name: "By project" }));
+    expect(screen.queryByRole("region", { name: "Scout pane" })).toBeNull();
+    expect(screen.getByRole("article", { name: "Project Alpha" })).toBeTruthy();
+  });
+
+  it("follows the host's studioView when it owns the choice", () => {
+    const onStudioView = vi.fn();
+    render(<HomeView {...props([thread("1")])} studioView="scout" onStudioView={onStudioView} />);
+    expect(screen.getByRole("region", { name: "Scout pane" })).toBeTruthy();
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Dashboard view" })).getByRole("radio", { name: "Overview" }));
+    expect(onStudioView).toHaveBeenCalledWith("overview");
   });
 
   it("shows project cards with no running badge (no chat count) and pinned threads first, and opens a thread", () => {
@@ -93,10 +122,21 @@ describe("Studio home", () => {
     expect(within(group).queryByText("Client work", { selector: ".studio-ws-badge" })).toBeNull();
   });
 
-  it("orders the right pane office+radar, view bar, projects, then stats", () => {
-    render(<HomeView {...props([thread("1", { pinned: true })], { projects: [project("alpha", "Alpha")] })} />);
+  it("shows no Pinned threads overlay and keeps active work above newer finished threads in Recent threads", () => {
+    render(<HomeView {...props([
+      thread("1", { title: "Finished", updated: NOW }),
+      thread("2", { title: "Working", pinned: true, status: "running", updated: NOW - 100 }),
+      thread("3", { title: "Saved", pinned: true }),
+    ])} />);
+    const titles = (name: string) => Array.from(screen.getByRole("region", { name }).querySelectorAll(".studio-row-title"), el => el.textContent);
+    expect(titles("Recent threads")).toEqual(["Working", "Finished"]);
+    expect(screen.queryByRole("region", { name: "Pinned threads" })).toBeNull();
+  });
+
+  it("orders the office and panels before the view bar, projects and stats", () => {
+    render(<HomeView {...props([thread("1")], { projects: [project("alpha", "Alpha")] })} />);
     const pos = (el: Element) => Array.from(document.querySelectorAll("*")).indexOf(el);
-    const office = screen.getByRole("region", { name: "Virtual Office" }), radar = screen.getByRole("region", { name: "Pinned and running" });
+    const office = screen.getByRole("region", { name: "Virtual Office" }), radar = screen.getByRole("region", { name: "Recent threads" });
     const bar = screen.getByRole("radiogroup", { name: "Dashboard view" }), card = screen.getByRole("article", { name: "Project Alpha" }), stats = screen.getByRole("region", { name: "Stats and summaries" });
     expect(office.parentElement).toBe(radar.parentElement);
     expect([office, bar, card, stats].map(pos)).toEqual([office, bar, card, stats].map(pos).sort((a, b) => a - b));
@@ -112,10 +152,12 @@ describe("Studio home", () => {
     expect(alpha.querySelector(".studio-ws-badge")).toBeNull();
     expect(screen.getByRole("region", { name: "Personal" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Personal" })).toBeNull();
-    fireEvent.change(screen.getByRole("combobox", { name: "Filter by workspace" }), { target: { value: "w2" } });
+    fireEvent.click(screen.getByTitle("Filter by workspace or project"));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Personal" }));
     expect(screen.queryByRole("article", { name: "Project Alpha" })).toBeNull();
     expect(screen.getByRole("article", { name: "Project Beta" })).toBeTruthy();
-    fireEvent.change(screen.getByRole("combobox", { name: "Filter by workspace" }), { target: { value: "" } });
+    fireEvent.click(screen.getByTitle("Filter by workspace or project"));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Everything" }));
     expect(screen.getByRole("article", { name: "Project Alpha" })).toBeTruthy();
   });
 
@@ -146,19 +188,17 @@ describe("Studio home", () => {
     expect(within(screen.getByRole("article", { name: "Project Alpha" })).queryByRole("button", { name: "Manager" })).toBeNull();
   });
 
-  it("shows project pills up to 6 projects and a dropdown beyond", () => {
+  it("uses the same dialog for small and large project lists", () => {
     const make = (n: number) => Array.from({ length: n }, (_, i) => project(`p${i}`, `Proj ${i}`));
     const six = make(6), { unmount } = render(<HomeView {...props([], { projects: six })} />);
-    const filter = () => screen.getByRole("group", { name: "Filter" });
-    expect(within(filter()).getByRole("button", { name: "Proj 0" })).toBeTruthy();
-    expect(within(filter()).queryByRole("combobox", { name: "Filter by project" })).toBeNull();
-    fireEvent.click(within(filter()).getByRole("button", { name: "Proj 2" }));
+    fireEvent.click(screen.getByTitle("Filter by workspace or project"));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Proj 2" }));
     expect(screen.queryByRole("article", { name: "Project Proj 0" })).toBeNull();
     expect(screen.getByRole("article", { name: "Project Proj 2" })).toBeTruthy();
     unmount();
     render(<HomeView {...props([], { projects: make(7) })} />);
-    expect(within(filter()).queryByRole("button", { name: "Proj 0" })).toBeNull();
-    fireEvent.change(within(filter()).getByRole("combobox", { name: "Filter by project" }), { target: { value: "p3" } });
+    fireEvent.click(screen.getByTitle("Filter by workspace or project"));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Proj 3" }));
     expect(screen.getByRole("article", { name: "Project Proj 3" })).toBeTruthy();
     expect(screen.queryByRole("article", { name: "Project Proj 0" })).toBeNull();
   });
@@ -193,7 +233,7 @@ describe("studio is the only home", () => {
   });
 
   describe("boards", () => {
-    const board = (id: string, title: string, scope: BoardScope): BoardMeta => ({ id, title, scope, scopeLabel: "", archived: false, version: 1, bytes: 1, hash: "h", createdAt: NOW - 5000, updatedAt: NOW - 1000, checkedAt: NOW - 1000, refresh: null, versions: [], status: "ok", statusDetail: null, nextRefreshAt: null, refreshable: false, link: `freddai://board/${id}` });
+    const board = (id: string, title: string, scope: BoardScope): BoardMeta => ({ id, title, scope, scopeLabel: "", archived: false, version: 1, bytes: 1, hash: "h", createdAt: NOW - 5000, updatedAt: NOW - 1000, checkedAt: NOW - 1000, refresh: null, versions: [], status: "ok", statusDetail: null, nextRefreshAt: null, refreshable: false, lastViewedAt: NOW - 1000, idleSkippedAt: 0, idlePaused: false, link: `freddai://board/${id}` });
     const fixture = () => {
       const onOpen = vi.fn(), onOpenHub = vi.fn();
       const boards = { boards: [board("g", "Global pulse", { kind: "global" }), board("w", "Work digest", { kind: "workspace", id: "w1" }), board("p", "Alpha status", { kind: "project", id: "alpha" })], onOpen, onOpenHub };

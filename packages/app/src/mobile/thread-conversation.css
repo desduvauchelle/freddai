@@ -1,0 +1,8 @@
+/* A conversation embedded in a panel (board chat column): its own scroller and an inline composer. */
+.thread-conversation { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.thread-conversation-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 8px 12px; }
+.thread-conversation-status { margin: 0; padding: 16px; font-size: 14px; color: var(--muted-foreground); text-align: center; }
+.thread-conversation-footer { flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; padding: 6px 12px calc(12px + env(safe-area-inset-bottom)); }
+.thread-conversation-error { margin: 0; font-size: 13px; color: var(--destructive); }
+.thread-conversation-latest { position: absolute; right: 16px; bottom: 96px; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 999px; border: 1px solid var(--border); background: var(--background); color: var(--foreground); box-shadow: 0 2px 8px rgb(0 0 0 / .12); opacity: 0; pointer-events: none; transition: opacity .15s; }
+.thread-conversation-latest[data-visible="true"] { opacity: 1; pointer-events: auto; }

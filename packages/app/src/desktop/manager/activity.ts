@@ -57,11 +57,14 @@ const SPECS: Record<string, Spec> = {
   freddai_read_thread: { read: true, plain: "Read a thread", verb: "Read thread", groupVerb: "Read", noun: ["thread", "threads"], target: threadOf },
   freddai_search_history: { read: true, plain: "Searched history", verb: "Searched history for", target: a => str(a.query) },
   freddai_list_schedules: { read: true, plain: "Listed schedules" },
+  freddai_whatsapp_read: { read: true, plain: "Read a WhatsApp group", verb: "Read WhatsApp group", groupVerb: "Read", noun: ["WhatsApp group", "WhatsApp groups"], target: a => str(a.group) },
   freddai_todo_list: { read: true, plain: "Checked to-dos" },
   freddai_note_list: { read: true, plain: "Listed notes" },
   freddai_note_read: { read: true, plain: "Read a note", verb: "Read note", groupVerb: "Read", noun: ["note", "notes"], target: a => str(a.name) },
   freddai_memory_search: { read: true, plain: "Searched memory", verb: "Searched memory for", target: a => str(a.query) },
   freddai_procedure_search: { read: true, plain: "Searched procedures", verb: "Searched procedures for", target: a => str(a.query) },
+  freddai_voice_dictionary_list: { read: true, plain: "Checked the voice dictionary" },
+  freddai_voice_dictionary_preview: { read: true, plain: "Previewed voice corrections" },
   freddai_crm_list_contacts: { read: true, plain: "Listed contacts" },
   freddai_crm_get_contact: { read: true, plain: "Looked up a contact" },
   freddai_list_boards: { read: true, plain: "Listed boards" },
@@ -90,10 +93,15 @@ const SPECS: Record<string, Spec> = {
   freddai_memory_forget: { plain: "Forgot a memory" },
   freddai_propose: { plain: "Asked for approval", make: a => str(a.summary) ? `Asked for approval: ${clip(str(a.summary))}` : "Asked for approval", detail: a => [humanizeTool(str(a.tool))] },
   freddai_user_profile_update: { plain: "Updated your profile" },
+  freddai_voice_dictionary_add: { plain: "Added a voice correction", make: a => str(a.heard) && str(a.replacement) ? `Added a voice correction: ${clip(str(a.heard))} to ${clip(str(a.replacement))}` : "Added a voice correction" },
+  freddai_voice_dictionary_update: { plain: "Updated a voice correction" },
+  freddai_voice_dictionary_remove: { plain: "Removed a voice correction" },
   freddai_soul_propose: { plain: "Proposed a new personality" },
   freddai_save_schedule: { plain: "Proposed a schedule", verb: "Proposed schedule", groupVerb: "Proposed", noun: ["schedule", "schedules"], target: a => str(a.name), detail: a => [str(a.cron), str(a.prompt)] },
   freddai_schedule_action: { plain: "Changed a schedule", make: a => ({ pause: "Paused a schedule", resume: "Resumed a schedule", run: "Ran a schedule now", delete: "Deleted a schedule" } as Record<string, string>)[str(a.action)] ?? "Changed a schedule" },
   freddai_share_preview: { plain: "Shared a preview" },
+  freddai_stop_preview: { plain: "Stopped a preview" },
+  freddai_list_previews: { plain: "Listed previews" },
   freddai_procedure_propose: { plain: "Proposed a procedure" },
   freddai_procedure_report: { plain: "Reported on a procedure" },
   freddai_crm_save_contact: { plain: "Saved a contact" },
@@ -135,7 +143,8 @@ function reviewSentence(decision: string | undefined, args: Args | null, ctx: Ac
     case "auto_accepted": return withTarget("Accepted", title, "Accepted a result");
     case "sent_back": return title ? `Sent ${quote(title)} back for more work` : "Sent a result back for more work";
     case "needs_user": return withTarget("Asked you about", title, "Asked you a question about a result");
-    case "review_timeout": return title ? `Review of ${quote(title)} timed out, moved to Needs you` : "Review timed out, moved to Needs you";
+    case "superseded": return title ? `Closed ${quote(title)} as handed over to another thread` : "Closed a stopped task as handed over to another thread";
+    case "review_timeout": return title ? `Review of ${quote(title)} timed out, moved to review` : "Review timed out, moved to review";
     case "policy_fallback_manual": return "Review settings unreadable, fell back to manual review";
     default: return null;
   }
@@ -317,7 +326,7 @@ export function collapseActivity(entries: readonly ActivityEntry[], ctx: Activit
 }
 
 export type DecisionTone = "neutral" | "accent" | "danger" | "muted";
-/** The badge shown next to an entry. `executed` is neutral, `held` is the accent ("needs you"), `denied` red, `auto_allowed` muted. */
+/** The badge shown next to an entry. `executed` is neutral, `held` is the accent, `denied` red, `auto_allowed` muted. */
 export function decisionBadge(entry: Pick<ActivityEntry, "decision">): { label: string; tone: DecisionTone } {
   switch (entry.decision) {
     case "executed": return { label: "Done", tone: "neutral" };

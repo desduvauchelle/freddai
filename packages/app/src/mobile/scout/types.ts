@@ -6,7 +6,7 @@ import type { CompanionClient, CompanionSnapshot } from '../companion';
  * The `input` of each is the host payload (the desktop command's `params`), never wrapped in `{ params }`.
  */
 export type ScoutOperation =
-  | 'scout_auto_state' | 'scout_auto_proposals' | 'scout_auto_run_status' | 'scout_feed_list' | 'scout_notes_list' | 'scout_notes_get'
+  | 'scout_auto_state' | 'scout_auto_proposals' | 'scout_auto_run_status' | 'scout_feed_list' | 'scout_feed_mark_read' | 'scout_notes_list' | 'scout_notes_get'
   | 'scout_inbox_read' | 'scout_sources_read' | 'scout_file_read' | 'scout_mail_thread' | 'scout_list_archived'
   | 'openrouter_status' | 'openrouter_decision_models' | 'connectors_status' | 'connectors_provider'
   | 'scout_auto_respond' | 'scout_auto_issue_action' | 'scout_auto_undo' | 'scout_auto_activate' | 'scout_auto_pause' | 'scout_auto_delete_bucket'

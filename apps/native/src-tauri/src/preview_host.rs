@@ -49,11 +49,23 @@ impl Grants {
         Ok(())
     }
     pub fn grant(&mut self, port: u16, source: &str, now: u64) -> Result<(), String> {
+        self.grant_until(port, source, now, now + GRANT_TTL_SECS)
+    }
+    /// Like `grant`, but with an explicit expiry (a managed share's `expires` from the share file).
+    pub fn grant_until(
+        &mut self,
+        port: u16,
+        source: &str,
+        now: u64,
+        expires: u64,
+    ) -> Result<(), String> {
         self.check_port(port)?;
         self.map.retain(|_, (expiry, _)| *expiry > now);
-        self.map
-            .insert(port, (now + GRANT_TTL_SECS, source.to_owned()));
+        self.map.insert(port, (expires, source.to_owned()));
         Ok(())
+    }
+    pub fn expiry(&self, port: u16) -> Option<u64> {
+        self.map.get(&port).map(|(expiry, _)| *expiry)
     }
     pub fn is_granted(&self, port: u16, now: u64) -> bool {
         self.check_port(port).is_ok()
@@ -83,13 +95,28 @@ pub fn grant_port(port: u16, source: &str) -> Result<(), String> {
     }
     result
 }
+fn grant_until(port: u16, source: &str, expires: u64) -> Result<(), String> {
+    let result = grants()
+        .lock()
+        .map_err(|_| "grant store poisoned".to_string())?
+        .grant_until(port, source, crate::companion_crypto::now(), expires);
+    match &result {
+        Ok(()) => eprintln!("preview_tunnel_grant_recorded port={port} source={source:?}"),
+        Err(reason) => eprintln!(
+            "preview_tunnel_grant_refused port={port} source={source:?} reason={reason:?}"
+        ),
+    }
+    result
+}
 /// Imports shares recorded by the `freddai_share_preview` MCP tool. That tool runs in the background
 /// host process, so it hands shares over through `companion/preview-grants.json`; `grant_port` applies
 /// the port rules here. Refusals are logged by `grant_port`.
 pub fn import_shared(root: &std::path::Path) {
-    for port in freddai_core::preview_grants::active(root) {
-        if !is_granted(port) {
-            let _ = grant_port(port, "mcp");
+    // A share's own expiry (30 days for a managed share, 12 h otherwise) bounds the grant.
+    for share in freddai_core::preview_grants::shares(root) {
+        let current = grants().lock().ok().and_then(|g| g.expiry(share.port));
+        if !is_granted(share.port) || current.is_some_and(|c| c < share.expires) {
+            let _ = grant_until(share.port, "mcp", share.expires);
         }
     }
 }
@@ -139,6 +166,14 @@ pub fn authorize_at(
         return Ok(());
     }
     Err(format!("port {port} was not shared in this thread"))
+}
+
+/// Grant check against the live store (same rules as `open`): an explicit share or a mention in the thread.
+pub fn authorize(port: u16, thread_text: Option<&str>) -> Result<(), String> {
+    let g = grants()
+        .lock()
+        .map_err(|_| "grant store poisoned".to_string())?;
+    authorize_at(&g, port, thread_text, crate::companion_crypto::now())
 }
 
 // ---------------------------------------------------------------- runtime + open

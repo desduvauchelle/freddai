@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="./playground.css" />
+</head>
+<body>
+<script src="./playground.js"></script>
+<script>
+  initPlayground({
+    title: "01 · Grand Atelier House",
+    img: "./renders/01-atelier-house.png",
+    bg: "#f2e5d4",
+    hotspots: [
+      { x: 37, y: 8, w: 26, h: 27, name: "Master Chief", color: "#D4A843", status: "Working · 68%", detail: "Morning inbox triage & Q1 roadmap brief", sub: "Coordinating 2 cross-project runs · 4m active" },
+      { x: 71, y: 7, w: 11, h: 24, name: "Clock Belfry", color: "#D4A843", status: "3 Scheduled", kind: "idle", detail: "10:00 LiveCase digest · 11:30 Inbox sweep", sub: "14:00 Growthinator lead enrichment" },
+      { x: 11, y: 36, w: 23, h: 21, name: "Freddai", color: "#4E80EE", status: "1 Working · 1 Review", detail: "iOS companion push reconnect (66%)", sub: "Virtual Office v8 scroll ready · #1 in Espresso Lounge" },
+      { x: 38, y: 36, w: 24, h: 21, name: "LiveCase", color: "#2EA87E", status: "1 Working · 1 Blocked !", kind: "failed", detail: "CRM deal webhook retry bug — HTTP 422 halted", sub: "Cohort facilitator scoring running (82%)" },
+      { x: 69, y: 36, w: 20, h: 21, name: "Growthinator", color: "#D96B43", status: "1 Done · #2 Waiting", detail: "Landing page hero copy refresh done", sub: "#2 Outbound LinkedIn v3 waiting in Espresso Lounge" },
+      { x: 11, y: 58, w: 22, h: 20, name: "Ops & Mail", color: "#9466E8", status: "1 Working · 1 Review", detail: "Q4 SaaS invoice reconciliation (45%)", sub: "Legal NDA redline — Acme ready for review" },
+      { x: 38, y: 58, w: 24, h: 20, name: "Design Lab", color: "#E05288", status: "1 Working", detail: "iPad split-view gesture spec (58%)", sub: "Prototyping spring physics · 9m active" },
+      { x: 69, y: 58, w: 20, h: 20, name: "Personal", color: "#3B9FB8", status: "Settled", kind: "idle", detail: "Chamonix ski trip flights", sub: "Quiet since yesterday" },
+      { x: 11, y: 80, w: 13, h: 16, name: "Lobby Bench", color: "#9466E8", status: "1 Queued", kind: "idle", detail: "Case timer drift on Safari (LiveCase)", sub: "Waiting for next runner slot" },
+      { x: 49, y: 78, w: 17, h: 17, name: "Espresso Lounge", color: "#F5A623", status: "#1 & #2 Waiting", kind: "needs", detail: "#1 Approve widening frame-src? · #2 Pick tone A or B?", sub: "Freddai (14m) & Growthinator (5m)" },
+      { x: 77, y: 80, w: 10, h: 16, name: "Mailroom In-Tray", color: "#4E80EE", status: "2 Review", kind: "review", detail: "Virtual Office v8 polish · Legal NDA — Acme", sub: "Ready for Denis to review" },
+    ],
+  });
+</script>
+</body>
+</html>

@@ -5,6 +5,7 @@ import {
   DOUBLE_TAP_ZOOM, PAGE_PAD, PDF_FAILURE_TEXT, canvasBacking, clampZoom, currentPage, fitScale, layoutPages, pagesWithin,
   parsePageInput, pdfFailureReason, stepZoom, wheelZoom, type PageSize, type PdfFailureReason,
 } from './pdfViewerMath';
+import { registerLocalZoom, type ZoomCommand } from '../desktop/ui-zoom';
 import './PdfViewer.css';
 
 export type PdfViewerProps = {
@@ -170,20 +171,29 @@ export function PdfViewer({ data, name, onOpenExternally, onShare, className }: 
     return () => el.removeEventListener('wheel', onWheel);
   }, [applyZoom, status.kind]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+    // Whether this viewer is what the user is looking at: focus is inside it, in its dialog, or nowhere in particular.
+    const mine = () => {
       const active = document.activeElement;
       const dialog = root.current?.closest('[role="dialog"]');
-      const mine = !active || active === document.body || root.current?.contains(active) || dialog?.contains(active);
-      if (!mine) return;
-      if (e.key === '+' || e.key === '=') applyZoom(stepZoom(zoomRef.current, 1));
-      else if (e.key === '-' || e.key === '_') applyZoom(stepZoom(zoomRef.current, -1));
-      else if (e.key === '0') applyZoom(1);
-      else return;
+      return !active || active === document.body || !!root.current?.contains(active) || !!dialog?.contains(active);
+    };
+    const run = (command: ZoomCommand) => {
+      if (!mine()) return false;
+      if (command === 'in') applyZoom(stepZoom(zoomRef.current, 1));
+      else if (command === 'out') applyZoom(stepZoom(zoomRef.current, -1));
+      else applyZoom(1);
+      return true;
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const command: ZoomCommand | null = e.key === '+' || e.key === '=' ? 'in' : e.key === '-' || e.key === '_' ? 'out' : e.key === '0' ? 'reset' : null;
+      if (!command || !run(command)) return;
       e.preventDefault();
     };
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    // View > Zoom In/Out/Actual Size (Cmd+= / Cmd+- / Cmd+0) reach us as a command: the PDF in view keeps the keys.
+    const unregister = registerLocalZoom(run);
+    return () => { document.removeEventListener('keydown', onKey); unregister(); };
   }, [applyZoom]);
 
   // Touch: two-finger pinch and double-tap (pointer events; the scroller allows only native pan).

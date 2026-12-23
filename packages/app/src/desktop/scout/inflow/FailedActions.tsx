@@ -4,12 +4,14 @@ import { Button } from "@freddai/ui/components/button";
 import type { ScoutState } from "../types";
 import type { ProposalsController } from "../proposals/useProposals";
 import type { ProposalView } from "../proposals/proposals-model";
-import { bulkFailureText, classifyProposal, failureReason } from "./approve-item";
+import { approveWithoutProposal, classifyProposal, failureReason, retryNeedsCurrentSteps, sharedReason, type ApproveRunApi } from "./approve-item";
 import "./inflow.css";
 
 export interface FailedActionsProps {
   state: ScoutState;
   controller?: ProposalsController;
+  /** The host's run API: lets a retry of a proposal whose bucket changed run the bucket's current steps (see `retryNeedsCurrentSteps`). */
+  runApi?: ApproveRunApi;
   /** True when the item already has a row in the list below (its row has its own Retry); those are not repeated here. */
   isListed(itemId: string): boolean;
 }
@@ -28,12 +30,14 @@ export function failedActions(controller: Pick<ProposalsController, "history" | 
 }
 
 type Result = { kind: "ok" | "running" | "failed"; text: string };
+/** `useProposals.approve` words a repeated approve this way when the host answered with the stored failure (nothing was retried). */
+const NOT_RETRIED_RE = /^Not retried/i;
 
 /**
  * "Failed actions (N)": bucket actions that failed or only partly ran for emails that have no row in the list (for example the email was already archived by an earlier step).
  * Each has Retry (the same approve path as a row: the host re-runs only the steps that did not succeed); "Retry all (N)" when there are several.
  */
-export function FailedActions({ state, controller: pc, isListed }: FailedActionsProps) {
+export function FailedActions({ state, controller: pc, runApi, isListed }: FailedActionsProps) {
   const [results, setResults] = useState<Record<string, Result>>({});
   /** Lines retried from this box stay for a few seconds with their outcome ("Retried: done"); everything else is derived from the current proposal state on every render. */
   const [kept, setKept] = useState<Record<string, ProposalView>>({});
@@ -55,13 +59,24 @@ export function FailedActions({ state, controller: pc, isListed }: FailedActions
     timers.current.add(t);
   };
   const one = async (p: ProposalView): Promise<Result> => {
+    const bucket = state.buckets.buckets.find(b => b.id === p.bucket_id);
+    const item = state.items.items.find(i => i.id === p.item_id);
+    if (bucket && item && await retryNeedsCurrentSteps(runApi, p.bucket_id, p)) {
+      // The bucket changed since this was proposed: run its current steps on the email (a fresh proposal), never the old plan.
+      const a = await approveWithoutProposal({ api: runApi, bucket, item, sample: state.sample });
+      void pc.reload();
+      const r: Result = a.ok ? (a.running ? { kind: "running", text: `Running: ${a.running.skill}\u2026` } : { kind: "ok", text: "Retried: done" }) : { kind: "failed", text: a.error };
+      setResults(m => ({ ...m, [p.id]: r }));
+      if (r.kind !== "failed") keep(p);
+      return r;
+    }
     const ok = await pc.approve(p.id);
     const res = pc.result(p.id);
     let r: Result;
     if (!ok) r = { kind: "failed", text: res?.error ?? "Could not retry." };
     else {
       const o = res?.proposal ? classifyProposal(res.proposal) : ({ kind: "done" } as const);
-      r = o.kind === "failed" ? { kind: "failed", text: o.error } : o.kind === "running" ? { kind: "running", text: `Running: ${o.skill}\u2026` } : { kind: "ok", text: "Retried: done" };
+      r = o.kind === "failed" ? { kind: "failed", text: o.error } : o.kind === "running" ? { kind: "running", text: `Running: ${o.skill}\u2026` } : { kind: "ok", text: o.kind === "waiting_read" ? "Retried: waiting until read" : "Retried: done" };
     }
     setResults(m => ({ ...m, [p.id]: r }));
     if (r.kind !== "failed") keep(p);
@@ -70,14 +85,32 @@ export function FailedActions({ state, controller: pc, isListed }: FailedActions
   const retryAll = async () => {
     const todo = retryable;
     setBusy(true); setBanner(undefined);
-    const failed: string[] = [], reasons: string[] = [];
-    let n = 0, still = 0;
-    for (const p of todo) {
-      const r = await one(p);
-      if (r.kind === "ok") n += 1; else if (r.kind === "running") still += 1; else { failed.push(titleOf(p)); reasons.push(r.text); }
+    const stillFailing: { title: string; reason: string }[] = [], notRetried: { title: string; reason: string }[] = [];
+    let n = 0, running = 0;
+    try {
+      for (const p of todo) {
+        // One item that throws must never stop the others: it counts as still failing, with the error text.
+        let r: Result;
+        try { r = await one(p); }
+        catch (e) { const text = e instanceof Error ? e.message : String(e); console.error("scout.retry_all_item_threw", { proposalId: p.id, error: text }); r = { kind: "failed", text }; setResults(m => ({ ...m, [p.id]: r })); }
+        if (r.kind === "ok") n += 1;
+        else if (r.kind === "running") running += 1;
+        else if (NOT_RETRIED_RE.test(r.text)) notRetried.push({ title: titleOf(p), reason: r.text });
+        else stillFailing.push({ title: titleOf(p), reason: r.text });
+      }
+    } finally {
+      // The list is refreshed from the host once, so the panel shows host truth (a retry that filed a fresh proposal, or a failure the controller did not see).
+      try { await pc.reload(); } catch (e) { console.error("scout.retry_all_reload_failed", { error: e instanceof Error ? e.message : String(e) }); }
+      setBusy(false);
     }
-    setBusy(false);
-    setBanner({ text: `Retried ${n} of ${todo.length}${still ? `, ${still} still running` : ""}${failed.length ? `, ${bulkFailureText(failed, reasons)}` : ""}`, error: failed.length > 0 });
+    const why = sharedReason(stillFailing.map(f => f.reason));
+    const bits = [
+      `Retried ${n} of ${todo.length}`,
+      ...(running ? [`${running} still running`] : []),
+      ...(stillFailing.length ? [`${stillFailing.length} still failing: ${stillFailing.map(f => f.title).join(", ")}${why ? `. Reason: ${why}` : " (see the rows)"}`] : []),
+      ...(notRetried.length ? [`${notRetried.length} not retried, the host returned the earlier result: ${notRetried.map(f => f.title).join(", ")}`] : []),
+    ];
+    setBanner({ text: bits.join(", "), error: stillFailing.length + notRetried.length > 0 });
   };
   const line = (p: ProposalView, canRetry: boolean) => {
     const r = results[p.id];

@@ -1,0 +1,16 @@
+/* Fallback shown by ErrorBoundary. Same tokens and button look as the mail error state (mail.css .mail-btn). */
+.ueb { box-sizing: border-box; display: flex; align-items: center; justify-content: center; min-width: 240px; min-height: 160px; padding: 24px; background: var(--background); color: var(--foreground); font-size: 13px; }
+.ueb *, .ueb *::before, .ueb *::after { box-sizing: border-box; }
+.ueb-page { position: fixed; inset: 0; z-index: 2147483000; }
+.ueb-panel { width: 100%; height: 100%; }
+.ueb-overlay { position: absolute; inset: 0; z-index: 40; padding: 0; justify-content: flex-end; background: color-mix(in srgb, #000 38%, transparent); }
+.ueb-overlay .ueb-card { height: 100%; width: 80%; min-width: min(100%, 620px); display: flex; flex-direction: column; justify-content: center; border: 0; border-left: 1px solid var(--border); border-radius: 0; background: var(--background); box-shadow: -8px 0 32px rgba(0, 0, 0, .22); padding: 32px; }
+.ueb-card { max-width: 560px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.ueb-title { margin: 0; font-size: 16px; font-weight: 600; color: var(--foreground); }
+.ueb-text { margin: 0; color: var(--muted-foreground); }
+.ueb-message { margin: 0; max-width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--foreground); font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 120px; overflow: auto; }
+.ueb-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.ueb-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--foreground); font: inherit; font-size: 13px; cursor: pointer; }
+.ueb-btn:hover { background: var(--accent); }
+.ueb-btn-primary { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground, #fff); font-weight: 500; }
+.ueb-btn-primary:hover { background: var(--primary); filter: brightness(1.1); }

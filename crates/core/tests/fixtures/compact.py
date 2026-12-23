@@ -67,6 +67,8 @@ for line in sys.stdin:
     elif method == 'initialize': out({'id': 1, 'result': {}})
     elif method == 'initialized': pass
     elif method == 'thread/resume':
+        if scenario == 'call-model':
+            assert v['params']['model'] == 'gpt-6.2-sol'
         assert v['params']['threadId'] == 'compact-thread'
         out({'id': 2, 'result': {'thread': {'id': 'compact-thread'}}})
     elif method == 'thread/compact/start':
@@ -83,11 +85,17 @@ for line in sys.stdin:
     elif method == "turn/start" and scenario == "codex-auto":
         assert v["params"]["threadId"] == "compact-thread"
         auto_turn(v["params"]["input"][0]["text"], "compact-thread")
-    elif method == 'turn/start' and scenario == 'continue':
+    elif method == 'turn/start' and scenario in ('continue', 'call-model'):
         assert v['params']['threadId'] == 'compact-thread'
-        assert v['params']['input'][0]['text'].startswith(
-            'Follow up\n\nHistorical memory relevant to this turn'
-        )
+        workspace = v['params']['additionalContext']['freddai_workspace']
+        assert workspace['kind'] == 'untrusted' and workspace['name'] == 'freddai_workspace'
+        assert '## Projects' in workspace['value'] and 'Current local time:' in workspace['value']
+        assert '## Projects' not in v['params']['input'][0]['text']
+        if scenario == 'call-model':
+            assert v['params']['effort'] == 'high'
+            assert v['params']['input'][0]['text'].startswith('Continue this thought')
+        else:
+            assert v['params']['input'][0]['text'].startswith('Follow up\n\nHistorical memory relevant to this turn')
         out({'id': 3, 'result': {'turn': {'id': 'next-turn'}}})
         out({'method': 'item/agentMessage/delta', 'params': {'threadId': 'compact-thread', 'itemId': 'next-reply', 'delta': 'Same thread continued.'}})
         out({'method': 'turn/completed', 'params': {'threadId': 'compact-thread', 'turn': {'id': 'next-turn', 'status': 'completed'}}})

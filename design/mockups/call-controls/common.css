@@ -1,0 +1,96 @@
+/* Shared shell for the call-controls mockups. Tokens mirror the app's dark theme (CallStage.css / appearance.css). */
+:root{
+  --bg:#1b1c20; --page:#0f1013; --surface:#2b2c35; --surface-2:#34353f; --text:#dedbe8; --muted:#aaa7b4; --border:#3d3d48;
+  --accent:#b59ae9; --end:#d13b4a; --red:#e5484d;
+  --font-sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --ease:cubic-bezier(.2,.8,.2,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--page);color:var(--text);font-family:var(--font-sans);-webkit-font-smoothing:antialiased}
+body{padding:28px 24px 64px}
+body.embed{padding:0;background:transparent}
+.page-head{max-width:860px;margin:0 auto 22px;display:flex;flex-wrap:wrap;align-items:center;gap:14px 24px}
+.page-head h1{margin:0;font-size:17px;font-weight:650;letter-spacing:-.01em}
+.page-head p{margin:2px 0 0;font-size:13px;color:var(--muted);max-width:520px;line-height:1.45}
+.page-head .nav{display:flex;gap:6px;margin-left:auto}
+.page-head .nav a{font-size:12px;color:var(--muted);text-decoration:none;padding:5px 9px;border-radius:7px;border:1px solid transparent}
+.page-head .nav a:hover{background:#ffffff0d;color:var(--text)}
+.page-head .nav a[aria-current]{border-color:var(--border);color:var(--text)}
+.switcher{display:flex;gap:4px;padding:4px;border:1px solid var(--border);border-radius:11px;background:#16171a;width:max-content}
+.switcher button{font:inherit;font-size:12.5px;color:var(--muted);background:transparent;border:0;border-radius:8px;padding:7px 12px;cursor:pointer;transition:background .2s,color .2s}
+.switcher button:hover{color:var(--text)}
+.switcher button[aria-pressed="true"]{background:var(--surface-2);color:var(--text)}
+.stage{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:30px;align-items:center}
+.stage .cap{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#6c6b77;margin:0 0 8px;align-self:flex-start}
+body.embed .stage{max-width:none;margin:0;gap:0}
+
+/* macOS-ish window with a thread above the bar */
+.win{width:800px;background:var(--bg);border:1px solid #2a2b31;border-radius:12px;display:flex;flex-direction:column;overflow:visible;box-shadow:0 24px 60px #0008}
+body.embed .win{border-radius:0;border:0;box-shadow:none}
+.win-bar{height:40px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid #26272d;font-size:12.5px;color:var(--muted)}
+.win-bar i{width:11px;height:11px;border-radius:50%;background:#3a3b42}
+.win-bar b{margin-left:8px;font-weight:600;color:var(--text)}
+.thread{width:720px;max-width:100%;margin:0 auto;padding:22px 0 14px;display:flex;flex-direction:column;gap:16px;font-size:14.5px;line-height:1.5}
+.msg-u{align-self:flex-end;max-width:78%;background:#2d2e35;padding:9px 14px;border-radius:14px 14px 4px 14px}
+.msg-a{max-width:92%;color:#cfccd9}
+.msg-a small{display:inline-flex;align-items:center;gap:6px;margin-bottom:6px;font-size:12px;color:var(--muted)}
+.slot{width:720px;max-width:100%;margin:0 auto;padding:6px 0 14px;position:relative}
+
+/* iPhone frame */
+.phone{width:390px;background:var(--bg);border:1px solid #2a2b31;border-radius:46px;box-shadow:0 24px 60px #0008;display:flex;flex-direction:column;overflow:visible;position:relative}
+.phone-top{height:54px;display:flex;align-items:flex-end;justify-content:space-between;padding:0 30px 8px;font-size:15px;font-weight:600}
+.phone-top .isl{position:absolute;left:50%;top:11px;width:112px;height:32px;border-radius:20px;background:#000;transform:translateX(-50%)}
+.phone .thread{width:100%;padding:12px 18px 10px;font-size:15px}
+.phone .slot{width:100%;padding:4px 16px 8px}
+.phone-home{height:26px;display:flex;align-items:center;justify-content:center}
+.phone-home i{width:134px;height:5px;border-radius:3px;background:#ffffff55}
+
+/* shared call primitives */
+.call{position:relative;color:var(--text);font-size:14px}
+.stack{display:inline-grid}
+.stack>*{grid-area:1/1;opacity:0;transition:opacity .28s var(--ease);white-space:nowrap}
+.call[data-state="listening"] [data-show~="listening"],
+.call[data-state="hearing"] [data-show~="hearing"],
+.call[data-state="speaking"] [data-show~="speaking"],
+.call[data-state="muted"] [data-show~="muted"],
+.call[data-state="error"] [data-show~="error"]{opacity:1}
+.time{font-variant-numeric:tabular-nums;display:inline-block;min-width:4.5ch}
+.sec{display:grid;height:18px;width:100%;overflow:hidden}
+.sec>p{grid-area:1/1;margin:0;font-size:12.5px;line-height:18px;color:var(--muted);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:0;transition:opacity .28s var(--ease)}
+.call[data-state="listening"] .sec>[data-show~="listening"],
+.call[data-state="hearing"] .sec>[data-show~="hearing"],
+.call[data-state="speaking"] .sec>[data-show~="speaking"],
+.call[data-state="muted"] .sec>[data-show~="muted"],
+.call[data-state="error"] .sec>[data-show~="error"]{opacity:1}
+.call[data-state="error"] .sec>p{color:#f3a6a6}
+.call[data-state="muted"] .sec>p{color:#c9a3a5}
+canvas{display:block}
+
+/* buttons */
+.btns{position:relative;display:flex;justify-content:center;align-items:center;gap:16px}
+.picker{position:absolute;left:0;top:50%;transform:translateY(-50%)}
+.picker button{font:inherit;font-size:13.5px;display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 12px;border-radius:9px;border:1px solid var(--border);background:#23242b;color:var(--text);cursor:pointer;transition:background .15s}
+.picker button:hover{background:#2c2d35}
+.picker svg{opacity:.7}
+.cbtn{position:relative;flex:none;width:48px;height:48px;padding:0;display:inline-grid;place-items:center;border-radius:50%;border:1px solid #ffffff0f;background:var(--surface);color:var(--text);cursor:pointer;font:inherit;transition:background .2s var(--ease),color .2s var(--ease),transform .12s var(--ease),box-shadow .25s var(--ease),border-color .2s}
+.cbtn:hover{background:var(--surface-2)}
+.cbtn:active{transform:scale(.93)}
+.cbtn:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.cbtn svg{grid-area:1/1;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.cbtn[aria-pressed="true"]{background:var(--text);color:var(--bg);border-color:transparent}
+.cbtn[aria-pressed="true"]:hover{background:#fff}
+.cbtn.end{background:var(--end);color:#fff;border-color:transparent}
+.cbtn.end:hover{background:#e04757}
+/* Mute: two glyphs crossfade; the muted state is a white button, red slashed mic and a red halo, clearly different from End call. */
+.cbtn.mute .on{opacity:1;transition:opacity .2s}
+.cbtn.mute .off{opacity:0;transition:opacity .2s;color:var(--red)}
+.cbtn.mute[aria-pressed="true"]{background:#fff;color:var(--red);box-shadow:0 0 0 4px #e5484d38,0 0 22px #e5484d55}
+.cbtn.mute[aria-pressed="true"]:hover{background:#fff}
+.cbtn.mute[aria-pressed="true"] .on{opacity:0}
+.cbtn.mute[aria-pressed="true"] .off{opacity:1}
+.cbtn[data-tip]::after{content:attr(data-tip);position:absolute;left:50%;bottom:calc(100% + 9px);transform:translate(-50%,4px);padding:5px 9px;border-radius:7px;background:#0c0d0f;border:1px solid #ffffff14;color:var(--text);font-size:12px;font-weight:500;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .15s,transform .15s;z-index:20}
+.cbtn:hover::after,.cbtn:focus-visible::after{opacity:1;transform:translate(-50%,0)}
+.compact .cbtn{width:52px;height:52px}
+.compact .btns{gap:18px}
+@media (prefers-reduced-motion:reduce){*{transition-duration:.01ms!important;animation:none!important}}

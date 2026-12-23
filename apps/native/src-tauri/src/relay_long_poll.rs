@@ -9,6 +9,16 @@ use std::{
 pub const WAIT_SECS: u64 = 25;
 const FAST_LIMIT: u32 = 3;
 const RETRY_AFTER_SECS: u64 = 600;
+/// Name the failure kind of a transport error so "Relay unavailable" messages say what broke.
+pub fn transport_kind(e: &reqwest::Error) -> &'static str {
+    if e.is_timeout() {
+        "timeout"
+    } else if e.is_connect() {
+        "connect error"
+    } else {
+        "transport error"
+    }
+}
 pub struct Probe {
     fast: AtomicU32,
     unsupported_at: AtomicU64,
@@ -40,6 +50,17 @@ impl Probe {
         } else {
             max.min(WAIT_SECS)
         }
+    }
+    /// The relay rejected a request that carried `?wait=` with `status` (an older relay that
+    /// matched routes against the raw URL answers 404). Treat long-poll as unsupported for the
+    /// same 10 minute window as the instant-empty verdict, then probe again. Logs every time.
+    pub fn mark_unsupported(&self, side: &str, status: u16) {
+        self.mark_unsupported_at(side, status, unix_now());
+    }
+    fn mark_unsupported_at(&self, side: &str, status: u16, now: u64) {
+        self.unsupported_at.store(now.max(1), Ordering::Relaxed);
+        self.fast.store(FAST_LIMIT, Ordering::Relaxed);
+        eprintln!("ev=relay.long_poll.unsupported status={status} side={side} fallback=no_wait retry_after_s={RETRY_AFTER_SECS}");
     }
     /// Record one answer to a request that asked for `requested` seconds. Returns true when the
     /// relay answered empty far too early, so the caller should pause 1 s as it did before long-poll.
@@ -101,6 +122,15 @@ mod tests {
         // The retry still gets an instant answer: disabled again at once.
         assert!(p.observe_at("mac", 25, Duration::from_millis(30), true, 2000));
         assert_eq!(p.wait_secs_at(25, 2001), 0);
+    }
+    #[test]
+    fn rejected_wait_disables_long_poll_until_retry_window() {
+        let p = Probe::new();
+        assert_eq!(p.wait_secs_at(25, 1000), 25);
+        p.mark_unsupported_at("mac", 404, 1000);
+        assert_eq!(p.wait_secs_at(25, 1001), 0);
+        assert_eq!(p.wait_secs_at(25, 1000 + RETRY_AFTER_SECS - 1), 0);
+        assert_eq!(p.wait_secs_at(25, 1000 + RETRY_AFTER_SECS), 25);
     }
     #[test]
     fn held_or_non_empty_answers_keep_long_poll() {

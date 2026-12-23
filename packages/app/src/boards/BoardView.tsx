@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, AppWindow, ArrowLeft, ShieldQuestion, Archive, ArchiveRestore, Copy, History, Loader2, MessagesSquare, MoreHorizontal, Pin, PinOff, RefreshCw, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AlertTriangle, AppWindow, ArrowLeft, ShieldQuestion, Archive, ArchiveRestore, Copy, History, Loader2, MessageCircle, MessagesSquare, MoreHorizontal, Pin, PinOff, RefreshCw, Trash2, X } from "lucide-react";
 import { Button } from "@freddai/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@freddai/ui/components/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@freddai/ui/components/popover";
@@ -7,12 +7,13 @@ import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMe
 import { absoluteTime } from "../desktop/schedule-status";
 import { useThreadLinks } from "../conversation/ThreadLinksContext";
 import { BoardFrame } from "./BoardFrame";
-import { errorText, type BoardMeta, type BoardsClient } from "./boards-api";
+import { errorText, userIsLooking, type BoardMeta, type BoardsClient } from "./boards-api";
 import { boardStatusPresentation } from "./board-status";
 import { useNow } from "./use-now";
 import { BoardThreadsList } from "./BoardThreads";
 import "./boards.css";
 
+const VIEW_RECHECK_MS = 10 * 60_000;
 const size = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
 type Props = {
@@ -33,12 +34,18 @@ type Props = {
   onOpenInWindow?: (id: string) => Promise<unknown>;
   /** This view is the whole window of a standalone board window: no leave button, a draggable title bar. */
   standalone?: boolean;
+  /** Shows a "Chat" button in the header that calls this (opens a chat about the board). Absent where there is no chat (standalone window). */
+  onChat?: () => void;
+  /** Whether that chat is open (the button's pressed state). */
+  chatOpen?: boolean;
 };
 
 /** One board: trusted chrome (title, freshness, Refresh, failure banner) around the untrusted sandboxed frame. */
-export function BoardView({ board, client, onBack, onChanged, onOpenBoard, desktop, sheet, backLabel = "Back", projectName, onOpenInWindow, standalone }: Props) {
+export function BoardView({ board, client, onBack, onChanged, onOpenBoard, desktop, sheet, backLabel = "Back", projectName, onOpenInWindow, standalone, onChat, chatOpen }: Props) {
   const links = useThreadLinks();
   const now = useNow();
+  const onChangedRef = useRef(onChanged);
+  onChangedRef.current = onChanged;
   const [html, setHtml] = useState<string | null>(null);
   const [loadError, setLoadError] = useState("");
   const [preview, setPreview] = useState<number | null>(null);
@@ -61,10 +68,24 @@ export function BoardView({ board, client, onBack, onChanged, onOpenBoard, deskt
   useEffect(() => {
     let cancelled = false;
     setLoadError("");
-    client.get(board.id, preview ?? undefined).then(result => { if (!cancelled) setHtml(result.html); })
+    client.get(board.id, preview ?? undefined, { viewed: preview == null && userIsLooking() }).then(result => { if (!cancelled) setHtml(result.html); })
       .catch(e => { console.warn("[boards] could not load board html", board.id, e); if (!cancelled) setLoadError(errorText(e)); });
     return () => { cancelled = true; };
   }, [client, board.id, board.version, preview, retry]);
+  // A board that stays open and is looked at again counts as used (and catches up if it was paused): at most one
+  // check per 10 minutes per mounted view.
+  useEffect(() => {
+    let last = userIsLooking() ? Date.now() : 0;
+    const looked = () => {
+      if (!userIsLooking() || Date.now() - last < VIEW_RECHECK_MS) return;
+      last = Date.now();
+      client.get(board.id, { viewed: true }).then(() => onChangedRef.current()).catch(e => console.warn("[boards] could not record the view", board.id, e));
+    };
+    const onVisibility = () => { if (document.visibilityState === "visible") looked(); };
+    window.addEventListener("focus", looked);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => { window.removeEventListener("focus", looked); document.removeEventListener("visibilitychange", onVisibility); };
+  }, [client, board.id]);
   useEffect(() => { setPreview(null); setHtml(null); setActionError(""); setNotice(""); setConfirmAllow(false); }, [board.id]);
 
   const run = useCallback(async (work: () => Promise<unknown>, fail: (message: string) => void = setActionError) => {
@@ -106,6 +127,9 @@ export function BoardView({ board, client, onBack, onChanged, onOpenBoard, deskt
           <span>{status.line}</span>
         </p>
       </div>}
+      {onChat && <Button variant={chatOpen ? "secondary" : compact ? "ghost" : "outline"} className="board-tap board-chat-button" aria-label="Chat about this board" aria-pressed={!!chatOpen} onClick={onChat}>
+        <MessageCircle size={compact ? 18 : 15} aria-hidden="true" /><span className="board-chat-button-label">Chat</span>
+      </Button>}
       {board.refreshable && <Button variant={compact ? "ghost" : "outline"} size={compact ? "icon" : undefined} className="board-tap board-refresh" aria-label="Refresh" disabled={disabledRefresh} onClick={() => void refresh()}>
         <RefreshCw size={compact ? 18 : 15} className={status.refreshing ? "board-spin" : undefined} aria-hidden="true" />{!compact && <span className="board-refresh-label">Refresh</span>}
       </Button>}
@@ -133,6 +157,7 @@ export function BoardView({ board, client, onBack, onChanged, onOpenBoard, deskt
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
           </>}
+          {compact && board.refreshable && <DropdownMenuItem disabled={disabledRefresh} onSelect={() => void refresh()}><RefreshCw size={14} />{status.refreshing ? "Refreshing…" : "Refresh"}</DropdownMenuItem>}
           <DropdownMenuItem onSelect={() => setVersionsOpen(true)}><History size={14} />Versions</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => void run(() => client.action(board.id, board.archived ? "unarchive" : "archive"))}>
             {board.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}{board.archived ? "Unarchive" : "Archive"}
@@ -180,7 +205,7 @@ export function BoardView({ board, client, onBack, onChanged, onOpenBoard, deskt
     {loadError && <p className="board-inline-error" role="alert">Could not load this board: {loadError} <Button variant="link" size="sm" onClick={() => setRetry(n => n + 1)}>Retry</Button></p>}
 
     <div className="board-view-content" data-stale={status.stale || undefined}>
-      {html != null ? <BoardFrame html={html} title={board.title} boardId={board.id} onOpenThread={links ? links.openThread : undefined} onOpenBoard={openBoard} onEscape={standalone ? undefined : onBack} />
+      {html != null ? <BoardFrame html={html} title={board.title} boardId={board.id} client={client} onOpenThread={links ? links.openThread : undefined} onOpenBoard={openBoard} onEscape={standalone ? undefined : onBack} />
         : !loadError && <div className="board-frame-loading" role="status"><Loader2 className="board-spin" size={18} aria-hidden="true" />Loading board…</div>}
     </div>
 

@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVisiblePoll } from "../hooks/use-visible-poll";
 import { invoke } from "@tauri-apps/api/core";
 import { ChevronDown, ChevronRight, RefreshCw } from "lucide-react";
-import { DaySummaryContent, recapLine, useStoredOpen } from "./DaySummaryBody";
+import { DaySummaryContent, recapLine, useStoredOpen, type DayThreadRef } from "./DaySummaryBody";
 import { parseDaySummary } from "./day-summary-parse";
 import "./day-summaries.css";
 
-export interface DaySummary { date: string; markdown: string; generated_at: number; provider: string; account: string; model: string; threads: number }
+export interface DaySummary { date: string; markdown: string; generated_at: number; provider: string; account: string; model: string; threads: number;
+  /** Thread table for the `[T7]` refs in the markdown; absent on summaries generated before refs existed. */
+  refs?: DayThreadRef[] }
 export interface DaySummaryState {
   date: string;
   summary: DaySummary | null;
@@ -45,7 +47,7 @@ const message = (e: unknown) => {
     : raw;
 };
 
-function DaySection({ date, label, client, defaultOpen, card }: { date: string; label: string; client: DaySummariesClient; defaultOpen: boolean; card?: boolean }) {
+function DaySection({ date, label, client, defaultOpen, card, onOpenThread }: { date: string; label: string; client: DaySummariesClient; defaultOpen: boolean; card?: boolean; onOpenThread?: (threadId: string) => void }) {
   const [open, setOpen] = useStoredOpen(date, defaultOpen);
   const [state, setState] = useState<DaySummaryState | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -93,7 +95,7 @@ function DaySection({ date, label, client, defaultOpen, card }: { date: string; 
           {error && <p className="day-summary-error" role="alert">Summary failed: {error}</p>}
           {state === null && !failure && <p className="day-summary-muted">Loading…</p>}
           {empty && <p className="day-summary-muted">No activity</p>}
-          {summary && <DaySummaryContent date={date} markdown={summary.markdown} threads={summary.threads}/>}
+          {summary && <DaySummaryContent date={date} markdown={summary.markdown} threads={summary.threads} refs={summary.refs} onOpenThread={onOpenThread}/>}
           {state && !summary && !empty && !running && !error && <p className="day-summary-muted">Not generated. Generating uses your agent subscription.</p>}
           {running && !summary && <p className="day-summary-muted">Generating…</p>}
         </div>
@@ -103,14 +105,15 @@ function DaySection({ date, label, client, defaultOpen, card }: { date: string; 
 }
 
 /** `variant="studio"`: Studio dashboard look, a section title like Stats and one always-expanded card per day. */
-export function DaySummaries({ client = hostDaySummariesClient, now, variant }: { client?: DaySummariesClient; now?: Date; variant?: "studio" } = {}) {
+/** `onOpenThread` makes each summary item link to the thread it came from (by the id stored with the summary). */
+export function DaySummaries({ client = hostDaySummariesClient, now, variant, onOpenThread }: { client?: DaySummariesClient; now?: Date; variant?: "studio"; onOpenThread?: (threadId: string) => void } = {}) {
   const list = useMemo(() => days(now ?? new Date()), [now]);
   const studio = variant === "studio";
   return (
     <div className={studio ? "day-summaries day-summaries--studio" : "day-summaries"} aria-label="Daily summaries">
       {studio && <div className="home-section-title day-summaries-title"><span>Daily summaries</span></div>}
-      {studio ? <div className="day-summaries-cards">{list.map(d => <DaySection key={d.date} date={d.date} label={d.label} client={client} defaultOpen card/>)}</div>
-        : list.map((d, i) => <DaySection key={d.date} date={d.date} label={d.label} client={client} defaultOpen={i === 0}/>)}
+      {studio ? <div className="day-summaries-cards">{list.map(d => <DaySection key={d.date} date={d.date} label={d.label} client={client} defaultOpen card onOpenThread={onOpenThread}/>)}</div>
+        : list.map((d, i) => <DaySection key={d.date} date={d.date} label={d.label} client={client} defaultOpen={i === 0} onOpenThread={onOpenThread}/>)}
     </div>
   );
 }

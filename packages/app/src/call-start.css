@@ -1,0 +1,18 @@
+/* One green for every enabled "Start call" button (desktop launcher, thread/new-thread/manager composers, Commander cluster, web companion header).
+   Same in light and dark: white on these greens is >= 4.5:1. Disabled buttons keep their own muted look; hang-up buttons stay red.
+   The doubled .call-start raises specificity above the titlebar / shadcn ghost / commander button rules without !important. */
+:root {
+  --call-start-bg: #15803d;
+  --call-start-bg-hover: #166534;
+  --call-start-bg-active: #14532d;
+  --call-start-fg: #fff;
+}
+button.call-start.call-start:not(:disabled):not([data-active="true"]) { background: var(--call-start-bg); color: var(--call-start-fg); border-color: var(--call-start-bg); }
+button.call-start.call-start:not(:disabled):not([data-active="true"]):hover { background: var(--call-start-bg-hover); border-color: var(--call-start-bg-hover); color: var(--call-start-fg); }
+button.call-start.call-start:not(:disabled):not([data-active="true"]):active { background: var(--call-start-bg-active); border-color: var(--call-start-bg-active); color: var(--call-start-fg); }
+button.call-start.call-start:not(:disabled):not([data-active="true"]):focus-visible { outline: 2px solid var(--foreground); outline-offset: 2px; }
+/* The titlebar group has its own high-specificity button states (transparent hover wash, inset focus ring, hairline dividers): match its selector depth so the green wins. */
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > button.call-start.call-start:not(:disabled):not([data-active="true"]) { background: var(--call-start-bg); color: var(--call-start-fg); border-color: var(--border); }
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > button.call-start.call-start:not(:disabled):not([data-active="true"]):hover { background: var(--call-start-bg-hover); color: var(--call-start-fg); }
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > button.call-start.call-start:not(:disabled):not([data-active="true"]):active { background: var(--call-start-bg-active); color: var(--call-start-fg); }
+.native-workspace .native-titlebar .titlebar-actions .titlebar-group > button.call-start.call-start:not(:disabled):not([data-active="true"]):focus-visible { outline: 2px solid var(--foreground); outline-offset: 2px; box-shadow: none; }

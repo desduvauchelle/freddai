@@ -1,0 +1,319 @@
+{
+  "utterance": [
+    {
+      "state": "thread",
+      "reason": null,
+      "thread_id": "t1",
+      "thread_title": "Fix login",
+      "project_id": "p1",
+      "project_name": "Alpha",
+      "also_visible": [],
+      "surface": "mac-main",
+      "captured_at_ms": 1700000000000,
+      "changed_to": null
+    },
+    {
+      "state": "thread",
+      "reason": null,
+      "thread_id": "t2",
+      "thread_title": "Write docs — 文档 📄",
+      "project_id": "p1",
+      "project_name": "Alpha",
+      "also_visible": [
+        {
+          "thread_id": "t1",
+          "thread_title": "Fix login"
+        }
+      ],
+      "surface": "mac-popout",
+      "captured_at_ms": 1700000000000,
+      "changed_to": null
+    },
+    {
+      "state": "thread",
+      "reason": null,
+      "thread_id": "t1",
+      "thread_title": "Fix login",
+      "project_id": "p1",
+      "project_name": "Alpha",
+      "also_visible": [],
+      "surface": "mac-main",
+      "captured_at_ms": 1700000000000,
+      "changed_to": {
+        "state": "thread",
+        "thread_id": "t3",
+        "thread_title": "Other",
+        "project_id": "p2",
+        "project_name": "Beta"
+      }
+    },
+    {
+      "state": "thread",
+      "reason": null,
+      "thread_id": "t1",
+      "thread_title": "Fix login",
+      "project_id": "p1",
+      "project_name": "Alpha",
+      "also_visible": [],
+      "surface": "mac-main",
+      "captured_at_ms": 1700000000000,
+      "changed_to": {
+        "state": "none",
+        "thread_id": null,
+        "thread_title": null,
+        "project_id": null,
+        "project_name": null
+      }
+    },
+    {
+      "state": "project",
+      "reason": null,
+      "thread_id": null,
+      "thread_title": null,
+      "project_id": "p2",
+      "project_name": "Beta",
+      "also_visible": [],
+      "surface": "mac-main",
+      "captured_at_ms": 1700000000000,
+      "changed_to": null
+    },
+    {
+      "state": "none",
+      "reason": "home",
+      "thread_id": null,
+      "thread_title": null,
+      "project_id": null,
+      "project_name": null,
+      "also_visible": [],
+      "surface": "mac-main",
+      "captured_at_ms": 1700000000000,
+      "changed_to": null
+    },
+    {
+      "state": "none",
+      "reason": "commander",
+      "thread_id": null,
+      "thread_title": null,
+      "project_id": null,
+      "project_name": null,
+      "also_visible": [],
+      "surface": "mac-main",
+      "captured_at_ms": 1700000000000,
+      "changed_to": null
+    },
+    {
+      "state": "none",
+      "reason": "board",
+      "thread_id": null,
+      "thread_title": null,
+      "project_id": null,
+      "project_name": null,
+      "also_visible": [],
+      "surface": "mac-main",
+      "captured_at_ms": 1700000000000,
+      "changed_to": null
+    },
+    {
+      "state": "none",
+      "reason": "app_inactive",
+      "thread_id": null,
+      "thread_title": null,
+      "project_id": null,
+      "project_name": null,
+      "also_visible": [],
+      "surface": "iphone",
+      "captured_at_ms": 1700000000000,
+      "changed_to": null
+    },
+    {
+      "state": "none",
+      "reason": "unknown",
+      "thread_id": null,
+      "thread_title": null,
+      "project_id": null,
+      "project_name": null,
+      "also_visible": [],
+      "surface": "mac-main",
+      "captured_at_ms": 1700000000000,
+      "changed_to": null
+    },
+    {
+      "state": "thread",
+      "reason": null,
+      "thread_id": "t1",
+      "thread_title": "Fix login",
+      "project_id": "p1",
+      "project_name": "Alpha",
+      "also_visible": [],
+      "surface": "iphone",
+      "captured_at_ms": 1700000000000,
+      "changed_to": null
+    },
+    {
+      "state": "thread",
+      "reason": null,
+      "thread_id": "t2",
+      "thread_title": "Write docs — 文档 📄",
+      "project_id": "p1",
+      "project_name": "Alpha",
+      "also_visible": [],
+      "surface": "ipad",
+      "captured_at_ms": 1700000000000,
+      "changed_to": {
+        "state": "none",
+        "thread_id": null,
+        "thread_title": null,
+        "project_id": null,
+        "project_name": null
+      }
+    },
+    {
+      "state": "thread",
+      "reason": null,
+      "thread_id": "long",
+      "thread_title": "日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂",
+      "project_id": "p1",
+      "project_name": "Alpha",
+      "also_visible": [],
+      "surface": "mac-main",
+      "captured_at_ms": 1700000000000,
+      "changed_to": null
+    },
+    {
+      "state": "thread",
+      "reason": null,
+      "thread_id": "t4",
+      "thread_title": null,
+      "project_id": null,
+      "project_name": null,
+      "also_visible": [],
+      "surface": "mac-main",
+      "captured_at_ms": 1700000000000,
+      "changed_to": null
+    }
+  ],
+  "report": [
+    {
+      "state": "thread",
+      "reason": null,
+      "thread_id": "t1",
+      "thread_title": "Fix login",
+      "project_id": "p1",
+      "project_name": "Alpha",
+      "also_visible": []
+    },
+    {
+      "state": "thread",
+      "reason": null,
+      "thread_id": "t2",
+      "thread_title": "Write docs — 文档 📄",
+      "project_id": "p1",
+      "project_name": "Alpha",
+      "also_visible": [
+        {
+          "thread_id": "t1",
+          "thread_title": "Fix login"
+        }
+      ]
+    },
+    {
+      "state": "thread",
+      "reason": null,
+      "thread_id": "t3",
+      "thread_title": "Other",
+      "project_id": "p2",
+      "project_name": "Beta",
+      "also_visible": []
+    },
+    {
+      "state": "project",
+      "reason": null,
+      "thread_id": null,
+      "thread_title": null,
+      "project_id": "p2",
+      "project_name": "Beta",
+      "also_visible": []
+    },
+    {
+      "state": "none",
+      "reason": "home",
+      "thread_id": null,
+      "thread_title": null,
+      "project_id": null,
+      "project_name": null,
+      "also_visible": []
+    },
+    {
+      "state": "none",
+      "reason": "commander",
+      "thread_id": null,
+      "thread_title": null,
+      "project_id": null,
+      "project_name": null,
+      "also_visible": []
+    },
+    {
+      "state": "none",
+      "reason": "board",
+      "thread_id": null,
+      "thread_title": null,
+      "project_id": null,
+      "project_name": null,
+      "also_visible": []
+    },
+    {
+      "state": "none",
+      "reason": "unknown",
+      "thread_id": null,
+      "thread_title": null,
+      "project_id": null,
+      "project_name": null,
+      "also_visible": []
+    },
+    {
+      "state": "none",
+      "reason": "app_inactive",
+      "thread_id": null,
+      "thread_title": null,
+      "project_id": null,
+      "project_name": null,
+      "also_visible": []
+    },
+    {
+      "state": "thread",
+      "reason": null,
+      "thread_id": "long",
+      "thread_title": "日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂日本語🙂",
+      "project_id": "p1",
+      "project_name": "Alpha",
+      "also_visible": []
+    },
+    {
+      "state": "thread",
+      "reason": null,
+      "thread_id": "t4",
+      "thread_title": null,
+      "project_id": null,
+      "project_name": null,
+      "also_visible": []
+    },
+    {
+      "state": "thread",
+      "reason": null,
+      "thread_id": "t1",
+      "thread_title": "Fix login",
+      "project_id": "p1",
+      "project_name": "Alpha",
+      "also_visible": []
+    },
+    {
+      "state": "none",
+      "reason": "app_inactive",
+      "thread_id": null,
+      "thread_title": null,
+      "project_id": null,
+      "project_name": null,
+      "also_visible": []
+    }
+  ]
+}

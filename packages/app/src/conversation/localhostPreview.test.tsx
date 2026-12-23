@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { act } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MessageMarkdown } from './MessageMarkdown';
-import { LocalhostPreviewChips, PreviewContext, describePreviewError, localhostPreviewUrls, normalizeLocalhostUrl, parsePreviewError } from './localhostPreview';
+import { LocalhostPreviewChips, PreviewContext, PreviewExternalContext, describePreviewError, localhostPreviewLinks, localhostPreviewUrls, normalizeLocalhostUrl, parsePreviewError, safeExternalUrl, type PreviewExternalOpen } from './localhostPreview';
 
 afterEach(cleanup);
 
@@ -168,5 +168,63 @@ describe('Preview chip confirm', () => {
     expect(open.mock.calls.slice(1)).toEqual([[ 'http://localhost:3000/', { start: true } ], [ 'http://localhost:3000/', { start: true } ], [ 'http://localhost:3000/', { start: true } ]]);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByRole('button', { name: /Start server/ })).toBeNull();
+  });
+});
+
+describe('safeExternalUrl', () => {
+  it.each([
+    ['http://127.0.0.1:5020/host-new/7UHC9L?page=questions', 'http://127.0.0.1:5020/host-new/7UHC9L?page=questions'],
+    ['http://localhost:5020/a?x=1&y=2#frag', 'http://localhost:5020/a?x=1&y=2#frag'],
+    ['https://example.com/p?q=1#h.', 'https://example.com/p?q=1#h'],
+    ['  http://localhost:3000/x,  ', 'http://localhost:3000/x'],
+  ])('keeps %s', (raw, out) => expect(safeExternalUrl(raw)).toBe(out));
+  it.each(['javascript:alert(1)', 'file:///etc/passwd', 'data:text/html,hi', 'http://user:pw@localhost:3000/', 'http://user@localhost:3000/', 'not a url', ''])('rejects %s', raw => expect(safeExternalUrl(raw)).toBeUndefined());
+});
+
+describe('localhostPreviewLinks', () => {
+  it('keeps the raw URL as written next to the normalized one', () => {
+    expect(localhostPreviewLinks('go http://127.0.0.1:5020/host-new/7UHC9L?page=questions#frag.')).toEqual([{ url: 'http://localhost:5020/host-new/7UHC9L?page=questions#frag', raw: 'http://127.0.0.1:5020/host-new/7UHC9L?page=questions#frag' }]);
+  });
+});
+
+describe('Open in default browser button', () => {
+  const raw = 'http://127.0.0.1:5020/host-new/7UHC9L?page=questions#frag';
+  const text = `See ${raw} now`;
+  const renderChip = (external: PreviewExternalOpen | null, open = vi.fn().mockResolvedValue(undefined)) => {
+    render(<PreviewContext.Provider value={open}><PreviewExternalContext.Provider value={external}><MessageMarkdown text={text} /></PreviewExternalContext.Provider></PreviewContext.Provider>);
+    return open;
+  };
+  it('is absent without the external context', () => {
+    renderChip(null);
+    expect(screen.queryByRole('button', { name: /^Open localhost.* in default browser$/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /Preview/ })).toBeTruthy();
+  });
+  it('is a separate button that passes the exact URL and never triggers Preview', async () => {
+    const external = vi.fn().mockResolvedValue({ where: 'device' });
+    const open = renderChip(external);
+    const ext = screen.getByRole('button', { name: 'Open localhost:5020/host-new/7UHC9L?page=questions#frag in default browser' });
+    const prev = screen.getByRole('button', { name: /^Preview/ });
+    expect(ext.getAttribute('type')).toBe('button');
+    expect(ext.contains(prev) || prev.contains(ext)).toBe(false);
+    fireEvent.click(ext);
+    await waitFor(() => expect(external).toHaveBeenCalledWith(raw));
+    expect(open).not.toHaveBeenCalled();
+    expect(screen.queryByRole('status')).toBeNull();
+    fireEvent.click(prev);
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+    expect(external).toHaveBeenCalledTimes(1);
+  });
+  it('explains when the Mac opened it', async () => {
+    renderChip(vi.fn().mockResolvedValue({ where: 'mac' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Open localhost.* in default browser$/ }));
+    expect((await screen.findByRole('status')).textContent).toBe("Opened on your Mac's default browser. localhost runs on your Mac, so this phone can't open it directly.");
+  });
+  it('shows the raw code and logs when it fails', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderChip(vi.fn().mockRejectedValue('external_open_failed'));
+    fireEvent.click(screen.getByRole('button', { name: /^Open localhost.* in default browser$/ }));
+    expect((await screen.findByRole('alert')).textContent).toContain('external_open_failed');
+    expect(err).toHaveBeenCalledWith('preview_external_open_failed', expect.anything());
+    err.mockRestore();
   });
 });

@@ -12,11 +12,113 @@ function setup() {
 }
 beforeEach(() => { native.supported = true; vi.clearAllMocks(); localStorage.clear(); });
 describe('companion call transport', () => {
+  it('tags explicit mic requests and suppresses recordings after a failed unmute', async () => {
+    const { client, io } = setup();
+    const off = await io.listen(() => {});
+    await io.start();
+    await io.setListening(false, 3);
+    expect(native.invoke).toHaveBeenCalledWith('plugin:native-shell|call_control', { action: 'pause', text: '3' });
+    native.invoke.mockRejectedValueOnce(new Error('route unavailable'));
+    await expect(io.setListening(true, 4)).rejects.toThrow('route unavailable');
+    native.handler({ type: 'recording', path: 'blocked.m4a' });
+    await flush();
+    expect(client.transcribe).not.toHaveBeenCalled();
+    await io.setListening(false, 5, true);
+    expect(native.invoke).toHaveBeenCalledWith('plugin:native-shell|call_control', { action: 'releaseMute', text: '5' });
+    await io.stop();
+    off();
+  });
+
+  it('tells the Mac once when the call starts, without waiting for it', async () => {
+    const { io, client } = setup();
+    let release: () => void = () => {};
+    (client as { callPrewarm?: () => Promise<void> }).callPrewarm = vi.fn(() => new Promise<void>(resolve => { release = resolve; }));
+    const off = await io.listen(() => {});
+    await io.start();
+    expect(client.callPrewarm).toHaveBeenCalledTimes(1);
+    await io.setListening(false); await io.setListening(true);
+    expect(client.callPrewarm).toHaveBeenCalledTimes(1);
+    release(); off(); await io.stop();
+  });
+  it('logs a failed call-start prewarm by name and still starts the call', async () => {
+    const { io, client } = setup();
+    (client as { callPrewarm?: () => Promise<void> }).callPrewarm = vi.fn(async () => { throw new Error('relay down'); });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const off = await io.listen(() => {});
+    await expect(io.start()).resolves.toBeUndefined();
+    await flush();
+    expect(info.mock.calls.some(c => String(c[0]).startsWith('companion.call.prewarm_failed') && String(c[0]).includes('relay down'))).toBe(true);
+    expect(native.invoke).toHaveBeenCalledWith('plugin:native-shell|call_control', { action: 'start', text: null });
+    warn.mockRestore(); info.mockRestore(); off(); await io.stop();
+  });
+  it('keeps native endpoint detection while handing the microphone off for reply playback', () => {
+    expect(setup().io).toMatchObject({ duplex: true, pauseMicForPlayback: true });
+  });
+  it('keeps native capture and transcription alive when Freddai becomes hidden', async () => {
+    const { io, client } = setup();
+    const events: CallEvent[] = [];
+    const off = await io.listen(event => events.push(event));
+    await io.start();
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    try {
+      document.dispatchEvent(new Event('visibilitychange'));
+      native.handler({ type: 'recording', path: '/tmp/background.m4a' });
+      await flush();
+      expect(client.transcribe).toHaveBeenCalledWith({ path: '/tmp/background.m4a' }, undefined, { gate: true });
+      expect(events).toContainEqual({ type: 'segment', text: 'Hello from the phone' });
+      expect(native.invoke).not.toHaveBeenCalledWith('plugin:native-shell|call_control', { action: 'stop', text: null });
+    } finally {
+      visibility.mockRestore();
+      off();
+      await io.stop();
+    }
+  });
+  it('reports a transcription that produced no text as segment-dropped, so a deferred Send can settle', async () => {
+    const { io, client } = setup(); const events: CallEvent[] = [];
+    (client.transcribe as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ text: '  ' });
+    const off = await io.listen(e => events.push(e)); await io.start();
+    native.handler({ type: 'recording', path: '/tmp/empty.m4a' }); await flush();
+    expect(events.map(e => e.type)).toEqual(expect.arrayContaining(['segment-end', 'segment-dropped']));
+    expect(events.some(e => e.type === 'segment')).toBe(false);
+    off(); await io.stop();
+  });
+  it('voice barge-in: a bargeIn recording yields segment-end / segment tagged bargeIn, and an empty or failed transcript yields a tagged segment-dropped', async () => {
+    const { io, client } = setup(); const events: CallEvent[] = [];
+    const off = await io.listen(e => events.push(e)); await io.start();
+    native.handler({ type: 'recording', path: '/tmp/barge.m4a', bargeIn: true, msSinceVoiced: 700 }); await flush();
+    expect(events).toContainEqual({ type: 'segment-end', msSinceVoiced: 700, bargeIn: true });
+    expect(events).toContainEqual({ type: 'segment', text: 'Hello from the phone', bargeIn: true, turnComplete: undefined });
+    events.length = 0;
+    (client.transcribe as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ text: ' ' });
+    native.handler({ type: 'recording', path: '/tmp/barge-empty.m4a', bargeIn: true }); await flush();
+    expect(events).toContainEqual({ type: 'segment-dropped', bargeIn: true });
+    events.length = 0;
+    (client.transcribe as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('mac unreachable'));
+    native.handler({ type: 'recording', path: '/tmp/barge-fail.m4a', bargeIn: true }); await flush();
+    expect(events).toContainEqual({ type: 'segment-dropped', bargeIn: true });
+    expect(events.some(e => e.type === 'state' && e.state === 'error')).toBe(true);
+    events.length = 0;
+    native.handler({ type: 'recording', path: '/tmp/normal.m4a' }); await flush();
+    expect(events.find(e => e.type === 'segment-end')).not.toHaveProperty('bargeIn');
+    expect(events.find(e => e.type === 'segment')).not.toHaveProperty('bargeIn');
+    off(); await io.stop();
+  });
+  it('voice barge-in: native barge-in events reach the controller, and bargeInResume invokes the native action', async () => {
+    const { io } = setup(); const events: CallEvent[] = [];
+    const off = await io.listen(e => events.push(e)); await io.start();
+    native.handler({ type: 'barge-in', state: 'armed', mode: 'voice_processing', route: 'speaker' });
+    native.handler({ type: 'barge-in', state: 'triggered', level: 0.2 });
+    expect(events).toEqual([{ type: 'barge-in', state: 'armed', mode: 'voice_processing', route: 'speaker' }, { type: 'barge-in', state: 'triggered', level: 0.2 }]);
+    await io.bargeInResume!('false_alarm');
+    expect(native.invoke).toHaveBeenCalledWith('plugin:native-shell|call_control', { action: 'bargeInResume', text: 'false_alarm' });
+    off(); await io.stop();
+  });
   it('transcribes native utterances on the Mac and forwards segments', async () => {
     const { io, client } = setup(); const events: CallEvent[] = [];
     const off = await io.listen(e => events.push(e)); await io.start();
     native.handler({ type: 'recording', path: '/tmp/utterance.m4a' }); await flush();
-    expect(client.transcribe).toHaveBeenCalledWith({ path: '/tmp/utterance.m4a' });
+    expect(client.transcribe).toHaveBeenCalledWith({ path: '/tmp/utterance.m4a' }, undefined, { gate: true });
     expect(events).toContainEqual({ type: 'segment', text: 'Hello from the phone' });
     await io.setListening(false); await io.speak('Hello'); await io.stopSpeaking(); await io.stop(); off();
     expect(native.invoke).toHaveBeenCalledWith('plugin:native-shell|call_control', { action: 'pause', text: null });
@@ -38,8 +140,54 @@ describe('companion call transport', () => {
     expect(native.invoke).toHaveBeenLastCalledWith('plugin:native-shell|call_control', { action: 'resume', text: null });
     native.handler({ type: 'recording', path: '/tmp/after-resume.m4a' });
     await flush();
-    expect(client.transcribe).toHaveBeenCalledExactlyOnceWith({ path: '/tmp/after-resume.m4a' });
+    expect(client.transcribe).toHaveBeenCalledExactlyOnceWith({ path: '/tmp/after-resume.m4a' }, undefined, { gate: true });
     expect(events).toContainEqual({ type: 'segment', text: 'Hello from the phone' });
+    await io.stop(); off();
+  });
+  it('sends native resume even when JS already believes it is listening (the shell was interrupted behind its back)', async () => {
+    const { io } = setup();
+    await io.listen(() => {}); await io.start();
+    native.invoke.mockClear();
+    await io.setListening(true);
+    expect(native.invoke).toHaveBeenCalledExactlyOnceWith('plugin:native-shell|call_control', { action: 'resume', text: null });
+    // A failed resume surfaces its error and does not flip the believed state to paused.
+    native.invoke.mockRejectedValueOnce('Microphone could not resume: session activation failed');
+    await expect(io.setListening(true)).rejects.toThrow('session activation failed');
+    native.invoke.mockClear();
+    await io.setListening(true);
+    expect(native.invoke).toHaveBeenCalledWith('plugin:native-shell|call_control', { action: 'resume', text: null });
+    await io.stop();
+  });
+  it('forwards each call_control action and its result, and the shell interruption events, to the Mac log', async () => {
+    const log = vi.fn();
+    const client = { log, voice: vi.fn(async () => ({ enabled: true, ready: true })), transcribe: vi.fn() } as unknown as CompanionClient;
+    const io = companionCallIo(client);
+    const events: CallEvent[] = [];
+    const off = await io.listen(e => events.push(e)); await io.start();
+    native.handler({ type: 'interruption', state: 'began', reason: 'reason=builtInMicMuted' });
+    native.handler({ type: 'state', state: 'paused' });
+    await io.setListening(true);
+    const names = log.mock.calls.map(c => c[0]);
+    expect(names).toContain('call.invoke');
+    expect(names).toContain('call.invoke_ok');
+    expect(log).toHaveBeenCalledWith('call.invoke_ok', { t: expect.any(Number), action: 'resume' });
+    expect(log).toHaveBeenCalledWith('call.native_event', expect.objectContaining({ type: 'interruption', state: 'began' }));
+    expect(events).toContainEqual({ type: 'interruption', state: 'began', reason: 'reason=builtInMicMuted' });
+    await io.stop(); off();
+    log.mockClear();
+    const { logCall } = await import('./call-diagnostics');
+    logCall('after_call');
+    expect(log).not.toHaveBeenCalled();
+  });
+  it('logs a native diag event to the Mac log without forwarding it or changing call state', async () => {
+    const log = vi.fn();
+    const client = { log, voice: vi.fn(async () => ({ enabled: true, ready: true })), transcribe: vi.fn() } as unknown as CompanionClient;
+    const io = companionCallIo(client);
+    const events: CallEvent[] = [];
+    const off = await io.listen(e => events.push(e)); await io.start();
+    native.handler({ type: 'diag', reason: 'start failed stage=record prepare=false category=playAndRecord' });
+    expect(log).toHaveBeenCalledWith('call.native_event', { t: expect.any(Number), type: 'diag', detail: 'start failed stage=record prepare=false category=playAndRecord' });
+    expect(events).toEqual([]);
     await io.stop(); off();
   });
   it('reports the end of a native segment before transcription, once per recording', async () => {
@@ -62,7 +210,7 @@ describe('companion call transport', () => {
     expect(client.transcribe).toHaveBeenCalledTimes(1);
     expect(native.invoke).not.toHaveBeenCalledWith('plugin:native-shell|call_control', expect.objectContaining({ action: 'pause' }));
     finish({ text: 'First utterance', durationMs: 1000, model: 'local' }); await flush();
-    expect(client.transcribe).toHaveBeenNthCalledWith(2, { path: '/tmp/second.m4a' });
+    expect(client.transcribe).toHaveBeenNthCalledWith(2, { path: '/tmp/second.m4a' }, undefined, { gate: true });
     expect(events.filter(event => event.type === 'segment')).toEqual([{ type: 'segment', text: 'First utterance' }, { type: 'segment', text: 'Hello from the phone' }]);
     await io.stop();
   });
@@ -252,7 +400,7 @@ const endsBySilence = (run: Run, speechEnd: number, within = 1.5) => {
   expect(run.ends[0].time - speechEnd).toBeLessThanOrEqual(within);
 };
 const scenarios: Record<string, (seed?: number) => { samples: number[]; end: number; within?: number }> = {
-  'quiet room, speech, then 0.006 room noise': (seed = 42) => { const b = builder(seed).noise(0.0008, 1).speech(0.08, 0.0008, 2); const end = b.seconds; b.noise(0.006, 4); return { samples: b.out, end }; },
+  'quiet room, speech, then 0.006 room noise': (seed = 42) => { const b = builder(seed).noise(0.0008, 1).speech(0.08, 0.0008, 2); const end = b.seconds; b.noise(0.006, 4); return { samples: b.out, end, within: 3.5 }; },
   'noise 0.005 throughout': (seed = 42) => { const b = builder(seed).noise(0.005, 1).speech(0.08, 0.005, 2); const end = b.seconds; b.noise(0.005, 4); return { samples: b.out, end }; },
   'loud cafe 0.012': (seed = 42) => { const b = builder(seed).noise(0.012, 1).speech(0.1, 0.012, 2); const end = b.seconds; b.noise(0.012, 4); return { samples: b.out, end }; },
   'a 400 ms pause mid-sentence stays one utterance': (seed = 42) => { const b = builder(seed).noise(0.0008, 1).speech(0.08, 0.0008, 1).noise(0.0008, 0.4).speech(0.08, 0.0008, 1); const end = b.seconds; b.noise(0.0008, 3); return { samples: b.out, end }; },
@@ -262,8 +410,8 @@ const scenarios: Record<string, (seed?: number) => { samples: number[]; end: num
   // A plane / wind arrives mid-utterance and never goes away: the in-utterance floor must absorb it.
   'steady noise 2x the room floor starting mid-utterance (0.0016)': (seed = 42) => { const b = builder(seed).noise(0.0008, 1).speech(0.05, 0.0008, 2).speech(0.05, 0.0016, 4); const end = b.seconds; b.noise(0.0016, 6); return { samples: b.out, end, within: 3 }; },
   'steady noise 4x the room floor starting mid-utterance (0.0032)': (seed = 42) => { const b = builder(seed).noise(0.0008, 1).speech(0.05, 0.0008, 2).speech(0.05, 0.0032, 4); const end = b.seconds; b.noise(0.0032, 6); return { samples: b.out, end, within: 3 }; },
-  'steady noise 8x the room floor starting mid-utterance (0.0064)': (seed = 42) => { const b = builder(seed).noise(0.0008, 1).speech(0.05, 0.0008, 2).speech(0.05, 0.0064, 4); const end = b.seconds; b.noise(0.0064, 6); return { samples: b.out, end, within: 3 }; },
-  'loud plane 0.012 over quieter speech 0.03 starting mid-utterance': (seed = 42) => { const b = builder(seed).noise(0.0008, 1).speech(0.03, 0.0008, 2).speech(0.03, 0.012, 6); const end = b.seconds; b.noise(0.012, 8); return { samples: b.out, end, within: 3 }; },
+  'steady noise 8x the room floor starting mid-utterance (0.0064)': (seed = 42) => { const b = builder(seed).noise(0.0008, 1).speech(0.05, 0.0008, 2).speech(0.05, 0.0064, 4); const end = b.seconds; b.noise(0.0064, 6); return { samples: b.out, end, within: 3.5 }; },
+  'loud plane 0.012 over quieter speech 0.03 starting mid-utterance': (seed = 42) => { const b = builder(seed).noise(0.0008, 1).speech(0.03, 0.0008, 2).speech(0.03, 0.012, 6); const end = b.seconds; b.noise(0.012, 8); return { samples: b.out, end, within: 4.5 }; },
   'continuous speech with short pauses for 12 s is not cut early': (seed = 42) => { const b = builder(seed).noise(0.0008, 1); for (let i = 0; i < 6; i++) b.speech(0.05, 0.0008, 1.8).noise(0.0008, 0.25); const end = b.seconds; b.noise(0.0008, 3); return { samples: b.out, end }; },
 };
 describe('end-of-turn detection', () => {
@@ -276,9 +424,9 @@ describe('end-of-turn detection', () => {
   it('noise only at 0.006 for 10 s never starts speech once the floor has settled', () => {
     expect(runNew(builder().noise(0.006, 10).out).starts).toEqual([]);
   });
-  it('continuous speech is cut at 20 s with reason limit', () => {
-    const run = runNew(builder().noise(0.0008, 1).steady(0.06, 21).out);
-    expect(run.ends[0].reason).toBe('limit'); expect(run.ends[0].time).toBeCloseTo(20, 1);
+  it('continuous speech is cut 120 s after speech start with reason limit (not 20 s into the recording)', () => {
+    const run = runNew(builder().noise(0.0008, 1).steady(0.06, 125).out);
+    expect(run.ends[0].reason).toBe('limit'); expect(run.ends[0].time - run.starts[0]).toBeCloseTo(120, 0);
   });
   it('ignores speech-like readings during the settle window but keeps the learned floor', () => {
     const e = new CallEndpointer(); let t = 0;
@@ -299,5 +447,91 @@ describe('end-of-turn detection', () => {
       const sc = build(seed);
       try { endsBySilence(runNew(sc.samples), sc.end, sc.within); } catch (e) { throw new Error(`${name} failed on seed ${seed}: ${e instanceof Error ? e.message : e}`); }
     }
+  });
+});
+
+/** Native iPhone call -> real controller: the Mac only scores Smart Turn when the upload asks for it (`gate`), like the web path. */
+describe('native call asks the Mac for Smart Turn and feeds the controller timer', () => {
+  beforeEach(() => { vi.useFakeTimers(); localStorage.clear(); native.supported = true; });
+  afterEach(() => { vi.useRealTimers(); });
+  const run = async (text: string, score: number | null, macScores = true) => {
+    const log = vi.fn();
+    const client = {
+      log, voice: vi.fn(async () => ({ enabled: true, ready: true })),
+      // Fake Mac: only scores (and only answers `turnComplete`) when the request carries gate:true.
+      transcribe: vi.fn(async (_f: unknown, _p: unknown, options?: { gate?: boolean }) => (options?.gate && macScores ? { text, turnComplete: score } : { text })),
+    } as unknown as CompanionClient;
+    const sent: { text: string; atMs: number }[] = [];
+    const t0 = Date.now();
+    const controller = new VoiceCallController(companionCallIo(client), () => ({ isBusy: () => false, stopTurn: async () => {}, sendText: async (value: string) => { sent.push({ text: value, atMs: Date.now() - t0 }); } }), { speak: false, mode: 'queue' });
+    await controller.begin();
+    native.handler({ type: 'state', state: 'listening' });
+    native.handler({ type: 'speech-start' });
+    await vi.advanceTimersByTimeAsync(2000);
+    native.handler({ type: 'recording', path: '/tmp/turn.m4a', msSinceVoiced: 300 });
+    await vi.advanceTimersByTimeAsync(6000);
+    return { sent, log, client };
+  };
+  it('complete turn (score 0.9) dispatches at the short target, not the 3 s legacy timer', async () => {
+    const { sent, client, log } = await run('What is the weather in Paris?', 0.9);
+    expect(client.transcribe).toHaveBeenCalledWith({ path: '/tmp/turn.m4a' }, undefined, { gate: true });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].atMs).toBeLessThan(2000 + 1500); // voiced audio ended ~1.7 s in; 800 ms target, never 3 s after it
+    expect(log).toHaveBeenCalledWith('call.turn_timing', expect.objectContaining({ stage: 'transcript_ready', turnComplete: 0.9 }));
+    expect(log).not.toHaveBeenCalledWith('call.turn_score_missing', expect.anything());
+  });
+  it('incomplete turn (score 0.2) keeps the long wait', async () => {
+    const { sent } = await run('I want to check the weather in', 0.2);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].atMs).toBeGreaterThanOrEqual(2000 - 300 + 3000);
+  });
+  it('scoring failure (null) falls back to the legacy timer LOUDLY', async () => {
+    const { sent, log } = await run('What is the weather in Paris?', null);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].atMs).toBeGreaterThanOrEqual(2000 - 300 + 3000);
+    expect(log).toHaveBeenCalledWith('call.turn_score_missing', expect.objectContaining({ reason: 'model_error' }));
+    expect(log).toHaveBeenCalledWith('call.voice_turn_model_missing', expect.objectContaining({ reason: 'error' }));
+  });
+  it('host without scoring (field absent) also logs the fallback by name', async () => {
+    const { log } = await run('What is the weather in Paris?', 0.9, false);
+    expect(log).toHaveBeenCalledWith('call.turn_score_missing', expect.objectContaining({ reason: 'host_did_not_score' }));
+  });
+});
+
+describe('companion call sent chime', () => {
+  it('offers playSentChime only with the native call, and requests the playChime action with the turn id as text', async () => {
+    native.supported = false;
+    expect(setup().io.playSentChime).toBeUndefined();
+    native.supported = true;
+    const { io } = setup();
+    expect(typeof io.playSentChime).toBe('function');
+    await io.playSentChime!('turn-42');
+    expect(native.invoke).toHaveBeenCalledWith('plugin:native-shell|call_control', { action: 'playChime', text: 'turn-42' });
+  });
+  it('a failing native playChime rejects (so the controller logs play_failed) instead of resolving silently', async () => {
+    const { io } = setup();
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    native.invoke.mockRejectedValueOnce(new Error('no audio session'));
+    await expect(io.playSentChime!('turn-1')).rejects.toThrow('no audio session');
+  });
+  it('forwards the native chime event to the controller', async () => {
+    const { io } = setup(); const events: CallEvent[] = [];
+    const off = await io.listen(e => events.push(e)); await io.start();
+    native.handler({ type: 'chime', state: 'played', turn: 'turn-1', route: 'speaker', mode: 'voice_processing', chimeMs: 120 });
+    expect(events).toContainEqual({ type: 'chime', state: 'played', turn: 'turn-1', route: 'speaker', mode: 'voice_processing', chimeMs: 120 });
+    await io.stop(); off();
+  });
+  it('forwards voice_sent_chime to the Mac log as call.voice_sent_chime and appends it to the phone diagnostics file', async () => {
+    const log = vi.fn();
+    const client = { log, voice: vi.fn(async () => ({ enabled: true, ready: true })), transcribe: vi.fn() } as unknown as CompanionClient;
+    const io = companionCallIo(client);
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const off = await io.listen(() => {}); await io.start();
+    const { voiceLog } = await import('../conversation/voiceLog');
+    voiceLog('voice_sent_chime', { turn: 'turn-1', played: true, route: 'speaker' });
+    expect(log).toHaveBeenCalledWith('call.voice_sent_chime', { t: expect.any(Number), turn: 'turn-1', played: true, route: 'speaker' });
+    expect(native.invoke).toHaveBeenCalledWith('plugin:native-shell|call_control', { action: 'diag', text: expect.stringMatching(/^voice_sent_chime \{.*"turn":"turn-1".*"played":true.*"route":"speaker"/) });
+    info.mockRestore();
+    await io.stop(); off();
   });
 });

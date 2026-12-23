@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode, type Ref } from 'react';
-import { Check, Copy, Quote as QuoteIcon } from 'lucide-react';
+import { Copy, Quote as QuoteIcon } from 'lucide-react';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@freddai/ui/components/context-menu';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@freddai/ui/components/sheet';
 import type { Message } from '../desktop/types';
@@ -33,13 +33,13 @@ function selectedTextIn(el: Element | null): string {
 
 type FrameProps = Omit<ComponentProps<'article'>, 'ref'> & {
   message: Message;
-  /** Without it the message has no hover row, context menu or long-press menu. */
+  /** Without it the message has no context menu or long-press menu. */
   onQuote?: (message: Message) => void;
   articleRef?: Ref<HTMLElement>;
   children: ReactNode;
 };
 
-/** The `<article>` of one chat message plus its Quote / Copy actions: hover row and right-click menu on a mouse, long-press sheet on touch. */
+/** The `<article>` of one chat message plus its Quote / Copy actions: right-click menu on a mouse, long-press sheet on touch. */
 export function MessageFrame({ message, onQuote, articleRef, children, className, ...rest }: FrameProps) {
   const coarse = useCoarsePointer();
   // Optimistic outgoing messages (`delivery` set) have no real id yet and failed ones cannot be quoted.
@@ -109,10 +109,6 @@ export function MessageFrame({ message, onQuote, articleRef, children, className
   };
   const article = <article ref={articleRef} data-message-id={message.id} data-message-actions={anyAction ? '' : undefined} data-touch-actions={touchActions ? '' : undefined} className={className} {...handlers}>
     {children}
-    {anyAction && !coarse && <div className="message-actions" role="group" aria-label="Message actions">
-      {enabled && <button type="button" aria-label="Quote message" title="Quote" onClick={() => onQuote!(message)}><QuoteIcon size={14} aria-hidden="true" /></button>}
-      {enabled && <button type="button" aria-label="Copy message" title="Copy" onClick={e => { selected.current = selectedTextIn(e.currentTarget.closest('article')); void copy(); }}>{note?.ok ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>}
-    </div>}
     {note && <small className="message-copy-note" role={note.ok ? 'status' : 'alert'}>{note.text}</small>}
   </article>;
 
@@ -132,13 +128,13 @@ export function MessageFrame({ message, onQuote, articleRef, children, className
   return <FineMenu enabled={anyAction} quoteCopy={enabled} article={article} onQuote={() => onQuote?.(message)} onCopy={() => void copy()} remember={text => { selected.current = text; }} />;
 }
 
-/** Right-click menu for a mouse. A right-click on a link keeps the browser's own menu (open link, copy link). */
+/** Right-click menu for a mouse (also Shift+F10 / the menu key when the article has focus). */
 function FineMenu({ enabled, quoteCopy, article, onQuote, onCopy, remember }: { enabled: boolean; quoteCopy: boolean; article: ReactElement<ComponentProps<'article'>>; onQuote: () => void; onCopy: () => void; remember: (text: string) => void }) {
-  // Right-click on a link or on an active text selection keeps the browser's own menu (copy link / copy selection).
+  // Right-click on a link keeps the browser's own menu (open link, copy link). With a text selection our menu still opens and Copy copies the selection.
   const [native, setNative] = useState(false);
   return <ContextMenu>
     <ContextMenuTrigger asChild disabled={!enabled || native}
-      onPointerDownCapture={e => { if (e.button === 2 || e.ctrlKey) setNative(!!(e.target as Element).closest?.('a[href]') || !!selectedTextIn(e.currentTarget)); }}
+      onPointerDownCapture={e => { if (e.button === 2 || e.ctrlKey) setNative(!!(e.target as Element).closest?.('a[href]')); }}
       onContextMenu={e => remember(selectedTextIn(e.currentTarget))}>
       {article}
     </ContextMenuTrigger>

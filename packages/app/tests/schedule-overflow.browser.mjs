@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 const {chromium, webkit} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 for (const engine of [chromium, webkit]) {
- const browser = await engine.launch({headless:true,...(engine===chromium?{channel:'chrome'}:{})});
+ const browser = await engine.launch({headless:true,...(engine===chromium?{channel:process.env.PLAYWRIGHT_CHANNEL || undefined}:{})});
  try {
  const page=await browser.newPage();
  await page.goto('http://127.0.0.1:1420/@fs'+new URL('./fixtures/schedule-overflow.html',import.meta.url).pathname);

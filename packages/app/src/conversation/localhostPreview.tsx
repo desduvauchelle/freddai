@@ -1,8 +1,22 @@
+import { ExternalLink } from 'lucide-react';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 
 /** Host hook: opens a Mac localhost URL as a preview (phone: native preview; desktop: side panel). Absent on standalone transcripts, so no chip renders. Rejects with `"<code>: <detail>"`. */
 export type PreviewOpen = (url: string, opts?: { start?: boolean }) => Promise<void>;
 export const PreviewContext = createContext<PreviewOpen | null>(null);
+
+/** Host hook: opens a URL in the OS default browser (so the user's own cookies apply). `where` says which device opened it: the phone cannot reach a Mac localhost, so it asks the Mac. Rejects with a code string such as `external_open_failed`. Absent => no external button. */
+export type PreviewExternalOpen = (url: string) => Promise<{ where: 'device' | 'mac' }>;
+export const PreviewExternalContext = createContext<PreviewExternalOpen | null>(null);
+
+/** The URL exactly as written (host, path, query, fragment kept: cookies are host-scoped), or undefined unless it is plain http(s) without credentials. */
+export function safeExternalUrl(raw: string): string | undefined {
+  let u: URL;
+  try { u = new URL(raw.trim().replace(/[.,;:!?]+$/, '')); } catch { return undefined; }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return undefined;
+  if (u.username || u.password) return undefined;
+  return u.href;
+}
 
 const LOCAL_URL = /\bhttps?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):\d+[^\s<>"'`)\]]*/gi;
 
@@ -17,14 +31,19 @@ export function normalizeLocalhostUrl(raw: string): { url: string; port: number;
   return { url: `${u.protocol}//localhost:${port}${u.pathname}${u.search}${u.hash}`, port, key: `${port}${u.pathname}${u.search}` };
 }
 
-/** Distinct localhost previews in a message: one per port+path(+query). */
-export function localhostPreviewUrls(text: string): string[] {
-  const seen = new Map<string, string>();
+/** Distinct localhost previews in a message (one per port+path+query): the normalized URL for the internal preview and the URL as written for the external open. */
+export function localhostPreviewLinks(text: string): { url: string; raw: string }[] {
+  const seen = new Map<string, { url: string; raw: string }>();
   for (const m of text.match(LOCAL_URL) ?? []) {
     const n = normalizeLocalhostUrl(m);
-    if (n && !seen.has(n.key)) seen.set(n.key, n.url);
+    if (n && !seen.has(n.key)) seen.set(n.key, { url: n.url, raw: m.replace(/[.,;:!?]+$/, '') });
   }
   return [...seen.values()];
+}
+
+/** Distinct localhost previews in a message: one per port+path(+query). */
+export function localhostPreviewUrls(text: string): string[] {
+  return localhostPreviewLinks(text).map(l => l.url);
 }
 
 /** Splits a host rejection `"<code>: <detail>"` or bare `"<code>"`. Non-string errors become `preview_failed`. */
@@ -118,23 +137,50 @@ export function PreviewConfirm({ label, confirm, onStart }: { label: string; con
   </span>;
 }
 
-function PreviewChip({ url, open, retry }: { url: string; open: PreviewOpen; retry: PreviewRetry }) {
+/** Opens a URL in the default browser and reports loudly: error line + console event on failure, a note when the Mac opened it. */
+function useExternalOpen(raw: string, openExternal: PreviewExternalOpen) {
+  const [error, setError] = useState<{ code: string; detail: string } | null>(null);
+  const [where, setWhere] = useState<'device' | 'mac' | null>(null);
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const click = () => {
+    setError(null); setWhere(null);
+    const safe = safeExternalUrl(raw);
+    (safe ? openExternal(safe) : Promise.reject('external_open_invalid_url')).then(r => { if (alive.current) setWhere(r.where); }, e => {
+      console.error('preview_external_open_failed', { url: raw, error: e });
+      if (!alive.current) return;
+      const text = e instanceof Error ? e.message : typeof e === 'string' ? e : '';
+      const m = /^(external_\w+)(?:: (.*))?$/.exec(text);
+      setError(m ? { code: m[1], detail: m[2] ?? '' } : { code: 'external_open_failed', detail: text || String(e) });
+    });
+  };
+  return { error, where, click };
+}
+
+function PreviewChip({ url, raw, open, openExternal, retry }: { url: string; raw: string; open: PreviewOpen; openExternal: PreviewExternalOpen | null; retry: PreviewRetry }) {
   const p = useLocalhostPreview(url, open, retry);
+  const ext = useExternalOpen(raw, openExternal ?? (() => Promise.reject('external_open_failed')));
   const label = url.replace(/^https?:\/\//, '');
   const starting = p.state === 'starting';
+  const preview = <button type="button" className="preview-chip" disabled={p.state !== 'idle'} title={`Preview ${url}`} aria-label={`Preview ${label}`} onClick={p.click}>{starting ? 'Starting ' : 'Preview '}<span>{label}</span>{starting && '…'}</button>;
   return <span className="preview-chip-wrap">
-    <button type="button" className="preview-chip" disabled={p.state !== 'idle'} title={`Preview ${url}`} aria-label={`Preview ${label}`} onClick={p.click}>{starting ? 'Starting ' : 'Preview '}<span>{label}</span>{starting && '…'}</button>
+    {openExternal
+      ? <span className="preview-chip-split">{preview}<button type="button" className="preview-chip-external" title={`Open ${label} in default browser`} aria-label={`Open ${label} in default browser`} onClick={ext.click}><ExternalLink size={14} aria-hidden="true" /></button></span>
+      : preview}
     {starting && <span className="preview-chip-status" role="status">{describePreviewError('preview_server_starting', '', label)}</span>}
     {p.confirm && <PreviewConfirm label={label} confirm={p.confirm} onStart={p.start} />}
     {p.error && <PreviewErrorText code={p.error.code} detail={p.error.detail} label={label} />}
+    {ext.where === 'mac' && <span className="preview-chip-status" role="status">Opened on your Mac's default browser. localhost runs on your Mac, so this phone can't open it directly.</span>}
+    {ext.error && <span className="preview-chip-error" role="alert">Could not open {label} in the default browser. {ext.error.detail} <code className="preview-chip-code">{ext.error.code}</code></span>}
   </span>;
 }
 
 /** Chips for localhost links in one message. Renders nothing without a companion preview host. */
 export function LocalhostPreviewChips({ text, retry = DEFAULT_RETRY }: { text: string; retry?: PreviewRetry }) {
   const open = useContext(PreviewContext);
+  const openExternal = useContext(PreviewExternalContext);
   if (!open) return null;
-  const urls = localhostPreviewUrls(text);
-  if (!urls.length) return null;
-  return <div className="preview-chips">{urls.map(url => <PreviewChip key={url} url={url} open={open} retry={retry} />)}</div>;
+  const links = localhostPreviewLinks(text);
+  if (!links.length) return null;
+  return <div className="preview-chips">{links.map(l => <PreviewChip key={l.url} url={l.url} raw={l.raw} open={open} openExternal={openExternal} retry={retry} />)}</div>;
 }

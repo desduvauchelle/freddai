@@ -1,4 +1,3 @@
-import { PinControl } from "../conversation/PinControl";
 import { useEffect, useState } from "react";
 import { ActivityControls } from "../conversation/ActivityControls";
 import { Dormouse } from "./Dormouse";
@@ -8,7 +7,7 @@ import { MASCOT_PRIORITY, MASCOT_SIZES, mascotState, moodChip } from "./mascot-s
 import type { Session } from "./types";
 
 /** Live activity at the end of this pane's transcript, including the first launch. Stop lives in the composer, so this row only offers Resume. */
-export function ConversationActivity({ thread, onResume, onTogglePin, disabled, pending }: { thread: Session; pending?: "stop" | "resume" | null; onStop?: () => void; onResume?: () => void; onTogglePin?: (pinned: boolean) => void; disabled?: boolean }) {
+export function ConversationActivity({ thread, onResume, disabled, pending }: { thread: Session; pending?: "stop" | "resume" | null; onStop?: () => void; onResume?: () => void; disabled?: boolean }) {
   const { mood, label } = mascotState(thread, []);
   const managerAvatar = useManagerAvatarInfo();
   const active = ["starting", "running", "waiting"].includes(thread.status);
@@ -21,7 +20,6 @@ export function ConversationActivity({ thread, onResume, onTogglePin, disabled, 
   }, [active, thread.id, thread.turn_started_at]);
   const seconds = Math.max(0, Math.floor((now - (thread.turn_started_at ?? now)) / 1000));
   const elapsed = seconds < 60 ? `${seconds}s` : seconds < 3600 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m`;
-  const tokens = thread.usage?.context_tokens;
   if (mood === 0 || mood === 6) return null;
   const text = thread.pending ? "Waiting for your input…"
     : thread.status === "starting" ? "Starting…"
@@ -30,15 +28,13 @@ export function ConversationActivity({ thread, onResume, onTogglePin, disabled, 
   const controls = <ActivityControls active={active} interrupted={thread.status === "interrupted"} onResume={onResume} disabled={disabled} pending={pending === "stop" ? null : pending} />;
   return <aside className="conversation-activity" data-activity-state={thread.status}>
     {managerAvatar
-      ? <ManagerAvatar avatar={managerAvatar.avatar} name={managerAvatar.name} color={managerAvatar.color} size={44} state={mood === 2 ? "think" : "idle"} />
-      : <Dormouse size={44} priority={4} mood={mood} label={text} />}
+      ? <ManagerAvatar avatar={managerAvatar.avatar} name={managerAvatar.name} color={managerAvatar.color} size={36} state={mood === 2 ? "think" : "idle"} />
+      : <Dormouse size={36} priority={4} mood={mood} label={text} />}
     {thread.status === "interrupted" && controls}
     <span role="status" aria-live="polite" aria-atomic="true">{text}</span>
     {active && <small className="turn-metrics" aria-live="off">
-      {thread.turn_started_at != null && <span title="Elapsed since this turn started, including tools and waiting for input">{elapsed} elapsed</span>}
-      {typeof tokens === "number" && Number.isFinite(tokens) && tokens >= 0 && <span title="Last provider-reported context usage; may update only after a response">{tokens.toLocaleString()} context tokens</span>}
+      {thread.turn_started_at != null && <span title="Elapsed since this turn started, including tools and waiting for input">{elapsed}</span>}
     </small>}
-    {onTogglePin && <PinControl className="activity-control activity-pin" pinned={!!thread.pinned} onToggle={onTogglePin} />}
     {thread.status !== "interrupted" && controls}
   </aside>;
 }

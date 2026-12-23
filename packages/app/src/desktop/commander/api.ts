@@ -1,5 +1,4 @@
 /** Typed client for the Master Chief Tauri commands (contract: snake_case JSON). All calls go through here so tests mock one module. */
-import type { ActOnReview, ProactiveReview } from "../../conversation/ProactiveReviewCards";
 import { invoke } from "@tauri-apps/api/core";
 import type { ManagerAvatarChoice } from "@freddai/shared/agent/types";
 
@@ -7,7 +6,6 @@ export type CommanderStatus = { needs_you: number; running: number; done_today: 
 export type CommanderState = {
   project: { id: string; name: string; path: string; objective: string | null; account: string | null; model: string | null };
   thread_id: string | null;
-  proactive_review?: ProactiveReview | null;
   status: CommanderStatus;
   /** For a project manager: the id of the managed project. Absent/null for the global Master Chief. */
   manages?: string | null;
@@ -32,6 +30,8 @@ export type Todo = {
   review_retries?: number;
   /** The one short question for the user when Master Chief chose needs_user. */
   user_question?: string | null;
+  /** Thread that took this work over: the to-do was closed (dropped) as handed over, not completed. */
+  superseded_by?: string | null;
 };
 export type NoteSummary = { name: string; title: string; updated_at: string; preview: string };
 export type Proposal = {
@@ -39,6 +39,8 @@ export type Proposal = {
   status: "pending" | "approved" | "declined" | "failed"; result: string | null; error: string | null;
   thread: string | null; created_at: string; decided_at: string | null;
   caller_thread?: string | null; caller_project?: string | null; todo_id?: string | null;
+  /** The level a thread-starting proposal will run at ("bypass" is shown as Full access); absent for other proposals. */
+  permission_mode?: "ask" | "bypass" | null;
   /** Where the suggestion came from. Every string is untrusted mail content: render as plain text only. */
   source?: ProposalSource | null;
 };
@@ -79,6 +81,27 @@ export const DEFAULT_COMMANDER_SETTINGS: CommanderSettings = {
   heartbeat: { enabled: false, intervalMinutes: 60, activeStart: "08:00", activeEnd: "20:00" },
 };
 
+/** Token Maxing: use quota that would expire at the reset on marked to-dos. Off by default. */
+export type TokenMaxingSettings = { enabled: boolean; paused: boolean; dryRun: boolean; accounts: string[]; hoursBeforeReset: number; reservePercent: number;
+  maxTaskMinutes: number; maxTaskPoints: number; maxTasksPerWindow: number; /** To-do ids, most important first. */ marks: string[] };
+export const DEFAULT_TOKEN_MAXING: TokenMaxingSettings = { enabled: false, paused: false, dryRun: true, accounts: [], hoursBeforeReset: 10, reservePercent: 5, maxTaskMinutes: 45, maxTaskPoints: 10, maxTasksPerWindow: 4, marks: [] };
+export type TokenMaxingAccountVerdict = { account: string; name: string; eligible: boolean; code: string; reason: string; remaining: number | null; tightest: string | null;
+  /** Epoch seconds. */ resetAt: number | null; resetsInS: number | null; ageS: number | null; budget: number | null };
+export type TokenMaxingItemVerdict = { todo: string; title: string; project: string | null; projectName: string | null; eligible: boolean; code: string; reason: string; thread: string | null };
+export type TokenMaxingNext = { todo: string; title: string; project: string; projectName: string; account: string; accountName: string; resetAt: number; remaining: number; budget: number; resume: string | null };
+export type TokenMaxingStatus = {
+  settings: TokenMaxingSettings;
+  /** Host time, epoch seconds. */
+  now: number;
+  plan: { accounts: TokenMaxingAccountVerdict[]; items: TokenMaxingItemVerdict[]; next: TokenMaxingNext | null; idle: string | null };
+  running: { todo: string; title: string; project: string; account: string; thread: string | null; startedAt: number; resetAt: number; remainingAtStart: number } | null;
+  log: { at: number; event: string; text: string }[];
+  /** What can be selected: subscriptions that report usage, projects, open to-dos that have a project. */
+  accounts: { id: string; name: string; provider: string }[];
+  projects: { id: string; name: string; color: string }[];
+  todos: { id: string; title: string; project: string; status: string }[];
+};
+
 /** Calls a commander command; `project` (the MANAGED project's id) is sent only when set, so the global Master Chief calls are unchanged. */
 const call = <T>(command: string, args: Record<string, unknown> = {}, project?: string | null) =>
   invoke<T>(command, project ? { ...args, project } : args);
@@ -96,9 +119,9 @@ export const commanderApi = {
   noteWrite: (name: string, body: string, project?: string | null) => call<NoteSummary>("commander_note_write", { name, body }, project),
   noteDelete: (name: string, project?: string | null) => call<{ name: string; deleted: boolean }>("commander_note_delete", { name }, project),
   proposals: (project?: string | null) => call<Proposal[]>("commander_proposals", {}, project),
-  proposalRespond: (id: string, approve: boolean, prompt?: string, project?: string | null) =>
-    call<Proposal>("commander_proposal_respond", prompt === undefined ? { id, approve } : { id, approve, prompt }, project),
-  reviewAction: ((id, action) => invoke("commander_review_action", { id, action })) as ActOnReview,
+  /** `options.permissionMode: "ask"` approves a Full access start at the lower level; omitted otherwise so the wire shape is unchanged. */
+  proposalRespond: (id: string, approve: boolean, prompt?: string, project?: string | null, options: { permissionMode?: "ask" } = {}) =>
+    call<Proposal>("commander_proposal_respond", { id, approve, ...(prompt === undefined ? {} : { prompt }), ...(options.permissionMode ? { permission_mode: options.permissionMode } : {}) }, project),
   memory: () => invoke<Memory[]>("commander_memory"),
   memorySave: (memory: Partial<Memory> & { id?: string }) => invoke<Memory>("commander_memory_save", { memory }),
   procedures: (includeInactive = true) => invoke<Procedure[]>("commander_procedures", { includeInactive }),
@@ -112,5 +135,8 @@ export const commanderApi = {
   /** Rejects with a message naming the failing field. */
   saveCommanderSettings: (settings: CommanderSettings) => invoke<CommanderSettings>("commander_settings_save", { settings }),
   settingsSet: (patch: { account?: string | null; model?: string | null }) => invoke<void>("commander_settings_set", patch),
+  getTokenMaxing: () => invoke<TokenMaxingStatus>("commander_token_maxing_get"),
+  /** Rejects with a message naming the failing field. */
+  saveTokenMaxing: (settings: TokenMaxingSettings) => invoke<TokenMaxingStatus>("commander_token_maxing_save", { settings }),
 };
 export type CommanderApi = typeof commanderApi;

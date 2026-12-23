@@ -1,0 +1,1 @@
+So I built Freddy. It's a free app that runs on my own Mac. It runs my Claude Code and Codex agents in one place, and keeps track of the work. Here is what it fixes.

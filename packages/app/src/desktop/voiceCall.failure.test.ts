@@ -34,10 +34,12 @@ describe("voice call: failed agent turn", () => {
   it("speaks and shows the failure, clears awaiting, and keeps the call live", async () => {
     const t = setup();
     await sendOne(t);
+    expect(t.c.getSnapshot().response).toBe("thinking");
     t.c.observeThread({ busy: false, messages: [user], failed: "Tool crashed: exit 2\nstack..." });
     await vi.advanceTimersByTimeAsync(0);
     expect(t.spoken).toEqual(["The agent hit an error: Tool crashed: exit 2"]);
     expect(t.c.getSnapshot().error).toBe("The agent hit an error: Tool crashed: exit 2");
+    expect(t.c.getSnapshot().response).toBeUndefined();
     expect(t.c.getSnapshot().active).toBe(true);
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("voice_call.turn_failed"));
     // Awaiting is cleared: a later reply to an old message is not read out, and the failure is not announced twice.

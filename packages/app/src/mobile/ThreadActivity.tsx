@@ -20,13 +20,17 @@ export function companionActivity(thread: Pick<CompanionThread, 'status' | 'pend
 }
 
 /** Run status and controls, with an optional delegation disclosure in the Commander footer. */
-export function ThreadActivity({ thread, connection, onStop, onResume, onTogglePin, disabled, pending, compact = false, avatar, children }: { thread: CompanionThread | undefined; connection: ConnectionState; onStop?: () => void; onResume?: () => void; onTogglePin?: (pinned: boolean) => void; disabled?: boolean; pending?: 'stop' | 'resume' | null; compact?: boolean; /** Replaces the default Dormouse (a manager chat shows its chosen avatar). */ avatar?: ReactNode; children?: ReactNode }) {
+export function ThreadActivity({ thread, connection, onStop, onResume, onTogglePin, disabled, pending, compact = false, hideProgress = false, avatar, children }: { thread: CompanionThread | undefined; connection: ConnectionState; onStop?: () => void; onResume?: () => void; onTogglePin?: (pinned: boolean) => void; disabled?: boolean; pending?: 'stop' | 'resume' | null; compact?: boolean; hideProgress?: boolean; /** Replaces the default Dormouse (a manager chat shows its chosen avatar). */ avatar?: ReactNode; children?: ReactNode }) {
   const activity = companionActivity(thread, connection);
+  // Finished/idle threads say nothing: no avatar, no "Completed"/"Ready" text, and no empty row.
+  const quiet = activity.state === 'done' || activity.state === 'idle';
+  const showStatus = !quiet && (!hideProgress || !['starting', 'running'].includes(activity.state));
   const controls = <ActivityControls active={['starting', 'running', 'waiting'].includes(activity.state)} interrupted={activity.state === 'interrupted'} onStop={onStop} onResume={onResume} disabled={disabled} pending={pending} />;
+  if (quiet && !children && !onTogglePin) return null;
   return <div className="companion-activity" data-state={activity.state}>
-    {!compact && (avatar ?? <Dormouse size={44} priority={4} mood={activity.mood} label={activity.label} />)}
+    {showStatus && (!compact || activity.state === 'starting' || activity.state === 'running') && (avatar ?? <Dormouse size={44} priority={4} mood={activity.mood} label={activity.label} />)}
     {activity.state === 'interrupted' && controls}
-    <span role="status" aria-live="polite" aria-atomic="true">{activity.label}</span>
+    {showStatus && <span role="status" aria-live="polite" aria-atomic="true">{activity.label}</span>}
     {children}
     {onTogglePin && <PinControl pinned={!!thread?.pinned} onToggle={onTogglePin} disabled={connection !== 'ok' || !thread} />}
     {activity.state !== 'interrupted' && controls}

@@ -20,6 +20,68 @@ enum AttachmentLimits {
   static let maxFiles = 20
   static let maxFileBytes: Int64 = 25 * 1024 * 1024
   static let maxTotalBytes: Int64 = 100 * 1024 * 1024
+
+  /// Screens freshly picked files against the limits (20 files, 25 MB each, 100 MB in total, counting `existing`).
+  /// Refused files are deleted from the tmp store; `problems` holds the de-duplicated explanations in the order they arose.
+  static func screen(_ new: [AttachedFile], existing: [AttachedFile]) -> (accepted: [AttachedFile], problems: [String]) {
+    var count = existing.count
+    var total = existing.reduce(Int64(0)) { $0 + $1.bytes }
+    var accepted: [AttachedFile] = []
+    var problems: [String] = []
+    for file in new {
+      if file.bytes > maxFileBytes {
+        problems.append("“\(file.name)” is larger than 25 MB.")
+      } else if count >= maxFiles {
+        problems.append("You can attach up to \(maxFiles) files to one message.")
+      } else if total + file.bytes > maxTotalBytes {
+        problems.append("Attachments can total at most 100 MB per message.")
+      } else {
+        accepted.append(file)
+        count += 1
+        total += file.bytes
+        continue
+      }
+      AttachmentStore.discard([file.path])
+    }
+    var seen = Set<String>()
+    return (accepted, problems.filter { seen.insert($0).inserted })
+  }
+}
+
+extension Notification.Name {
+  /// Posted when an attachment picker (photo library, camera, Files) is presented / finished. userInfo `["kind": "library"|"camera"|"files"]`.
+  /// The voice call listens so it can log the picker and recover its microphone if the camera disturbed the audio session.
+  static let freddaiAttachmentPickerPresented = Notification.Name("freddai.attachmentPickerPresented")
+  static let freddaiAttachmentPickerDismissed = Notification.Name("freddai.attachmentPickerDismissed")
+}
+
+/// The one attach menu (composer and call): Photo Library, Take Photo (when a camera exists), Files.
+enum AttachmentMenu {
+  /// `remaining` is how many more files fit; when it is 0 `onFull` runs instead of opening a picker.
+  static func actions(picker: AttachmentPicker, remaining: @escaping () -> Int, onFull: @escaping () -> Void) -> [UIMenuElement] {
+    var actions: [UIMenuElement] = []
+    #if DEBUG
+    if ProcessInfo.processInfo.arguments.contains("-FreddaiFixtureAttach") {
+      actions.append(UIAction(title: "Fixture image", image: UIImage(systemName: "photo")) { [weak picker] _ in picker?.deliverFixtureImage() })
+    }
+    #endif
+    actions.append(UIAction(title: "Photo Library", image: UIImage(systemName: "photo.on.rectangle")) { [weak picker] _ in
+      let room = remaining()
+      if room <= 0 { onFull(); return }
+      picker?.showLibrary(limit: room)
+    })
+    if AttachmentPicker.cameraAvailable {
+      actions.append(UIAction(title: "Take Photo", image: UIImage(systemName: "camera")) { [weak picker] _ in
+        if remaining() <= 0 { onFull(); return }
+        picker?.showCamera()
+      })
+    }
+    actions.append(UIAction(title: "Files", image: UIImage(systemName: "folder")) { [weak picker] _ in
+      if remaining() <= 0 { onFull(); return }
+      picker?.showFiles()
+    })
+    return actions
+  }
 }
 
 /// Owns `<tmp>/freddai-attachments/<uuid>/<name>`. Rust only uploads from this folder and `discard` only deletes from it.
@@ -94,6 +156,30 @@ final class AttachmentPicker: NSObject, PHPickerViewControllerDelegate, UIImageP
 
   static var cameraAvailable: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
 
+  private func presented(_ kind: String) {
+    NotificationCenter.default.post(name: .freddaiAttachmentPickerPresented, object: nil, userInfo: ["kind": kind])
+  }
+  private func dismissed(_ kind: String) {
+    NotificationCenter.default.post(name: .freddaiAttachmentPickerDismissed, object: nil, userInfo: ["kind": kind])
+  }
+
+  #if DEBUG
+  /// Simulator fixture (`-FreddaiFixtureAttach`): a 240x240 solid PNG saying FIXTURE, delivered like a real picked file.
+  func deliverFixtureImage() {
+    let renderer = UIGraphicsImageRenderer(size: CGSize(width: 240, height: 240))
+    let data = renderer.pngData { context in
+      UIColor.systemTeal.setFill()
+      context.fill(CGRect(x: 0, y: 0, width: 240, height: 240))
+      let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.boldSystemFont(ofSize: 32), .foregroundColor: UIColor.white]
+      let text = NSAttributedString(string: "FIXTURE", attributes: attributes)
+      let size = text.size()
+      text.draw(at: CGPoint(x: (240 - size.width) / 2, y: (240 - size.height) / 2))
+    }
+    do { onFiles?([try AttachmentStore.write(data, name: "fixture-image.png", mime: "image/png")]) }
+    catch { onError?("The fixture image could not be created.") }
+  }
+  #endif
+
   func showLibrary(limit: Int) {
     var config = PHPickerConfiguration(photoLibrary: .shared())
     config.selectionLimit = max(1, limit)
@@ -103,6 +189,7 @@ final class AttachmentPicker: NSObject, PHPickerViewControllerDelegate, UIImageP
     let picker = PHPickerViewController(configuration: config)
     picker.delegate = self
     present?(picker)
+    presented("library")
   }
 
   func showCamera() {
@@ -111,6 +198,7 @@ final class AttachmentPicker: NSObject, PHPickerViewControllerDelegate, UIImageP
     picker.sourceType = .camera
     picker.delegate = self
     present?(picker)
+    presented("camera")
   }
 
   func showFiles() {
@@ -118,10 +206,11 @@ final class AttachmentPicker: NSObject, PHPickerViewControllerDelegate, UIImageP
     picker.allowsMultipleSelection = true
     picker.delegate = self
     present?(picker)
+    presented("files")
   }
 
   func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-    picker.dismiss(animated: true)
+    picker.dismiss(animated: true) { [weak self] in self?.dismissed("library") }
     guard !results.isEmpty else { return }
     AttachmentProviderLoader.load(results.map(\.itemProvider), one: { provider, finish in
       let types = provider.registeredTypeIdentifiers
@@ -137,7 +226,7 @@ final class AttachmentPicker: NSObject, PHPickerViewControllerDelegate, UIImageP
   }
 
   func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-    picker.dismiss(animated: true)
+    picker.dismiss(animated: true) { [weak self] in self?.dismissed("camera") }
     guard let image = info[.originalImage] as? UIImage, let data = image.jpegData(compressionQuality: 0.9) else {
       onError?("The photo could not be saved for attaching.")
       return
@@ -148,9 +237,14 @@ final class AttachmentPicker: NSObject, PHPickerViewControllerDelegate, UIImageP
     catch { onError?("The photo could not be saved for attaching.") }
   }
 
-  func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { picker.dismiss(animated: true) }
+  func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+    picker.dismiss(animated: true) { [weak self] in self?.dismissed("camera") }
+  }
+
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { dismissed("files") }
 
   func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    defer { dismissed("files") }
     var files: [AttachedFile] = []
     var failures = 0
     for url in urls {
@@ -309,9 +403,17 @@ final class PastingTextView: UITextView {
 final class AttachmentChip: UIView {
   private let height: CGFloat = 56
   let filePath: String
+  private let fileName: String
+  private var removeButton = UIButton(type: .system)
+  private var stateOverlay: UIView?
+  private var retryButton: UIButton?
+  /// Call panel only: tapped on a failed upload.
+  var onRetry: (() -> Void)?
+  private(set) var uploadState: String?
 
   init(file: AttachedFile, onRemove: @escaping () -> Void) {
     filePath = file.path
+    fileName = file.name
     super.init(frame: .zero)
     translatesAutoresizingMaskIntoConstraints = false
     layer.cornerRadius = 12
@@ -362,6 +464,7 @@ final class AttachmentChip: UIView {
     config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 17).applying(UIImage.SymbolConfiguration(paletteColors: [.white, UIColor.black.withAlphaComponent(0.55)]))
     config.contentInsets = NSDirectionalEdgeInsets(top: 3, leading: 3, bottom: 3, trailing: 3)
     let remove = UIButton(configuration: config)
+    removeButton = remove
     remove.translatesAutoresizingMaskIntoConstraints = false
     remove.accessibilityLabel = "Remove \(file.name)"
     remove.addAction(UIAction { _ in onRemove() }, for: .touchUpInside)
@@ -373,6 +476,79 @@ final class AttachmentChip: UIView {
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+  /// Shows an upload state on the chip (call panel). `nil` / "ready" clears it; "uploading" dims the thumbnail with a spinner or NN%;
+  /// "failed" dims it red with an exclamation and makes the whole chip a retry button (the remove button stays on top).
+  func setUpload(state: String?, progress: Int?) {
+    let kind = (state == "uploading" || state == "failed") ? state : nil
+    if kind == nil {
+      stateOverlay?.removeFromSuperview(); stateOverlay = nil
+      retryButton?.removeFromSuperview(); retryButton = nil
+      uploadState = nil
+      return
+    }
+    if uploadState != kind {
+      stateOverlay?.removeFromSuperview(); retryButton?.removeFromSuperview(); retryButton = nil
+      let overlay = UIView()
+      overlay.translatesAutoresizingMaskIntoConstraints = false
+      overlay.isUserInteractionEnabled = false
+      overlay.accessibilityIdentifier = "attachment-state-\(kind!)"
+      insertSubview(overlay, belowSubview: removeButton)
+      NSLayoutConstraint.activate([
+        overlay.leadingAnchor.constraint(equalTo: leadingAnchor), overlay.trailingAnchor.constraint(equalTo: trailingAnchor),
+        overlay.topAnchor.constraint(equalTo: topAnchor), overlay.bottomAnchor.constraint(equalTo: bottomAnchor),
+      ])
+      if kind == "failed" {
+        overlay.backgroundColor = UIColor.systemRed.withAlphaComponent(0.35)
+        let icon = UIImageView(image: UIImage(systemName: "exclamationmark.circle.fill"))
+        icon.tintColor = .white
+        icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        overlay.addSubview(icon)
+        NSLayoutConstraint.activate([icon.centerXAnchor.constraint(equalTo: overlay.centerXAnchor), icon.centerYAnchor.constraint(equalTo: overlay.centerYAnchor)])
+        let retry = UIButton(type: .custom)
+        retry.translatesAutoresizingMaskIntoConstraints = false
+        retry.accessibilityLabel = "Retry upload of \(fileName)"
+        retry.accessibilityIdentifier = "attachment-retry"
+        retry.addAction(UIAction { [weak self] _ in self?.onRetry?() }, for: .touchUpInside)
+        insertSubview(retry, belowSubview: removeButton)
+        NSLayoutConstraint.activate([
+          retry.leadingAnchor.constraint(equalTo: leadingAnchor), retry.trailingAnchor.constraint(equalTo: trailingAnchor),
+          retry.topAnchor.constraint(equalTo: topAnchor), retry.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+        retryButton = retry
+      } else {
+        overlay.backgroundColor = UIColor.black.withAlphaComponent(0.4)
+        let spinner = UIActivityIndicatorView(style: .medium)
+        spinner.color = .white
+        spinner.tag = 1
+        spinner.translatesAutoresizingMaskIntoConstraints = false
+        let label = UILabel()
+        label.tag = 2
+        label.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+        label.textColor = .white
+        label.translatesAutoresizingMaskIntoConstraints = false
+        overlay.addSubview(spinner); overlay.addSubview(label)
+        NSLayoutConstraint.activate([
+          spinner.centerXAnchor.constraint(equalTo: overlay.centerXAnchor), spinner.centerYAnchor.constraint(equalTo: overlay.centerYAnchor),
+          label.centerXAnchor.constraint(equalTo: overlay.centerXAnchor), label.centerYAnchor.constraint(equalTo: overlay.centerYAnchor),
+        ])
+      }
+      stateOverlay = overlay
+      uploadState = kind
+    }
+    if kind == "uploading", let overlay = stateOverlay {
+      let spinner = overlay.viewWithTag(1) as? UIActivityIndicatorView
+      let label = overlay.viewWithTag(2) as? UILabel
+      if let progress = progress {
+        label?.text = "\(max(0, min(100, progress)))%"; label?.isHidden = false
+        spinner?.stopAnimating()
+      } else {
+        label?.isHidden = true
+        spinner?.startAnimating()
+      }
+    }
+  }
 
   /// Downsamples off the main thread so large photos never stall the composer.
   static func thumbnail(for url: URL, maxPixel: Int, completion: @escaping (UIImage?) -> Void) {

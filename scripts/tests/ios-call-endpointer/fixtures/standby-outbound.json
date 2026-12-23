@@ -1,0 +1,402 @@
+{
+  "contract" : "Native call events produced by Standby Mode (type + fields exactly as emitted on `callEvent`). `standby-command.text` is the only recognizer text that ever leaves the native layer; there is no `recording` event and no audio file in Standby Mode.",
+  "generatedBy" : "scripts\/tests\/ios-call-endpointer\/StandbyTests.swift",
+  "invariants" : {
+    "noRecordingEvents" : true,
+    "preWakeMarkerWordsNeverInAnyEventText" : true
+  },
+  "preWakeMarkerWords" : [
+    "pineapple",
+    "submarine"
+  ],
+  "scenarios" : [
+    {
+      "about" : "Pre-wake words, then the wake phrase and the command in one breath",
+      "events" : [
+        {
+          "state" : "waiting",
+          "type" : "standby"
+        },
+        {
+          "state" : "awake",
+          "type" : "standby"
+        },
+        {
+          "text" : "remind me to call Anna now",
+          "type" : "standby-command"
+        },
+        {
+          "reason" : "command",
+          "state" : "waiting",
+          "type" : "standby"
+        }
+      ],
+      "name" : "one-breath-immediate-command"
+    },
+    {
+      "about" : "Wake phrase, a 2 s pause, then the command",
+      "events" : [
+        {
+          "state" : "waiting",
+          "type" : "standby"
+        },
+        {
+          "state" : "awake",
+          "type" : "standby"
+        },
+        {
+          "text" : "what time is it",
+          "type" : "standby-command"
+        },
+        {
+          "reason" : "command",
+          "state" : "waiting",
+          "type" : "standby"
+        }
+      ],
+      "name" : "paused-command"
+    },
+    {
+      "about" : "Wake phrase stamped earlier than the pre-wake words",
+      "events" : [
+        {
+          "state" : "waiting",
+          "type" : "standby"
+        },
+        {
+          "state" : "awake",
+          "type" : "standby"
+        },
+        {
+          "text" : "what time",
+          "type" : "standby-command"
+        },
+        {
+          "reason" : "command",
+          "state" : "waiting",
+          "type" : "standby"
+        }
+      ],
+      "name" : "timestamps-early-nonmonotone"
+    },
+    {
+      "about" : "Partials flicker; the phrase disappears from one partial and comes back",
+      "events" : [
+        {
+          "state" : "waiting",
+          "type" : "standby"
+        },
+        {
+          "state" : "awake",
+          "type" : "standby"
+        },
+        {
+          "text" : "what time is it",
+          "type" : "standby-command"
+        },
+        {
+          "reason" : "command",
+          "state" : "waiting",
+          "type" : "standby"
+        }
+      ],
+      "name" : "revised-wake-phrase"
+    },
+    {
+      "about" : "Final text lost the wake phrase: repeat cue, then the command said again",
+      "events" : [
+        {
+          "state" : "waiting",
+          "type" : "standby"
+        },
+        {
+          "state" : "awake",
+          "type" : "standby"
+        },
+        {
+          "reason" : "repeat",
+          "state" : "awake",
+          "type" : "standby"
+        },
+        {
+          "state" : "awake",
+          "type" : "standby"
+        },
+        {
+          "text" : "what time is it",
+          "type" : "standby-command"
+        },
+        {
+          "reason" : "command",
+          "state" : "waiting",
+          "type" : "standby"
+        }
+      ],
+      "name" : "lost-anchor-repeat"
+    },
+    {
+      "about" : "No final text arrives; the anchored partial is used",
+      "events" : [
+        {
+          "state" : "waiting",
+          "type" : "standby"
+        },
+        {
+          "state" : "awake",
+          "type" : "standby"
+        },
+        {
+          "text" : "what time",
+          "type" : "standby-command"
+        },
+        {
+          "reason" : "command",
+          "state" : "waiting",
+          "type" : "standby"
+        }
+      ],
+      "name" : "final-timeout-anchored"
+    },
+    {
+      "about" : "No final text and the phrase left the newest partial: repeat",
+      "events" : [
+        {
+          "state" : "waiting",
+          "type" : "standby"
+        },
+        {
+          "state" : "awake",
+          "type" : "standby"
+        },
+        {
+          "reason" : "repeat",
+          "state" : "awake",
+          "type" : "standby"
+        }
+      ],
+      "name" : "final-timeout-lost-anchor"
+    },
+    {
+      "about" : "Empty command twice: repeat once, then back to waiting with reason not_caught (UI shows a brief line)",
+      "events" : [
+        {
+          "state" : "waiting",
+          "type" : "standby"
+        },
+        {
+          "state" : "awake",
+          "type" : "standby"
+        },
+        {
+          "reason" : "repeat",
+          "state" : "awake",
+          "type" : "standby"
+        },
+        {
+          "state" : "awake",
+          "type" : "standby"
+        },
+        {
+          "reason" : "not_caught",
+          "state" : "waiting",
+          "type" : "standby"
+        }
+      ],
+      "name" : "empty-command-repeat-then-not-caught"
+    },
+    {
+      "about" : "Energy never goes silent; unchanged text for 1 s ends the command",
+      "events" : [
+        {
+          "state" : "waiting",
+          "type" : "standby"
+        },
+        {
+          "state" : "awake",
+          "type" : "standby"
+        },
+        {
+          "text" : "turn the lights off",
+          "type" : "standby-command"
+        },
+        {
+          "reason" : "command",
+          "state" : "waiting",
+          "type" : "standby"
+        }
+      ],
+      "name" : "text-stability-endpoint"
+    },
+    {
+      "about" : "Words keep changing: finalize at 12 s after the wake",
+      "events" : [
+        {
+          "state" : "waiting",
+          "type" : "standby"
+        },
+        {
+          "state" : "awake",
+          "type" : "standby"
+        },
+        {
+          "text" : "word105 word110 word115 word120 word125 word130 word135 word140 word145 word150 word155 word160 word165 word170 word175 word180 word185 word190 word195 word200 word205 word210 word215 word220 word225 word230 word235",
+          "type" : "standby-command"
+        },
+        {
+          "reason" : "command",
+          "state" : "waiting",
+          "type" : "standby"
+        }
+      ],
+      "name" : "hard-cap-12s"
+    },
+    {
+      "about" : "Three wake+command cycles",
+      "events" : [
+        {
+          "state" : "waiting",
+          "type" : "standby"
+        },
+        {
+          "state" : "awake",
+          "type" : "standby"
+        },
+        {
+          "text" : "do thing 1",
+          "type" : "standby-command"
+        },
+        {
+          "reason" : "command",
+          "state" : "waiting",
+          "type" : "standby"
+        },
+        {
+          "state" : "awake",
+          "type" : "standby"
+        },
+        {
+          "text" : "do thing 2",
+          "type" : "standby-command"
+        },
+        {
+          "reason" : "command",
+          "state" : "waiting",
+          "type" : "standby"
+        },
+        {
+          "state" : "awake",
+          "type" : "standby"
+        },
+        {
+          "text" : "do thing 3",
+          "type" : "standby-command"
+        },
+        {
+          "reason" : "command",
+          "state" : "waiting",
+          "type" : "standby"
+        }
+      ],
+      "name" : "three-commands-in-a-row"
+    },
+    {
+      "about" : "A reply starts while awake: not_caught + standby cue",
+      "events" : [
+        {
+          "state" : "waiting",
+          "type" : "standby"
+        },
+        {
+          "state" : "awake",
+          "type" : "standby"
+        },
+        {
+          "reason" : "not_caught",
+          "state" : "waiting",
+          "type" : "standby"
+        }
+      ],
+      "name" : "reply-during-wake-window"
+    },
+    {
+      "about" : "The call path changed mid-wake: not_caught + standby cue",
+      "events" : [
+        {
+          "state" : "waiting",
+          "type" : "standby"
+        },
+        {
+          "state" : "awake",
+          "type" : "standby"
+        },
+        {
+          "reason" : "not_caught",
+          "state" : "waiting",
+          "type" : "standby"
+        }
+      ],
+      "name" : "abort-path-change"
+    },
+    {
+      "about" : "Two wake phrases in one partial: the second is the real wake",
+      "events" : [
+        {
+          "state" : "waiting",
+          "type" : "standby"
+        },
+        {
+          "state" : "awake",
+          "type" : "standby"
+        },
+        {
+          "text" : "what time is it",
+          "type" : "standby-command"
+        },
+        {
+          "reason" : "command",
+          "state" : "waiting",
+          "type" : "standby"
+        }
+      ],
+      "name" : "two-wake-phrases-newest-wins"
+    },
+    {
+      "about" : "Recognizer failed mid-command: off\/failed with held:true, the mic stays closed",
+      "events" : [
+        {
+          "state" : "waiting",
+          "type" : "standby"
+        },
+        {
+          "state" : "awake",
+          "type" : "standby"
+        },
+        {
+          "error" : "The on-device speech recognizer keeps stopping.",
+          "held" : true,
+          "reason" : "failed",
+          "state" : "off",
+          "type" : "standby"
+        }
+      ],
+      "name" : "held-failure-transient"
+    },
+    {
+      "about" : "Armed start: speech permission denied -> held, unavailable",
+      "events" : [
+        {
+          "error" : "Speech recognition permission was denied.",
+          "held" : true,
+          "reason" : "unavailable",
+          "state" : "off",
+          "type" : "standby"
+        },
+        {
+          "state" : "waiting",
+          "type" : "standby"
+        }
+      ],
+      "name" : "held-failure-startup-permission-denied"
+    }
+  ]
+}

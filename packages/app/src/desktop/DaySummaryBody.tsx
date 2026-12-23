@@ -1,7 +1,11 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
-import { Check, ChevronDown, ChevronRight, Circle, Sparkles } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, ChevronRight, Circle, Sparkles } from "lucide-react";
 import { MessageMarkdown } from "../conversation/MessageMarkdown";
-import { parseDaySummary, type ParsedSummary } from "./day-summary-parse";
+import { parseDaySummary, stripThreadRefs, type ParsedSummary, type SummaryEntry } from "./day-summary-parse";
+
+/** A thread the summary's prompt numbered (`T7`); stored with the summary so bullets can link back to it. */
+export interface DayThreadRef { ref: string; thread_id: string; title: string; project: string }
+type OpenThread = (threadId: string) => void;
 
 const STORAGE_PREFIX = "freddai:day-summaries:open:";
 
@@ -35,17 +39,39 @@ function Inline({ text }: { text: string }) {
     : <Fragment key={i}>{p}</Fragment>)}</>;
 }
 
-function Items({ items, kind }: { items: string[]; kind: "done" | "open" | "highlight" }) {
+function ThreadLinks({ refs, onOpen, quiet }: { refs: DayThreadRef[]; onOpen: OpenThread; quiet?: boolean }) {
+  return <>{refs.map(r => (
+    <button key={r.ref} type="button" className={quiet ? "day-thread-link day-thread-link--quiet" : "day-thread-link"} title={r.title} aria-label={`Open thread: ${r.title}`} onClick={() => onOpen(r.thread_id)}>
+      <ArrowUpRight size={12} aria-hidden="true"/><span className="day-thread-link-title">{r.title}</span>
+    </button>
+  ))}</>;
+}
+
+/** Links only exist for open and done project items, and only for refs the summary can resolve. */
+type Links = { byRef: Map<string, DayThreadRef>; onOpen: OpenThread };
+
+function Items({ items, kind, links }: { items: SummaryEntry[]; kind: "done" | "open" | "highlight"; links?: Links }) {
   return (
     <ul className="day-items">
-      {items.map((t, i) => (
-        <li key={i} className={`day-item day-item--${kind}`}>
-          <span className="day-item-icon" aria-hidden="true">
-            {kind === "done" ? <Check size={12}/> : kind === "open" ? <Circle size={11}/> : <Sparkles size={12}/>}
-          </span>
-          <span className="day-item-text"><Inline text={t}/></span>
-        </li>
-      ))}
+      {items.map((item, i) => {
+        const resolved = links && kind !== "highlight" ? item.refs.flatMap(r => links.byRef.get(r) ?? []) : [];
+        const single = kind === "open" && resolved.length === 1 ? resolved[0] : null;
+        return (
+          <li key={i} className={`day-item day-item--${kind}`}>
+            <span className="day-item-icon" aria-hidden="true">
+              {kind === "done" ? <Check size={12}/> : kind === "open" ? <Circle size={11}/> : <Sparkles size={12}/>}
+            </span>
+            <span className="day-item-body">
+              <span className="day-item-text">
+                {single && links
+                  ? <button type="button" className="day-item-textlink" onClick={() => links.onOpen(single.thread_id)}><Inline text={item.text}/></button>
+                  : <Inline text={item.text}/>}
+              </span>
+              {resolved.length > 0 && links && <ThreadLinks refs={resolved} onOpen={links.onOpen} quiet={kind === "done"}/>}
+            </span>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -73,8 +99,18 @@ export function recapLine(p: ParsedSummary): string {
   return `${p.doneCount} done · ${p.openCount} open · ${p.projects.length} ${p.projects.length === 1 ? "project" : "projects"}`;
 }
 
-function StructuredBody({ date, threads, parsed }: { date: string; threads: number; parsed: ParsedSummary }) {
+function StructuredBody({ date, threads, parsed, refs, onOpenThread }: { date: string; threads: number; parsed: ParsedSummary; refs: DayThreadRef[]; onOpenThread?: OpenThread }) {
   const { highlights, overallOpen, projects, doneCount, openCount } = parsed;
+  const byRef = useMemo(() => new Map(refs.map(r => [r.ref, r])), [refs]);
+  const links = useMemo<Links | undefined>(() => (onOpenThread && byRef.size ? { byRef, onOpen: onOpenThread } : undefined), [onOpenThread, byRef]);
+  // A ref the model invented (not in the stored table) renders nothing; say so once per summary.
+  useEffect(() => {
+    if (!byRef.size) return;
+    const unknown = new Set<string>();
+    for (const p of projects) for (const i of [...p.done, ...p.open]) for (const r of i.refs) if (!byRef.has(r)) unknown.add(r);
+    for (const r of overallOpen.flatMap(i => i.refs)) if (!byRef.has(r)) unknown.add(r);
+    for (const ref of unknown) console.warn("day-summary: unknown thread ref", { date, ref });
+  }, [byRef, projects, overallOpen, date]);
   const total = doneCount + openCount;
   const [stillOpen, setStillOpen] = useStoredOpen(`${date}:still-open`, true);
   const defaultProject = projects.length === 1;
@@ -107,11 +143,12 @@ function StructuredBody({ date, threads, parsed }: { date: string; threads: numb
       )}
       {openCount > 0 && (
         <Collapsible title="Still open" count={openCount} open={stillOpen} onToggle={() => setStillOpen(o => !o)}>
+          {onOpenThread && !byRef.size && <p className="day-refs-hint">Refresh this summary to get links to each thread.</p>}
           {openGroups.length > 0
             ? openGroups.map(p => (
               <div key={p.name} className="day-open-group">
                 <div className="day-group-name">{p.name}</div>
-                <Items items={p.open} kind="open"/>
+                <Items items={p.open} kind="open" links={links}/>
               </div>
             ))
             : <Items items={overallOpen} kind="open"/>}
@@ -126,8 +163,8 @@ function StructuredBody({ date, threads, parsed }: { date: string; threads: numb
           {projects.map(p => (
             <Collapsible key={p.name} title={p.name} strong open={isOpen(p.name)} onToggle={() => setProject(p.name, !isOpen(p.name))}
               meta={<><span className="day-count day-count--done">{p.done.length} done</span>{p.open.length > 0 && <span className="day-count day-count--open">{p.open.length} open</span>}</>}>
-              {p.done.length > 0 && <Items items={p.done} kind="done"/>}
-              {p.open.length > 0 && <Items items={p.open} kind="open"/>}
+              {p.done.length > 0 && <Items items={p.done} kind="done" links={links}/>}
+              {p.open.length > 0 && <Items items={p.open} kind="open" links={links}/>}
             </Collapsible>
           ))}
         </div>
@@ -136,10 +173,12 @@ function StructuredBody({ date, threads, parsed }: { date: string; threads: numb
   );
 }
 
+const NO_REFS: DayThreadRef[] = [];
+
 /** Structured view of a day summary; falls back to the raw markdown (with a console warning) when it does not parse. */
-export function DaySummaryContent({ date, markdown, threads }: { date: string; markdown: string; threads: number }) {
+export function DaySummaryContent({ date, markdown, threads, refs, onOpenThread }: { date: string; markdown: string; threads: number; refs?: DayThreadRef[]; onOpenThread?: OpenThread }) {
   const parsed = useMemo(() => parseDaySummary(markdown), [markdown]);
   useEffect(() => { if (!parsed) console.warn("day-summary: unstructured markdown, showing raw", { date }); }, [parsed, date]);
-  if (!parsed) return <div className="day-summary-md"><MessageMarkdown text={markdown}/></div>;
-  return <StructuredBody date={date} threads={threads} parsed={parsed}/>;
+  if (!parsed) return <div className="day-summary-md"><MessageMarkdown text={stripThreadRefs(markdown)}/></div>;
+  return <StructuredBody date={date} threads={threads} parsed={parsed} refs={refs ?? NO_REFS} onOpenThread={onOpenThread}/>;
 }

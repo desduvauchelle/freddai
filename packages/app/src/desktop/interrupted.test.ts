@@ -7,9 +7,12 @@ describe("interrupted threads", () => {
     expect(dotClass("interrupted")).toBe("Interrupted");
     expect(dotClass("failed")).toBe("Failed");
     expect(dotClass("waiting")).toBe("Needs-you");
-    expect(dotClass("unread")).toBe("Needs-you");
-    expect(dotClass("running")).toBe("In-progress");
+    expect(dotClass("unread")).toBe("Unread");
+    for (const s of ["running", "starting", "sending", "queued"]) expect(dotClass(s)).toBe("In-progress");
+    for (const s of ["error", "blocked", "stalled"]) expect(dotClass(s)).toBe("Failed");
     expect(dotClass("done")).toBe("Done");
+    expect(dotClass("archived")).toBe("Quiet");
+    expect(dotClass("backlog")).toBe("Quiet");
   });
   it("counts only live interrupted threads and words the banner", () => {
     const list = interruptedThreads([

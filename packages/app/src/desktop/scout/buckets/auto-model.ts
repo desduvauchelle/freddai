@@ -1,5 +1,5 @@
 /** Host automation state for the Buckets screens: types, labels, and the pre-check for what Automatic would refuse. */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { scoutAutoApi, type AutoBucketState, type AutoMode, type ScoutAutoApi } from "../auto-api";
 import type { Bucket, Source } from "../types";
 import { sourceDisplayName } from "../source-display";
@@ -166,6 +166,8 @@ export function useScoutAuto(opts: { enabled: boolean; api?: ScoutAutoApi; onMod
     }
   }, [api, refresh]);
 
-  if (!opts.enabled) return undefined;
-  return { loaded, error, retrying, buckets, canActivate: loaded && !error, refresh, activate, pause };
+  // One object per content: ScoutApp re-renders on every host push and hands this to the memoised Inflow inbox.
+  const canActivate = loaded && !error;
+  const value = useMemo<ScoutAuto>(() => ({ loaded, error, retrying, buckets, canActivate, refresh, activate, pause }), [loaded, error, retrying, buckets, canActivate, refresh, activate, pause]);
+  return opts.enabled ? value : undefined;
 }

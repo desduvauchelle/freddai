@@ -1,18 +1,24 @@
 /* Studio home: a split dashboard (Master Chief left, activity right). Uses the app theme variables only. */
 .studio-home { padding: 0; gap: 0; overflow: hidden; }
 .studio-split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(240px, 32%) minmax(0, 1fr); }
-.studio-left { overflow: hidden; padding: 12px 12px 0; border-right: 1px solid var(--border); background: color-mix(in srgb, var(--muted) 35%, var(--background)); display: flex; flex-direction: column; align-items: center; justify-content: flex-start; min-height: 0; }
+.studio-left { --studio-left-bg: color-mix(in srgb, var(--muted) 35%, var(--background)); overflow: hidden; padding: 12px 12px 0; border-right: 1px solid var(--border); background: var(--studio-left-bg); display: flex; flex-direction: column; align-items: center; justify-content: flex-start; min-height: 0; }
 .studio-left .commander-cluster { --cmd-size: 72px; gap: 4px; width: 100%; padding: 0; flex: none; }
 .studio-left .commander-cluster[data-compact] .commander-circle, .studio-left .commander-cluster[data-compact] button.commander-circle-button, .studio-left .commander-cluster[data-compact] .commander-circle .commander-circle-button { width: 30px; height: 30px; min-width: 30px; min-height: 30px; }
 .studio-left .commander-cluster[data-compact] .commander-circles { width: calc(var(--cmd-size) + 76px); height: calc(var(--cmd-size) + 4px); }
 .studio-left .commander-cluster[data-compact] .commander-circle[data-pos="top-left"] { left: 8px; }
 .studio-left .commander-cluster[data-compact] .commander-note { display: none; }
-.studio-chief-thread { flex: 1; min-height: 0; width: calc(100% + 24px); margin: 6px -12px 0; border-top: 1px solid var(--border); background: var(--background); display: flex; flex-direction: column; overflow: hidden; }
+.studio-chief-thread { flex: 1; min-height: 0; width: calc(100% + 24px); margin: -12px -12px 0; position: relative; background: var(--background); display: flex; flex-direction: column; overflow: hidden; }
 .studio-chief-thread > * { flex: 1; min-height: 0; }
+/* The header floats over the transcript: no band, blur or fade. Bubbles scroll behind the avatar; only the avatar and call button take pointer events. */
+.studio-left { position: relative; }
+.studio-left .commander-header-cluster { position: absolute; z-index: 4; top: 0; left: 0; right: 0; width: auto; padding: 12px 0 0; background: transparent; pointer-events: none; }
+.studio-left .commander-header-open { pointer-events: none; }
+.studio-left .commander-header-hit, .studio-left .commander-header-call { pointer-events: auto; }
+.studio-chief-thread .chat-transcript { padding-top: 124px; }
 /* The compact Master Chief cluster above labels this pane; the thread's auto-generated title would read as a different chat. */
 .studio-chief-thread .pane-title-thread { display: none; }
 .studio-chief-loading { margin: 12px 0 0; font-size: 12px; color: var(--muted-foreground); }
-.studio-right { overflow: auto; padding: 12px 14px 20px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.studio-right { --home-card-min: 260px; --home-grid-gap: 8px; /* shared by .studio-grid and .dashboard-widgets-grid so widget columns line up with project cards */ container-type: inline-size; overflow: auto; padding: 12px 14px 20px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 @media (max-width: 760px) { .studio-split { grid-template-columns: 1fr; overflow: auto; } .studio-left { border-right: 0; border-bottom: 1px solid var(--border); } }
 .studio-groups, .studio-overview { display: flex; flex-direction: column; gap: 16px; }
 .studio-heading { margin: 0 0 6px; padding-bottom: 4px; border-bottom: 1px solid var(--border); font: 600 10px/1 ui-monospace, SFMono-Regular, monospace; letter-spacing: .6px; text-transform: uppercase; color: var(--muted-foreground); }
@@ -23,7 +29,6 @@
 .studio-row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Right pane, top to bottom: office + pinned/running radar, view bar + filters, projects, stats. */
-.studio-top { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(240px, 1fr); gap: 12px; height: var(--studio-office-h, 420px); flex: none; }
 /* The office is bare (no card chrome); only the radar keeps a card. */
 .studio-office { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding-bottom: 8px; }
 /* margin-bottom matches .studio-office padding-bottom (the resize handle strip) so both cards end on the same line. */
@@ -53,6 +58,10 @@
 .studio-switcher button { border: 0; background: transparent; color: var(--muted-foreground); font-size: 12px; padding: 4px 12px; border-radius: 6px; cursor: pointer; }
 .studio-switcher button[data-active] { background: var(--background); color: var(--foreground); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
 .studio-filters { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.studio-scope { display: flex; align-items: center; gap: 6px; flex: none; }
+.studio-scope .studio-filters { width: 100%; justify-content: flex-start; margin-left: 0; }
+.studio-scope .studio-filters > .studio-model-picker { margin-left: auto; }
+.studio-scope-clear { height: 30px; padding: 0 10px; border: 1px solid var(--foreground); border-radius: var(--agent-pill-radius, 6px); background: var(--card, var(--background)); color: var(--foreground); font: 500 12px/1 -apple-system, BlinkMacSystemFont, sans-serif; cursor: pointer; }
 .studio-pill { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--card, var(--background)); color: var(--muted-foreground); font-size: 11px; font-weight: 500; cursor: pointer; }
 .studio-pill[data-active] { color: var(--foreground); border-color: var(--foreground); }
 .studio-pill-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted-foreground); }
@@ -61,17 +70,16 @@
 .studio-select, .studio-project-filter { appearance: none; -webkit-appearance: none; box-sizing: border-box; height: 30px; max-width: 180px; padding: 0 28px 0 10px; border: 1px solid var(--adaptive-border, var(--border)); border-radius: var(--agent-pill-radius, 6px); background: var(--card, var(--background)) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 9px center; color: var(--foreground); font: 400 12px/1.2 -apple-system, BlinkMacSystemFont, sans-serif; cursor: pointer; }
 .studio-filters > .studio-model-picker { margin-left: 0; flex-shrink: 0; font: 400 12px/1.2 -apple-system, BlinkMacSystemFont, sans-serif; }
 .studio-filters .composer-agent-trigger { box-sizing: border-box; height: 30px; padding: 0 10px; border: 1px solid var(--adaptive-border, var(--border)); border-radius: var(--agent-pill-radius, 6px); background: var(--card, var(--background)); font-size: 12px; }
-.studio-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; /* gap must match HOME_GRID_GAP for the columns setting */ align-items: stretch; }
+.studio-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--home-card-min, 260px), 1fr)); gap: var(--home-grid-gap, 8px); /* gap must match HOME_GRID_GAP for the columns setting */ align-items: stretch; }
 .studio-card { min-width: 0; display: flex; }
 .studio-card > .home-tile, .studio-card > [data-slot] { flex: 1; min-width: 0; }
-/* Name centred on the card with the menu on the right edge, like the Classic dashboard (equal side tracks). */
+/* Name centred on the card with the menu on the right edge, like the Studio dashboard (equal side tracks). */
 .studio-card .home-tile > header { display: grid; grid-template-columns: minmax(28px, 1fr) minmax(0, auto) minmax(28px, 1fr); }
 .studio-card .home-tile > header .home-tile-open { grid-column: 2; text-align: center; }
 .studio-card .home-tile > header .home-tile-end { grid-column: 3; display: flex; align-items: center; justify-content: flex-end; gap: 7px; min-width: 0; }
 .studio-group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; border-bottom: 1px solid var(--border); }
 .studio-group-head .studio-heading { border: 0; margin: 0; }
 .studio-strip { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
-@media (max-width: 1100px) { .studio-top { grid-template-columns: 1fr; height: auto; } .studio-office, .studio-radar { height: var(--studio-office-h, 420px); } }
 
 /* Global board chips sit under the office / overview row, above the view tabs. Empty (no boards, no hub link) renders nothing. */
 .studio-boards:empty { display: none; }
@@ -91,3 +99,78 @@
 .studio-sched-dot[data-failed] { background: var(--destructive, #dc2626); }
 .studio-sched-last[data-failed] { font-weight: 600; }
 .studio-row[data-dimmed] .studio-row-open { opacity: .5; }
+
+/* Scout tab: Scout fills the scroller below the bar. A bounded height lets Scout's own panes scroll internally; the bar is scrolled to the top when the tab opens. */
+.studio-right[data-scout] { container-type: size; scroll-padding-top: 12px; }
+/* Scout fills what is left under the bar. 100cqh is the scroller's content box (padding excluded), so only the bar (32px) and the flex gap come off; the 12px top and 20px bottom padding then line up exactly with scroll-padding-top, with no second scrollbar. */
+.studio-scout { position: relative; flex: none; height: max(480px, calc(100cqh - 32px - 12px)); border: 1px solid var(--border); border-radius: 10px; background: var(--background); overflow: hidden; }
+.studio-scout > .scout-pane-slot { position: absolute; inset: 0; height: auto; }
+
+/* Filter dialog: a top-anchored command palette. The search row stays pinned; only the list scrolls. */
+.studio-choices[data-slot=dialog-content] { top: 12vh; left: 50%; translate: -50% 0; display: flex; flex-direction: column; gap: 0; padding: 0; width: min(460px, calc(100vw - 32px)); max-width: none; max-height: min(480px, 70vh); overflow: hidden; border-radius: 14px; border: 1px solid var(--border); background: var(--popover, var(--background)); color: var(--popover-foreground, var(--foreground)); box-shadow: 0 24px 60px -12px rgb(0 0 0 / .35), 0 0 0 1px color-mix(in srgb, var(--border) 60%, transparent); }
+.studio-choices[data-slot=dialog-content][data-state=open] { animation: studio-choices-in 140ms cubic-bezier(.16, 1, .3, 1) both; }
+.studio-choices[data-slot=dialog-content][data-state=closed] { animation: studio-choices-out 100ms ease-in both; }
+@keyframes studio-choices-in { from { opacity: 0; transform: translateY(-6px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes studio-choices-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-4px) scale(.98); } }
+@media (prefers-reduced-motion: reduce) { .studio-choices[data-slot=dialog-content][data-state] { animation: none; } }
+.studio-choices-searchrow { flex: none; display: flex; align-items: center; gap: 10px; padding: 0 16px; height: 52px; border-bottom: 1px solid var(--border); color: var(--muted-foreground); }
+.studio-choices-searchrow svg { flex: none; }
+.studio-choices-search { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; box-shadow: none; background: transparent; color: var(--foreground); font-size: 16px; padding: 0; appearance: none; -webkit-appearance: none; }
+.studio-choices-search::placeholder { color: var(--muted-foreground); opacity: .8; }
+.studio-choices-search::-webkit-search-cancel-button { display: none; }
+.studio-choices-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; scroll-padding: 6px; overscroll-behavior: contain; }
+.studio-choices-empty { margin: 0; padding: 22px 10px; text-align: center; font-size: 13px; color: var(--muted-foreground); }
+.studio-choices section { display: flex; flex-direction: column; gap: 1px; }
+.studio-choices section + section, .studio-choices-list > .studio-choice + section { margin-top: 6px; }
+.studio-choices h3 { margin: 0; padding: 8px 10px 4px; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted-foreground); }
+.studio-choice { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: inherit; font-size: 13.5px; text-align: left; cursor: pointer; }
+.studio-choice[data-active] { background: var(--muted); }
+.studio-choice[aria-pressed=true] { font-weight: 550; }
+.studio-choice-icon { flex: none; width: 16px; height: 16px; color: var(--muted-foreground); }
+.studio-choice-all { border-radius: 50%; border: 1.5px solid currentColor; width: 12px; height: 12px; margin: 0 2px; box-sizing: border-box; }
+.studio-choice[data-active] .studio-choice-icon, .studio-choice[aria-pressed=true] .studio-choice-icon { color: var(--foreground); }
+.studio-choice-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio-choice[data-hidden] .studio-choice-name, .studio-choice[data-hidden] .studio-choice-icon { opacity: .55; }
+.studio-choice-tag { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: 999px; background: var(--muted); border: 1px solid var(--border); color: var(--muted-foreground); font-size: 10.5px; font-weight: 500; }
+.studio-choice-check { flex: none; width: 16px; height: 16px; color: var(--primary); }
+.studio-filters .studio-select { height: 28px; max-width: min(16vw,180px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.titlebar-model-picker .studio-filters { flex-wrap: nowrap; }
+.studio-top { margin: -12px -14px 0; position: relative; flex: none; height: min(var(--studio-office-h), 55vh); isolation: isolate; }
+.studio-office { height: 100%; box-sizing: border-box; }
+.studio-office-body > * { border-radius: 0 !important; border: 0 !important; }
+/* ResizeObserver measures the unobscured content box. The sky still fills the gutter under the Recent threads panel; the map uses the full width on the right. */
+.studio-office .office7-mini > .office7-stage { box-sizing: border-box; padding-inline: calc(min(25%, 360px) + 16px) 0; }
+.studio-office .office7-canvas { position: absolute; inset: 0; }
+.studio-top .studio-radar { position: absolute; top: 44px; left: 12px; width: min(25%,360px); max-height: calc(100% - 96px); background: color-mix(in srgb,var(--card,var(--background)) 93%,transparent); box-shadow: 0 3px 14px #0001; }
+.studio-radar .studio-row-open { padding-block: 3px; gap: 5px; }
+.studio-radar .studio-row-project { flex: 0 1 auto; max-width: 130px; }
+/* Pin overlays the row end and takes no width: always shown when pinned, otherwise only on row hover or keyboard focus. */
+.studio-radar .studio-row { position: relative; }
+.studio-radar .studio-row > .thread-row-pin { position: absolute; right: 2px; top: 50%; translate: 0 -50%; background: var(--card, var(--background)); border-radius: 50%; }
+.studio-radar .studio-row:not([data-pinned]) > .thread-row-pin { visibility: hidden; }
+.studio-radar .studio-row:not([data-pinned]):hover > .thread-row-pin, .studio-radar .studio-row:not([data-pinned]):focus-within > .thread-row-pin { visibility: visible; }
+.studio-radar .studio-row:not([data-pinned]):hover .pin-glyph[data-pinned="false"], .studio-radar .studio-row:not([data-pinned]):focus-within .pin-glyph[data-pinned="false"] { opacity: .8; }
+.studio-radar .studio-row[data-pinned] .studio-row-open { padding-right: 26px; }
+@container (max-width: 820px) {
+  .studio-office .office7-mini > .office7-stage { padding-inline: 0; }
+  .studio-top { height: auto; display: grid; grid-template-columns: minmax(0,1fr); }
+  .studio-top .studio-office { grid-column: 1/-1; height: min(var(--studio-office-h),48vh); }
+  .studio-top .studio-radar { position: static; width: auto; max-height: 15vh; margin: 0 4px; }
+}
+
+/* Short or narrow chat pane (same trigger as the compact call stage): the Master Chief avatar docks in flow above the transcript, smaller, instead of floating over it, so it never covers message text.
+   Tall, wide windows keep the floating header above. */
+@media (max-height: 820px), (max-width: 760px) {
+  .studio-left .commander-header-cluster { position: relative; left: auto; right: auto; flex: none; width: 100%; padding: 4px 0 2px; pointer-events: none; }
+  .studio-left .commander-header-open { padding: 2px 14px; }
+  .studio-left .commander-header-halo { width: 44px; height: 44px; }
+  .studio-left .commander-header-halo .commander-avatar-art { width: 58px; height: 58px; flex: none; margin: -7px; transform: scale(0.62); transform-origin: 50% 50%; animation: none; }
+  .studio-left .commander-header-call::before { inset: -11px; }
+  .studio-left .commander-header-call { left: 30px; top: 26px; width: 22px; height: 22px; }
+  .studio-left .commander-header-call > svg { width: 12px; height: 12px; }
+  .studio-chief-thread { margin-top: 0; }
+  .studio-chief-thread .chat-transcript { padding-top: 12px; }
+}
+/* Narrow single-column layout during a call: the chat pane (transcript + call stage) gets 3/5 of the height and the campus below scrolls in the rest, so the transcript keeps a few lines at the 640x480 window minimum. */
+@media (max-width: 760px) { .studio-split:has(.call-stage[data-variant="composer"]) { grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); } }
+@media (max-width: 760px) and (max-height: 560px) { .studio-split:has(.call-stage[data-variant="composer"]) { grid-template-rows: minmax(0, 2fr) minmax(0, 1fr); } }

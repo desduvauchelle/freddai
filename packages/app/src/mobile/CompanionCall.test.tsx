@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CompanionCall } from './CompanionCall';
-import { CALL_PROBLEM_EVENT } from './call-diagnostics';
+import { CALL_PROBLEM_EVENT, setCallBlockedSink } from './call-diagnostics';
 import type { CompanionClient, CompanionThread } from './companion';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), addPluginListener: vi.fn(async () => ({ unregister: vi.fn() })) }));
@@ -24,7 +24,6 @@ describe('CompanionCall start guards fail loudly', () => {
   it.each([
     ['not connected', { connected: false, thread: {} }, 'not connected to your Mac'],
     ['read-only thread', { thread: { canReply: false } }, 'cannot be replied to'],
-    ['thread still loading', { thread: { messagesLoaded: false } }, 'still loading'],
     ['new thread not ready', { ready: false }, 'choose a project'],
     ['no transcription', { thread: {}, transcribe: false }, 'voice transcription is not available'],
   ])('%s', async (_name, over, text) => {
@@ -73,5 +72,67 @@ describe('CompanionCall start guards fail loudly', () => {
     off();
     const stage = screen.getByRole('region', { name: 'Call with Claude Code' });
     expect(within(stage).getByRole('region', { name: 'Conversation messages' }).querySelectorAll('article')).toHaveLength(0);
+  });
+});
+
+describe('a thread row that is still a loading stub', () => {
+  const row = (over: Partial<CompanionThread>) => ({ id: 't1', status: 'idle', messages: [], canReply: true, ...over } as unknown as CompanionThread);
+  function mount(initial: CompanionThread) {
+    const client = { voice: vi.fn(async () => ({ enabled: true, ready: true })), transcribe: vi.fn() } as unknown as CompanionClient;
+    const problems: string[] = [];
+    const listener = (e: Event) => problems.push((e as CustomEvent<string>).detail);
+    window.addEventListener(CALL_PROBLEM_EVENT, listener);
+    const blocked = vi.fn();
+    setCallBlockedSink(blocked);
+    const ui = (thread: CompanionThread) => <CompanionCall client={client} thread={thread} connected sendText={async () => {}} onActive={() => {}} diagContext={() => ({ screen: 'conversation' })} agent={{ name: 'Claude Code', mood: 0, label: 'Ready' }} />;
+    const view = render(ui(initial));
+    const tap = () => act(async () => { window.dispatchEvent(new Event('freddai:start-call')); });
+    const load = (over: Partial<CompanionThread>) => act(async () => { view.rerender(ui(row(over))); });
+    return { problems, blocked, tap, load, done: () => { window.removeEventListener(CALL_PROBLEM_EVENT, listener); setCallBlockedSink(null); } };
+  }
+
+  it('is not reported as "cannot be replied to"; the start waits and then begins once the row loads with canReply', async () => {
+    const t = mount(row({ canReply: false, messagesLoaded: false }));
+    await t.tap();
+    expect(t.problems).toEqual([]);
+    expect(t.blocked).not.toHaveBeenCalled();
+    expect(screen.queryByRole('region', { name: 'Call with Claude Code' })).toBeNull();
+    await t.load({ canReply: true, messagesLoaded: true });
+    t.done();
+    expect(t.problems.filter(p => p.startsWith("Can't start call"))).toEqual([]);
+    expect(screen.getByRole('region', { name: 'Call with Claude Code' })).toBeTruthy();
+  });
+
+  it('a thread that never finishes loading reports a loud, logged timeout instead of hanging', async () => {
+    vi.useFakeTimers();
+    try {
+      const t = mount(row({ canReply: false, messagesLoaded: false }));
+      await t.tap();
+      await act(async () => { vi.advanceTimersByTime(15_100); });
+      t.done();
+      expect(t.problems).toHaveLength(1);
+      expect(t.problems[0]).toContain('did not finish loading');
+      expect(t.blocked).toHaveBeenCalledWith('call.blocked', expect.objectContaining({ source: 'CompanionCall.handleStart.loadTimeout', messagesLoaded: false }));
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('is refused with "cannot be replied to" when the loaded row really has canReply false, and the block is logged', async () => {
+    const t = mount(row({ canReply: false, messagesLoaded: false }));
+    await t.tap();
+    await t.load({ canReply: false, messagesLoaded: true, pending: {} as never });
+    t.done();
+    expect(t.problems).toHaveLength(1);
+    expect(t.problems[0]).toContain('this thread cannot be replied to');
+    expect(screen.queryByRole('region', { name: 'Call with Claude Code' })).toBeNull();
+    expect(t.blocked).toHaveBeenCalledWith('call.blocked', expect.objectContaining({ reason: 'this thread cannot be replied to', source: 'CompanionCall.handleStart.afterLoad', screen: 'conversation', thread: 't1', canReply: false, messagesLoaded: true, hasPending: true }));
+  });
+
+  it('a loaded row with canReply false is refused immediately (unchanged) and logged', async () => {
+    const t = mount(row({ canReply: false, messagesLoaded: true }));
+    await t.tap();
+    t.done();
+    expect(t.problems).toHaveLength(1);
+    expect(t.problems[0]).toContain('this thread cannot be replied to');
+    expect(t.blocked).toHaveBeenCalledWith('call.blocked', expect.objectContaining({ reason: 'this thread cannot be replied to', source: 'CompanionCall.handleStart', canReply: false }));
   });
 });

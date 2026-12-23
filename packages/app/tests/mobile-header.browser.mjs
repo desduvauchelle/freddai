@@ -1,13 +1,13 @@
 import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const browser=await chromium.launch({headless:true,channel:'chrome'});
+const browser=await chromium.launch({headless:true,channel:process.env.PLAYWRIGHT_CHANNEL || undefined});
 try {
  const page=await browser.newPage({viewport:{width:390,height:844}});
  const fixture=fileURLToPath(new URL('./fixtures/project-groups.html',import.meta.url));
  await page.goto(`${process.env.FREDDAI_PREVIEW_URL || 'http://127.0.0.1:1420'}/@fs${fixture}`);
- await page.getByRole('button',{name:/A task 00/}).click();
- // Navigation stays compact; live activity lives above the composer, outside the scroller.
+ await page.getByRole('button',{name:/A task 00/}).first().click();
+ // Navigation stays compact; the run status is the last item inside the transcript scroller.
  const header=page.locator('.companion-thread-header');await header.waitFor();
  const activity=page.locator('.companion-activity');
  await activity.getByRole('status').filter({hasText:'Working…'}).waitFor();
@@ -25,8 +25,8 @@ try {
  await page.getByRole('button',{name:'Thread actions',exact:true}).click();
  assert.equal(await page.getByRole('menuitem',{name:'Archive',exact:true}).getAttribute('data-disabled'),'');
  await page.keyboard.press('Escape');
- await page.getByRole('button',{name:'Stop current turn and pause queue',exact:true}).click();
- await page.getByRole('button',{name:'Stop current turn and pause queue',exact:true}).waitFor({state:'hidden'});
+ await activity.getByRole('button',{name:'Stop current turn and pause queue',exact:true}).click();
+ await activity.getByRole('button',{name:'Stop current turn and pause queue',exact:true}).waitFor({state:'hidden'});
  await activity.getByRole('status').filter({hasText:'Interrupted'}).waitFor();
  assert.equal(await activity.locator('[data-mascot-state]').getAttribute('data-mascot-state'),'7');
  await page.emulateMedia({reducedMotion:'reduce'});
@@ -39,7 +39,7 @@ try {
  await page.getByRole('menuitem',{name:'Archive',exact:true}).click();
  await page.getByRole('heading',{name:'Threads',exact:true}).waitFor();
  assert.equal(await page.getByRole('button',{name:/A task 00/}).count(),0);
- await page.getByRole('button',{name:/A task 01/}).click();
+ await page.getByRole('button',{name:/A task 01/}).first().click();
  await page.getByRole('button',{name:'Thread actions',exact:true}).click();
  await page.getByRole('menuitem',{name:'Delete…',exact:true}).click();
  await page.getByRole('button',{name:'Move to Deleted',exact:true}).click();

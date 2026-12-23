@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { threadMessageFetcher } from "./threadMessage";
 import { ArrowUp, Square, X } from "lucide-react";
 import { joinDictation } from "@freddai/shared/voice/voice";
 import { queueMessage, stop } from "@freddai/shared/agent/client";
@@ -31,7 +32,7 @@ export function ScoutThreadView({ thread, accounts, onClose, onRespond }: {
     <ScrollArea className="min-h-0 flex-1" viewportProps={{ className: "chat-transcript", role: "region", "aria-label": "Conversation messages" }}>
       {!thread
         ? <p className="native-empty" role="status">Loading conversation…</p>
-        : <ThreadTranscript messages={thread.messages} tasks={thread.tasks} active={busy(thread)}>
+        : <ThreadTranscript threadId={thread.id} fetchMessage={threadMessageFetcher(thread.id)} messages={thread.messages} tasks={thread.tasks} active={busy(thread)}>
             {thread.error && <p role="alert" className="inline-error">{thread.error}</p>}
             {thread.status === "interrupted" && !thread.error && <p role="alert" className="inline-error">This turn was interrupted.</p>}
           </ThreadTranscript>}

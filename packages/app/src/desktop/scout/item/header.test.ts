@@ -10,7 +10,7 @@ const ids = (t: ItemType) => lines(t).actions.map(a => a.id);
 describe("headerLines", () => {
   it("email: from, account, cc, thread count, attachments", () => {
     expect(val("email", "From")).toBe("Steven Hyde");
-    expect(val("email", "To account")).toBe("denis@livecase.com");
+    expect(val("email", "To account")).toBe("owner@livecase.example");
     expect(val("email", "Cc")).toBe("billing@hydeparent.org");
     expect(val("email", "Thread")).toBe("3 messages");
     expect(val("email", "Attachments")).toBe("1 attachment");
@@ -18,7 +18,7 @@ describe("headerLines", () => {
     expect(lines("email").actions[0]!.primary).toBe(true);
   });
   it("email_draft: from account, to, waits for your OK", () => {
-    expect(val("email_draft", "From")).toBe("denis@livecase.com");
+    expect(val("email_draft", "From")).toBe("owner@livecase.example");
     expect(val("email_draft", "To")).toBe("steven@hydeparent.org");
     expect(val("email_draft", "Status")).toBe("Waits for your OK");
     expect(ids("email_draft")).toEqual(["approve_send", "edit_draft", "discard"]);
@@ -78,8 +78,8 @@ describe("headerLines", () => {
 describe("emailMeta", () => {
   it("one compact line: account, agent, message count only when the thread has several", () => {
     const e = testItems.email;
-    expect(emailMeta(e, source, "LC")).toEqual(["denis@livecase.com", "LC", "3 messages"]);
+    expect(emailMeta(e, source, "LC")).toEqual(["owner@livecase.example", "LC", "3 messages"]);
     const single = { ...e, data: { ...(e.data as Extract<typeof e.data, { kind: "email" }>), thread: [] } };
-    expect(emailMeta(single, source)).toEqual(["denis@livecase.com"]);
+    expect(emailMeta(single, source)).toEqual(["owner@livecase.example"]);
   });
 });

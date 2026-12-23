@@ -1,3 +1,4 @@
+import { WhatsAppSettings } from "./WhatsAppSettings";
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -34,6 +35,7 @@ export function ConnectedAccountsSettings({ db, native, command = desktopGoogleC
   return <div className="space-y-6">
     {support.error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{support.error}</p>}
     {configError && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{configError}</p>}
+    {native && /Mac/.test(navigator.platform) && <WhatsAppSettings />}
     <GoogleSetup command={command} native={native} config={config} onChange={setConfig} />
     <GoogleAccountsPanel command={command} native={native} accounts={accounts} error={accountsError} onChanged={refreshAll}
       connect={{ canConnect: saved, blockedReason: "Save a Google client ID above before connecting an account.", openExternal, pollMs }} />

@@ -20,21 +20,18 @@ const dialog = () => within(screen.getByRole('dialog'));
 const writes = (calls: { op: string; input: Record<string, unknown> }[]) => calls.filter(c => c.op === 'scout_file_write' && c.input.name === 'scout-buckets.json');
 
 describe('Buckets belong to inboxes', () => {
-  it('groups buckets like the Mac: one heading per inbox in source order, then "Several inboxes", then "No inbox chosen"', async () => {
+  it('groups buckets like the Mac: one heading per inbox in source order, then "No inbox chosen"', async () => {
     await setup();
     const headings = screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent!.replace(/\d+$/, ''));
-    expect(headings).toEqual(['Work', 'Gmail · Personal', 'Several inboxes', 'No inbox chosen']);
-    const several = screen.getByRole('region', { name: 'Several inboxes' });
-    expect(within(several).getAllByRole('button', { name: /^Edit / }).map(b => b.getAttribute('aria-label'))).toEqual(['Edit Bills', 'Edit VIP senders']);
-    // A multi-inbox bucket is listed once, not once per inbox.
-    expect(screen.getAllByRole('button', { name: 'Edit Bills' })).toHaveLength(1);
-    expect(within(screen.getByRole('region', { name: 'Work' })).getAllByRole('button', { name: /^Edit / })).toHaveLength(1);
+    expect(headings).toEqual(['Work', 'Gmail · Personal', 'No inbox chosen']);
+    expect(within(screen.getByRole('region', { name: 'Work' })).getAllByRole('button', { name: /^Edit / }).map(b => b.getAttribute('aria-label'))).toEqual(['Edit Client requests', 'Edit Bills']);
+    expect(within(screen.getByRole('region', { name: 'Gmail · Personal' })).getAllByRole('button', { name: /^Edit / }).map(b => b.getAttribute('aria-label'))).toEqual(['Edit Newsletters', 'Edit VIP senders']);
   });
   it('shows each bucket\'s inbox name(s) on its row', async () => {
     await setup();
     expect(within(card('Client requests')).getByTestId('inboxes-b-clients').textContent).toBe('Work');
     expect(within(card('Newsletters')).getByTestId('inboxes-b-news').textContent).toBe('Gmail · Personal');
-    expect(within(card('Bills')).getByTestId('inboxes-b-bills').textContent).toBe('Work, Gmail · Personal');
+    expect(within(card('Bills')).getByTestId('inboxes-b-bills').textContent).toBe('Work');
     expect(within(card('Cold pitches')).getByTestId('inboxes-b-cold').textContent).toBe('No inbox chosen');
   });
   it('flags the unbound group with the desktop wording', async () => {
@@ -65,28 +62,34 @@ describe('Buckets belong to inboxes', () => {
 });
 
 describe('Bucket editor and inboxes', () => {
-  it('lists connected inboxes as a multi-select named Inboxes, ticked for the bucket, without Off inboxes', async () => {
+  it('an existing bucket shows its one inbox read-only: no checkboxes, no picker', async () => {
     await setup();
     fireEvent.click(screen.getByRole('button', { name: 'Edit VIP senders' }));
     await screen.findByRole('dialog');
     const inboxes = within(await screen.findByTestId('bucket-inboxes'));
-    expect(inboxes.getByTestId('inboxes-summary').textContent).toBe("Applies to mail from these 2 inboxes. Each run acts on the mail's own inbox.");
-    expect((inboxes.getByRole('checkbox', { name: 'Work' }) as HTMLInputElement).checked).toBe(true);
-    expect((inboxes.getByRole('checkbox', { name: 'Gmail · Personal' }) as HTMLInputElement).checked).toBe(true);
-    expect((inboxes.getByRole('checkbox', { name: 'Gmail · Side Co' }) as HTMLInputElement).checked).toBe(false);
-    expect(inboxes.queryByRole('checkbox', { name: 'Old Co' })).toBeNull(); // Off: cannot be newly ticked
+    expect(inboxes.getByTestId('inbox-fixed').textContent).toContain('Gmail · Personal');
+    expect(inboxes.queryAllByRole('checkbox')).toHaveLength(0);
+    expect(inboxes.queryByRole('combobox')).toBeNull();
   });
-  it('changing the inboxes saves only sourceIds (and updatedAt): rules, steps and the skill step survive', async () => {
+  it('editing a bucket leaves its sourceIds alone: rules, steps and the skill step survive', async () => {
     const t = await setup();
     const before = (await readBuckets(t.client)).buckets.find(b => b.id === 'b-vip')!;
     fireEvent.click(screen.getByRole('button', { name: 'Edit VIP senders' }));
     await screen.findByRole('dialog');
-    fireEvent.click(within(await screen.findByTestId('bucket-inboxes')).getByRole('checkbox', { name: 'Gmail · Personal' }));
+    fireEvent.change(dialog().getByLabelText('Bucket name'), { target: { value: 'VIPs' } });
     fireEvent.click(dialog().getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const after = (await readBuckets(t.client)).buckets.find(b => b.id === 'b-vip')!;
-    expect(after.sourceIds).toEqual(['src-work']);
-    expect({ ...after, sourceIds: before.sourceIds, updatedAt: before.updatedAt }).toEqual(before);
+    expect(after.sourceIds).toEqual(['src-personal']);
+    expect({ ...after, name: before.name, updatedAt: before.updatedAt }).toEqual(before);
+  });
+  it('a host rejection is shown in the sheet', async () => {
+    await setup({ scout_file_write: async () => { throw new Error('buckets[0].sourceIds: a bucket belongs to exactly one inbox (got 2)'); } });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit VIP senders' }));
+    await screen.findByRole('dialog');
+    fireEvent.change(dialog().getByLabelText('Bucket name'), { target: { value: 'VIPs' } });
+    fireEvent.click(dialog().getByRole('button', { name: 'Save' }));
+    expect((await dialog().findByRole('alert')).textContent).toContain('a bucket belongs to exactly one inbox (got 2)');
   });
   it('an unbound bucket shows the warning in its editor', async () => {
     await setup();
@@ -94,32 +97,43 @@ describe('Bucket editor and inboxes', () => {
     await screen.findByRole('dialog');
     expect(within(await screen.findByTestId('bucket-inboxes')).getByTestId('no-account-warning').textContent).toBe('No email account assigned. This bucket cannot run until you pick one.');
   });
-  it('a new bucket starts on the filtered inbox and saves bound to it', async () => {
+  it('a new bucket starts on the filtered inbox, offers a single-choice picker, and saves with exactly one sourceId', async () => {
     const t = await setup({}, 'src-personal');
     fireEvent.click(screen.getByRole('button', { name: 'New bucket' }));
     fireEvent.click(await screen.findByRole('button', { name: /Blank bucket/ }));
     const inboxes = within(await screen.findByTestId('bucket-inboxes'));
-    expect((inboxes.getByRole('checkbox', { name: 'Gmail · Personal' }) as HTMLInputElement).checked).toBe(true);
-    expect((inboxes.getByRole('checkbox', { name: 'Work' }) as HTMLInputElement).checked).toBe(false);
+    expect(inboxes.queryAllByRole('checkbox')).toHaveLength(0);
+    expect((inboxes.getByTestId('inbox-picker') as HTMLSelectElement).value).toBe('src-personal');
+    fireEvent.change(inboxes.getByTestId('inbox-picker'), { target: { value: 'src-work' } });
     fireEvent.change(dialog().getByLabelText('Bucket name'), { target: { value: 'Receipts' } });
     fireEvent.click(dialog().getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect((await readBuckets(t.client)).buckets.find(b => b.name === 'Receipts')?.sourceIds).toEqual(['src-personal']);
+    expect((await readBuckets(t.client)).buckets.find(b => b.name === 'Receipts')?.sourceIds).toEqual(['src-work']);
   });
   it('a new bucket under All inboxes starts on the default inbox (the first active Gmail one)', async () => {
     await setup();
     fireEvent.click(screen.getByRole('button', { name: 'New bucket' }));
     fireEvent.click(await screen.findByRole('button', { name: /Blank bucket/ }));
-    expect((within(await screen.findByTestId('bucket-inboxes')).getByRole('checkbox', { name: 'Work' }) as HTMLInputElement).checked).toBe(true);
+    expect((within(await screen.findByTestId('bucket-inboxes')).getByTestId('inbox-picker') as HTMLSelectElement).value).toBe('src-work');
+  });
+  it('an unbound bucket can be bound to one inbox from its editor', async () => {
+    const t = await setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Cold pitches' }));
+    await screen.findByRole('dialog');
+    fireEvent.change(within(await screen.findByTestId('bucket-inboxes')).getByTestId('inbox-picker'), { target: { value: 'src-personal' } });
+    fireEvent.click(dialog().getByRole('button', { name: 'Remove Draft a polite decline' })); // that step needs reply text, which is written on the Mac
+    fireEvent.click(dialog().getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect((await readBuckets(t.client)).buckets.find(b => b.id === 'b-cold')?.sourceIds).toEqual(['src-personal']);
   });
   it('a new bucket cannot be saved with no inbox, and says why', async () => {
-    const t = await setup();
+    const t = await setup({}, 'src-personal');
     fireEvent.click(screen.getByRole('button', { name: 'New bucket' }));
     fireEvent.click(await screen.findByRole('button', { name: /Blank bucket/ }));
-    const inboxes = within(await screen.findByTestId('bucket-inboxes'));
-    fireEvent.click(inboxes.getByRole('checkbox', { name: 'Work' }));
+    fireEvent.change(await screen.findByTestId('inbox-picker'), { target: { value: '' } });
     fireEvent.change(dialog().getByLabelText('Bucket name'), { target: { value: 'Orphan' } });
-    expect(dialog().getByText('Pick at least one inbox')).toBeTruthy();
+    fireEvent.change(screen.getByTestId('inbox-picker'), { target: { value: '' } });
+    expect(dialog().getByText('Pick an inbox')).toBeTruthy();
     expect((dialog().getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
     expect(writes(t.calls)).toHaveLength(0);
   });
@@ -130,7 +144,6 @@ describe('Bucket editor and inboxes', () => {
     const template = sheet.getAllByRole('button').find(b => b.textContent?.includes('Newsletters'));
     expect(template).toBeTruthy();
     fireEvent.click(template!);
-    const inboxes = within(await screen.findByTestId('bucket-inboxes'));
-    expect((inboxes.getByRole('checkbox', { name: 'Gmail · Side Co' }) as HTMLInputElement).checked).toBe(true);
+    expect((within(await screen.findByTestId('bucket-inboxes')).getByTestId('inbox-picker') as HTMLSelectElement).value).toBe('src-broken');
   });
 });

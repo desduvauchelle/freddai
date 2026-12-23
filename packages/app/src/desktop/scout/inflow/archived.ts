@@ -18,10 +18,15 @@ export interface ArchiveResult { archived?: string[]; failed?: { id: string; err
 export type ArchiveMail = (account: string, messageIds: string[]) => Promise<ArchiveResult | undefined | void>;
 /** Archives Gmail messages (removes INBOX) through the host's `scout_mail_archive`. A fresh request id per call; the host rejects a missing one. */
 export const archiveMail: ArchiveMail = (account, messageIds) => invoke<ArchiveResult>("scout_mail_archive", { params: { account, message_ids: messageIds, request_id: `archive-${crypto.randomUUID()}` } });
-/** Host strings are shown verbatim, except an older host that does not know the command yet. */
-export function archiveErrorText(e: unknown): string {
+/** Host result of `scout_mail_mark_read`: which Gmail ids were changed (`done`) and which were not. `label_patch_error` is set when Gmail changed but the local item labels could not be updated. */
+export interface MarkReadResult { done?: string[]; failed?: { id: string; error: string }[]; label_patch_error?: string }
+export type MarkReadMail = (account: string, messageIds: string[], archive: boolean) => Promise<MarkReadResult | undefined | void>;
+/** Marks Gmail messages read (removes UNREAD), and with `archive` also archives them (removes INBOX; they stay in All Mail), through the host's `scout_mail_mark_read`. A fresh request id per call. */
+export const markReadMail: MarkReadMail = (account, messageIds, archive) => invoke<MarkReadResult>("scout_mail_mark_read", { params: { account, message_ids: messageIds, archive, request_id: `mark-read-${crypto.randomUUID()}` } });
+/** Host strings are shown verbatim, except an older host that does not know the command yet. `what` names the action in that restart hint. */
+export function archiveErrorText(e: unknown, what = "Archive"): string {
   const raw = typeof e === "string" ? e : e instanceof Error ? e.message : (() => { try { return JSON.stringify(e); } catch { return String(e); } })();
-  return /Unknown host command/i.test(raw) ? "Restart Scout to enable Archive." : raw;
+  return /Unknown host command/i.test(raw) ? `Restart Scout to enable ${what}.` : raw;
 }
 
 /** Thrown host strings are shown verbatim, except an older host that does not know the command yet. */

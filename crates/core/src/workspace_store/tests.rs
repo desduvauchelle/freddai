@@ -904,6 +904,127 @@ mod digest_tests {
         assert_eq!(digest_assistant_message(""), None);
         assert_eq!(digest_assistant_message("   \n\n"), None);
     }
+
+    const CLOUDKIT_INTRO: &str = "CloudKit can do this without breaking the open-source rules: no server, no APNs key, no developer bill.\n\n- Push logic is built.\n- Tests run against a simulated iCloud.\n\n";
+
+    #[test]
+    fn legacy_card_blocked_with_decide_still_parses_the_same() {
+        let msg = format!(
+            "{CLOUDKIT_INTRO}---\n**STATUS: BLOCKED**\n\n**ASK**\n- Prototype CloudKit pushes with no hosted service → logic built and tested; real delivery waits on a one-time developer-portal setup, which this task ruled out.\n\n**PROOF**\n- `swift test` (I re-ran it): 11 passed, 0 failures, all against the simulated iCloud.\n- Not verified: real CloudKit or delivery to any real device.\n\n**DECIDE**\n- Do the portal setup on team BSH2UEDLU5, the five steps under \"What blocks it\", so I can wire it in and test delivery on your iPhone?\n"
+        );
+        let d = digest_assistant_message(&msg).unwrap();
+        assert_eq!(d.status.as_deref(), Some("BLOCKED"));
+        assert_eq!(
+            d.decide.as_deref(),
+            Some("- Do the portal setup on team BSH2UEDLU5, the five steps under \"What blocks it\", so I can wire it in and test delivery on your iPhone?")
+        );
+        assert_eq!(
+            d.tldr.as_deref(),
+            Some("CloudKit can do this without breaking the open-source rules: no server, no APNs key, no developer bill.")
+        );
+        assert_eq!(d.you_check, None);
+    }
+
+    #[test]
+    fn new_done_card_uses_result_as_tldr() {
+        let msg = "Long detail above the card.\n\n---\n**STATUS: DONE**\n\n**RESULT:** Master Chief can now read Scout's connections ([preview](</abs/path/p.html>)).\n\n**PROOF:** Rebuilt, asked for 3 emails in a real thread, got them.\n";
+        let d = digest_assistant_message(msg).unwrap();
+        assert_eq!(d.status.as_deref(), Some("DONE"));
+        assert_eq!(
+            d.tldr.as_deref(),
+            Some("Master Chief can now read Scout's connections ([preview](</abs/path/p.html>)).")
+        );
+        assert_eq!(d.decide, None);
+        assert_eq!(d.you_check, None);
+    }
+
+    #[test]
+    fn new_card_proof_inline_is_kept() {
+        let msg = "Detail.\n\n---\n**STATUS: DONE**\n\n**RESULT:** Fixed it.\n\n**PROOF:** Tested locally, 13 checks pass.\n";
+        let d = digest_assistant_message(msg).unwrap();
+        assert_eq!(d.proof.as_deref(), Some("Tested locally, 13 checks pass."));
+        assert_eq!(d.tldr.as_deref(), Some("Fixed it."));
+    }
+
+    #[test]
+    fn legacy_card_proof_block_is_kept() {
+        let msg = "TLDR: Done.\n\n---\n**STATUS: DONE**\n\n**PROOF**\n- ran the suite\n- all green\n\n**NEXT**\n- later\n";
+        let d = digest_assistant_message(msg).unwrap();
+        assert_eq!(d.proof.as_deref(), Some("- ran the suite\n- all green"));
+    }
+
+    #[test]
+    fn card_without_proof_has_none() {
+        let msg = "Detail.\n\n---\n**STATUS: DONE**\n\n**RESULT:** Fixed it.\n";
+        let d = digest_assistant_message(msg).unwrap();
+        assert_eq!(d.proof, None);
+    }
+
+    #[test]
+    fn new_decision_needed_card_has_result_and_decide() {
+        let msg = "Detail.\n\n---\n**STATUS: DECISION NEEDED**\n\n**RESULT:** Both header layouts are built.\n\n**DECIDE:** Ship compact (my pick) or two-row?\n";
+        let d = digest_assistant_message(msg).unwrap();
+        assert_eq!(d.status.as_deref(), Some("DECISION NEEDED"));
+        assert_eq!(d.tldr.as_deref(), Some("Both header layouts are built."));
+        assert_eq!(
+            d.decide.as_deref(),
+            Some("Ship compact (my pick) or two-row?")
+        );
+    }
+
+    #[test]
+    fn new_blocked_card_decide_does_not_swallow_result() {
+        let msg = "Detail.\n\n---\n**STATUS: BLOCKED**\n\n**DECIDE:** Will you turn on the iCloud capability in the Apple developer account, or should I drop this approach?\n\n**RESULT:** Works: the sync prototype passes in simulation. Blocked: it is not wired into the app, because that needs Apple account setup only you can do.\n";
+        let d = digest_assistant_message(msg).unwrap();
+        assert_eq!(d.status.as_deref(), Some("BLOCKED"));
+        assert_eq!(
+            d.decide.as_deref(),
+            Some("Will you turn on the iCloud capability in the Apple developer account, or should I drop this approach?")
+        );
+        assert_eq!(
+            d.tldr.as_deref(),
+            Some("Works: the sync prototype passes in simulation. Blocked: it is not wired into the app, because that needs Apple account setup only you can do.")
+        );
+    }
+
+    #[test]
+    fn new_needs_your_check_card_sets_you_check() {
+        let msg = "Detail.\n\n---\n**STATUS: NEEDS YOUR CHECK**\n\n**RESULT:** The banner is built.\n\n**YOU CHECK:** Open the app on your iPhone; a banner should appear.\n";
+        let d = digest_assistant_message(msg).unwrap();
+        assert_eq!(d.status.as_deref(), Some("NEEDS YOUR CHECK"));
+        assert_eq!(d.tldr.as_deref(), Some("The banner is built."));
+        assert_eq!(
+            d.you_check.as_deref(),
+            Some("Open the app on your iPhone; a banner should appear.")
+        );
+        assert_eq!(d.decide, None);
+    }
+
+    #[test]
+    fn result_tldr_is_clipped_to_tldr_cap() {
+        let msg = format!(
+            "---\n**STATUS: DONE**\n\n**RESULT:** {}\n",
+            "word ".repeat(400)
+        );
+        let tldr = digest_assistant_message(&msg).unwrap().tldr.unwrap();
+        assert!(tldr.ends_with('…'));
+        assert!(tldr.chars().count() <= DIGEST_TLDR_CHARS + 1);
+        assert!(
+            tldr.chars().count() > 400,
+            "clipped at the 500 TLDR cap, not the 700 field cap"
+        );
+    }
+
+    #[test]
+    fn prose_results_line_is_not_a_result_field() {
+        let d = digest_assistant_message("Intro paragraph.\n\nRESULTS: all good\n").unwrap();
+        assert_eq!(d.tldr.as_deref(), Some("Intro paragraph."));
+        let d = digest_assistant_message("Intro paragraph.\n\nResult: fine\n").unwrap();
+        assert_eq!(d.tldr.as_deref(), Some("Intro paragraph."));
+        // A message that is only the prose line: it stays the first paragraph, not a field.
+        let d = digest_assistant_message("RESULTS: all good").unwrap();
+        assert_eq!(d.tldr.as_deref(), Some("RESULTS: all good"));
+    }
 }
 
 #[test]
@@ -1038,5 +1159,43 @@ fn message_quotes_survive_save_and_reload() {
         }]
     );
     assert!(rows[0].quotes.is_empty());
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn quotes_attached_to_an_already_persisted_message_are_rewritten_and_survive_reload() {
+    let root = temp_root();
+    let (_, h) = open(&root).unwrap();
+    let mut db: Database = serde_json::from_value(fixture()).unwrap();
+    h.save(&db, true).unwrap();
+    assert!(h.load_thread("t1").unwrap()[1].quotes.is_empty());
+    // Same ids, same text: only the quotes of the stored reply change.
+    let quote = crate::runtime::Quote {
+        id: "m1".into(),
+        author: "user".into(),
+        excerpt: "hello".into(),
+    };
+    let session = db.sessions.iter_mut().find(|s| s.id == "t1").unwrap();
+    session.messages[1].quotes = vec![quote.clone()];
+    h.save(&db, false).unwrap();
+    drop(h);
+    let (_, h) = open(&root).unwrap();
+    assert_eq!(h.load_thread("t1").unwrap()[1].quotes, vec![quote]);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn writer_connection_overwrites_deleted_rows_and_can_truncate_the_wal() {
+    let root = temp_root();
+    let (_, h) = open(&root).unwrap();
+    let secure: i64 = h
+        .lock()
+        .conn
+        .query_row("PRAGMA secure_delete", [], |r| r.get(0))
+        .unwrap();
+    assert_ne!(secure, 0, "deleted private-thread rows must be zeroed, not just unlinked");
+    h.checkpoint_truncate("test");
+    let wal = fs::metadata(root.join("workspace.db-wal")).map(|m| m.len()).unwrap_or(0);
+    assert_eq!(wal, 0, "checkpoint_truncate leaves an empty WAL");
     let _ = fs::remove_dir_all(root);
 }

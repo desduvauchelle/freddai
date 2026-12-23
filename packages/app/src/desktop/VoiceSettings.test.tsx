@@ -180,7 +180,7 @@ describe("Local voice settings", () => {
   it("says what is missing when ready but no voice exists", async () => {
     withLocal(localStatus({ voice: null, voices: [] }));
     render(<VoiceSettings native />);
-    expect(await screen.findByText("Add a voice first.")).toBeTruthy();
+    expect(await screen.findByText("Choose a voice first.")).toBeTruthy();
     expect((screen.getByRole("switch", { name: "Speak replies with a local voice" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Test voice" }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -196,7 +196,7 @@ describe("Local voice settings", () => {
     const voices = [{ id: "v1", name: "Ada", attribution: "A" }, { id: "v2", name: "Bo", attribution: "B" }];
     withLocal(localStatus({ voices }));
     render(<VoiceSettings native />);
-    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Voice" }), "v2");
+    await userEvent.click(await screen.findByRole("radio", { name: "Bo" }));
     expect(invoke).toHaveBeenCalledWith("voice_local_select_voice", { id: "v2" });
   });
   it("imports a voice with the exact transcript, name and attribution", async () => {
@@ -243,5 +243,46 @@ describe("Local voice settings", () => {
     render(<VoiceSettings native />);
     expect(await screen.findByText("Local voice is not available in this build.")).toBeTruthy();
     expect(localVoice.getSnapshot().available).toBe(false);
+  });
+});
+
+describe("call debug recording", () => {
+  it("reflects the status and sends callDebug when toggled", async () => {
+    invoke.mockResolvedValue(status({ callDebug: false }));
+    render(<VoiceSettings native />);
+    const toggle = await screen.findByRole("switch", { name: "Call debug recording" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    await userEvent.click(toggle);
+    expect(invoke).toHaveBeenCalledWith("voice_update_settings", { settings: { callDebug: true } });
+  });
+  it("shows the toggle on when the Mac has it on", async () => {
+    invoke.mockResolvedValue(status({ callDebug: true }));
+    render(<VoiceSettings native />);
+    expect((await screen.findByRole("switch", { name: "Call debug recording" })).getAttribute("aria-checked")).toBe("true");
+  });
+  it("opens the debug folder", async () => {
+    invoke.mockResolvedValue(status());
+    render(<VoiceSettings native />);
+    await userEvent.click(await screen.findByRole("button", { name: "Open debug folder" }));
+    expect(invoke).toHaveBeenCalledWith("call_debug_open_folder");
+  });
+  it("asks before deleting all recordings and reports the count", async () => {
+    invoke.mockImplementation(async (cmd: string) => cmd === "call_debug_delete_all" ? { deleted: 3 } : status());
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(<VoiceSettings native />);
+    const button = await screen.findByRole("button", { name: "Delete all recordings" });
+    await userEvent.click(button);
+    expect(confirm).toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalledWith("call_debug_delete_all");
+    confirm.mockReturnValue(true);
+    await userEvent.click(button);
+    expect(invoke).toHaveBeenCalledWith("call_debug_delete_all");
+    expect(await screen.findByText("Deleted 3 recordings.")).toBeTruthy();
+  });
+  it("shows a failing debug command loudly", async () => {
+    invoke.mockImplementation(async (cmd: string) => { if (cmd === "call_debug_open_folder") throw "no folder"; return status(); });
+    render(<VoiceSettings native />);
+    await userEvent.click(await screen.findByRole("button", { name: "Open debug folder" }));
+    await waitFor(() => expect(screen.getByText("no folder")).toBeTruthy());
   });
 });

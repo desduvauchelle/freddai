@@ -1397,10 +1397,69 @@ pub fn draft_card_save(
     }
 }
 
+/// `Some((account, message))` when `p.account` is a services mailbox and not a directly connected Google
+/// account; `None` leaves the call to the direct-Google path. An address held by neither backend fails here, naming
+/// every mailbox that is available.
+fn services_card_message(root: &Path, p: &Value) -> Result<Option<(String, Value)>, String> {
+    let Some(want) = opt_str(p, "account")
+        .map(|a| a.trim().to_lowercase())
+        .filter(|a| !a.is_empty())
+    else {
+        return Ok(None);
+    };
+    let google: Vec<String> = super::list_accounts(root)?
+        .into_iter()
+        .map(|a| a.email.to_lowercase())
+        .collect();
+    if google.contains(&want) {
+        return Ok(None);
+    }
+    let services: Vec<String> =
+        crate::scout_mail::run_off_runtime(|| crate::scout_mail::gmail_accounts(root))?
+            .into_iter()
+            .map(|(a, _)| a)
+            .collect();
+    if !services.contains(&want) {
+        let mut known: Vec<&str> = google
+            .iter()
+            .chain(services.iter())
+            .map(String::as_str)
+            .collect();
+        known.sort();
+        known.dedup();
+        return Err(format!(
+            "{want} is not a connected mailbox. Available: {}. Call freddai_mail_sources.",
+            if known.is_empty() {
+                "none".to_owned()
+            } else {
+                known.join(", ")
+            }
+        ));
+    }
+    let mut args = json!({"account": want});
+    for k in ["message_id", "thread_id"] {
+        if let Some(v) = opt_str(p, k) {
+            args[k] = json!(v);
+        }
+    }
+    let mut v = crate::scout_mail::run_off_runtime(|| crate::scout_mail::agent_read(root, &args))?;
+    if let Some(o) = v.as_object_mut() {
+        o.insert("backend".into(), json!("services"));
+    }
+    Ok(Some((want, v)))
+}
+
 /// Host operations behind the email card (`gmail_card_*`). They are direct user actions, so they call
 /// the Gmail functions without the agent approval gate. Every op logs one structured event.
 pub fn card_op(ctx: &super::Context, method: &str, p: &Value) -> Result<Value, String> {
     let run = || -> Result<(String, Value), String> {
+        // The card shows reads from freddai_mail_read, which also serves services mailboxes: route a read of a
+        // services-only address to the services backend, exactly as the tool did, instead of the Google store.
+        if method == "gmail_card_message" {
+            if let Some(v) = services_card_message(&ctx.root, p)? {
+                return Ok(v);
+            }
+        }
         let account = super::resolve_account(&ctx.root, opt_str(p, "account"))?;
         require_service(&ctx.root, &account, Service::Gmail)?;
         let client = GoogleClient::with_context(ctx.clone(), &account);
@@ -1536,6 +1595,53 @@ mod tests {
     use super::super::test_support::Response;
     use super::*;
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn card_message_for_a_services_only_account_uses_services_not_direct_google() {
+        use crate::scout_mail::test_support::{install, uninstall, MockConnector};
+        let env = super::super::test_support::TestEnv::new(|_| Response::text(200, ""));
+        let m = MockConnector::new(
+            &["svc@x.com"],
+            Box::new(|slug, _| match slug {
+                "GMAIL_GET_PROFILE" => Ok(json!({"data":{"emailAddress":"svc@x.com"}})),
+                _ => Ok(
+                    json!({"messageId":"1a26155905c31893","threadId":"t1","labelIds":["INBOX"],"messageTimestamp":"2026-12-10T01:00:00Z",
+                    "sender":"B <b@x.com>","to":"svc@x.com","subject":"Hi","messageText":"hello","preview":{"body":"hello","subject":"Hi"},
+                    "payload":{"headers":[]},"attachmentList":[]}),
+                ),
+            }),
+        );
+        install(m.clone());
+        // No direct Google account is connected at all.
+        let r = card_op(
+            &env.ctx,
+            "gmail_card_message",
+            &json!({"account":"SVC@x.com","message_id":"1a26155905c31893"}),
+        )
+        .unwrap();
+        assert_eq!(r["backend"], "services");
+        assert_eq!(r["account"], "svc@x.com");
+        assert!(
+            m.slugs()
+                .iter()
+                .any(|s| s == "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID"),
+            "{:?}",
+            m.slugs()
+        );
+        // An address neither backend has: loud error listing what is available, not "not connected".
+        let e = card_op(
+            &env.ctx,
+            "gmail_card_message",
+            &json!({"account":"nobody@x.com","message_id":"1a26155905c31893"}),
+        )
+        .unwrap_err();
+        assert!(
+            e.contains("not a connected mailbox") && e.contains("svc@x.com"),
+            "{e}"
+        );
+        assert!(!e.contains("Connect it in Settings"), "{e}");
+        uninstall();
+    }
 
     fn b64url(s: &str) -> String {
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(s)

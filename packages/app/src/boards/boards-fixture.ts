@@ -13,7 +13,7 @@ export function createBoardsFixture(ids: { thread: string; workspace: { id: stri
       createdAt: now - 3 * 24 * hour, updatedAt: now - 20 * min, checkedAt: now - 5 * min,
       refresh: { instructions: "Update the numbers", project: ids.project.id, cron: "0 * * * *", timezone: "UTC", scheduleId: null, lastReportAt: null, error: null, unattended: false },
       versions: [{ version: 1, at: now - 3 * 24 * hour, bytes: html.length - 20, hash: `h-${id}-1`, note: "Created" }, { version: 2, at: now - 20 * min, bytes: html.length, hash: `h-${id}` }],
-      status: "ok", statusDetail: null, nextRefreshAt: now + 40 * min, refreshable: true, link: `freddai://board/${id}`, ...over,
+      status: "ok", statusDetail: null, nextRefreshAt: now + 40 * min, refreshable: true, lastViewedAt: now - 5 * min, idleSkippedAt: 0, idlePaused: false, link: `freddai://board/${id}`, ...over,
     } };
   };
   const links = `<a href="freddai://thread/${ids.thread}">Open the fixture thread</a><a href="https://example.com/">example.com</a>`;
@@ -37,10 +37,18 @@ export function createBoardsFixture(ids: { thread: string; workspace: { id: stri
     return { board: { ...e.meta } };
   };
   return {
+    data: async () => { throw new Error("The fixture board has no storage."); },
     pinToDashboard: async (id, size) => pin(id, size),
+    setScope: async (id, scope) => {
+      const e = get(id);
+      const scopeLabel = scope.kind === "global" ? "Global" : scope.kind === "workspace" ? (scope.id === ids.workspace.id ? ids.workspace.name : "") : (scope.id === ids.project.id ? ids.project.name : "");
+      if (scope.kind !== "global" && !scopeLabel) throw new Error(`supply an existing ${scope.kind} (no ${scope.kind} ${scope.id})`);
+      e.meta = { ...e.meta, scope, scopeLabel };
+      return { board: { ...e.meta } };
+    },
     unpinFromDashboard: async id => { const e = get(id); const { dashboard: _unused, ...rest } = e.meta; e.meta = rest; return { board: { ...e.meta } }; },
     list: async () => ({ boards: [...store.values()].map(x => ({ ...x.meta })), revision: Date.now() }),
-    get: async (id, version) => { const e = get(id); return { board: { ...e.meta }, html: version && version !== e.meta.version ? e.html.replace("</h1>", ` (version ${version})</h1>`) : e.html }; },
+    get: async (id, versionOrOptions) => { const version = typeof versionOrOptions === "number" ? versionOrOptions : undefined; const e = get(id); return { board: { ...e.meta }, html: version && version !== e.meta.version ? e.html.replace("</h1>", ` (version ${version})</h1>`) : e.html }; },
     refresh: async id => {
       const e = get(id);
       if (!e.meta.refreshable) throw new Error("This board has no refresh instructions.");

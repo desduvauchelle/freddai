@@ -16,6 +16,8 @@ export type SpeechNoticeLevel = "error" | "warn" | "info";
 export type SpeechEvent =
   /** The voice is being prepared (model loading, first audio being fetched). */
   | { type: "loading"; utterance: string }
+  /** Optional progress of the utterance's synthesis: its first chunk was requested from the voice / its audio came back. Lets the caller bound a reply that never starts. */
+  | { type: "progress"; utterance: string; stage: "requested" | "ready" | "drained"; seq: number }
   /** First audio of the utterance is audible. Exactly one per spoken utterance. */
   | { type: "start"; utterance: string }
   /** All audio of the utterance finished, or it was stopped. Exactly one per `start`,
@@ -40,6 +42,11 @@ export interface SpeechOutput {
   /** Queue one chunk (a sentence, or the first clause of one). Resolves once queued; rejects if it cannot be spoken at all.
    *  `opts.join` is the boundary kind before this chunk (the output inserts the matching pause); `opts.textTs` feeds timing logs. */
   speak(utterance: string, seq: number, text: string, opts?: SpeakOptions): Promise<void>;
+  /** Optional: synthesis may start now but nothing is played until `until` settles (true = go, false or rejection = drop the utterance).
+   *  Used to overlap the first chunk's synthesis with closing the mic. Call before the utterance's first `speak`. */
+  holdPlayback?(utterance: string, until: Promise<boolean>): void;
+  /** Optional: a new call attached to this output. Utterance ids restart with every call, so ids remembered as stopped by an earlier call must be forgotten. */
+  beginCall?(): void;
   /** No more sentences will come for this utterance. */
   finish(utterance: string): Promise<void>;
   /** Stop all speech now and drop everything queued. */

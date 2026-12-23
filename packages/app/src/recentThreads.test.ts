@@ -69,3 +69,9 @@ it('orders pins first across projects before applying the page limit', () => {
   expect(result.threads.map(row => row.id)).toEqual(['recent-pin', 'old-pin', 'new']);
   expect(result.remaining).toBe(1);
 });
+
+it('never lists a private thread', () => {
+  const out = selectRecentThreads([t('a', 1), t('p', 9, { private: true })]);
+  expect(out.threads.map(x => x.id)).toEqual(['a']);
+  expect(out.total).toBe(1);
+});

@@ -2,7 +2,9 @@
 //! backend and expose them to agent threads as one MCP server named `services`.
 //!
 //! Files: `<root>/connectors.json` (`{"provider":"..."}`), `<root>/connectors/user_id` (stable
-//! uuid, 0600). Failures are loud: no fallback to another provider or to "no connectors".
+//! uuid, 0600). Failures are loud: no fallback to another provider. One exception: a turn is
+//! still launched while the provider is down, without `services`, flagged in the chat and to the
+//! agent (`agent_mcp::connector_servers`).
 pub mod apple_mail;
 pub mod composio;
 pub mod gmail_imap;

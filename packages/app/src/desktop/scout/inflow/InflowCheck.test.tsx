@@ -5,6 +5,8 @@ import { InflowCheck } from "./InflowCheck";
 import { NOW, testCheck, testState } from "./test-state";
 import type { InflowCheck as Check, ScoutState } from "../types";
 import { reduce } from "../scout-reducer";
+import { makeProposal } from "../fixture-proposals";
+import { approveRequestId } from "./approve-item";
 
 afterEach(cleanup);
 
@@ -146,6 +148,45 @@ describe("InflowCheck", () => {
     fireEvent.click(within(g.getByTestId("review-row-c1")).getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(onDecision).toHaveBeenCalledWith("c1", "approve"));
     expect(runItem).toHaveBeenCalledWith({ bucket_id: "b-client", revision: "r1", item_id: "c1", request_id: "scout-approve-b-client-c1", user_approved: true });
+  });
+
+  describe("Approve on a row whose host proposal is pending but already stale on the host", () => {
+    const fakePc = (propState: string) => {
+      const prop = makeProposal({ id: "sp1", item_id: "c1", bucket_id: "b-client", state: propState as never });
+      return {
+        sample: false, available: true, loading: false, retrying: false, loaded: true, proposals: [prop], history: [], pendingCount: 0,
+        byItem: (id: string) => (id === "c1" ? prop : undefined), card: () => ({ busy: false, stale: false, polling: false }), batch: () => undefined,
+        approve: vi.fn(async () => true), result: () => undefined, ignore: vi.fn(async () => true), notNow: vi.fn(async () => true), approveAll: vi.fn(async () => {}), undo: vi.fn(),
+        reload: vi.fn(async () => {}),
+      };
+    };
+    const renderWith = (propState: string) => {
+      const state = { ...testState, sample: false, buckets: { ...testState.buckets, buckets: testState.buckets.buckets.map(b => (b.id === "b-client" ? { ...b, steps: [{ id: "s1", kind: "archive" as const, label: "Archive" }] } : b)) } };
+      const runItem = vi.fn(async () => ({ proposal: { id: "p2", state: "executed", results: [{ step_id: "s1", state: "executed" }] } }));
+      const runApi = { state: vi.fn(async () => ({ buckets: [{ bucket_id: "b-client", current_revision: "r1" }] })), runItem } as never;
+      const pc = fakePc(propState);
+      const onDecision = vi.fn();
+      render(<InflowCheck state={state} now={NOW} check={testCheck} runApi={runApi} proposals={pc as never} onOpenItem={vi.fn()} onDecision={onDecision} onOpenBucket={vi.fn()} onEditBucket={vi.fn()} onFinish={vi.fn()} />);
+      return { pc, runItem, onDecision, row: within(within(screen.getByTestId("group-b-client|w-lc")).getByTestId("proposal-row-sp1")) };
+    };
+    it("a pending proposal the host refuses as stale: Approve runs the bucket's current steps for this email (user_approved, stable request id)", async () => {
+      const { pc, runItem, onDecision } = renderWith("pending");
+      pc.approve.mockImplementation(async () => false);
+      (pc as { result: unknown }).result = () => ({ error: "Bucket changed since this was proposed; review the current rule" });
+      // The row's own Approve goes straight to the proposal controller; the group's bulk Approve is the path through `decide`.
+      const g = within(screen.getByTestId("group-b-client|w-lc"));
+      fireEvent.click(g.getByRole("checkbox", { name: "Select all" }));
+      fireEvent.click(g.getByRole("button", { name: "Approve (1)" }));
+      await waitFor(() => expect(onDecision).toHaveBeenCalledWith("c1", "approve"));
+      expect(pc.approve).toHaveBeenCalledWith("sp1");
+      expect(runItem).toHaveBeenCalledExactlyOnceWith({ bucket_id: "b-client", revision: "r1", item_id: "c1", request_id: approveRequestId("b-client", "c1"), user_approved: true });
+    });
+    it("pending proposal: Approve still goes through pc.approve", async () => {
+      const { pc, runItem, row } = renderWith("pending");
+      fireEvent.click(row.getByRole("button", { name: "Approve" }));
+      await waitFor(() => expect(pc.approve).toHaveBeenCalledWith("sp1"));
+      expect(runItem).not.toHaveBeenCalled();
+    });
   });
 
   it("bulk Approve on a proposal-less row in a Training bucket: executed result is not reported as failed", async () => {

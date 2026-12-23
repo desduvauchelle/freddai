@@ -1,0 +1,141 @@
+<template>
+  <style>
+    @font-face{font-family:"Space";src:url("assets/fonts/space-grotesk-latin-wght-normal.woff2") format("woff2");font-weight:300 700;font-display:block}
+    #root{position:absolute;inset:0;font-family:"Space",sans-serif;color:#191922}
+    #root .clip{position:absolute;inset:0;overflow:hidden}
+    #s04-before{background:#e2dfda;background-image:radial-gradient(#25212621 2px, transparent 2.5px);background-size:28px 28px}
+    .s04-tag{position:absolute;left:120px;top:96px;padding:10px 18px;border-radius:8px;color:#fff;font:700 28px/1 "JetBrains Mono",monospace;letter-spacing:0.065em;text-transform:uppercase;white-space:nowrap}
+    #s04-tagb{background:#50505a}
+    #s04-taga{background:#3436d1}
+    .s04-hook{position:absolute;left:120px;top:170px;width:760px;margin:0;font-weight:700;font-size:104px;line-height:0.98;letter-spacing:-0.07em;color:#191922}
+    #s04-snaps{position:absolute;left:960px;top:290px;width:840px;height:590px}
+    .s04-snap{position:absolute;left:0;width:840px;height:180px;box-sizing:border-box;background:#fffefa;color:#27252d;border:3px solid #c8c3bb;border-radius:24px;box-shadow:0 10px 18px #3d322019}
+    .s04-thumb{position:absolute;left:20px;top:12px;width:200px;height:150px;border-radius:12px;overflow:hidden}
+    .s04-thumb .s04-poster{width:200px;height:150px;padding:12px;gap:6px;font-size:28px;border-radius:12px}
+    .s04-cap{position:absolute;left:250px;top:30px;width:560px}
+    .s04-cap small{display:block;font-weight:600;font-size:28px;letter-spacing:-0.02em;color:#755238}
+    .s04-cap b{display:block;margin-top:6px;font-weight:700;font-size:44px;line-height:1.05;letter-spacing:-0.045em}
+    .s04-poster{display:flex;flex-direction:column;justify-content:center;gap:12px;align-items:flex-start;box-sizing:border-box;background:radial-gradient(circle at 91% 69%, #ff7340 0 24%, transparent 24.4%),repeating-linear-gradient(140deg,#fce0a3 0 8px,#ffd796 8px 10px);color:#241834;padding:22px;border-radius:14px;font:700 40px/1 "Space",sans-serif;letter-spacing:-0.06em;overflow:hidden}
+    .s04-poster b{font:inherit}
+    .s04-poster span{font:700 28px/1 "JetBrains Mono",monospace;letter-spacing:0}
+    .s04-poster strong{background:#251b31;color:#fff;padding:6px 14px;font:700 28px/1 "JetBrains Mono",monospace;letter-spacing:0}
+    #s04-red{background:#d83a2e}
+    #s04-after{background:transparent}
+    .s04-ring{position:absolute;left:1370px;top:590px;border:4px solid rgba(255,255,255,0.35);border-radius:50%}
+    #s04-feat{position:absolute;left:120px;top:170px;width:780px;margin:0;font-weight:700;font-size:120px;line-height:0.98;letter-spacing:-0.07em;color:#191922}
+    #s04-line{position:absolute;left:120px;top:322px;width:700px;margin:0;font-weight:500;font-size:38px;line-height:1.25;color:#191922}
+    #s04-card{position:absolute;left:940px;top:190px;width:860px;height:800px;box-sizing:border-box;background:#20202b;border:3px solid #191921;border-radius:28px;box-shadow:0 10px 0 #151521;color:#fff}
+    #s04-recrow{position:absolute;left:44px;top:36px;width:766px;height:64px;display:flex;align-items:center;justify-content:space-between;font-weight:700;font-size:36px;letter-spacing:-0.03em;color:#ffa589}
+    #s04-wave{position:relative;display:flex;align-items:center;gap:3px;width:250px;height:50px}
+    #s04-wave i{display:block;flex:1;height:100%;border-radius:8px;background:#deff67;transform-origin:50% 50%}
+    #s04-quote{position:absolute;left:44px;top:120px;margin:0;width:772px;font-weight:600;font-size:38px;line-height:1.3;letter-spacing:-0.035em;color:#fff}
+    #s04-quote i{font-style:normal;display:inline-block}
+    #s04-edits{position:absolute;left:44px;top:250px;width:772px;height:230px}
+    #s04-edits .s04-slot{position:absolute;top:0;width:330px;height:230px}
+    #s04-edits .s04-poster{position:absolute;inset:0}
+    #s04-arrow{position:absolute;left:366px;top:80px;width:40px;text-align:center;font-weight:700;font-size:54px;line-height:1;color:#deff67}
+    #s04-btn{position:absolute;left:44px;top:512px;width:660px;height:88px;border-radius:16px;background:#deff67;color:#191922;font-weight:700;font-size:38px;letter-spacing:-0.03em}
+    #s04-btn span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;white-space:nowrap}
+    #s04-tasks{position:absolute;left:44px;top:630px;margin:0;padding:0;list-style:none;width:772px;font-weight:600;font-size:38px;letter-spacing:-0.03em}
+    #s04-tasks li{height:52px;display:flex;align-items:center;gap:18px}
+    #s04-tasks em{font-style:normal;font-family:"JetBrains Mono",monospace;font-weight:700;font-size:30px;color:#191922;background:#deff67;border-radius:8px;width:44px;height:44px;display:flex;align-items:center;justify-content:center}
+    #s04-cursor{position:absolute;left:0;top:0;width:70px;height:70px}
+  </style>
+  <div id="root" data-composition-id="s04" data-width="1920" data-height="1080">
+    <div id="s04-before" class="clip" data-start="0" data-duration="7.2">
+      <div id="s04-tagb" class="s04-tag" data-layout-allow-overlap>Before</div>
+      <h1 class="s04-hook" data-layout-allow-overlap>Let me just show you.</h1>
+      <div id="s04-snaps">
+        <div id="s04-sn1" class="s04-snap" style="top:0"><div class="s04-thumb"><div class="s04-poster"><b data-layout-allow-overlap>An evening of jazz at dusk</b></div></div><div class="s04-cap"><small data-layout-allow-overlap>Screenshot 1 · /events</small><b data-layout-allow-overlap>Add the date.</b></div></div>
+        <div id="s04-sn2" class="s04-snap" style="top:205px"><div class="s04-thumb"><div class="s04-poster"><b data-layout-allow-overlap>An evening of jazz at dusk</b></div></div><div class="s04-cap"><small data-layout-allow-overlap>Screenshot 2 · /events</small><b data-layout-allow-overlap>Shorten the title.</b></div></div>
+        <div id="s04-sn3" class="s04-snap" style="top:410px"><div class="s04-thumb"><div class="s04-poster"><b data-layout-allow-overlap>An evening of jazz at dusk</b></div></div><div class="s04-cap"><small data-layout-allow-overlap>Screenshot 3 · /events</small><b data-layout-allow-overlap>Add an RSVP button.</b></div></div>
+      </div>
+    </div>
+    <div id="s04-redlayer" class="clip" data-start="0" data-duration="7.2" style="pointer-events:none">
+      <div id="s04-red" style="position:absolute;inset:0"></div>
+      <div id="s04-dot" style="position:absolute;left:978px;top:238px;width:44px;height:44px;border-radius:50%;background:#d83a2e"></div>
+    </div>
+    <div id="s04-after" class="clip" data-start="0" data-duration="7.2">
+      <div id="s04-wash" style="position:absolute;inset:0;background:#ffd777">
+        <div class="s04-ring" style="width:600px;height:600px;margin:-300px 0 0 -300px"></div>
+        <div class="s04-ring" style="width:960px;height:960px;margin:-480px 0 0 -480px"></div>
+        <div class="s04-ring" style="width:1320px;height:1320px;margin:-660px 0 0 -660px"></div>
+        <div id="s04-taga" class="s04-tag">With Freddai</div>
+        <h2 id="s04-feat">Show and Tell</h2>
+        <p id="s04-line">I record my screen and talk.</p>
+        <div id="s04-card">
+          <div id="s04-recrow"><span id="s04-rectxt">● Recording screen + voice</span><div id="s04-wave"></div></div>
+          <p id="s04-quote"><i>“Put</i> <i>the</i> <i>date</i> <i>here,</i> <i>call</i> <i>it</i> <i>Jazz</i> <i>at</i> <i>dusk</i> <i>and</i> <i>add</i> <i>an</i> <i>RSVP</i> <i>button.”</i></p>
+          <div id="s04-edits">
+            <div class="s04-slot" style="left:0"><div class="s04-poster"><b>An evening of jazz at dusk</b></div></div>
+            <div id="s04-arrow">→</div>
+            <div class="s04-slot" style="left:442px">
+              <div id="s04-p-old" class="s04-poster"><b>An evening of jazz at dusk</b></div>
+              <div id="s04-p-new" class="s04-poster"><span>FRI 19 JUN</span><b style="font-size:46px">Jazz at dusk</b><strong>RSVP ↗</strong></div>
+            </div>
+          </div>
+          <div id="s04-btn"><span id="s04-b1">View 3 tasks from recording ↓</span><span id="s04-b2">Hide tasks ↑</span></div>
+          <ol id="s04-tasks"><li><em>1</em>Add the date</li><li><em>2</em>Shorten the title</li><li><em>3</em>Add an RSVP button</li></ol>
+        </div>
+      </div>
+    </div>
+    <div id="s04-curlayer" class="clip" data-start="0" data-duration="7.2" style="pointer-events:none;overflow:visible">
+      <svg id="s04-cursor" data-layout-ignore viewBox="0 0 70 70"><path d="M4 4 L4 52 L16 41 L25 62 L34 58 L25 38 L42 38 Z" fill="#191922" stroke="#fff" stroke-width="4" stroke-linejoin="round"/></svg>
+    </div>
+  </div>
+  <script>
+    window.__timelines = window.__timelines || {};
+    const tl = gsap.timeline({ paused: true });
+    // ---- waveform (deterministic, painted from time)
+    const N = 28, wEl = document.getElementById("s04-wave");
+    for (let i=0;i<N;i++) wEl.appendChild(document.createElement("i"));
+    const bars = Array.from(wEl.children);
+    const base = i => 0.1 + 0.84 * Math.pow(Math.sin(i*0.82),2) * (0.6 + 0.4*Math.cos(i*0.4));
+    function paint(t){ const amp = t<5.3 ? 1 : 0.18; bars.forEach((b,i)=>{ const m=0.62+0.38*Math.sin(t*10 - i*0.55); b.style.transform="scaleY("+Math.max(0.05,base(i)*m*amp).toFixed(3)+")"; }); }
+    const P = {t:0};
+    paint(0);
+    tl.to(P,{t:7.1,duration:7.1,ease:"none",onUpdate:()=>paint(P.t)},0);
+
+    // ---- Phase A: screenshots drop one by one, then jitter
+    const drops = [["#s04-sn1",0.5,-3,0],["#s04-sn2",1.2,2,20],["#s04-sn3",1.9,-1.5,-10]];
+    drops.forEach(([sel,t,rot,x])=>{
+      tl.fromTo(sel,{y:-760,x:x,rotation:rot+9,opacity:0},{y:0,x:x,rotation:rot,opacity:1,duration:0.34,ease:"power3.in"},t);
+      tl.fromTo(sel,{scale:1.04},{scale:1,duration:0.2,ease:"power2.out"},t+0.34);
+    });
+    drops.forEach(([sel,t,rot,x],k)=>{
+      tl.fromTo(sel+" .s04-cap",{x:0},{x:5,duration:0.14,repeat:Math.floor((2.5-(t+0.6))/0.14)-1,yoyo:true,ease:"sine.inOut"},t+0.6);
+    });
+    tl.fromTo("#s04-tagb",{scale:1},{scale:1.06,duration:0.18,repeat:1,yoyo:true,ease:"power2.out"},1.2);
+
+    // ---- Transition: red recording dot grows into an iris
+    const CX="1000px", CY="260px";
+    tl.fromTo("#s04-dot",{scale:0},{scale:1,duration:0.17,ease:"back.out(1.6)"},2.5);
+    tl.set("#s04-red",{opacity:0},0);
+    tl.set("#s04-red",{opacity:1},2.78);
+    tl.set("#s04-dot",{opacity:0},2.78);
+    tl.fromTo("#s04-red",{clipPath:"circle(22px at "+CX+" "+CY+")"},{clipPath:"circle(1340px at "+CX+" "+CY+")",duration:0.55,ease:"power2.inOut"},2.78);
+    tl.fromTo("#s04-wash",{clipPath:"circle(0px at "+CX+" "+CY+")"},{clipPath:"circle(1300px at "+CX+" "+CY+")",duration:0.55,ease:"power2.inOut"},2.78);
+
+    // ---- Phase B
+    tl.set("#s04-before > *",{opacity:0},3.36);
+    tl.fromTo("#s04-card",{scale:0.9,x:60},{scale:1,x:0,duration:0.5,ease:"power3.out"},2.95);
+    tl.fromTo("#s04-taga",{x:-40},{x:0,duration:0.4,ease:"power3.out"},3.0);
+    tl.fromTo("#s04-quote i",{opacity:0},{opacity:1,duration:0.12,stagger:0.105,ease:"none"},3.6);
+    tl.fromTo("#s04-rectxt",{opacity:1},{opacity:0.45,duration:0.12,repeat:7,yoyo:true,ease:"none"},3.5);
+    tl.set("#s04-p-old",{opacity:1},0);
+    tl.set("#s04-p-old",{opacity:0},5.2);
+    tl.fromTo("#s04-p-new",{opacity:0,scale:0.82},{opacity:1,scale:1,duration:0.17,ease:"back.out(1.6)"},5.2);
+    tl.set("#s04-b2",{opacity:0},0);
+    tl.set("#s04-tasks li",{opacity:0},0);
+
+    // cursor
+    const tx=1585, ty=748;
+    tl.fromTo("#s04-cursor",{x:2000,y:1140},{x:tx-4,y:ty-4,duration:0.7,ease:"power2.inOut"},5.3);
+    tl.fromTo("#s04-cursor",{scale:1},{scale:0.84,duration:0.07,repeat:1,yoyo:true,ease:"power2.out",transformOrigin:"6% 6%"},5.98);
+    tl.fromTo("#s04-btn",{scale:1},{scale:0.96,duration:0.07,repeat:1,yoyo:true,ease:"power2.out"},6.0);
+    tl.set("#s04-b1",{opacity:0},6.0);
+    tl.set("#s04-b2",{opacity:1},6.0);
+    tl.fromTo("#s04-tasks li",{opacity:0,x:-40},{opacity:1,x:0,duration:0.22,stagger:0.17,ease:"power3.out"},6.05);
+    window.__timelines["s04"] = tl;
+  </script>
+</template>

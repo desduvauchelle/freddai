@@ -27,7 +27,7 @@ const chiefState = { project: { id: "mc", name: "Master Chief", path: "/mc", obj
 /** Per-command overrides of the host's answers; a function that throws or an Error value makes the command reject. */
 let hostAnswers: Record<string, unknown> = {};
 beforeEach(() => {
-  localStorage.clear(); localStorage.setItem('freddai.home.layout', 'classic');
+  localStorage.clear();
   hostAnswers = {};
   HTMLElement.prototype.scrollIntoView = vi.fn();
   HTMLElement.prototype.hasPointerCapture = () => false;
@@ -51,44 +51,60 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-const openScout = async () => { fireEvent.click(await screen.findByRole("button", { name: "Open Scout" })); return screen.findByRole("region", { name: "Scout pane" }); };
+const scoutTab = async () => within(await screen.findByRole("radiogroup", { name: "Dashboard view" })).getByRole("radio", { name: "Scout" });
+const openScout = async () => { fireEvent.click(await scoutTab()); return screen.findByRole("region", { name: "Scout pane" }); };
 const sectionMenu = (pane: HTMLElement) => { const trigger = within(pane).getByTestId("more-actions"); trigger.focus(); fireEvent.keyDown(trigger, { key: "Enter" }); };
 
-it("the header Scout button (always shown, next to the home icon) opens the pane", async () => {
+it("Scout is the third tab of the dashboard view switcher, not a titlebar button", async () => {
   render(<DesktopApp />);
-  const header = await screen.findByRole("button", { name: "Scout" });
-  expect(header.classList.contains("titlebar-scout-button")).toBe(true);
-  fireEvent.click(header);
-  expect(await screen.findByRole("region", { name: "Scout pane" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Scout" }).getAttribute("aria-current")).toBe("page");
+  const switcher = await screen.findByRole("radiogroup", { name: "Dashboard view" });
+  expect(within(switcher).getAllByRole("radio").map(r => r.textContent)).toEqual(["By project", "Overview", "Scout"]);
+  const header = document.querySelector("header.app-titlebar") as HTMLElement;
+  expect(within(header).queryByRole("button", { name: "Scout" })).toBeNull();
+  expect(within(header).queryByRole("button", { name: "Open Master Chief" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Scout pane" })).toBeNull();
 });
 
-it("the sidebar Scout button shows the pane, and Dashboard and Master Chief leave it", async () => {
+it("selecting the Scout tab shows the pane inside the dashboard and persists the tab", async () => {
   render(<DesktopApp />);
-  const button = await screen.findByRole("button", { name: "Open Scout" });
-  expect(button.getAttribute("aria-current")).toBeNull();
   const pane = await openScout();
   expect(await within(pane).findByTestId("scout-app")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Open Scout" }).getAttribute("aria-current")).toBe("page");
-  expect(screen.queryByRole("region", { name: "Home" })).toBeNull();
-
-  fireEvent.click(screen.getAllByRole("button", { name: "Dashboard" })[0]);
+  expect(screen.getByRole("region", { name: "Home" }).contains(pane)).toBe(true);
+  expect((await scoutTab()).getAttribute("aria-checked")).toBe("true");
+  expect(localStorage.getItem("freddai.home.studio.view")).toBe("scout");
+  expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalled();
+  expect(screen.getByRole("group", { name: "Filter" })).toBeTruthy(); // scope bar stays: it scopes the Office above
+  expect(screen.queryByRole("region", { name: "Stats and summaries" })).toBeNull();
+  // Another tab brings the project cards back and takes Scout out of the dashboard.
+  fireEvent.click(within(screen.getByRole("radiogroup", { name: "Dashboard view" })).getByRole("radio", { name: "By project" }));
   expect(screen.queryByRole("region", { name: "Scout pane" })).toBeNull();
-  expect(screen.getByRole("region", { name: "Home" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Open Scout" }).getAttribute("aria-current")).toBeNull();
+  expect(screen.getByRole("group", { name: "Filter" })).toBeTruthy();
+});
 
+it("the Scout tab is restored from the persisted choice", async () => {
+  localStorage.setItem("freddai.home.studio.view", "scout");
+  render(<DesktopApp />);
+  expect(await screen.findByRole("region", { name: "Scout pane" })).toBeTruthy();
+});
+
+it("leaving the dashboard hides Scout, and the Dashboard button returns to it still on the Scout tab", async () => {
+  render(<DesktopApp />);
   await openScout();
-  fireEvent.click((await screen.findAllByRole("button", { name: "Open Master Chief" }))[0]!);
+  fireEvent.click(await screen.findByRole("button", { name: "New thread" }));
   expect(screen.queryByRole("region", { name: "Scout pane" })).toBeNull();
-  expect(screen.getByRole("button", { name: "Open Scout" }).getAttribute("aria-current")).toBeNull();
+  fireEvent.click(screen.getAllByRole("button", { name: "Dashboard" })[0]);
+  expect(await screen.findByRole("region", { name: "Scout pane" })).toBeTruthy();
 });
 
 it("keeps the one Scout instance alive while another page shows and when coming back", async () => {
   render(<DesktopApp />);
   const pane = await openScout();
   const app = await within(pane).findByTestId("scout-app");
+  fireEvent.click(await screen.findByRole("button", { name: "New thread" }));
+  expect(screen.queryByRole("region", { name: "Scout pane" })).toBeNull();
+  expect(app.isConnected).toBe(true); // parked in the zero-size spot
+  expect(document.querySelector(".scout-parking")?.contains(app)).toBe(true); // still running (sync and notifications continue)
   fireEvent.click(screen.getAllByRole("button", { name: "Dashboard" })[0]);
-  expect(app.isConnected).toBe(true); // parked, still running (sync and notifications continue)
   const again = await openScout();
   expect(await within(again).findByTestId("scout-app")).toBe(app);
   expect(bridge.invoke.mock.calls.filter(c => c[0] === "scout_file_read" && (c[1] as { name: string }).name === "scout-inbox.json")).toHaveLength(1);

@@ -1,5 +1,6 @@
 import type { ActionPreview, ActionSupport, Proposal, PropState, StepResult } from "../auto-api";
 import { dateTimeText } from "../item/header";
+import { endedWithoutRunning, unsubscribeNote } from "../rules/run-log-model";
 
 /** A host proposal plus the issue's sighting count, when the host provides it. */
 export type ProposalView = Proposal & { occurrences?: number };
@@ -48,6 +49,11 @@ export function stepTone(state: string | undefined): StepTone {
   }
 }
 export const STEP_LABEL: Record<StepTone, string> = { done: "Done", held: "Held", failed: "Failed", uncertain: "Uncertain", running: "Running", pending: "Waiting", needs_you: "Needs you" };
+
+/** True while a proposal needs the owner: pending, or stale after a bucket edit (re-approve). A stale proposal whose "only after read" deferral ended without running needs nobody. */
+export const awaitsOwner = (p: Pick<Proposal, "state" | "results" | "held_reason">): boolean => p.state === "pending" || (p.state === "stale" && !endedWithoutRunning(p));
+/** The state word for a proposal: "Not run" for an ended deferral, else STATE_LABEL. */
+export const stateLabel = (p: Pick<Proposal, "state" | "results" | "held_reason">): string => endedWithoutRunning(p) ? "Not run" : STATE_LABEL[p.state];
 
 export const STATE_LABEL: Record<PropState, string> = {
   pending: "Waiting for your OK", approved: "Approved, starting", rejected: "Ignored", stale: "Out of date", executing: "Running",
@@ -116,8 +122,38 @@ export function noteSummary(a: Pick<ActionPreview, "kind" | "args">): string | u
 }
 export const actionChain = (p: Pick<Proposal, "actions">): string => p.actions.map(a => ACTION_LABEL[a.kind] ?? a.kind).join(" → ");
 
+/** Host step result of an unsubscribe with no link anywhere when the same proposal archives the email (not a failure). */
+export const ARCHIVED_ONLY = "No unsubscribe link \u2014 archived only";
+
+/** Past tense of a step that ran, for the outcome line ("Unsubscribed · Archived"). Unknown kinds fall back to the action label. */
+const DONE_LABEL: Record<string, string> = {
+  archive: "Archived", delete: "Moved to Trash", unsubscribe: "Unsubscribed", label: "Labelled", draft_reply: "Draft saved", create_task: "Task added", update_note: "Note updated",
+  send: "Sent", forward: "Forwarded", notify: "Notified you", log: "Logged", read_thread: "Read the thread", match_issue: "Matched to an issue", snooze: "Snoozed", feed: "Posted to the Feed", use_skill: "Skill ran",
+};
+const stepName = (kind: string): string => ACTION_LABEL[kind] ?? kind;
+
+/**
+ * What each step of a finished proposal did, in step order, in plain words: "Unsubscribed · Archived" when everything ran,
+ * "Archived · Unsubscribe failed: <exact reason>" when only part of it did. Steps that did not run read "<Step> not run"
+ * (skipped) or "<Step> needs you" (unsupported). Empty when the host reported no result for any step.
+ */
+export function outcomeSummary(p: Pick<Proposal, "actions" | "results">, now?: number): string {
+  const parts: string[] = [], notes: string[] = [], problems: string[] = [];
+  for (const a of p.actions) {
+    const r = p.results.find(x => x.step_id === a.step_id);
+    if (!r) continue;
+    if (r.state === "executed") parts.push(DONE_LABEL[a.kind] ?? stepName(a.kind));
+    else if (r.state === "failed" || r.state === "uncertain") problems.push(`${stepName(a.kind)} ${r.state === "uncertain" ? "may not have finished" : "failed"}${r.error ? `: ${r.error}` : ""}`);
+    else if (unsubscribeNote(r, now)) notes.push(unsubscribeNote(r, now)!.text); // soft outcome (archived, unsubscribe did not work): a calm remark after what ran, never a problem
+    else if (r.state === "skipped" && r.error === ARCHIVED_ONLY) parts.push(ARCHIVED_ONLY); // no unsubscribe route: said once, in place of the step's own line
+    else if (r.state === "skipped") problems.push(`${stepName(a.kind)} not run${r.error ? `: ${r.error}` : ""}`);
+    else if (r.state === "unsupported") problems.push(`${stepName(a.kind)} needs you${r.error ? `: ${r.error}` : ""}`);
+  }
+  return [...parts, ...notes, ...problems].join(" · ");
+}
+
 /** Host error text of every failed step, in step order. */
-export const stepErrors = (p: Pick<Proposal, "results">): string[] => p.results.filter(r => r.error).map(r => r.error!);
+export const stepErrors = (p: Pick<Proposal, "results">): string[] => p.results.filter(r => r.error && !unsubscribeNote(r)).map(r => r.error!);
 
 /** Why Undo is not offered: unsubscribe (or any irreversible step) cannot be reversed. Undefined when Undo is allowed. */
 export const undoBlocker = (p: Pick<Proposal, "undoable" | "actions">): string | undefined =>
@@ -153,5 +189,5 @@ export function noteProposalContent(p: Pick<Proposal, "actions">): { stepId?: st
 
 /** Proposals that no inflow group shows: the inbox has no such item, or it is not (any more) a card in the check. */
 export function orphanProposals(proposals: ProposalView[], inboxIds: Set<string>, shownIds: Set<string>): ProposalView[] {
-  return proposals.filter(p => !inboxIds.has(p.item_id) || ((p.state === "pending" || p.state === "stale") && !shownIds.has(p.item_id)));
+  return proposals.filter(p => !inboxIds.has(p.item_id) || (awaitsOwner(p) && !shownIds.has(p.item_id)));
 }

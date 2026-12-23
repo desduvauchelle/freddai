@@ -9,8 +9,9 @@ it('exposes exactly steer, edit and delete for every visible message', () => {
   render(<MessageQueue messages={messages} active disabled={false} onAction={onAction}/>);
   expect(screen.getAllByRole('listitem')).toHaveLength(2);
   expect(screen.getAllByRole('button')).toHaveLength(6);
-  expect(screen.getAllByRole('button').every(button => !button.textContent?.trim() && button.getAttribute('aria-label'))).toBe(true);
-  expect(screen.queryByText(/Clear all|Steer/)).toBeNull();
+  expect(screen.getAllByRole('button').every(button => button.getAttribute('aria-label'))).toBe(true);
+  expect(screen.queryByText(/Clear all/)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Interrupt and run this now' })).toBeNull();
   fireEvent.click(screen.getAllByRole('button', { name: 'Steer instead' })[0]);
   expect(onAction).toHaveBeenCalledWith('steer', 'one', undefined);
   fireEvent.click(screen.getByRole('button', { name: 'Delete queued message: Check the tablet' }));
@@ -41,7 +42,7 @@ it('hides an empty queue', () => {
 it('resumes an idle paused companion queue in FIFO order', () => {
   const onAction = vi.fn();
   render(<MessageQueue messages={messages} paused disabled={false} onAction={onAction}/>);
-  fireEvent.click(screen.getAllByRole('button', { name: 'Resume queue' })[0]);
+  fireEvent.click(screen.getAllByRole('button', { name: 'Send queue in order' })[0]);
   expect(onAction).toHaveBeenCalledWith('resume', undefined, undefined);
 });
 
@@ -55,4 +56,8 @@ it('keeps a deleted row mounted while it animates out, then unmounts it', async 
     await act(async () => { await vi.advanceTimersByTimeAsync(250); });
     expect(container.querySelectorAll('li')).toHaveLength(1);
   } finally { vi.useRealTimers(); }
+});
+it('passes the dispatch state through to the shared row', () => {
+  render(<MessageQueue messages={[{ ...messages[0], dispatch: { state: 'deciding' } }]} active disabled={false} onAction={vi.fn()}/>);
+  expect(screen.getByText('Deciding…')).toBeTruthy();
 });

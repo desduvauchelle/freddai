@@ -3,6 +3,7 @@ import type { ScoutAutoApi, UndoResult } from "../auto-api";
 import type { Decision } from "../types";
 import { HostRetryCancelled, useReloadOnResume, withHostRetry } from "../host-retry";
 import { classifyProposal } from "../inflow/approve-item";
+import { waitingForRead } from "../rules/run-log-model";
 import { errorText, isStaleError, isTerminal, RAN_STATES, snoozeUntil, type ProposalView } from "./proposals-model";
 
 export type ProposalsApi = Pick<ScoutAutoApi, "isAvailable" | "proposals" | "respond" | "issueAction" | "runStatus"> & Partial<Pick<ScoutAutoApi, "undo">>;
@@ -125,6 +126,7 @@ export function useProposals(opts: UseProposalsOptions): ProposalsController {
           if (!alive.current) return;
           merge(proposal);
           if (isTerminal(proposal.state)) { finish({}); resolved(proposal); return; }
+          if (waitingForRead(proposal)) { finish({}); return; } // parked until the mail is read: not running, the host retries at its next check
         } catch (e) { finish({ error: `Could not read the run status: ${errorText(e)}` }); return; }
         if (n >= maxPolls) { finish({ note: "Still running after 60 seconds. Reopen this card later to check." }); return; }
         tick();
@@ -267,7 +269,9 @@ export function useProposals(opts: UseProposalsOptions): ProposalsController {
   return useMemo(() => ({
     sample, available, loading, loadError, retrying, loaded, proposals, history: historyAll, historyError, pendingCount, notice, reload, approve, result: (id: string) => lastResult.current.get(id), ignore, notNow, approveAll, undo,
     byItem: (itemId: string, bucketId?: string) => {
-      const live = proposals.filter(p => p.item_id === itemId).sort((a, b) => rank(a.state) - rank(b.state))[0];
+      // With a known owning bucket, a live proposal from any other bucket is stale for this row: never its chain, count or Retry.
+      const owned = (p: ProposalView) => !bucketId || p.bucket_id === bucketId;
+      const live = proposals.filter(p => p.item_id === itemId && owned(p)).sort((a, b) => rank(a.state) - rank(b.state))[0];
       if (live) return live;
       const latest = historyAll.filter(p => p.item_id === itemId && (bucketId === undefined || p.bucket_id === bucketId)).sort((a, b) => b.created_at - a.created_at)[0];
       return latest && (latest.state === "failed" || latest.state === "partial") ? latest : undefined;

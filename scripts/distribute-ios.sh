@@ -19,6 +19,7 @@ if [ "$action" = archive ]; then
   destination="$PWD/output/ios-distribution/$number"
   if [ -e "$destination" ]; then echo "Archive output already exists: $destination" >&2; exit 1; fi
   pnpm --filter @freddai/native tauri ios init --ci --skip-targets-install
+  python3 -I scripts/lib/ios-cloudkit-entitlements.py  # FREDDAI_IOS_CLOUDKIT=1 only
   pnpm --filter @freddai/native tauri ios build --ci --archive-only --export-method app-store-connect \
     --config "{\"bundle\":{\"iOS\":{\"bundleVersion\":\"$number\"}}}"
   mkdir -p "$destination"

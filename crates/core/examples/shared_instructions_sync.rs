@@ -21,7 +21,7 @@ fn main() {
         Ok(list) if list.is_empty() => println!("no target for provider {provider}"),
         Ok(list) => {
             for s in list {
-                println!("{} changed={}", s.path.display(), s.changed)
+                println!("{} changed={} repaired={}", s.path.display(), s.changed, s.repaired)
             }
         }
         Err(e) => {

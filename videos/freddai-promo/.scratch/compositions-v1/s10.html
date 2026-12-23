@@ -1,0 +1,57 @@
+<template>
+  <style>
+    @font-face{font-family:"Space";src:url("assets/fonts/space-grotesk-latin-wght-normal.woff2") format("woff2");font-weight:300 700;font-display:block}
+    #root{position:absolute;inset:0}
+    #s10-ground{position:absolute;inset:0;background:#faf8f0;overflow:hidden}
+    #s10-burst{position:absolute;left:310px;top:-70px;width:1300px;height:1300px;border-radius:50%;background:radial-gradient(#a7a6ed 1px, transparent 1.5px) 0 0/9px 9px,#cacbff;transform:rotate(-10deg)}
+    #s10-main{position:absolute;inset:0}
+    #s10-tag{position:absolute;left:0;top:150px;width:1920px;text-align:center;font:700 28px/1 "JetBrains Mono";letter-spacing:0.065em;text-transform:uppercase;color:#3436d1}
+    #s10-mark{position:absolute;left:515px;top:215px;width:260px;height:260px}
+    #s10-wm-wrap{position:absolute;left:765px;top:226px;height:240px;width:700px}
+    #s10-wm{margin:0;font:700 200px/1.2 "Space";letter-spacing:-0.07em;color:#191922;white-space:nowrap}
+    #s10-byo{position:absolute;left:0;top:520px;width:1920px;text-align:center;font:500 48px/1.2 "Space";color:#191922}
+    #s10-btn{position:absolute;left:640px;top:630px;width:640px;height:124px;border-radius:99px;background:#191922;color:#fff;font:700 54px/124px "Space";letter-spacing:-0.02em;text-align:center;box-shadow:0 12px 0 #5b5cc4}
+    #s10-url{position:absolute;left:0;top:830px;width:1920px;text-align:center;font:700 40px/1 "JetBrains Mono";color:#191922}
+    #s10-fine{position:absolute;left:0;top:905px;width:1920px;text-align:center;font:500 28px/1.2 "Space";color:#565661}
+    #s10-cursor{position:absolute;left:0;top:0;width:64px;height:80px;overflow:visible}
+  </style>
+  <div id="root" data-composition-id="s10" data-width="1920" data-height="1080">
+    <div id="s10-ground" class="clip" data-start="0" data-duration="6.6"><div id="s10-burst" data-layout-allow-overflow></div></div>
+    <div id="s10-main" class="clip" data-start="0" data-duration="6.6" data-hold="4.4">
+      <div id="s10-tag">Freddai is free</div>
+      <img id="s10-mark" src="assets/brand/dormouse.svg" alt="">
+      <div id="s10-wm-wrap"><p id="s10-wm">Freddai</p></div>
+      <div id="s10-byo">Bring your own AI accounts.</div>
+      <div id="s10-btn">Download free ↓</div>
+      <div id="s10-url">freddai.ai-juicing.com</div>
+      <div id="s10-fine">Provider fees and usage limits still apply.</div>
+    </div>
+    <div id="s10-curlayer" class="clip" data-start="0" data-duration="6.6">
+      <svg id="s10-cursor" viewBox="0 0 60 76" aria-hidden="true"><path d="M5 3 L5 58 L19 46 L29 70 L40 65 L30 42 L50 42 Z" fill="#191922" stroke="#fff" stroke-width="4" stroke-linejoin="round"/></svg>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    // dormouse: drop, squash, settle
+    tl.set("#s10-mark", { transformOrigin: "50% 100%" }, 0);
+    tl.fromTo("#s10-mark", { y: -620, scaleX: 1, scaleY: 1, opacity: 1 }, { y: 0, duration: 0.22, ease: "power2.in" }, 0.3);
+    tl.fromTo("#s10-mark", { scaleX: 1, scaleY: 1 }, { scaleX: 1.14, scaleY: 0.82, duration: 0.08, ease: "power2.out", immediateRender: false }, 0.52);
+    tl.fromTo("#s10-mark", { scaleX: 1.14, scaleY: 0.82 }, { scaleX: 1, scaleY: 1, duration: 0.3, ease: "back.out(2)", immediateRender: false }, 0.6);
+    // wordmark wipe left to right
+    tl.fromTo("#s10-wm-wrap", { clipPath: "inset(-20px 100% -20px 0)" }, { clipPath: "inset(-20px 0% -20px 0)", duration: 0.5, ease: "power3.out" }, 0.6);
+    tl.fromTo("#s10-byo", { opacity: 0, x: -60 }, { opacity: 1, x: 0, duration: 0.4, ease: "power3.out" }, 1.6);
+    tl.fromTo("#s10-btn", { scale: 0, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.33, ease: "back.out(1.6)" }, 2.8);
+    // cursor: tip target on the button
+    const tx = 1070, ty = 720;
+    tl.fromTo("#s10-cursor", { x: 2050, y: 1150 }, { x: tx, y: ty, duration: 0.7, ease: "power2.inOut" }, 2.9);
+    // click at 3.6: button presses 6px into its shadow
+    tl.fromTo("#s10-btn", { y: 0, boxShadow: "0 12px 0 #5b5cc4" }, { y: 6, boxShadow: "0 6px 0 #5b5cc4", duration: 0.08, ease: "power2.out", immediateRender: false }, 3.6);
+    tl.fromTo("#s10-btn", { y: 6, boxShadow: "0 6px 0 #5b5cc4" }, { y: 0, boxShadow: "0 12px 0 #5b5cc4", duration: 0.2, ease: "power2.out", immediateRender: false }, 3.78);
+    tl.fromTo("#s10-cursor", { scale: 1 }, { scale: 0.9, duration: 0.08, transformOrigin: "8% 4%", ease: "power2.out", immediateRender: false }, 3.6);
+    tl.fromTo("#s10-cursor", { scale: 0.9 }, { scale: 1, duration: 0.2, transformOrigin: "8% 4%", ease: "power2.out", immediateRender: false }, 3.78);
+    tl.fromTo("#s10-url", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.2, ease: "power2.out" }, 3.9);
+    tl.fromTo("#s10-fine", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.2, ease: "power2.out" }, 4.05);
+    tl.fromTo("#s10-cursor", { x: tx, y: ty }, { x: tx + 200, y: ty + 60, duration: 0.3, ease: "power2.out", immediateRender: false }, 3.68);
+    window.__timelines["s10"] = tl;
+  </script>
+</template>

@@ -1,0 +1,12 @@
+.freddy-voice-picker { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.freddy-voice-picker legend { padding: 0; font-weight: 600; }
+.freddy-voice-help { margin: 6px 0; color: var(--muted-foreground); font-size: 0.8125rem; overflow-wrap: anywhere; }
+.freddy-voice-options { margin: 10px 0; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; }
+.freddy-voice-options:empty { display: none; }
+.freddy-voice-row { display: flex; align-items: center; gap: 8px; padding-inline-end: 8px; }
+.freddy-voice-row + .freddy-voice-row { border-top: 1px solid var(--border); }
+.freddy-voice-row label { display: flex; flex: 1; align-items: center; gap: 10px; min-height: 54px; padding: 8px 10px; cursor: pointer; }
+.freddy-voice-row input { accent-color: var(--primary); flex: none; }
+.freddy-voice-row strong, .freddy-voice-row small { display: block; }
+.freddy-voice-row small { color: var(--muted-foreground); font-size: 0.8125rem; }
+.freddy-voice-preview { width: 44px; height: 44px; flex: none; }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SEND_DELAY_MS, VoiceCallController, type CallEvent, type CallIo, type CallThread, type SegmentInterceptor } from "./voiceCall";
+import { LISTEN_NOTES_KEPT_NOTICE, LISTEN_TOGGLE_COALESCE_MS, SEND_DELAY_MS, VoiceCallController, type CallEvent, type CallIo, type CallThread, type SegmentInterceptor } from "./voiceCall";
 import { VOICE_CALL_SUFFIX } from "../conversation/voiceCallMarkup";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -37,6 +37,18 @@ describe("VoiceCallController just listen", () => {
     expect(s.pending).toBe("");
   });
 
+  it("logs what toggled just listen as source on voice_listen_only", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const t = setup();
+    await t.c.begin();
+    t.c.toggleListenOnly("pill_button");
+    vi.advanceTimersByTime(LISTEN_TOGGLE_COALESCE_MS + 100); // a second delivery inside the coalescing window is ignored; this is a deliberate second tap
+    t.c.toggleListenOnly("shell_event");
+    const events = info.mock.calls.map(c => String(c[0])).filter(l => l.startsWith("voice_listen_only ")).map(l => JSON.parse(l.slice("voice_listen_only ".length)));
+    expect(events).toMatchObject([{ on: true, source: "pill_button" }, { on: false, source: "shell_event" }]);
+    info.mockRestore();
+  });
+
   it("OFF sends the whole buffer as exactly one verbatim message and resumes normal turns", async () => {
     const t = setup();
     await t.c.begin();
@@ -59,21 +71,37 @@ describe("VoiceCallController just listen", () => {
     const t = setup();
     await t.c.begin();
     t.c.toggleListenOnly();
+    await vi.advanceTimersByTimeAsync(LISTEN_TOGGLE_COALESCE_MS + 100);
     t.c.toggleListenOnly();
     await vi.advanceTimersByTimeAsync(SEND_DELAY_MS * 5);
     expect(t.thread.sendText).not.toHaveBeenCalled();
     expect(t.c.getSnapshot().listenOnly).toBe(false);
   });
 
-  it("ending the call while ON still sends the buffered text", async () => {
+  it("hanging up while ON submits nothing: the notes go to the composer draft instead", async () => {
     const t = setup();
+    const draft: string[] = [];
+    t.c.listenNotesSink = text => { draft.push(text); };
     await t.c.begin();
     t.c.setListenOnly(true);
     say(t, "do not lose this");
     await t.c.end();
-    expect(t.thread.sendText).toHaveBeenCalledTimes(1);
-    expect(t.thread.sendText).toHaveBeenCalledWith("do not lose this");
+    await vi.advanceTimersByTimeAsync(SEND_DELAY_MS * 10);
+    expect(t.thread.sendText).not.toHaveBeenCalled();
+    expect(draft).toEqual(["do not lose this"]);
+    expect(t.c.hasListenSession()).toBe(false);
     expect(t.c.getSnapshot().listenOnly).toBe(false);
+  });
+
+  it("hanging up while ON with no composer to hand the notes to keeps them, sends nothing and says so", async () => {
+    const t = setup();
+    await t.c.begin();
+    t.c.setListenOnly(true);
+    say(t, "keep me");
+    await t.c.end();
+    expect(t.thread.sendText).not.toHaveBeenCalled();
+    expect(t.c.hasListenSession()).toBe(true);
+    expect(t.c.getSnapshot().notice).toBe(LISTEN_NOTES_KEPT_NOTICE);
   });
 
   it("muting while ON keeps the buffer", async () => {

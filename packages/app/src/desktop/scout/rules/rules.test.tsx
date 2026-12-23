@@ -127,50 +127,60 @@ describe("Steps", () => {
   });
 });
 
+/** The fixture with b-support's inbox cleared, so the editor offers the single-choice picker. */
+const unbound = (s = fixtureState()) => { s.buckets.buckets = s.buckets.buckets.map(x => (x.id === "b-support" ? { ...x, sourceIds: [] } : x)); return s; };
+
 describe("Sources", () => {
-  it("adds and removes a source", async () => {
+  it("an existing bucket's inbox is fixed: shown read-only, no checkbox to add or remove one", () => {
     const s = fixtureState();
     const b = s.buckets.buckets.find(x => x.id === "b-support")!;
-    const removable = s.items.sources.find(x => x.id === b.sourceIds[0])!;
+    const held = s.items.sources.find(x => x.id === b.sourceIds[0])!;
+    setup(s, "b-support");
+    expect(screen.queryAllByRole("checkbox", { name: held.label })).toHaveLength(0);
+    expect(screen.getByTestId("bucket-inbox-line").textContent).toBe(`Inbox: ${held.nickname ?? held.label}`);
+  });
+  it("a bucket with no inbox picks exactly one; picking another replaces it", async () => {
+    const s = unbound();
     const { saved } = setup(s, "b-support");
-    fireEvent.click(screen.getByRole("checkbox", { name: removable.label }));
-    await waitFor(() => expect(saved.at(-1)!.sourceIds).not.toContain(removable.id));
-    const other = s.items.sources.find(x => !b.sourceIds.includes(x.id))!;
-    await userEvent.setup().click(screen.getByRole("checkbox", { name: other.label }));
-    await waitFor(() => expect(saved.at(-1)!.sourceIds).toContain(other.id));
+    const first = s.items.sources.find(x => !x.paused && !x.removed)!;
+    await userEvent.setup().click(screen.getByRole("radio", { name: first.label }));
+    await waitFor(() => expect(saved.at(-1)!.sourceIds).toEqual([first.id]));
   });
 });
 
 describe("Source origins", () => {
-  const prep = () => {
-    const s = fixtureState();
-    const b = s.buckets.buckets.find(x => x.id === "b-support")!;
-    const free = s.items.sources.filter(x => !b.sourceIds.includes(x.id) && !x.paused && !x.removed);
-    return { s, b, free };
-  };
-  it("shows the origin on every inbox row", () => {
-    const { s, b, free } = prep();
+  it("shows the origin on every inbox choice of a bucket with no inbox, and on the read-only line of one that has an inbox", () => {
+    const s = unbound();
+    const free = s.items.sources.filter(x => !x.paused && !x.removed);
     s.items.sources = s.items.sources.map(x => x.id === free[0]!.id ? { ...x, serviceId: "c1", harnessAccount: undefined } : x.id === free[1]!.id ? { ...x, harnessAccount: "acc-lc" } : x);
     setup(s, "b-support");
     expect(screen.getByTestId(`source-${free[0]!.id}`).textContent).toContain("via Composio");
     expect(screen.getByTestId(`source-${free[1]!.id}`).textContent).toContain("via Codex · LC");
-    expect(screen.getByTestId(`source-${b.sourceIds[0]}`).textContent).toMatch(/via /);
-  });
-  it("offers only active sources to tick and marks selected inactive ones", () => {
-    const { s, b, free } = prep();
-    const sel = b.sourceIds[0]!;
-    s.items.sources = s.items.sources.map(x => x.id === free[0]!.id ? { ...x, paused: true } : x.id === free[1]!.id ? { ...x, removed: true } : x.id === sel ? { ...x, paused: true } : x);
-    setup(s, "b-support");
-    expect(screen.queryByTestId(`source-${free[0]!.id}`)).toBeNull();
-    expect(screen.queryByTestId(`source-${free[1]!.id}`)).toBeNull();
-    expect(screen.getByTestId(`source-${sel}`).textContent).toContain("(off)");
     cleanup();
-    s.items.sources = s.items.sources.map(x => x.id === sel ? { ...x, removed: true } : x);
+    const t = fixtureState();
+    setup(t, "b-support");
+    expect(screen.getByTestId("bucket-inbox-origin").textContent).toMatch(/^via /);
+  });
+  it("offers only active sources to pick; a held inbox that is off or removed says so", () => {
+    const s = unbound();
+    const [off, gone] = s.items.sources.filter(x => !x.paused && !x.removed);
+    s.items.sources = s.items.sources.map(x => x.id === off!.id ? { ...x, paused: true } : x.id === gone!.id ? { ...x, removed: true } : x);
     setup(s, "b-support");
-    expect(screen.getByTestId(`source-${sel}`).textContent).toContain("(removed)");
+    expect(screen.queryByTestId(`source-${off!.id}`)).toBeNull();
+    expect(screen.queryByTestId(`source-${gone!.id}`)).toBeNull();
+    cleanup();
+    const t = fixtureState();
+    const sel = t.buckets.buckets.find(x => x.id === "b-support")!.sourceIds[0]!;
+    t.items.sources = t.items.sources.map(x => x.id === sel ? { ...x, paused: true } : x);
+    setup(t, "b-support");
+    expect(screen.getByTestId("bucket-inbox-line").textContent).toContain("(off)");
+    cleanup();
+    t.items.sources = t.items.sources.map(x => x.id === sel ? { ...x, removed: true } : x);
+    setup(t, "b-support");
+    expect(screen.getByTestId("bucket-inbox-line").textContent).toContain("(removed)");
   });
   it("explains when no source is active", () => {
-    const s = fixtureState();
+    const s = unbound();
     s.items.sources = s.items.sources.map(x => ({ ...x, paused: true }));
     setup(s, "b-support");
     expect(screen.getByTestId("no-active-sources").textContent).toBe("No active sources. Turn one on in Sources, in Scout's \"…\" menu.");

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { activitySummary, buildActivity, filterActivity, NO_FILTER } from "./activity-model";
+import { waitingForRead } from "../rules/run-log-model";
 import { makeProposal, sendAction, logAction } from "../fixture-proposals";
 import { makeTestState } from "../overview/test-state";
 import type { NotePass } from "../auto-api";
@@ -11,8 +12,23 @@ const executed = makeProposal({ id: "ok", item_id: "i1", bucket_id: "b1", state:
   results: [{ step_id: "s1", claim_id: null, state: "executed" }, { step_id: "s2", claim_id: null, state: "executed" }] });
 const failed = makeProposal({ id: "bad", item_id: "i3", bucket_id: "b2", state: "failed", created_at: T - 5000, actions: [sendAction("s1", "a", "b")],
   results: [{ step_id: "s1", claim_id: null, state: "failed", error: "Gmail said 403: insufficient scope\nsecond line" }] });
-const waiting = makeProposal({ id: "wait", item_id: "i2", bucket_id: "b1", state: "pending", created_at: T - 2000, actions: [sendAction("s1", "a", "b")] });
+const waiting = makeProposal({ id: "wait", item_id: "i8", bucket_id: "b1", state: "pending", created_at: T - 2000, actions: [sendAction("s1", "a", "b")] });
 const pass: NotePass = { thread: "t1", bucket_id: "b2", step_id: "n1", note_id: "n", title: "Weekly", summary: "added 2", changed: true, restore_at: null, at: T - 3000 };
+
+describe("held_reason on a settled proposal", () => {
+  it("an executed proposal that still carries held_reason reads as done, never as waiting; a pending one with it still waits", () => {
+    const done = makeProposal({ ...executed, id: "held-done", held_reason: "Recipient is outside your domain" });
+    const pending = makeProposal({ id: "held-wait", item_id: "i1", bucket_id: "b1", state: "pending", created_at: T - 2000, actions: [sendAction("s1", "a", "b")], held_reason: "Recipient is outside your domain" });
+    const rows = buildActivity({ ...base, proposals: [done, pending], passes: [] });
+    const d = rows.find(r => r.id === "p-held-done")!;
+    expect(d.waiting).toBe(false);
+    expect(d.how).not.toBe("Waiting for your OK");
+    expect(d.steps.every(st => st.state === "done")).toBe(true);
+    const w = rows.find(r => r.id === "p-held-wait")!;
+    expect(w.waiting).toBe(true);
+    expect(w.how).toBe("Waiting for your OK");
+  });
+});
 
 describe("buildActivity", () => {
   it("merges proposals, note passes and the sync, newest first", () => {
@@ -79,5 +95,40 @@ describe("filterActivity and activitySummary", () => {
   it("summary names the last action and counts errors", () => {
     expect(activitySummary(rows)).toEqual({ last: { at: T - 1000, bucketName: "Support email" }, errorCount: 1 });
     expect(activitySummary([])).toEqual({ last: undefined, errorCount: 0 });
+  });
+});
+
+describe("a run parked until the mail is read (Only after marked as read)", () => {
+  const act = (kind: string, step_id: string) => ({ ...sendAction(step_id, "a", "b"), kind });
+  const parked = (errorOn?: string) => makeProposal({ id: "parked", item_id: "i1", bucket_id: "b1", state: "executing", created_at: T, actions: [act("notify", "s1"), act("feed", "s2"), act("archive", "s3")],
+    results: [
+      { step_id: "s1", claim_id: null, state: "executed" },
+      { step_id: "s2", claim_id: null, state: "running", evidence: { waiting_for: "read" } },
+      { step_id: "s3", claim_id: null, state: "running", evidence: { waiting_for: "read" }, ...(errorOn ? { error: errorOn } : {}) },
+    ] });
+  it("is labelled Waiting until read, with the notify step done and the others waiting", () => {
+    const [row] = buildActivity({ ...base, proposals: [parked()], passes: [] });
+    expect(row!.how).toBe("Waiting until read");
+    expect(row!.how).not.toBe("Waiting for your OK");
+    expect(row!.steps.map(x => x.state)).toEqual(["done", "waiting_read", "waiting_read"]);
+    expect(row!.errors).toEqual([]);
+    expect(waitingForRead(parked())).toBe(true);
+  });
+  it("exposes the read-check error while still labelled as waiting", () => {
+    const text = "Could not check whether this was read: Gmail said 503";
+    const [row] = buildActivity({ ...base, proposals: [parked(text)], passes: [] });
+    expect(row!.how).toBe("Waiting until read");
+    expect(row!.errors).toEqual([`Archive: ${text}`]);
+    expect(row!.steps[2]).toMatchObject({ state: "waiting_read" });
+  });
+  it("an ordinary executing skill proposal and a Training proposal awaiting approval read exactly as before", () => {
+    const skill = makeProposal({ id: "sk", item_id: "i1", bucket_id: "b1", state: "executing", created_at: T, actions: [act("use_skill", "k1")], results: [{ step_id: "k1", claim_id: null, state: "running", evidence: { thread: "t9" } }] });
+    expect(waitingForRead(skill)).toBe(false);
+    const rows = buildActivity({ ...base, proposals: [skill, waiting], passes: [] });
+    const byId = Object.fromEntries(rows.map(r => [r.id, r]));
+    expect(byId["p-sk"]).toMatchObject({ how: "Waiting for your OK", waiting: true });
+    expect(byId["p-sk"]!.steps.map(x => x.state)).toEqual(["running"]);
+    expect(byId["p-wait"]).toMatchObject({ how: "Waiting for your OK", waiting: true });
+    expect(byId["p-wait"]!.steps.map(x => x.state)).toEqual(["pending"]);
   });
 });

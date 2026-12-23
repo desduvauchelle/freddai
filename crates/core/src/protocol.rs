@@ -4,15 +4,28 @@ use serde_json::{json, Value};
 pub(crate) const CONVERSATIONAL_IDENTITY: &str = "When referring to yourself by name in conversation, use the exact name Freddy, in written replies and in spoken call replies. Pronounce Freddy like the given name (FRED-ee). First-person pronouns are fine. Freddai is the app; use existing names for products, projects, roles, and quoted text.";
 
 pub(crate) fn conversation_instructions(commander: bool) -> String {
+    let card = crate::commander::STATUS_CARD_INSTRUCTION;
     if commander {
-        CONVERSATIONAL_IDENTITY.into()
+        format!("{CONVERSATIONAL_IDENTITY}\n\n{card}")
     } else {
-        format!("{CONVERSATIONAL_IDENTITY}\n\n{WORKER_FILE_GUIDANCE}")
+        format!("{CONVERSATIONAL_IDENTITY}\n\n{WORKER_FILE_GUIDANCE}\n\n{card}")
     }
 }
 
 /// System-level guidance appended for worker (non-commander) threads on Claude and Codex.
-pub const WORKER_FILE_GUIDANCE: &str = "When you create or locate a file for the user (images, videos, audio, PDFs, documents), reference it in your reply with Markdown using its absolute path, e.g. `![Hero image](/Users/name/Desktop/hero.png)` or `[Clip](/Users/name/Movies/clip.mov)`. Freddai renders such references inline (with a lightbox/player) on the user's Mac and phone; bare paths or URLs are not rendered. For hosted images use the same Markdown image syntax with the https URL. Before handing off a localhost preview for a server you started, call freddai_share_preview with its port, path, exact restart command and absolute working directory. Then link the returned URL so the user can reopen it after the turn ends.";
+pub const WORKER_FILE_GUIDANCE: &str = "When you create or locate a file for the user (images, videos, audio, PDFs, documents), reference it in your reply with Markdown using its absolute path, e.g. `![Hero image](/Users/name/Desktop/hero.png)` or `[Clip](/Users/name/Movies/clip.mov)`. Freddai renders such references inline (with a lightbox/player) on the user's Mac and phone; bare paths or URLs are not rendered. For hosted images use the same Markdown image syntax with the https URL. For a local web preview, do not leave a server running in your own shell (it is stopped when your turn ends); call freddai_share_preview with the start command (bind 127.0.0.1; use `{port}` in it and omit port for the project's stable port), the absolute cwd and the path, and link the returned URL only when the tool returned verified. If it returns an error, fix it or tell the user it failed; never hand over an unverified localhost link. Stop previews you no longer need with freddai_stop_preview.";
+/// Chief instructions plus the standing-instructions section, as sent to Codex `developerInstructions` and Claude
+/// `--append-system-prompt`. Non-chief threads pass `None` and get exactly `conversation_instructions(false)`.
+pub(crate) fn instructions_with_standing(commander: bool, standing: Option<&str>) -> String {
+    match standing {
+        Some(s) if !s.is_empty() => format!("{}\n\n{s}", conversation_instructions(commander)),
+        _ => conversation_instructions(commander),
+    }
+}
+/// Sets `developerInstructions` on a built `thread/start` or `thread/resume` request (both accept it).
+pub(crate) fn apply_developer_instructions(request: &mut Value, commander: bool, standing: Option<&str>) {
+    request["params"]["developerInstructions"] = json!(instructions_with_standing(commander, standing));
+}
 pub fn codex_start(cwd: &str, resume: Option<&str>, mode: PermissionMode) -> Value {
     let mut params = json!({"cwd":cwd,"approvalPolicy":"on-request","sandbox":"workspace-write"});
     if mode == PermissionMode::Bypass {
@@ -193,6 +206,81 @@ pub fn approval_kind(provider: &str, frame: &Value) -> Option<String> {
         }
     }
 }
+/// Freddai's own MCP tools a scheduled Ask run may use without a card: read-only lookups and board saves. Anything
+/// that sends, starts work, changes schedules, runs a board action or touches mail/CRM/vault/browser stays gated.
+pub const SCHEDULE_SCOPE_MCP_TOOLS: &[&str] = &[
+    "freddai_context",
+    "freddai_list_projects",
+    "freddai_list_threads",
+    "freddai_read_thread",
+    "freddai_search_history",
+    "freddai_list_schedules",
+    "freddai_list_agents",
+    "freddai_list_boards",
+    "freddai_get_board",
+    "freddai_create_board",
+    "freddai_update_board",
+    "freddai_board_data",
+    "freddai_list_previews",
+    "freddai_procedure_search",
+];
+/// Lexically normalise an absolute path (no filesystem access). `None` for a relative path or one whose `..` escapes the root.
+fn lexical_absolute(path: &str) -> Option<std::path::PathBuf> {
+    use std::path::{Component, Path, PathBuf};
+    let path = Path::new(path);
+    if !path.is_absolute() {
+        return None;
+    }
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::Prefix(_) | Component::RootDir => out.push(part.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() || out.as_os_str().is_empty() {
+                    return None;
+                }
+            }
+            Component::Normal(name) => out.push(name),
+        }
+    }
+    Some(out)
+}
+/// Whether a Claude `can_use_tool` request is inside a scheduled Ask run's scope and needs no approval:
+/// an allowlisted Freddai MCP tool, or a file edit strictly inside the run's working directory (never `.git`).
+/// Pure: `cwd` is the folder the CLI was launched in; an empty or relative `cwd` allows nothing.
+pub fn schedule_scope_allows(tool_name: &str, input: &Value, cwd: &str) -> bool {
+    if let Some(name) = tool_name.strip_prefix("mcp__freddai__") {
+        if !SCHEDULE_SCOPE_MCP_TOOLS.contains(&name) {
+            return false;
+        }
+        // Board saves that create or change a refresh (a cron or run instructions) start agent runs: owner-only.
+        if matches!(name, "freddai_create_board" | "freddai_update_board")
+            && ["refresh_cron", "refresh_instructions", "refresh_project", "refresh_timezone"]
+                .iter()
+                .any(|k| !input[*k].is_null())
+        {
+            return false;
+        }
+        return true;
+    }
+    let field = match tool_name {
+        "Write" | "Edit" | "MultiEdit" => "file_path",
+        "NotebookEdit" => "notebook_path",
+        _ => return false,
+    };
+    let Some(root) = lexical_absolute(cwd.trim()).filter(|r| r.components().count() > 1) else {
+        return false;
+    };
+    let Some(target) = input[field].as_str().and_then(lexical_absolute) else {
+        return false;
+    };
+    target != root
+        && target.starts_with(&root)
+        && !target
+            .components()
+            .any(|c| c.as_os_str() == std::ffi::OsStr::new(".git"))
+}
 /// Send the provider's native session-scoped approval. Freddai also remembers supported
 /// approvals for subsequent matching requests, including different tools on the same Codex MCP server.
 pub fn approval_response_session(provider: &str, frame: &Value) -> Result<Value, String> {
@@ -309,6 +397,34 @@ mod tests {
             let f = json!({"id":1,"method":m,"params":{}});
             assert!(bypass_auto_approve_tool(PermissionMode::Bypass, false, &f).is_some());
         }
+    }
+    #[test]
+    fn developer_instructions_carry_standing_section_on_start_and_resume_for_chiefs_only() {
+        let standing = "## The owner's standing instructions (highest priority)\nPREF-MARK";
+        for resume in [None, Some("existing")] {
+            let mut chief = codex_start("/project", resume, PermissionMode::Ask);
+            apply_developer_instructions(&mut chief, true, Some(standing));
+            let text = chief["params"]["developerInstructions"].as_str().unwrap();
+            assert!(text.starts_with(CONVERSATIONAL_IDENTITY) && text.ends_with("PREF-MARK"), "{resume:?}");
+            assert_eq!(chief["method"], if resume.is_some() { "thread/resume" } else { "thread/start" });
+            let mut worker = codex_start("/project", resume, PermissionMode::Ask);
+            apply_developer_instructions(&mut worker, false, None);
+            assert_eq!(worker["params"]["developerInstructions"], json!(conversation_instructions(false)));
+        }
+    }
+    #[test]
+    fn status_card_rules_reach_every_thread_exactly_once() {
+        let card = crate::commander::STATUS_CARD_INSTRUCTION;
+        for commander in [false, true] {
+            assert_eq!(conversation_instructions(commander).matches(card).count(), 1);
+        }
+        // A user-started thread: Codex developerInstructions and the Claude flag value each carry it once.
+        let mut worker = codex_start("/project", None, PermissionMode::Ask);
+        apply_developer_instructions(&mut worker, false, None);
+        assert_eq!(worker["params"]["developerInstructions"].as_str().unwrap().matches(card).count(), 1);
+        assert_eq!(instructions_with_standing(false, Some("PREF")).matches(card).count(), 1);
+        let acp = crate::acp::conversation_prompt("s", vec![]);
+        assert_eq!(acp["prompt"][0]["text"].as_str().unwrap().matches(card).count(), 1);
     }
     #[test]
     fn resume_stays_on_exact_session() {
@@ -446,6 +562,58 @@ mod tests {
                 json!({"action":"accept","content":null,"_meta":{"persist":"session"}})
             );
         }
+    }
+    #[test]
+    fn schedule_scope_allows_only_listed_tools_and_edits_inside_the_project() {
+        let none = json!({});
+        for name in SCHEDULE_SCOPE_MCP_TOOLS {
+            assert!(schedule_scope_allows(&format!("mcp__freddai__{name}"), &none, ""), "{name}");
+        }
+        for tool in [
+            "mcp__freddai__freddai_mail_send",
+            "mcp__freddai__freddai_start_task",
+            "mcp__freddai__freddai_save_schedule",
+            "mcp__freddai__freddai_schedule_action",
+            "mcp__freddai__freddai_board_action",
+            "mcp__other__freddai_context",
+            "Bash",
+        ] {
+            assert!(!schedule_scope_allows(tool, &json!({"command":"ls"}), "/p"), "{tool}");
+        }
+        // A board saved with a refresh cron or run instructions starts agent runs.
+        assert!(!schedule_scope_allows(
+            "mcp__freddai__freddai_create_board",
+            &json!({"refresh_cron":"0 * * * *"}),
+            ""
+        ));
+        assert!(schedule_scope_allows(
+            "mcp__freddai__freddai_update_board",
+            &json!({"html":"<p>x</p>","refresh_cron":null}),
+            ""
+        ));
+        let cwd = "/Users/x/proj";
+        let edit = |tool: &str, path: &str, cwd: &str| {
+            let field = if tool == "NotebookEdit" { "notebook_path" } else { "file_path" };
+            schedule_scope_allows(tool, &json!({field:path}), cwd)
+        };
+        for tool in ["Write", "Edit", "MultiEdit", "NotebookEdit"] {
+            assert!(edit(tool, "/Users/x/proj/a/b.md", cwd), "{tool}");
+        }
+        assert!(edit("Write", "/Users/x/proj/./a/../b.md", cwd));
+        assert!(edit("Write", "/Users/x/proj/a.md", "/Users/x/proj/"));
+        assert!(!edit("Write", "/etc/x", cwd));
+        assert!(!edit("Write", "/Users/x/proj/../x", cwd));
+        assert!(!edit("Write", "/Users/x/proj/a/../../x", cwd));
+        assert!(!edit("Write", "/Users/x/proj-other/a", cwd));
+        assert!(!edit("Write", "/Users/x/proj", cwd));
+        assert!(!edit("Write", "/Users/x/proj/.git/config", cwd));
+        assert!(!edit("Edit", "/Users/x/proj/sub/.git/hooks/pre-commit", cwd));
+        assert!(!edit("Write", "a/b.md", cwd));
+        assert!(!edit("Write", "/Users/x/proj/a.md", ""));
+        assert!(!edit("Write", "/Users/x/proj/a.md", "   "));
+        assert!(!edit("Write", "/a.md", "/"));
+        assert!(!schedule_scope_allows("Write", &json!({}), cwd));
+        assert!(!schedule_scope_allows("Read", &json!({"file_path":"/Users/x/proj/a"}), cwd));
     }
     #[test]
     fn approval_kind_groups_requests_and_excludes_questions() {

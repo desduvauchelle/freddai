@@ -56,3 +56,9 @@ it('does not promote fuzzy project matches and leaves empty query unchanged', ()
   expect(r.indexOf('e')).toBeGreaterThan(r.indexOf('t1'));
   expect(searchResults(ranked, rankThreads, '').map(x => x.id)).toEqual(['t1', 'a', 'b', 'c', 'd', 'e']);
 });
+
+it('never searches a private thread', () => {
+  const hidden = [...threads, { id: 'secret', project: 'p', title: 'Secret plan', status: 'running', updated: 99, private: true }];
+  expect(searchResults(projects, hidden, 'secret')).toEqual([]);
+  expect(searchResults(projects, hidden, '').map(r => r.id)).not.toContain('secret');
+});

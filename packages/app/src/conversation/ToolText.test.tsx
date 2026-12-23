@@ -39,6 +39,8 @@ it('ignores late results after closing and exposes retry on failure', async () =
   const detail = (await screen.findByText('Call 1')).closest('details')!;
   openDetails(detail); await screen.findByRole('status');
   openDetails(detail, false);
+  // The closing body stays mounted for the collapse transition, then is released.
+  await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
   await act(async () => resolve({ text: 'stale', offset: 0, nextOffset: null, totalBytes: 5, hash: 'v1' }));
   expect(screen.queryByText('stale')).toBeNull();
   openDetails(detail); await screen.findByRole('alert');

@@ -4,7 +4,7 @@ import { Button } from '@freddai/ui/components/button';
 import { ScheduleForm } from '../desktop/ScheduleForm';
 import type { ScheduleCommand, ModelSequenceSupport } from '../desktop/ScheduleManager';
 import { lastRunSummary, scheduleStatus, type ScheduleStatus } from '../desktop/schedule-status';
-import { ScheduleCard } from '../desktop/ScheduleCard';
+import { ScheduleCard, ScheduleProblemBanner } from '../desktop/ScheduleCard';
 import { useWideLayout } from './use-wide-layout';
 import type { Schedule } from '../desktop/types';
 
@@ -21,7 +21,9 @@ const errorText = (e: unknown) => e instanceof Error ? e.message : String(e);
 
 export function SchedulesScreen({ schedules, projects, accounts, connected, command, onRefresh, onOpenThread, onBack, desktop, defaultAccount, modelSequence, projectNameUppercase }: Props) {
   const wide = useWideLayout();
-  const [editing, setEditing] = useState<Schedule | 'new' | null>(null);
+  const [editing, setEditing] = useState<Schedule | 'new' | null>(null), [fixing, setFixing] = useState(false), [onlyProblems, setOnlyProblems] = useState(false);
+  const problemCount = schedules.filter(s => s.problem && scheduleStatus(s) !== 'ended').length;
+  const hasProblem = (s: Schedule) => !!s.problem && scheduleStatus(s) !== 'ended';
   const [busy, setBusy] = useState(''), [confirming, setConfirming] = useState(''), [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false), [formError, setFormError] = useState('');
   const writable = connected && !!command;
@@ -45,7 +47,7 @@ export function SchedulesScreen({ schedules, projects, accounts, connected, comm
     finally { setSaving(false); }
   }
   const projectName = (id: string) => projects.find(p => p.id === id)?.name || id;
-  const close = () => { setEditing(null); setFormError(''); };
+  const close = () => { setEditing(null); setFixing(false); setFormError(''); };
 
   if (editing) return <section className="companion-schedules-screen" data-desktop={desktop || undefined} aria-label={editing === 'new' ? 'New scheduled task' : 'Edit scheduled task'}>
     <header className="companion-schedules-header">
@@ -53,7 +55,7 @@ export function SchedulesScreen({ schedules, projects, accounts, connected, comm
       <h1>{editing === 'new' ? 'New scheduled task' : 'Edit scheduled task'}</h1>
     </header>
     <div className="companion-schedules-body">
-      <ScheduleForm sections={wide && !desktop} key={editing === 'new' ? 'new' : editing.id} initial={editing === 'new' ? null : editing} projects={projects} accounts={accounts} defaultAccount={defaultAccount} modelSequence={modelSequence}
+      <ScheduleForm fixing={fixing} sections={wide && !desktop} key={editing === 'new' ? 'new' : editing.id} initial={editing === 'new' ? null : editing} projects={projects} accounts={accounts} defaultAccount={defaultAccount} modelSequence={modelSequence}
         busy={saving} disabled={!writable} error={formError} onSave={save} onCancel={close} />
     </div>
   </section>;
@@ -70,8 +72,9 @@ export function SchedulesScreen({ schedules, projects, accounts, connected, comm
         <p>No scheduled tasks yet. Recurring work runs on your Mac while it is awake.</p>
         <Button disabled={!writable || !projects.length || !accounts.length} onClick={() => setEditing('new')}>New scheduled task</Button>
       </div>}
+      <ScheduleProblemBanner count={problemCount} filtered={onlyProblems} onToggle={() => setOnlyProblems(v => !v)} />
       {GROUPS.map(({ status, title }) => {
-        const items = schedules.filter(s => scheduleStatus(s) === status);
+        const items = schedules.filter(s => scheduleStatus(s) === status && (!onlyProblems || !problemCount || hasProblem(s)));
         if (!items.length) return null;
         return <section key={status} className="companion-schedules-group" aria-label={title}>
           <h2>{title} <span>{items.length}</span></h2>
@@ -80,7 +83,7 @@ export function SchedulesScreen({ schedules, projects, accounts, connected, comm
             return <ScheduleCard key={s.id} schedule={s} compact projectName={projectName(s.project)} projectColor={projects.find(p => p.id === s.project)?.color} projectUppercase={projectNameUppercase ?? false} accountName={accounts.find(a => a.id === s.account)?.name}
               busy={working} disabled={!writable} richHistory={wide && !desktop} onOpenThread={onOpenThread}
               onToggle={enable => void act(s.id, enable ? 'resume' : 'pause')} onRun={() => void act(s.id, 'run')}
-              onEdit={() => { setFormError(''); setEditing(s); }} onDelete={() => setConfirming(s.id)}>
+              onEdit={() => { setFormError(''); setFixing(false); setEditing(s); }} onFix={() => { setFormError(''); setFixing(true); setEditing(s); }} accountLabel={id => accounts.find(a => a.id === id)?.name} onDelete={() => setConfirming(s.id)}>
               {last?.note && <p className="companion-schedule-note">{last.note}</p>}
               {errors[s.id] && <p role="alert" className="companion-schedule-error">{errors[s.id]}</p>}
               {confirming === s.id && <div className="companion-schedule-confirm" role="group" aria-label={`Delete ${s.name}?`}>

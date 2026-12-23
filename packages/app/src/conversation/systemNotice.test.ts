@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { parseSystemNotice } from './systemNotice';
+import { completionThreads, isBackgroundWake, parseSystemNotice } from './systemNotice';
 
 const light = 'Light notice (not a user message): these threads finished since the last notice. Skim them only if they matter; don\'t start new work just because of this.\n';
 
@@ -20,4 +20,27 @@ it('leaves real user messages alone', () => {
   expect(parseSystemNotice('Light notice me later please')).toBeNull();
   expect(parseSystemNotice('hey, this is not a user message (just kidding)')).toBeNull();
   expect(parseSystemNotice('Start the thing\nLight notice (not a user message): x')).toBeNull();
+});
+
+const check = 'Report-back check (host notice, not a user message): "X" (thread w1) is still running 12 minutes after you asked it for the user.';
+it('recognises the report-back check notice (hyphenated label) as a hidden notice', () => {
+  expect(parseSystemNotice(check)).toEqual({ kind: 'other', summary: 'Report-back check' });
+  expect(isBackgroundWake({ id: 'commander-report-check-t1', prompt: check })).toBe(true);
+  expect(isBackgroundWake({ id: 'commander-wake-batch-1', prompt: 'x' })).toBe(true);
+  expect(isBackgroundWake({ id: 'm1', prompt: 'Report-back check me later' })).toBe(false);
+});
+it('parses completion threads in the legacy and the current host format', () => {
+  expect(completionThreads(`${light}- Old (aaaaaaaa-1111) ended done`)).toEqual([{ title: 'Old', id: 'aaaaaaaa-1111', status: 'done' }]);
+  const now = `Delegated notice (not a user message): these threads finished. Review policy: auto.\n- New title (thread 2d67414b-1111-4222-8333-444455556666): failed\n- Other (thread t2): done \u2014 answers the user's request: "x"`;
+  expect(completionThreads(now)).toEqual([
+    { title: 'New title', id: '2d67414b-1111-4222-8333-444455556666', status: 'failed' },
+    { title: 'Other', id: 't2', status: 'done' },
+  ]);
+  expect(completionThreads('just a message\n- A (thread t): done')).toEqual([]);
+});
+
+it('hides the Master Chief report-check notices like every other host notice', () => {
+  const text = 'Report check (host notice, not a user message): "Draft" (thread t1) is waiting for the user\'s approval or answer and has no result for the user yet.';
+  expect(parseSystemNotice(text)).toEqual({ kind: 'other', summary: 'Report check' });
+  expect(isBackgroundWake({ id: 'commander-report-check-todo1-waiting-5', prompt: text })).toBe(true);
 });

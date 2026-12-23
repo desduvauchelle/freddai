@@ -12,7 +12,7 @@ export function limitingWindow(windows: UsageWindow[]) {
 }
 
 export function resetCountdown(seconds: number | null | undefined, now: number) {
-  if (seconds == null || !Number.isFinite(seconds)) return "Reset unavailable";
+  if (seconds == null || !Number.isFinite(seconds)) return "No reset time reported";
   const minutes = Math.ceil((seconds * 1000 - now) / 60000);
   if (minutes <= 0) return "Reset due · updating";
   const duration = minutes < 60 ? `${minutes}m` : minutes < 1440
@@ -42,15 +42,15 @@ export function resetLabel(resetsAt: number | null | undefined, now: number): st
   return `resets ${date.getDate()} ${new Intl.DateTimeFormat(undefined, { month: "short" }).format(date)}`;
 }
 
-/** Compact time until reset for the footer: "6 days", "14 hours", "45 min". */
+/** Compact time until reset for the footer: "6 days" at 48 h and above, then "27h", "38m", "<1m". */
 export function relativeResetLabel(resetsAt: number | null | undefined, now: number): string {
-  if (resetsAt == null || !Number.isFinite(resetsAt)) return "reset unknown";
+  if (resetsAt == null || !Number.isFinite(resetsAt) || !Number.isFinite(now)) return "reset unknown";
   const ms = resetsAt * 1000 - now;
   if (ms <= 0) return "resetting now";
-  const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
-  if (ms >= 86400000) return plural(Math.floor(ms / 86400000), "day");
-  if (ms >= 3600000) return plural(Math.floor(ms / 3600000), "hour");
-  return `${Math.max(1, Math.floor(ms / 60000))} min`;
+  if (ms >= 48 * 3600000) return `${Math.floor(ms / 86400000)} days`;
+  if (ms >= 3600000) return `${Math.floor(ms / 3600000)}h`;
+  if (ms >= 60000) return `${Math.floor(ms / 60000)}m`;
+  return "<1m";
 }
 
 const lowest = (lines: UsageLine[]) => lines.reduce<UsageLine | null>((a, l) =>
@@ -82,7 +82,9 @@ export function isUsageExhausted(windows: UsageWindow[], now: number): boolean {
 export function usageErrorSummary(error: string | null | undefined, provider: string): string {
   if (/not supported/i.test(error ?? "") || !["claude", "codex", "antigravity", "copilot"].includes(provider)) return "Usage not supported";
   if (isAuthError(error) || /expired|reconnect/i.test(error ?? "")) return "Sign-in expired · reconnect";
-  if (/rate limit/i.test(error ?? "")) return "Rate limited · retry later";
+  // The usage check is limited or silent, not the agent: never word it like a plan limit or a lost connection.
+  if (/rate.?limit|limiting how often|HTTP 429/i.test(error ?? "")) return "Usage check paused · agent works";
+  if (/did not report plan usage/i.test(error ?? "")) return "Usage not reported right now";
   if (/timed out/i.test(error ?? "")) return "Usage timed out";
-  return "Usage unavailable";
+  return "Usage check failed";
 }

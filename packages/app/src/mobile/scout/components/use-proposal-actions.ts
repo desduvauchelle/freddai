@@ -4,6 +4,7 @@ import type { Proposal } from '../../../desktop/scout/auto-api';
 import { snoozeUntil } from '../../../desktop/scout/proposals/proposals-model';
 import { issueAction, respondProposal, runStatus, undoProposal } from '../scout-client';
 import { errorMessage } from '../types';
+import { waitingForRead } from '../../../desktop/scout/rules/run-log-model';
 import { draftProblem, failureText, isSettled } from './scout-format';
 
 /** Poll delays after an approve that is still running (same ladder as the desktop). Tests shorten it. */
@@ -66,7 +67,7 @@ export function useProposalActions(client: CompanionClient): ProposalActions {
           const { proposal } = await runStatus(clientRef.current, id);
           if (!alive.current) return;
           merge(proposal);
-          if (isSettled(proposal.state)) { finish({}); return; }
+          if (isSettled(proposal.state) || waitingForRead(proposal)) { finish({}); return; } // a run parked until the mail is read is not running: stop polling, the Mac retries at its next check
         } catch (e) { finish({ error: `Could not read the run status: ${errorMessage(e)}` }); return; }
         step(n + 1);
       }, scoutTiming.pollDelays[n]);
@@ -96,7 +97,7 @@ export function useProposalActions(client: CompanionClient): ProposalActions {
         patchRow(p.id, { error });
         return { ok: false, error };
       }
-      if (!isSettled(r.proposal.state)) poll(p.id);
+      if (!isSettled(r.proposal.state) && !waitingForRead(r.proposal)) poll(p.id);
       return { ok: true };
     }, e => ({ ok: false, error: errorMessage(e) }));
   }, [guarded, merge, patchRow, poll]);

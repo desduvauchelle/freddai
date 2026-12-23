@@ -114,21 +114,38 @@ pub(crate) fn looks_frozen(prev: &Probe, now: &Probe) -> bool {
 
 /// macOS `sample` of the frozen process (needs no root). `None` elsewhere or when the capture fails.
 pub(crate) fn capture_sample(pid: u32, dir: &Path) -> Option<PathBuf> {
+    capture_sample_named(pid, dir, "claude-freeze", false)
+}
+
+pub(crate) fn capture_auth_sample(pid: u32, dir: &Path) -> Option<PathBuf> {
+    capture_sample_named(pid, dir, "auth-preflight", true)
+}
+
+fn capture_sample_named(pid: u32, dir: &Path, label: &str, may_die: bool) -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     {
         std::fs::create_dir_all(dir).ok()?;
         let ts = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
-        let path = dir.join(format!("claude-freeze-{pid}-{ts}.txt"));
+        let path = dir.join(format!("{label}-{pid}-{ts}.txt"));
         let mut cmd = crate::platform::quiet_command("sample");
-        cmd.args([&pid.to_string(), "2", "-file"]).arg(&path);
+        if may_die {
+            // The auth deadline can terminate the target during symbolication.
+            cmd.arg(pid.to_string())
+                .arg("2")
+                .arg("-mayDie")
+                .arg("-file")
+                .arg(&path);
+        } else {
+            cmd.args([&pid.to_string(), "2", "-file"]).arg(&path);
+        }
         let _ = run_capped(cmd, Duration::from_secs(30));
         path.exists().then_some(path)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (pid, dir);
+        let _ = (pid, dir, label, may_die);
         None
     }
 }

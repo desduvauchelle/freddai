@@ -1,0 +1,253 @@
+<template>
+  <style>
+    @font-face{font-family:"Space";src:url("assets/fonts/space-grotesk-latin-wght-normal.woff2") format("woff2");font-weight:300 700;font-display:block}
+    #root{position:absolute;inset:0;font-family:"Space",sans-serif;color:#191922}
+    #root .clip{position:absolute;inset:0;overflow:hidden}
+    #s12-before{background:#e2dfda;background-image:radial-gradient(#25212621 2px, transparent 2.5px);background-size:28px 28px}
+    .s12-tag{position:absolute;left:110px;top:96px;padding:10px 18px;border-radius:8px;color:#fff;font:700 28px/1 "JetBrains Mono",monospace;letter-spacing:0.065em;text-transform:uppercase;white-space:nowrap}
+    #s12-t1{background:#50505a}
+    #s12-t2{background:#ffe3dd;color:#912312}
+    #s12-t3{background:#3436d1}
+    .s12-sl{position:absolute;left:110px;top:170px;width:700px;margin:0;font-weight:700;font-size:76px;line-height:1;letter-spacing:-0.06em;color:#191922}
+    #s12-feat{position:absolute;left:110px;top:170px;width:720px;margin:0;font-weight:700;font-size:96px;line-height:0.98;letter-spacing:-0.06em;color:#3436d1}
+    .s12-sl3{top:400px}
+    #s12-fine{position:absolute;left:110px;top:884px;width:720px;margin:0;font-weight:500;font-size:26px;line-height:1.3;color:#565661}
+    .s12-abs{position:absolute}
+    .s12-abs > *{position:absolute}
+    .s12-mono{font:700 30px/1 "JetBrains Mono",monospace;letter-spacing:0.065em;text-transform:uppercase;white-space:nowrap}
+    /* step 1: plain generic app window */
+    #s12-c1{left:890px;top:170px;width:900px;height:500px;box-sizing:border-box;background:#fffefa;border:3px solid #c8c3bb;border-radius:28px;box-shadow:0 10px 18px #3d322019;overflow:hidden}
+    #s12-c1 > *{position:absolute}
+    .s12-bar{left:0;top:0;width:100%;height:80px;background:#efe9dc;border-bottom:3px solid #e0d9c9}
+    .s12-dot{top:30px;width:20px;height:20px;border-radius:50%;background:#c8c3bb}
+    .s12-bt{left:150px;top:20px;font-weight:700;font-size:40px;letter-spacing:-0.04em;color:#27252d;white-space:nowrap}
+    .s12-lab{font-weight:700;font-size:34px;letter-spacing:-0.03em;color:#4b4036;white-space:nowrap}
+    .s12-inp{box-sizing:border-box;background:#fff;border:3px solid #c8c3bb;border-radius:14px}
+    .s12-save{background:#3b3a44;color:#fff;border-radius:16px;font-weight:700;font-size:42px;letter-spacing:-0.03em;display:flex;align-items:center;justify-content:center}
+    #s12-ptr{left:0;top:0;width:70px;height:70px}
+    /* step 2 */
+    .s12-c2{top:230px;width:430px;height:560px;box-sizing:border-box;background:#fffefa;border:3px solid #c8c3bb;border-radius:28px;box-shadow:0 10px 18px #3d322019}
+    .s12-c2 > *{position:absolute}
+    .s12-logo{display:block;width:auto}
+    .s12-div{left:30px;top:150px;width:370px;height:3px;background:#e4dfd3}
+    .s12-cu{left:30px;top:176px;font-weight:700;font-size:52px;letter-spacing:-0.04em;white-space:nowrap;color:#27252d}
+    .s12-screen{left:30px;top:272px;width:370px;height:240px;border-radius:18px;background:#efe9dc}
+    .s12-pill{display:flex;align-items:center;gap:14px;padding:12px 24px;border-radius:40px;font-weight:700;font-size:38px;letter-spacing:-0.03em;white-space:nowrap}
+    #s12-tag-ok{background:#d7f3c8;color:#1f5c1f;border:3px solid #2e7d32}
+    #s12-tag-wait{background:#e4e1da;color:#50505a;border:3px solid #9a97a0}
+    #s12-spin{width:28px;height:28px;box-sizing:border-box;border-radius:50%;border:5px solid #b9b6bf;border-top-color:#50505a}
+    /* step 3 */
+    .s12-ring{position:absolute;left:1345px;top:560px;border:4px solid rgba(255,255,255,0.35);border-radius:50%}
+    #s12-frame{position:absolute;left:890px;top:120px;width:900px;height:414px;box-sizing:border-box;background:#faf8f0;border:5px solid #191922;border-radius:24px;box-shadow:14px 18px 0 #191922;overflow:hidden}
+    #s12-frame > *{position:absolute}
+    .s12-fbar{left:0;top:0;width:100%;height:64px;background:#20202b}
+    .s12-fdot{top:22px;width:20px;height:20px;border-radius:50%}
+    .s12-ft{left:130px;top:12px;font-weight:700;font-size:36px;letter-spacing:-0.03em;color:#fff;white-space:nowrap}
+    #s12-illus{right:18px;top:13px;padding:6px 14px;border-radius:8px;background:#deff67;color:#191922;font:700 28px/1 "JetBrains Mono",monospace;letter-spacing:0.065em;white-space:nowrap}
+    #s12-title-in{left:40px;top:182px;width:540px;height:68px}
+    #s12-title-in span{position:absolute;left:22px;top:0;height:100%;display:flex;align-items:center;font-weight:600;font-size:40px;letter-spacing:-0.02em;color:#191922;white-space:nowrap}
+    #s12-title-in span i{font-style:normal;display:inline-block}
+    #s12-savebtn{left:40px;top:294px;width:240px;height:80px}
+    #s12-saved{left:310px;top:294px;height:80px;padding:0 28px;box-sizing:border-box;display:flex;align-items:center;border-radius:16px;background:#2e7d32;color:#fff;font-weight:700;font-size:42px;letter-spacing:-0.02em;white-space:nowrap}
+    #s12-pulse{position:absolute;left:890px;top:120px;width:900px;height:414px;box-sizing:border-box;border:8px solid #3436d1;border-radius:24px}
+    #s12-chiplab{left:890px;top:590px;color:#191922}
+    .s12-chip{position:absolute;left:890px;padding:8px 28px;border-radius:18px;background:#fffefa;border:3px solid #191922;box-shadow:0 5px 0 #191922;font-weight:700;font-size:38px;letter-spacing:-0.03em;white-space:nowrap}
+    #s12-phone{position:absolute;left:1470px;top:610px;width:300px;height:400px;box-sizing:border-box;border-radius:36px;border:4px solid #9391ae;background:#11111a;overflow:hidden}
+    #s12-phone > *{position:absolute}
+    #s12-arrow{position:absolute;left:1600px;top:540px;width:40px;height:66px}
+    #s12-blade{position:absolute;left:0;top:0;width:40px;height:1080px;background:#3436d1}
+    /* agent cursor */
+    #s12-agent{position:absolute;left:0;top:0;width:10px;height:10px}
+    #s12-bub{position:absolute;left:0;top:0;width:100px;height:100px;box-sizing:border-box;border:5px solid #191922;border-radius:6px 50px 50px 50px;background:#deff67;box-shadow:5px 7px 0 #191922;transform-origin:0 0}
+    #s12-bub img{position:absolute;left:8px;top:8px;width:78px;height:78px;display:block}
+    .s12-act{position:absolute;left:108px;top:34px;padding:6px 16px;border-radius:12px;background:#191922;color:#deff67;font:700 28px/1.1 "JetBrains Mono",monospace;letter-spacing:0.02em;white-space:nowrap;transform-origin:0 0}
+    #s12-click{position:absolute;left:0;top:0;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;box-sizing:border-box;border:6px solid #3436d1;opacity:0}
+  </style>
+  <div id="root" data-composition-id="s12" data-width="1920" data-height="1080">
+    <div id="s12-before" class="clip" data-start="0" data-duration="26.2">
+      <div id="s12-p1" class="s12-abs" style="inset:0">
+        <div id="s12-c1">
+          <div class="s12-bar"></div>
+          <div class="s12-dot" style="left:30px"></div><div class="s12-dot" style="left:62px"></div><div class="s12-dot" style="left:94px"></div>
+          <div class="s12-bt">New event</div>
+          <div class="s12-lab" style="left:44px;top:126px">Title</div>
+          <div class="s12-inp" style="left:44px;top:176px;width:540px;height:96px"></div>
+          <div class="s12-lab" style="left:614px;top:126px">Date</div>
+          <div class="s12-inp" style="left:614px;top:176px;width:240px;height:96px"></div>
+          <div class="s12-save" style="left:44px;top:330px;width:260px;height:100px">Save</div>
+        </div>
+        <div id="s12-cap1" class="s12-mono" style="position:absolute;left:890px;top:712px;color:#50505a">The AI operates the app for you</div>
+        <svg id="s12-ptr" data-layout-ignore viewBox="0 0 70 70"><path d="M4 4 L4 52 L16 41 L25 62 L34 58 L25 38 L42 38 Z" fill="#8a8a93" stroke="#fff" stroke-width="4" stroke-linejoin="round"/></svg>
+      </div>
+      <div id="s12-p2" class="s12-abs" style="inset:0">
+        <div id="s12-exp" class="s12-mono" style="position:absolute;left:890px;top:164px;color:#191922">My experience</div>
+        <div id="s12-cg" class="s12-c2" style="position:absolute;left:890px">
+          <img class="s12-logo" src="assets/brand/third-party/chatgpt-lockup-black.svg" alt="ChatGPT" style="left:36px;top:48px;height:68px;width:auto">
+          <div class="s12-div"></div>
+          <div class="s12-cu">Computer use</div>
+          <div class="s12-screen"></div>
+          <div id="s12-tag-ok" class="s12-pill" style="left:45px;top:352px">Worked for me</div>
+        </div>
+        <div id="s12-cc" class="s12-c2" style="position:absolute;left:1380px">
+          <img class="s12-logo" src="assets/brand/third-party/claude-code-logo-slate.svg" alt="Claude Code" style="left:36px;top:59px;height:47px;width:auto">
+          <div class="s12-div"></div>
+          <div class="s12-cu">Computer use</div>
+          <div class="s12-screen"></div>
+          <div id="s12-tag-wait" class="s12-pill" style="left:45px;top:352px"><span id="s12-spin"></span>Still waiting</div>
+        </div>
+      </div>
+    </div>
+    <div id="s12-after" class="clip" data-start="0" data-duration="26.2">
+      <div id="s12-wash" style="position:absolute;inset:0;background:#c8eeb0">
+        <div class="s12-ring" style="width:600px;height:600px;margin:-300px 0 0 -300px"></div>
+        <div class="s12-ring" style="width:960px;height:960px;margin:-480px 0 0 -480px"></div>
+        <div class="s12-ring" style="width:1320px;height:1320px;margin:-660px 0 0 -660px"></div>
+        <div id="s12-frame">
+          <div class="s12-fbar"></div>
+          <div class="s12-fdot" style="left:30px;background:#ff5f57"></div><div class="s12-fdot" style="left:62px;background:#febc2e"></div><div class="s12-fdot" style="left:94px;background:#28c840"></div>
+          <div class="s12-ft">My Mac</div>
+          <div id="s12-illus">ILLUSTRATION</div>
+          <div class="s12-lab" style="left:40px;top:84px;font-size:40px;color:#191922">New event</div>
+          <div class="s12-lab" style="left:40px;top:138px">Title</div>
+          <div id="s12-title-in" class="s12-inp" style="top:182px"><span id="s12-typed"><i>J</i><i>a</i><i>z</i><i>z</i><i>&nbsp;</i><i>a</i><i>t</i><i>&nbsp;</i><i>d</i><i>u</i><i>s</i><i>k</i></span></div>
+          <div class="s12-lab" style="left:610px;top:138px">Date</div>
+          <div class="s12-inp" style="left:610px;top:182px;width:240px;height:68px"></div>
+          <div id="s12-savebtn" class="s12-save" style="top:294px">Save</div>
+          <div id="s12-saved">✓ Saved</div>
+        </div>
+        <div id="s12-pulse"></div>
+        <div id="s12-chiplab" class="s12-abs s12-mono" style="position:absolute;color:#191922">Works with the agent I pick</div>
+        <div id="s12-chip1" class="s12-chip" style="position:absolute;top:650px">Claude Code</div>
+        <div id="s12-chip2" class="s12-chip" style="position:absolute;top:750px">Codex</div>
+        <div id="s12-chip3" class="s12-chip" style="position:absolute;top:850px">Local model</div>
+        <svg id="s12-arrow" data-layout-ignore viewBox="0 0 40 66"><line x1="20" y1="64" x2="20" y2="22" stroke="#191922" stroke-width="6" stroke-dasharray="10 8"/><path d="M6 24 L20 4 L34 24 Z" fill="#191922"/></svg>
+        <div id="s12-phone">
+          <div style="left:110px;top:14px;width:80px;height:10px;border-radius:5px;background:#3a3a4c"></div>
+          <div style="left:24px;top:48px;font:700 28px/1 'JetBrains Mono',monospace;color:#c9c9d6;white-space:nowrap">To: my Mac</div>
+          <div id="s12-bubble" style="right:20px;top:112px;width:236px;box-sizing:border-box;padding:14px 20px;border-radius:24px 24px 6px 24px;background:#3436d1;color:#fff;font-weight:600;font-size:32px;line-height:1.15;letter-spacing:-0.02em">Add the jazz event.</div>
+          <div style="left:20px;top:324px;width:260px;height:56px;border-radius:28px;background:#20202b"></div>
+          <div style="left:236px;top:332px;width:40px;height:40px;border-radius:50%;background:#deff67"></div>
+        </div>
+      </div>
+    </div>
+    <div id="s12-left" class="clip" data-start="0" data-duration="26.2" style="pointer-events:none">
+      <div id="s12-t1" class="s12-tag">1 · THE SITUATION</div>
+      <div id="s12-t2" class="s12-tag">2 · WHAT WENT WRONG</div>
+      <div id="s12-t3" class="s12-tag">3 · WITH FREDDAI</div>
+      <p id="s12-l1" class="s12-sl">Computer use: an AI that clicks and types on your screen for you.</p>
+      <p id="s12-l2a" class="s12-sl">It worked for me in ChatGPT. In Claude Code, I kept waiting.</p>
+      <p id="s12-l2b" class="s12-sl">I didn't want that to decide which AI I use.</p>
+      <h2 id="s12-feat">Freddai computer use</h2>
+      <p id="s12-l3a" class="s12-sl s12-sl3">I watch its cursor move, click and type in my apps.</p>
+      <p id="s12-l3b" class="s12-sl s12-sl3">The same tools for whichever agent I run.</p>
+      <p id="s12-l3c" class="s12-sl s12-sl3">I ask from my phone. My Mac does it.</p>
+      <p id="s12-fine">macOS only. Needs Screen Recording and Accessibility permission. Results depend on the AI model you use.</p>
+    </div>
+    <div id="s12-bladelayer" class="clip" data-start="0" data-duration="26.2" style="pointer-events:none">
+      <div id="s12-blade"></div>
+    </div>
+    <div id="s12-curlayer" class="clip" data-start="0" data-duration="26.2" style="pointer-events:none;overflow:visible">
+      <div id="s12-click"></div>
+      <div id="s12-agent" data-layout-ignore>
+        <div id="s12-bub"><img src="assets/brand/dormouse.svg" alt="Freddai"></div>
+        <div id="s12-a1" class="s12-act">Click Title</div>
+        <div id="s12-a2" class="s12-act">Typing</div>
+        <div id="s12-a3" class="s12-act">Click Save</div>
+      </div>
+    </div>
+  </div>
+  <script>
+    window.__timelines = window.__timelines || {};
+    const tl = gsap.timeline({ paused: true });
+    const NO = {immediateRender:false};
+
+    // ---- Left column: hard cuts
+    gsap.set("#s12-t2,#s12-l2a,#s12-l2b,#s12-t3,#s12-feat,#s12-l3a,#s12-l3b,#s12-l3c,#s12-fine",{opacity:0});
+    tl.set("#s12-t1,#s12-l1",{opacity:0},5.0);
+    tl.set("#s12-t2,#s12-l2a",{opacity:1},5.0);
+    tl.set("#s12-l2a",{opacity:0},10.1);
+    tl.set("#s12-l2b",{opacity:1},10.1);
+    tl.set("#s12-t2,#s12-l2b",{opacity:0},13.2);
+    tl.set("#s12-t3,#s12-feat,#s12-l3a",{opacity:1},13.2);
+    tl.fromTo("#s12-fine",{opacity:0},{opacity:1,duration:0.3,ease:"power2.out",immediateRender:false},13.4);
+    tl.set("#s12-l3a",{opacity:0},19.1);
+    tl.set("#s12-l3b",{opacity:1},19.1);
+    tl.set("#s12-l3b",{opacity:0},22.5);
+    tl.set("#s12-l3c",{opacity:1},22.5);
+
+    // ---- Step 1: plain generic form, an AI pointer hovers
+    gsap.set("#s12-p2",{opacity:0});
+    tl.fromTo("#s12-c1",{y:30,opacity:0},{y:0,opacity:1,duration:0.4,ease:"power3.out"},0);
+    tl.fromTo("#s12-cap1",{opacity:0,y:12},{opacity:1,y:0,duration:0.3,ease:"power3.out"},0.6);
+    tl.fromTo("#s12-ptr",{x:1500,y:760,opacity:0},{x:1135,y:535,opacity:1,duration:0.7,ease:"power2.inOut"},0.9);
+    tl.fromTo("#s12-ptr",{x:1135,y:535},{x:1215,y:585,duration:0.9,repeat:3,yoyo:true,ease:"sine.inOut",immediateRender:false},1.6);
+
+    // ---- Step 2: my experience, two cards
+    tl.set("#s12-p1",{opacity:0},5.0);
+    tl.set("#s12-p2",{opacity:1},5.0);
+    tl.fromTo("#s12-exp",{opacity:0,x:-20},{opacity:1,x:0,duration:0.25,ease:"power3.out"},5.1);
+    gsap.set("#s12-cg,#s12-cc,#s12-tag-ok,#s12-tag-wait",{opacity:0});
+    tl.fromTo("#s12-cg",{opacity:0,y:40},{opacity:1,y:0,duration:0.35,ease:"power3.out"},5.4);
+    tl.fromTo("#s12-tag-ok",{opacity:0,scale:0.6},{opacity:1,scale:1,duration:0.17,ease:"back.out(1.6)"},6.9);
+    tl.fromTo("#s12-cc",{opacity:0,y:40},{opacity:1,y:0,duration:0.35,ease:"power3.out"},7.8);
+    tl.fromTo("#s12-tag-wait",{opacity:0,scale:0.6},{opacity:1,scale:1,duration:0.17,ease:"back.out(1.6)"},9.1);
+    tl.fromTo("#s12-spin",{rotation:0},{rotation:720,duration:3.8,ease:"none"},9.1);
+
+    // ---- Transition: blue blade wipes left to right
+    const T0=13.0, TD=0.5;
+    tl.fromTo("#s12-wash",{clipPath:"inset(0px 1920px 0px 0px)"},{clipPath:"inset(0px 0px 0px 0px)",duration:TD,ease:"power2.inOut"},T0);
+    tl.fromTo("#s12-blade",{x:-40},{x:1880,duration:TD,ease:"power2.inOut"},T0);
+    tl.set("#s12-blade",{x:-100},T0+TD+0.02);
+    tl.set("#s12-before > *",{opacity:0},T0+TD+0.03);
+
+    // ---- Step 3: Freddai computer use
+    tl.fromTo("#s12-frame",{y:70,rotation:1},{y:0,rotation:0,duration:0.5,ease:"power3.out"},T0+0.1);
+    gsap.set("#s12-saved,#s12-pulse,#s12-chiplab,#s12-chip1,#s12-chip2,#s12-chip3,#s12-arrow,#s12-phone,#s12-click",{opacity:0});
+    gsap.set("#s12-typed i",{opacity:0});
+    gsap.set("#s12-a1,#s12-a2,#s12-a3,#s12-agent",{opacity:0});
+
+    // agent cursor: enters 15.7, click Title 17.3, types 17.6-18.4, click Save 18.9
+    const TX=1000, TY=345, PX=1300, PY=395, SX=1100, SY=470;
+    tl.set("#s12-agent",{opacity:1},15.69);
+    tl.fromTo("#s12-agent",{x:2050,y:640},{x:1460,y:250,duration:0.65,ease:"power3.out",immediateRender:false},15.7);
+    tl.fromTo("#s12-a1",{opacity:0,scale:0.5},{opacity:1,scale:1,duration:0.17,ease:"back.out(1.6)",immediateRender:false},16.4);
+    tl.fromTo("#s12-agent",{x:1460,y:250},{x:TX,y:TY,duration:0.82,ease:"power2.inOut",immediateRender:false},16.4);
+    // click on title
+    tl.fromTo("#s12-bub",{scale:1},{scale:0.84,duration:0.07,repeat:1,yoyo:true,ease:"power2.out"},17.28);
+    tl.set("#s12-click",{x:TX,y:TY},17.2);
+    tl.fromTo("#s12-click",{opacity:1,scale:0.3},{opacity:0,scale:1.8,duration:0.4,ease:"power2.out",immediateRender:false},17.3);
+    tl.fromTo("#s12-title-in",{borderColor:"#c8c3bb"},{borderColor:"#3436d1",duration:0.12,ease:"none",immediateRender:false},17.3);
+    // typing
+    tl.set("#s12-a1",{opacity:0},17.6);
+    tl.fromTo("#s12-a2",{opacity:0,scale:0.5},{opacity:1,scale:1,duration:0.17,ease:"back.out(1.6)",immediateRender:false},17.6);
+    tl.fromTo("#s12-typed i",{opacity:0},{opacity:1,duration:0.01,stagger:0.0667,ease:"none",immediateRender:false},17.6);
+    tl.fromTo("#s12-agent",{x:TX,y:TY},{x:PX,y:PY,duration:0.5,ease:"power2.inOut",immediateRender:false},17.4);
+    // glide to Save, click
+    tl.set("#s12-a2",{opacity:0},18.6);
+    tl.fromTo("#s12-a3",{opacity:0,scale:0.5},{opacity:1,scale:1,duration:0.17,ease:"back.out(1.6)",immediateRender:false},18.6);
+    tl.fromTo("#s12-agent",{x:PX,y:PY},{x:SX,y:SY,duration:0.28,ease:"power2.inOut",immediateRender:false},18.6);
+    tl.fromTo("#s12-bub",{scale:1},{scale:0.84,duration:0.07,repeat:1,yoyo:true,ease:"power2.out",immediateRender:false},18.88);
+    tl.set("#s12-click",{x:SX,y:SY},18.85);
+    tl.fromTo("#s12-click",{opacity:1,scale:0.3},{opacity:0,scale:1.8,duration:0.4,ease:"power2.out",immediateRender:false},18.9);
+    tl.set("#s12-title-in",{borderColor:"#c8c3bb"},18.9);
+    tl.fromTo("#s12-savebtn",{scale:1},{scale:0.95,duration:0.07,repeat:1,yoyo:true,ease:"power2.out"},18.9);
+    tl.fromTo("#s12-saved",{opacity:0,scale:0.5},{opacity:1,scale:1,duration:0.2,ease:"back.out(1.6)",transformOrigin:"0% 50%",immediateRender:false},18.9);
+    tl.fromTo("#s12-agent",{x:SX,y:SY},{x:2050,y:760,duration:0.6,ease:"power2.in",immediateRender:false},19.25);
+
+    // ---- chips: same tools for whichever agent
+    tl.fromTo("#s12-chiplab",{opacity:0,x:-20},{opacity:1,x:0,duration:0.25,ease:"power3.out",immediateRender:false},19.3);
+    tl.fromTo("#s12-chip1",{opacity:0,scale:0.6},{opacity:1,scale:1,duration:0.17,ease:"back.out(1.6)",transformOrigin:"0% 50%",immediateRender:false},19.5);
+    tl.fromTo("#s12-chip2",{opacity:0,scale:0.6},{opacity:1,scale:1,duration:0.17,ease:"back.out(1.6)",transformOrigin:"0% 50%",immediateRender:false},20.2);
+    tl.fromTo("#s12-chip3",{opacity:0,scale:0.6},{opacity:1,scale:1,duration:0.17,ease:"back.out(1.6)",transformOrigin:"0% 50%",immediateRender:false},20.9);
+
+    // ---- phone: sends a message, the Mac does it
+    tl.fromTo("#s12-phone",{x:700,opacity:1},{x:0,opacity:1,duration:0.6,ease:"power3.out",immediateRender:false},22.7);
+    tl.fromTo("#s12-bubble",{opacity:0,scale:0.7},{opacity:1,scale:1,duration:0.2,ease:"back.out(1.6)",transformOrigin:"100% 0%",immediateRender:false},23.3);
+    tl.set("#s12-arrow",{opacity:1},23.9);
+    tl.fromTo("#s12-arrow",{scaleY:0},{scaleY:1,duration:0.5,ease:"power2.out",transformOrigin:"50% 100%",immediateRender:false},23.9);
+    tl.fromTo("#s12-pulse",{opacity:0},{opacity:1,duration:0.15,ease:"power2.out",immediateRender:false},24.4);
+    tl.fromTo("#s12-pulse",{opacity:1},{opacity:0,duration:0.5,ease:"power2.in",immediateRender:false},24.6);
+
+    window.__timelines["s12"] = tl;
+  </script>
+</template>

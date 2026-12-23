@@ -8,7 +8,7 @@ import { createShowAndTell } from "./showAndTell";
 import { ShowAndTellButton } from "./ShowAndTellButton";
 
 afterEach(() => { cleanup(); });
-it("opens a Zone / App choice and starts in the chosen mode", async () => {
+it("opens an Entire Screen / Zone / App choice and starts in the chosen mode", async () => {
   const call = vi.fn().mockResolvedValue({ id: "w1" });
   const store = createShowAndTell(call as never, vi.fn() as never);
   render(<ShowAndTellButton origin={{ project: "p1" }} store={store} />);
@@ -16,16 +16,17 @@ it("opens a Zone / App choice and starts in the chosen mode", async () => {
   expect(call).not.toHaveBeenCalled();
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
   const items = await screen.findAllByRole("menuitem");
-  expect(items.map(i => i.textContent)).toEqual(["ZoneDrag a region of the screen", "AppClick an app window to record it"]);
-  await userEvent.click(screen.getByRole("menuitem", { name: /App/ }));
-  expect(call).toHaveBeenCalledWith("show_and_tell_start", { origin: { project: "p1" }, mode: "app" });
+  expect(items.map(i => i.textContent)).toEqual(["Entire ScreenRecord a whole display", "ZoneDrag a region of the screen", "AppClick an app window to record it"]);
+  await userEvent.click(screen.getByRole("menuitem", { name: /Entire Screen/ }));
+  expect(call).toHaveBeenCalledWith("show_and_tell_start", { origin: { project: "p1" }, mode: "screen" });
+  expect(store.getSnapshot().walk).toMatchObject({ mode: "screen" });
 });
 it("shows custom item labels and a custom icon when asked", async () => {
   const call = vi.fn().mockResolvedValue({ id: "w1" });
   const store = createShowAndTell(call as never, vi.fn() as never);
-  render(<ShowAndTellButton origin={{ project: "p1" }} store={store} itemLabels={{ zone: "Record Zone", app: "Record App" }} />);
+  render(<ShowAndTellButton origin={{ project: "p1" }} store={store} itemLabels={{ screen: "Record Entire Screen", zone: "Record Zone", app: "Record App" }} />);
   fireEvent.keyDown(screen.getByRole("button", { name: "Show and tell" }), { key: "ArrowDown" });
-  expect((await screen.findAllByRole("menuitem")).map(i => i.querySelector("strong")?.textContent)).toEqual(["Record Zone", "Record App"]);
+  expect((await screen.findAllByRole("menuitem")).map(i => i.querySelector("strong")?.textContent)).toEqual(["Record Entire Screen", "Record Zone", "Record App"]);
   await userEvent.click(screen.getByRole("menuitem", { name: /Record Zone/ }));
   expect(call).toHaveBeenCalledWith("show_and_tell_start", { origin: { project: "p1" }, mode: "zone" });
 });
@@ -66,13 +67,13 @@ it.each(["selecting", "stopped"] as const)("is a plain disabled button while a c
   render(<ShowAndTellButton store={store} />);
   expect((screen.getByRole("button", { name: "Show and tell" }) as HTMLButtonElement).disabled).toBe(true);
 });
-it("opens the Zone / App choice when a tooltip is set (title-bar button)", async () => {
+it("opens the Entire Screen / Zone / App choice when a tooltip is set (title-bar button)", async () => {
   const store = createShowAndTell(vi.fn() as never, vi.fn() as never);
   render(<TooltipProvider><ShowAndTellButton store={store} tooltip="Record a show and tell" /></TooltipProvider>);
   const trigger = screen.getByRole("button", { name: "Show and tell" });
   expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
-  expect((await screen.findAllByRole("menuitem")).map(i => i.querySelector("strong")?.textContent)).toEqual(["Zone", "App"]);
+  expect((await screen.findAllByRole("menuitem")).map(i => i.querySelector("strong")?.textContent)).toEqual(["Entire Screen", "Zone", "App"]);
 });
 it("keeps the stop tooltip trigger while recording with a tooltip", async () => {
   const call = vi.fn().mockResolvedValue({ id: "w1", duration_s: 3 });

@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Fuse, { type FuseResultMatch } from "fuse.js";
-import { Archive, Check, CheckCheck, ChevronDown, ChevronRight, FolderInput, FolderMinus, ExternalLink, FolderPlus, Loader2, Search, X } from "lucide-react";
+import { Archive, Check, CheckCheck, MailCheck, MailOpen, ChevronDown, ChevronRight, FolderInput, FolderMinus, ExternalLink, FolderPlus, Loader2, Search, X } from "lucide-react";
 import { Button } from "@freddai/ui/components/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@freddai/ui/components/dropdown-menu";
 import type { ArchivedExample, Bucket, Item } from "../types";
@@ -17,13 +17,14 @@ import { fromActiveSource } from "../overview/overview-model";
 import { bucketsAssignableTo } from "../model";
 import type { InflowCheckProps } from "./InflowCheck";
 import { InflowSummary } from "./InflowSummary";
-import { archiveErrorText, archiveMail, archivedErrorText, archivedSender, listArchivedMail, toArchivedExample, type ArchivedPage, type ArchivedRow, type ArchiveMail, type ListArchived } from "./archived";
+import { CheckCell } from "./CheckCell";
+import { archiveErrorText, archiveMail, archivedErrorText, archivedSender, listArchivedMail, markReadMail, toArchivedExample, type ArchivedPage, type ArchivedRow, type ArchiveMail, type ListArchived, type MarkReadMail } from "./archived";
 import { NoteProposalRow, ProposalOutcome, UndoButton, confidenceTone } from "../proposals/ProposalParts";
-import { actionChain, isNoteProposal, noteIdOfProposal, noteProposalContent, type ProposalView } from "../proposals/proposals-model";
+import { actionChain, awaitsOwner, isStaleError, isNoteProposal, noteIdOfProposal, noteProposalContent, type ProposalView } from "../proposals/proposals-model";
 import "./inflow-inbox.css";
 import { inboxName, sourceDisplayName } from "../source-display";
 import { FailedActions } from "./FailedActions";
-import { approveWithoutProposal, bulkFailureText, classifyProposal, needsHostRun, watchRunningProposal } from "./approve-item";
+import { approveWithoutProposal, bulkFailureText, classifyProposal, needsHostRun, retryNeedsCurrentSteps, watchRunningProposal } from "./approve-item";
 import { SuggestionStrip } from "./SuggestionStrip";
 import { SuggestionsRow } from "../overview/Overview";
 import { topBarCounts } from "../overview/ScoutTopBar";
@@ -32,6 +33,7 @@ import { InboxChip, InboxEmpty, useInboxScope } from "../InboxFilter";
 import { inboxMatchesBucket } from "../inbox-filter";
 
 export type InflowInboxProps = Pick<InflowCheckProps, "state" | "now" | "check" | "onOpenItem" | "onDecision" | "onMoveItem" | "onFinish" | "onUndo" | "trainingBucketIds" | "proposals" | "runApi"> & {
+  intakeActive?: boolean;
   /** Host automation (the same object the bucket editor's mode control uses). Without it there is no bucket mode group. */
   auto?: ScoutAuto;
   /** Opens a bucket in the side panel editor (the bucket name in a section header). */
@@ -49,6 +51,8 @@ export type InflowInboxProps = Pick<InflowCheckProps, "state" | "now" | "check" 
   listArchived?: ListArchived;
   /** Archives Gmail messages of one account (the host's `scout_mail_archive`). Replaced in tests. */
   archiveMail?: ArchiveMail;
+  /** Marks Gmail messages of one account read, optionally archiving them too (the host's `scout_mail_mark_read`). Replaced in tests. */
+  markReadMail?: MarkReadMail;
   /** "Find new suggestions": asks the agent for bucket suggestions from the emails in no bucket. Without it the button is disabled. */
   onFindSuggestions?: () => Promise<unknown> | void;
   /** Opens the in-page Suggestions panel on first render (a link that used to land on the old Suggestions section). */
@@ -76,6 +80,13 @@ const GENERIC_ACTION = /^(approve|ok|yes|confirm|go|do it)\.?$/i;
 /** Search needs at least this many characters (Fuse minMatchCharLength). */
 const MIN_QUERY = 2;
 const ARCHIVE_DEBOUNCE_MS = 400;
+/** The Gmail label changes the bottom bar can make on selected emails. `read` keeps the rows in the list; the other two take them out. */
+type MailAction = "read" | "read_archive" | "archive";
+const MAIL_TEXT: Record<MailAction, { progress: string; progressTail: string; done: string; doneTail: string; marked: string; what: string }> = {
+  archive: { progress: "Archiving", progressTail: "", done: "Archived", doneTail: "", marked: "archived", what: "Archive" },
+  read: { progress: "Marking", progressTail: " as read", done: "Marked", doneTail: " as read", marked: "as read", what: "Mark as read" },
+  read_archive: { progress: "Marking", progressTail: " as read and archiving", done: "Marked", doneTail: " as read and archived", marked: "as read and archived", what: "Mark as read and archive" },
+};
 
 interface SearchDoc { id: string; name: string; email: string; title: string; preview: string; bucket: string; action: string }
 type Ranges = ReadonlyArray<readonly [number, number]>;
@@ -92,18 +103,6 @@ function Hl({ text, ranges }: { text: string; ranges?: Ranges }) {
   }
   if (at < text.length) out.push(text.slice(at));
   return <>{out}</>;
-}
-/**
- * The left checkbox cell: the whole ~40px-wide, full-height cell toggles the selection (not just the 15px box) and never lets the click
- * reach the row, so a near miss selects instead of opening the email.
- */
-function CheckCell({ checked, indeterminate, disabled, label, onToggle }: { checked: boolean; indeterminate?: boolean; disabled?: boolean; label: string; onToggle(on: boolean): void }) {
-  return (
-    <span className="inb-checkcell" data-testid="check-cell" onClick={e => { e.stopPropagation(); if (!disabled) onToggle(!checked); }}>
-      <input type="checkbox" className="inb-check" aria-label={label} checked={checked} disabled={disabled} ref={el => { if (el) el.indeterminate = !!indeterminate; }}
-        onClick={e => e.stopPropagation()} onChange={e => onToggle(e.target.checked)} />
-    </span>
-  );
 }
 /** How an email's bucket was chosen: Scout's 0..1 confidence, a person's own call (positive example), or unknown. Undefined without a bucket. */
 type Match = { kind: "pct"; value: number } | { kind: "you" } | { kind: "none" };
@@ -124,7 +123,8 @@ function pickable(buckets: Bucket[], workspaceId: string | undefined, items: rea
 }
 
 /** Inflow v2: every email of this inflow as one Gmail-style list, optionally sectioned by bucket, with bucket-level and bulk approve / skip / assign. */
-export function InflowInbox(props: InflowInboxProps) {
+export const InflowInbox = memo(InflowInboxView);
+function InflowInboxView(props: InflowInboxProps) {
   const { state, now, check, proposals: pc, onFinish } = props;
   const [grouped, setGrouped] = useState(true);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
@@ -132,6 +132,14 @@ export function InflowInbox(props: InflowInboxProps) {
   const [done, setDone] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [op, setOp] = useState<Op | undefined>();
+  /**
+   * Approve runs, one per scope key (a bucket section's key, or "selection" for the bottom bar). They are independent of `op` and of each other: approving is per item
+   * (`pc.approve(proposalId)` / `approveWithoutProposal`, with per-id card state and polling), so two buckets can approve at the same time without sharing any state.
+   */
+  const [approveOps, setApproveOps] = useState<Record<string, Op>>({});
+  /** Items an approve run has taken and not finished: a second run (another bucket, the bottom bar, a click on the row) must not decide them again. */
+  const inflightRef = useRef(new Set<string>());
+  const [inflight, setInflight] = useState<ReadonlySet<string>>(() => new Set());
   /** Rows approved without a host proposal whose skill is still working ("Running: <skill>…"); cleared when the final state arrives. */
   const [running, setRunning] = useState<Record<string, string>>({});
   const watchers = useRef(new Set<() => void>());
@@ -153,6 +161,12 @@ export function InflowInbox(props: InflowInboxProps) {
   /** Emails whose archive call is in flight (their rows are already hidden), and the last batch's "Archived N" line. */
   const [archPending, setArchPending] = useState(0);
   const [archDone, setArchDone] = useState<string | undefined>();
+  /** What the in-flight "N emails…" line says (the last started action). */
+  const [archVerb, setArchVerb] = useState<MailAction>("archive");
+  /** Items marked read in Gmail this session: their rows render as read even though the stored item still lists UNREAD until the next sync. */
+  const [readIds, setReadIds] = useState<ReadonlySet<string>>(() => new Set());
+  /** Items whose mark-read / archive call is in flight: a second click must not send them again. */
+  const mailInflight = useRef(new Set<string>());
   const archDoneTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => { if (archDoneTimer.current) clearTimeout(archDoneTimer.current); }, []);
   const [finding, setFinding] = useState(false);
@@ -171,19 +185,22 @@ export function InflowInbox(props: InflowInboxProps) {
   seen.current = [...seen.current, ...[...new Set(fresh)].filter(id => !seen.current.includes(id))];
   // Only sources switched on in Sources: removed connections and paused ones (e.g. agent mailboxes set to Off) are hidden with their emails.
   const live = state.items.sources.filter(s => !s.removed && !s.paused);
-  const all = seen.current.map(id => byId.get(id)).filter((i): i is Item => !!i && !gone.has(i.id) && fromActiveSource(state, i)).sort((a, b) => b.receivedAt - a.receivedAt);
+  const all = seen.current.map(id => byId.get(id)).filter((i): i is Item => !!i && !gone.has(i.id) && !(props.intakeActive && done[i.id]) && fromActiveSource(state, i)).sort((a, b) => b.receivedAt - a.receivedAt);
 
   const sources = live.filter((s, n) => (s.kind === "gmail" || all.some(i => i.sourceId === s.id)) && live.findIndex(x => sourceName(x) === sourceName(s)) === n);
   /** The pane's shared inbox filter ("all" or one source id): the same selection on every Scout page, set in the bar above the page. */
   const scope = useInboxScope();
   const filter = scope.selected;
-  const scoped = filter === "all" ? all : all.filter(i => i.sourceId === filter);
+  const [itemType, setItemType] = useState("all");
+  const [dragId, setDragId] = useState<string>();
+  const scoped = all.filter(i => (filter === "all" || i.sourceId === filter) && (itemType === "all" || i.type === itemType));
   const q = query.trim();
   const archAccounts = useMemo(() => {
+    if (itemType !== "all" && itemType !== "email") return [];
     const pool = filter === "all" ? sources : sources.filter(s => s.id === filter);
     return [...new Set(pool.filter(s => s.kind === "gmail" && s.account.includes("@")).map(s => s.account.toLowerCase()))];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filter, sources.map(s => `${s.id}:${s.account}`).join("|")]);
+  }, [itemType, filter, sources.map(s => `${s.id}:${s.account}`).join("|")]);
   const archAccountsKey = archAccounts.join(",");
   const searching = q.length >= MIN_QUERY;
   // Scope-aware: an owner bucket from another mail account counts as no bucket.
@@ -200,7 +217,7 @@ export function InflowInbox(props: InflowInboxProps) {
     if (retryable(i)) return undefined; // ProposalOutcome renders it
     if (done[i.id]) return done[i.id];
     const p = propOf(i);
-    if (p && p.state !== "pending" && p.state !== "stale") return undefined; // ProposalOutcome renders it
+    if (p && !awaitsOwner(p)) return undefined; // ProposalOutcome renders it
     if (openIds.has(i.id)) return undefined;
     const d = check.decisions.find(x => x.itemId === i.id);
     if (d) return DECIDED[d.action] ?? "Handled";
@@ -208,7 +225,7 @@ export function InflowInbox(props: InflowInboxProps) {
     if (i.status === "waiting") return `Waiting${i.waiting ? ` on ${i.waiting.on}` : ""}`;
     return undefined;
   };
-  const isActionable = (i: Item) => { const p = propOf(i); return !running[i.id] && (retryable(i) || (!done[i.id] && openIds.has(i.id) && (!p || p.state === "pending"))) && !(p && pc?.card(p.id).busy); };
+  const isActionable = (i: Item) => { const p = propOf(i); return !running[i.id] && (retryable(i) || (!done[i.id] && openIds.has(i.id) && (!p || awaitsOwner(p)))) && !(p && pc?.card(p.id).busy); };
   /**
    * What Approve / Skip act on: an open row with a pending Scout proposal, or an open row a bucket owns (assigned by Scout or by you) with no proposal.
    * Approving the latter confirms "yes, this belongs in this bucket" (the same `approve` decision as a proposal-less row's own button), so it leaves the to-check list.
@@ -222,8 +239,6 @@ export function InflowInbox(props: InflowInboxProps) {
     const label = i.myCall?.label?.trim() ?? "";
     return hasBucket(state, i) && label && !GENERIC_ACTION.test(label) ? label : "";
   };
-  /** Short button label for the proposed action: the first step of a chain, at most 20 characters. */
-  const shortAction = (a: string) => { const first = a.split(" → ")[0].trim(); return first.length > 20 ? `${first.slice(0, 19)}…` : first; };
   const reasonOf = (i: Item) => i.stoppedFor ?? propOf(i)?.stop_reason;
 
   // Live fuzzy search over the rows in scope. Matches keep newest-first order (people scan mail by time).
@@ -292,12 +307,11 @@ export function InflowInbox(props: InflowInboxProps) {
   const chosenOpen = chosen.filter(isConfirmable);
   const chosenRemovable = chosen.filter(i => hasBucket(state, i));
   /**
-   * What the bottom bar acts on. Grouped: only the selected emails in no bucket (a bucket's own header owns its selected rows).
-   * Flat: no bucket headers exist, so every selected row, and the bar also carries Remove / Approve for bucketed ones.
+   * What the bottom bar acts on: every selected row, bucketed or not, grouped or flat (a group header only adds its own Remove / Approve).
+   * Move cancels a bucketed row's pending proposal first (see move()); Archive and Mark as read are plain mail actions.
    */
-  const barItems = grouped ? chosen.filter(i => !hasBucket(state, i)) : chosen;
-  /** Archive acts only on selected emails in no bucket (in the flat view barItems also holds bucketed rows; those are left alone). */
-  const archiveItems = barItems.filter(i => !hasBucket(state, i));
+  const barItems = chosen;
+  const archiveItems = barItems;
   const barCount = barItems.length + archChosen.length;
   const allOn = rows.length > 0 && chosen.length === rows.length;
   /** Inbox rows plus archived rows; Approve, Skip and Remove only ever count the inbox ones. */
@@ -316,15 +330,23 @@ export function InflowInbox(props: InflowInboxProps) {
     let still: string | undefined;
     /** Only a row without a host proposal tracks its own running state; a row with one shows the proposal's state. */
     let track = false;
-    if (p) {
+    /** A stale proposal is refused by the host ("Bucket changed since this was proposed"): an explicit Approve on its email runs the bucket's current steps for that one email instead. */
+    // A failed/partial row whose bucket has changed since (a step was added) retries with the bucket's current steps, not the old plan.
+    const currentSteps = kind === "approve" && (p?.state === "failed" || p?.state === "partial") && await retryNeedsCurrentSteps(props.runApi, p?.bucket_id, p);
+    const viaProposal = !!p && !(kind === "approve" && (p.state === "stale" || currentSteps));
+    let refused = false;
+    if (p && viaProposal) {
       ok = await (kind === "approve" ? pc!.approve(p.id) : pc!.ignore(p.id));
       const res = kind === "approve" ? pc!.result?.(p.id) : undefined;
-      if (!ok) why = res?.error;
+      // The list still showed it as pending but the host answers "Bucket changed since this was proposed": the owner's click stands, so run the bucket's current steps for this email (below).
+      if (!ok && kind === "approve" && isStaleError(res?.error ?? "") && needsHostRun({ api: props.runApi, bucket: props.state.buckets.buckets.find(b => b.id === i.ownerBucketId), sample: props.state.sample })) { refused = true; ok = true; }
+      else if (!ok) why = res?.error;
       else if (res?.proposal) {
         const o = classifyProposal(res.proposal);
         if (o.kind === "failed") { ok = false; why = o.error; } else if (o.kind === "running") still = o.skill;
       }
     }
+    if (p && viaProposal && !refused) { /* the proposal's own card shows the outcome */ }
     else if (kind === "approve" && needsHostRun({ api: props.runApi, bucket: props.state.buckets.buckets.find(b => b.id === i.ownerBucketId), sample: props.state.sample })) {
       const r = await approveWithoutProposal({ api: props.runApi, bucket: props.state.buckets.buckets.find(b => b.id === i.ownerBucketId), item: i, sample: props.state.sample });
       ok = r.ok;
@@ -361,65 +383,88 @@ export function InflowInbox(props: InflowInboxProps) {
     return true;
   };
   /**
-   * Archives the selected no-bucket emails in Gmail, one call per account. Optimistic: the rows leave the list and the selection clears at once,
-   * "Archiving N emails…" shows while the host works, and only the emails the host did not archive come back (re-selected) with the host's error text.
+   * One Gmail label change on emails, one call per account and per message (the same path for all three actions):
+   * Archive (removes INBOX), Mark as read (removes UNREAD, the rows stay) and Mark as read and archive (both, in one call per message).
+   * Optimistic: the selection clears at once, archiving rows leave the list and read rows render as read, "Archiving N emails…" shows while the host works,
+   * and only the emails the host did not change come back (re-selected, un-hidden or bold again) with the host's error text.
    */
-  const archiveSelected = async () => {
-    if (busy || archiveItems.length === 0) return;
+  const changeMail = async (action: MailAction, list: Item[]) => {
+    const text = MAIL_TEXT[action];
+    const hides = action !== "read";
+    const todo = list.filter(i => !mailInflight.current.has(i.id));
+    if (busy || todo.length === 0) return;
     const unarchivable: string[] = [];
     const byAccount = new Map<string, Item[]>();
-    for (const i of archiveItems) {
+    for (const i of todo) {
       const src = sourceOf(i);
       const account = src?.kind === "gmail" && src.account.includes("@") ? src.account.toLowerCase() : undefined;
-      if (!account || !i.externalId) { unarchivable.push(`"${i.title}" is not a Gmail message Scout can archive`); continue; }
+      if (!account || !i.externalId) { unarchivable.push(`"${i.title}" is not a Gmail message Scout can ${action === "archive" ? "archive" : action === "read" ? "mark as read" : "mark as read and archive"}`); continue; }
       byAccount.set(account, [...(byAccount.get(account) ?? []), i]);
     }
     const hide = [...byAccount.values()].flat();
-    if (hide.length === 0) { setArchNote({ text: `Archive failed: ${unarchivable.join("; ")}`, error: true }); return; }
+    if (hide.length === 0) { setArchNote({ text: `${text.what} failed: ${unarchivable.join("; ")}`, error: true }); return; }
     const hideIds = hide.map(i => i.id);
-    setGone(g => new Set([...g, ...hideIds]));
+    for (const id of hideIds) mailInflight.current.add(id);
+    if (hides) setGone(g => new Set([...g, ...hideIds]));
+    else setReadIds(r => new Set([...r, ...hideIds]));
     deselect(hideIds);
     setArchNote(undefined);
     setArchDone(undefined);
+    setArchVerb(action);
     if (archDoneTimer.current) clearTimeout(archDoneTimer.current);
     setArchPending(n => n + hide.length);
-    const call = props.archiveMail ?? archiveMail;
+    const call = (account: string, ids: string[]) => action === "archive" ? (props.archiveMail ?? archiveMail)(account, ids) : (props.markReadMail ?? markReadMail)(account, ids, action === "read_archive");
+    const event = action === "archive" ? "scout-archive" : "scout-mark-read";
     const okIds: string[] = [];
     const back: string[] = [];
     const reasons: string[] = [];
     await Promise.all([...byAccount].map(async ([account, list]) => {
       try {
-        const r = await call(account, list.map(i => i.externalId!));
+        const r = await call(account, list.map(i => i.externalId!)) as { archived?: string[]; done?: string[]; failed?: { id: string; error: string }[]; label_patch_error?: string } | undefined | void;
         const failedExt = new Map((r?.failed ?? []).map(f => [f.id, f.error] as const));
-        // A host that predates per-message results answers `{}` only when every message was archived.
-        const archived = r?.archived ? new Set(r.archived) : undefined;
+        // A host that predates per-message results answers `{}` only when every message was changed.
+        const reported = r?.archived ?? r?.done;
+        const changed = reported ? new Set(reported) : undefined;
         for (const i of list) {
-          const err = failedExt.get(i.externalId!) ?? (archived && !archived.has(i.externalId!) ? "the host did not report it as archived" : undefined);
+          const err = failedExt.get(i.externalId!) ?? (changed && !changed.has(i.externalId!) ? `the host did not report it as ${text.marked}` : undefined);
           if (err === undefined) okIds.push(i.id); else { back.push(i.id); reasons.push(`${account}: ${err}`); }
         }
-        if (failedExt.size) console.error("scout-archive.partial_failure", { account, requested: list.length, failed: failedExt.size, first: [...failedExt.values()][0] });
+        if (failedExt.size) console.error(`${event}.partial_failure`, { action, account, requested: list.length, failed: failedExt.size, first: [...failedExt.values()][0] });
+        if (r?.label_patch_error) console.error(`${event}.label_patch_failed`, { action, account, message: r.label_patch_error });
       } catch (e) {
-        const message = archiveErrorText(e);
-        console.error("scout-archive.archive_failed", { account, count: list.length, message });
+        const message = archiveErrorText(e, text.what);
+        console.error(`${event}.${action === "archive" ? "archive_failed" : "failed"}`, { action, account, count: list.length, message });
         back.push(...list.map(i => i.id));
         reasons.push(`${account}: ${message}`);
       }
     }));
+    for (const id of hideIds) mailInflight.current.delete(id);
     if (back.length) {
-      setGone(g => { const n = new Set(g); for (const id of back) n.delete(id); return n; });
+      if (hides) setGone(g => { const n = new Set(g); for (const id of back) n.delete(id); return n; });
+      else setReadIds(r => { const n = new Set(r); for (const id of back) n.delete(id); return n; });
       setSelected(s => new Set([...s, ...back]));
     }
     setArchPending(n => Math.max(0, n - hide.length));
     const unique = [...new Set([...reasons, ...unarchivable])];
-    if (back.length || unarchivable.length) {
-      setArchNote({ text: `Archive failed for ${back.length + unarchivable.length} of ${hide.length + unarchivable.length} ${hide.length + unarchivable.length === 1 ? "email" : "emails"}${okIds.length ? ` (${okIds.length} archived)` : ""}: ${unique.join("; ")}`, error: true });
+    const total = hide.length + unarchivable.length;
+    const failedCount = back.length + unarchivable.length;
+    if (failedCount) {
+      setArchNote({
+        text: action === "archive"
+          ? `Archive failed for ${failedCount} of ${total} ${total === 1 ? "email" : "emails"}${okIds.length ? ` (${okIds.length} archived)` : ""}: ${unique.join("; ")}`
+          : `Marked ${okIds.length} of ${total} ${text.marked}; ${failedCount} failed: ${unique.join("; ")}${back.length ? " (still selected, try again)" : ""}`,
+        error: true,
+      });
     }
     if (okIds.length) {
-      setArchDone(`Archived ${okIds.length} ${okIds.length === 1 ? "email" : "emails"}`);
+      setArchDone(`${text.done} ${okIds.length} ${okIds.length === 1 ? "email" : "emails"}${text.doneTail}`);
       archDoneTimer.current = setTimeout(() => setArchDone(undefined), 4000);
-      if (archOpen) fetchArchived(false);
+      if (hides && archOpen) fetchArchived(false);
     }
   };
+  const archiveSelected = () => changeMail("archive", archiveItems);
+  /** What Mark as read acts on: every selected email of a Gmail inbox, in a bucket or not (read state does not interfere with buckets). One without a Gmail message id is named in the failure note, not skipped silently. */
+  const readItems = chosen.filter(i => sourceOf(i)?.kind === "gmail");
   const noBucketCount = useMemo(() => unbucketedEmails(state).length, [state]);
   const findSuggestions = () => {
     if (!props.onFindSuggestions || finding) return;
@@ -432,18 +477,22 @@ export function InflowInbox(props: InflowInboxProps) {
     }).finally(() => setFinding(false));
   };
   /** One sequential pass; progress shows while it runs and every failure is named afterwards. */
-  const run = async (kind: "approve" | "move", list: Item[], scope: string, to?: string | null) => {
-    const todo = kind === "move" ? list.filter(i => (hasBucket(state, i) ? i.ownerBucketId! : null) !== (to ?? null)) : list;
+  const run = async (kind: "approve" | "move", list: Item[], scope: string, to?: string | null, key = scope) => {
+    const todo = kind === "move" ? list.filter(i => (hasBucket(state, i) ? i.ownerBucketId! : null) !== (to ?? null)) : list.filter(i => !inflightRef.current.has(i.id));
     if (todo.length === 0 || busy) return;
+    const put = (o: Op) => (kind === "approve" ? setApproveOps(m => ({ ...m, [key]: o })) : setOp(o));
+    if (kind === "approve") { for (const i of todo) inflightRef.current.add(i.id); setInflight(new Set(inflightRef.current)); }
     const failed: string[] = [];
     const reasons: string[] = [];
     let n = 0, still = 0;
     const target = kind === "move" ? nameOf(to ?? null) : undefined;
-    setOp({ kind, scope, done: 0, total: todo.length, failed, reasons, still, running: true, target });
+    put({ kind, scope, done: 0, total: todo.length, failed, reasons, still, running: true, target });
     for (const i of todo) {
-      const d: Decided = kind === "move" ? ((await move(i, to ?? null)) ? { state: "ok" } : { state: "failed", reason: errors[i.id] }) : await decide(i, kind);
+      let d: Decided;
+      try { d = kind === "move" ? ((await move(i, to ?? null)) ? { state: "ok" } : { state: "failed", reason: errors[i.id] }) : await decide(i, kind); }
+      finally { if (kind === "approve") { inflightRef.current.delete(i.id); setInflight(new Set(inflightRef.current)); } }
       if (d.state === "ok") n += 1; else if (d.state === "running") still += 1; else { failed.push(i.title); reasons.push(d.reason ?? ""); }
-      setOp({ kind, scope, done: n, total: todo.length, failed: [...failed], reasons: [...reasons], still, running: n + still + failed.length < todo.length, target });
+      put({ kind, scope, done: n, total: todo.length, failed: [...failed], reasons: [...reasons], still, running: n + still + failed.length < todo.length, target });
     }
   };
 
@@ -453,7 +502,7 @@ export function InflowInbox(props: InflowInboxProps) {
    * example lists return to exactly what they were (the negative entry is dropped; a positive is only re-added if it was one before).
    */
   const removeFromBucket = async (list: Item[], scope: string) => {
-    const todo = list.filter(i => hasBucket(state, i));
+    const todo = list.filter(i => hasBucket(state, i) && !inflightRef.current.has(i.id));
     if (todo.length === 0 || busy) return;
     const failed: string[] = [];
     const moved: Moved[] = [];
@@ -561,72 +610,57 @@ export function InflowInbox(props: InflowInboxProps) {
   const movePress = (e: React.PointerEvent) => { const st = press.current; if (st.timer && Math.hypot(e.clientX - st.x, e.clientY - st.y) > 8) { clearTimeout(st.timer); st.timer = undefined; } };
   const endPress = () => { clearTimeout(press.current.timer); press.current.timer = undefined; };
 
+  /**
+   * Rows are memoised (InboxRow): everything a row shows is computed here and passed as primitives or stable references, and its callbacks
+   * (`rowActions`) keep one identity and call the latest closures below, so a row re-renders only when its own data, selection or state changes.
+   */
+  const latestRow = useRef<RowActions>(null as unknown as RowActions);
+  latestRow.current = {
+    open: id => { if (press.current.fired) { press.current.fired = false; return; } props.onOpenItem({ itemId: id, queue: queueIds }); },
+    dragStart: (e, id) => {
+      endPress();
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("application/x-freddai-item", id);
+      setDragId(id);
+    },
+    dragEnd: () => setDragId(undefined),
+    startPress, movePress, endPress,
+    contextMenu: e => { if (press.current.fired) e.preventDefault(); },
+    toggle,
+    move: (i, to) => { void move(i, to); },
+    decide: (i, kind) => { void decide(i, kind); },
+    openBucket: id => props.onOpenBucket?.(id),
+  };
+  const rowActions = useMemo<RowActions>(() => ({
+    open: id => latestRow.current.open(id),
+    dragStart: (e, id) => latestRow.current.dragStart(e, id),
+    dragEnd: () => latestRow.current.dragEnd(),
+    startPress: (e, id) => latestRow.current.startPress(e, id),
+    movePress: e => latestRow.current.movePress(e),
+    endPress: () => latestRow.current.endPress(),
+    contextMenu: e => latestRow.current.contextMenu(e),
+    toggle: (id, on) => latestRow.current.toggle(id, on),
+    move: (i, to) => latestRow.current.move(i, to),
+    decide: (i, kind) => latestRow.current.decide(i, kind),
+    openBucket: id => latestRow.current.openBucket(id),
+  }), []);
   const renderRow = (i: Item, inSection = false) => {
     const p = propOf(i);
-    const b = bucketOf(i);
-    const unread = isUnreadItem(i);
-    const actionable = isActionable(i);
     const outcome = outcomeOf(i);
-    const finished = !!outcome || (!!p && p.state !== "pending" && p.state !== "stale");
-    const reason = reasonOf(i);
-    const action = actionOf(i);
-    const decidable = actionable && !!action;
-    const sender = senderOf(i) || (sourceOf(i) ? sourceName(sourceOf(i)!) : "Unknown sender");
-    const on = selected.has(i.id);
-    const stop = (e: React.SyntheticEvent) => e.stopPropagation();
-    const chip = <span className="inb-chip" data-none={b ? undefined : true}>{b ? b.name : "No bucket"}<ChevronDown size={11} aria-hidden /></span>;
-    const m = matchOf(b, i);
-    const matchTitle = !m ? "" : m.kind === "pct" ? `${Math.round(m.value * 100)}% sure this belongs in ${b!.name}` : m.kind === "you" ? `You put this in ${b!.name}` : "No confidence recorded";
-    const menuBuckets = pickable(state.buckets.buckets, i.workspaceId, [i]);
-    return (
-      <li key={i.id} className="inb-row" data-testid={`inbox-row-${i.id}`} data-selected={on || undefined} data-unread={unread || actionable || undefined} data-done={finished || undefined}
-        onClick={() => { if (press.current.fired) { press.current.fired = false; return; } props.onOpenItem({ itemId: i.id, queue: queueIds }); }}
-        onPointerDown={e => startPress(e, i.id)} onPointerMove={movePress} onPointerUp={endPress} onPointerCancel={endPress} onContextMenu={e => { if (press.current.fired) e.preventDefault(); }}>
-        <span className="inb-avatar" aria-hidden style={{ "--hue": hueOf(sender) } as React.CSSProperties}>{on ? <Check size={20} /> : initialOf(sender)}</span>
-        <CheckCell label={`Select ${i.title}`} checked={on} onToggle={v => toggle(i.id, v)} />
-        <button type="button" className="inb-open">
-          <span className="inb-sender">{senderOf(i) ? <Hl text={sender} ranges={rangesFor(hits?.get(i.id), i.from?.name?.trim() ? "name" : "email")} /> : sender}</span>
-          <span className="inb-text"><span className="inb-subject"><Hl text={i.title} ranges={rangesFor(hits?.get(i.id), "title")} /></span>{i.preview && <span className="inb-snippet">{decodeHtmlEntities(i.preview)}</span>}</span>
-        </button>
-        <span className="inb-meta" onClick={stop}>
-          <InboxChip sourceId={i.sourceId} />
-          {inSection ? null : props.onMoveItem ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild><button type="button" className="inb-chipbtn" aria-label={`Bucket: ${b?.name ?? "No bucket"}. Change bucket`} disabled={busy}>{chip}</button></DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="inb-menu">
-                {b && props.onOpenBucket && <><DropdownMenuItem onSelect={() => props.onOpenBucket!(b.id)}><ExternalLink size={14} aria-hidden />Open bucket</DropdownMenuItem><DropdownMenuSeparator /></>}
-                <DropdownMenuLabel>Move to</DropdownMenuLabel>
-                {menuBuckets.filter(x => x.id !== i.ownerBucketId).map(x => <DropdownMenuItem key={x.id} onSelect={() => void move(i, x.id)}>{x.name}</DropdownMenuItem>)}
-                {hasBucket(state, i) && <><DropdownMenuSeparator /><DropdownMenuItem onSelect={() => void move(i, null)}>No bucket</DropdownMenuItem></>}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : chip}
-          {b && props.onOpenBucket && <button type="button" className="inb-openbucket" title={`Open bucket ${b.name}`} aria-label={`Open bucket ${b.name}`} onClick={() => props.onOpenBucket!(b.id)}><ExternalLink size={14} aria-hidden /></button>}
-          {!outcome && !finished && (action || reason) && (
-            <span className="inb-act" data-swap={decidable || undefined}>
-              {action && <span className="inb-tag" data-testid="action-tag" title={action}>{action}</span>}
-              {reason && <span className="inb-tag inb-tag-amber" data-testid="needs-you" role="note" title={`Needs you: ${reason}`} aria-label={`Needs you: ${reason}`}>Review</span>}
-            </span>
-          )}
-          {outcome && <span className="inb-outcome" role="status">{outcome === "Approved" ? <Tip text="Approved"><span className="inb-approved" role="img" aria-label="Approved"><Check size={14} aria-hidden /></span></Tip> : outcome}{i.proposalId && props.onUndo && !done[i.id] && <> · <UndoButton item={i} onUndo={props.onUndo} className="inb-undo" /></>}</span>}
-          {!outcome && p && p.state !== "pending" && p.state !== "stale" && pc && <span className="inb-outcome"><ProposalOutcome proposal={p} controller={pc} onUndo={props.onUndo} /></span>}
-        </span>
-        {m ? (
-          <span className="inb-time inb-match" data-testid="match-chip" data-kind={m.kind} data-tone={m.kind === "pct" ? confidenceTone(m.value) : undefined}
-            title={matchTitle} aria-label={matchTitle}><span className={`inb-conf${m.kind === "pct" ? ` inb-conf-${confidenceTone(m.value)}` : ""}`}>{m.kind === "pct" ? `${Math.round(m.value * 100)}%` : m.kind === "you" ? "You" : "—"}</span></span>
-        ) : <span className="inb-time">{fmtListDate(i.receivedAt, now)}</span>}
-        {decidable && (
-          <span className="inb-hover" onClick={stop}>
-            <Button size="sm" variant="outline" className="inb-go" disabled={busy} title={action} aria-label={`${retryable(i) ? "Retry" : "Approve"}: ${action} — ${i.title}`} onClick={() => void decide(i, "approve")}>{retryable(i) ? "Retry" : shortAction(action)}</Button>
-            <Button size="sm" variant="ghost" disabled={busy} aria-label={`Skip ${i.title}`} onClick={() => void decide(i, "skip")}>Skip</Button>
-          </span>
-        )}
-        {errors[i.id] && <p className="inb-error" role="alert">{errors[i.id]}</p>}
-      </li>
-    );
+    const finished = !!outcome || (!!p && !awaitsOwner(p));
+    const blocked = busy || inflight.has(i.id);
+    return <InboxRow key={i.id} item={i} inSection={inSection} bucket={bucketOf(i)} proposal={p} controller={!outcome && p && !awaitsOwner(p) ? pc : undefined}
+      sender={senderOf(i) || (sourceOf(i) ? sourceName(sourceOf(i)!) : "Unknown sender")}
+      unread={isUnreadItem(i) && !readIds.has(i.id)} actionable={isActionable(i)} outcome={outcome} finished={finished} reason={reasonOf(i)} action={actionOf(i)} retry={retryable(i)}
+      selected={selected.has(i.id)} error={errors[i.id]} decided={!!done[i.id]} matches={hits?.get(i.id)}
+      draggable={!!(props.intakeActive && props.onMoveItem && grouped && !blocked && !finished)} blocked={blocked}
+      owned={hasBucket(state, i)} buckets={state.buckets.buckets} now={now} canMove={!!props.onMoveItem} canOpenBucket={!!props.onOpenBucket} onUndo={props.onUndo} actions={rowActions} />;
   };
 
   const pillBuckets = pickable(state.buckets.buckets, barItems[0]?.workspaceId, barItems.length ? barItems : filter && filter !== "all" ? [{ id: "inbox-filter", sourceId: filter }] : []).filter(b => !search.trim() || b.name.toLowerCase().includes(search.trim().toLowerCase()));
+  /** A bucket belongs to exactly one inbox, so a selection spanning several inboxes can neither be sent to a bucket nor start a new one. */
+  const MULTI_INBOX_REASON = "Select emails from one inbox";
+  const multiInbox = new Set(barItems.map(i => i.sourceId)).size > 1;
   const countText = searching ? `${rows.length} of ${scoped.length}` : `${rows.length} ${rows.length === 1 ? "email" : "emails"}`;
   const allPick = pickable(state.buckets.buckets, barItems[0]?.workspaceId, barItems.length ? barItems : filter && filter !== "all" ? [{ id: "inbox-filter", sourceId: filter }] : []);
   const assign = async (to: string | null) => {
@@ -644,8 +678,8 @@ export function InflowInbox(props: InflowInboxProps) {
     <TooltipProvider>
     <div className="inb" data-testid="inflow-inbox" data-selecting={selectedCount > 0 || undefined}>
       <div className="inb-summary">
-        <InflowSummary state={state} now={now} check={check} earlier={earlierOpen} proposals={pc?.history} proposalsError={pc?.historyError} onOpenBucket={props.onOpenBucket} action={<Button className="inb-finish" onClick={onFinish}>Finish inflow</Button>} />
-        <FailedActions state={state} controller={pc} isListed={id => rows.some(r => r.id === id)} />
+        <InflowSummary state={state} now={now} check={check} earlier={earlierOpen} proposals={pc?.history} proposalsError={pc?.historyError} onOpenBucket={props.onOpenBucket} action={<Button className="inb-finish" disabled={busy || inflight.size > 0} onClick={onFinish}>{props.intakeActive ? "Finish review" : "Finish inflow"}</Button>} />
+        <FailedActions state={state} controller={pc} runApi={props.runApi} isListed={id => rows.some(r => r.id === id)} />
       </div>
       <div className="inb-top">
         {selectedCount > 0 && (
@@ -658,6 +692,12 @@ export function InflowInbox(props: InflowInboxProps) {
         <div className="inb-bar" role="toolbar" aria-label="Inbox filters">
           <CheckCell label="Select all emails" checked={allOn} disabled={rows.length === 0} indeterminate={chosen.length > 0 && !allOn}
             onToggle={v => setSelected(v ? new Set(rows.map(i => i.id)) : new Set())} />
+          {props.intakeActive && <select aria-label="Item type" className="rounded-md border bg-background px-2 py-1 text-xs"
+            value={itemType} onChange={e => { setItemType(e.target.value); setSelected(new Set()); setArchSel(new Set()); }}>
+            <option value="all">All types</option>
+            <option value="email">Email</option>
+            {[...new Set(all.map(i => i.type))].filter(t => t !== "email").map(t => <option key={t} value={t}>{t.replace("_", " ")}</option>)}
+          </select>}
           <label className="inb-switch"><input type="checkbox" role="switch" checked={grouped} onChange={e => setGrouped(e.target.checked)} />Group by bucket</label>
           <div className="inb-find" role="search">
             <Search className="inb-find-ico" size={15} aria-hidden />
@@ -671,17 +711,17 @@ export function InflowInbox(props: InflowInboxProps) {
         {(archPending > 0 || archDone) && (
           <div className="inb-note inb-archiving" role="status" aria-live="polite" data-testid="archive-progress">
             {archPending > 0 && <Loader2 size={12} className="animate-spin" aria-hidden />}
-            {archPending > 0 ? `Archiving ${archPending} ${archPending === 1 ? "email" : "emails"}…` : archDone}
+            {archPending > 0 ? `${MAIL_TEXT[archVerb].progress} ${archPending} ${archPending === 1 ? "email" : "emails"}${MAIL_TEXT[archVerb].progressTail}…` : archDone}
           </div>
         )}
-        {op && (
-          <div className={`inb-note${!op.running && op.failed.length ? " inb-note-error" : ""}`} role={!op.running && op.failed.length ? "alert" : "status"} data-testid="bulk-progress">
+        {[...(op ? [{ o: op, key: "" }] : []), ...Object.entries(approveOps).map(([key, o]) => ({ o, key }))].map(({ o: op, key }) => (
+          <div key={key || "op"} className={`inb-note${!op.running && op.failed.length ? " inb-note-error" : ""}`} role={!op.running && op.failed.length ? "alert" : "status"} data-testid="bulk-progress" data-scope={op.scope}>
             {op.running ? `${VERB[op.kind][0]} ${op.done + op.failed.length + 1} of ${op.total} (${op.scope})`
               : `${op.message ?? `${VERB[op.kind][1]} ${op.done} of ${op.total}${op.target ? ` to ${op.target}` : ""} (${op.scope})`}${op.still ? `, ${op.still} still running` : ""}${op.failed.length ? `, ${op.reasons ? bulkFailureText(op.failed, op.reasons) : `${op.failed.length} failed: ${op.failed.join(", ")} (see the rows)`}` : ""}`}
             {!op.running && op.undo && <> · <button type="button" className="inb-undo" onClick={() => void undoRemove(op.undo!)}>Undo</button></>}
-            {!op.running && <button type="button" className="inb-note-x" aria-label="Dismiss" onClick={() => setOp(undefined)}><X size={12} /></button>}
+            {!op.running && <button type="button" className="inb-note-x" aria-label="Dismiss" onClick={() => (key ? setApproveOps(m => { const { [key]: _gone, ...rest } = m; return rest; }) : setOp(undefined))}><X size={12} /></button>}
           </div>
-        )}
+        ))}
       </div>
 
       <div className="inb-find-row">
@@ -709,20 +749,37 @@ export function InflowInbox(props: InflowInboxProps) {
         const name = sec.bucket?.name ?? "No bucket";
         const key = sec.id || "none";
         const isOpen = !collapsed.has(key);
-        const todo = sec.items.filter(isConfirmable);
-        const wsIds = new Set(sec.items.map(i => i.workspaceId));
-        const wsId = sec.bucket?.workspaceId ?? (wsIds.size === 1 ? sec.items[0]?.workspaceId : undefined);
+        const dragged = dragId && rows.find(i => i.id === dragId);
+        const canDrop = dragged && !busy && !inflight.has(dragged.id) && (sec.bucket
+          ? dragged.ownerBucketId !== sec.id && pickable(state.buckets.buckets, dragged.workspaceId, [dragged]).some(b => b.id === sec.id)
+          : hasBucket(state, dragged));
+        // Scoped to this group: its own selected rows if it has any, otherwise all of its rows (a selection in another group never changes this count).
+        const hereSelected = props.intakeActive && sec.items.some(i => selected.has(i.id));
+        const todo = sec.items.filter(i => isConfirmable(i) && (!hereSelected || selected.has(i.id)));
+        // A bucket belongs to exactly one inbox: its header names that inbox (not "N workspaces"), so same-named buckets on different inboxes stay apart.
+        const inbox = sec.bucket ? state.items.sources.find(x => x.id === sec.bucket!.sourceIds[0]) : undefined;
+        // The workspace shown is the inbox's (an item is in its inbox's workspace), else the bucket's, else its first row's.
+        const wsId = inbox?.workspaceId ?? sec.bucket?.workspaceId ?? sec.items[0]?.workspaceId;
         const ws = state.items.workspaces.find(w => w.id === wsId);
-        const srcIds = new Set(sec.items.map(i => i.sourceId));
-        const inbox = srcIds.size === 1 ? state.items.sources.find(x => x.id === sec.items[0]!.sourceId) : undefined;
         const nSel = sec.items.filter(i => selected.has(i.id)).length;
         const editSide = !!sec.bucket && !!props.onEditBucketSide;
         const selHere = sec.bucket ? sec.items.filter(i => selected.has(i.id)) : [];
         const modeBlock = sec.bucket && props.auto ? bucketModeBlocks({ bucket: sec.bucket, sources: state.items.sources, auto: props.auto, sample: state.sample }) : undefined;
         const autoBusy = modeBusy.has(sec.id);
+        const aop = approveOps[key];
+        const approving = !!aop?.running;
         const note = modeNote[sec.id];
         return (
-          <section key={key} className="inb-section" aria-label={name} data-testid={`inbox-section-${key}`}>
+          <section key={key} className="inb-section" data-drop={canDrop || undefined}
+            onDragOver={e => { if (canDrop) e.preventDefault(); }}
+            onDrop={e => {
+              if (!canDrop || !dragged || e.dataTransfer.getData("application/x-freddai-item") !== dragged.id) return;
+              e.preventDefault();
+              setDragId(undefined);
+              if (sec.bucket) void run("move", [dragged], name, sec.id);
+              else void removeFromBucket([dragged], name);
+            }}
+            aria-label={name} data-testid={`inbox-section-${key}`}>
             <div className="inb-shead">
               <CheckCell label={`Select all in ${name}`} checked={nSel === sec.items.length} indeterminate={nSel > 0 && nSel < sec.items.length} onToggle={v => setMany(sec.items.map(i => i.id), v)} />
               <div className="inb-sname">
@@ -732,14 +789,14 @@ export function InflowInbox(props: InflowInboxProps) {
                 </button>
                 {editSide && <button type="button" className="inb-namebtn" title="Edit bucket" aria-label={`Edit bucket ${name}`} onClick={() => props.onEditBucketSide!(sec.id)}><span className="inb-code">{sec.bucket!.code}</span><strong>{name}</strong></button>}
                 {sec.bucket && props.onOpenBucket && <button type="button" className="inb-openbucket" title={`Open bucket ${name}`} aria-label={`Open bucket ${name}`} onClick={() => props.onOpenBucket!(sec.id)}><ExternalLink size={14} aria-hidden /></button>}
-                {sec.bucket && (ws ? <span className="inb-muted"><span className="inb-dot" style={{ background: ws.color }} />{ws.name}{inbox ? ` › ${inboxName(inbox)}` : ""}</span> : wsIds.size > 1 ? <span className="inb-muted">{wsIds.size} workspaces</span> : null)}
+                {sec.bucket && <span className="inb-muted" data-testid={`group-inbox-${key}`}>{ws && <span className="inb-dot" style={{ background: ws.color }} />}{ws ? `${ws.name} › ` : ""}{inbox ? inboxName(inbox) : "No inbox chosen"}</span>}
               </div>
               <span className="inb-count">{sec.items.length}</span>
               <span className="inb-spacer" />
-              {sec.bucket && props.auto && modeBlock && <ModeGroup name={name} view={modeViewOf(sec.id)} blocks={modeBlock} busy={busy || autoBusy} onPick={m => void setMode(sec.bucket!, m)} />}
+              {sec.bucket && props.auto && modeBlock && <ModeGroup name={name} view={modeViewOf(sec.id)} blocks={modeBlock} busy={busy || autoBusy || approving} onPick={m => void setMode(sec.bucket!, m)} />}
               {sec.bucket && <>
                 {selHere.length > 0 && <Button size="sm" variant="outline" className="inb-remove" disabled={busy} title={`Remove ${selHere.length} from this bucket`} onClick={() => void removeFromBucket(selHere, name)}><FolderMinus size={14} aria-hidden />Remove ({selHere.length})</Button>}
-                <Button size="sm" className="inb-approve" disabled={busy || todo.length === 0} title={`${allRetry(todo) ? "Retry" : "Approve"} ${todo.length} in ${name}`} onClick={() => void run("approve", todo, name)}>{allRetry(todo) ? "Retry" : "Approve"} ({todo.length})</Button>
+                <Button size="sm" className="inb-approve" disabled={busy || approving || todo.length === 0} aria-busy={approving || undefined} data-loading={approving || undefined} title={approving ? `${VERB.approve[0]} ${aop!.done + aop!.failed.length + 1} of ${aop!.total} in ${name}` : `${allRetry(todo) ? "Retry" : "Approve"} ${todo.length} in ${name}`} onClick={() => void run("approve", todo, name, undefined, key)}>{approving ? <><Loader2 size={14} className="animate-spin" aria-hidden />{VERB.approve[0]} {Math.min(aop!.done + aop!.failed.length + 1, aop!.total)} of {aop!.total}…</> : <>{allRetry(todo) ? "Retry" : "Approve"} ({todo.length})</>}</Button>
               </>}
             </div>
             {note && <div className={`inb-note${note.error ? " inb-note-error" : ""}`} role={note.error ? "alert" : "status"} data-testid={`mode-note-${key}`}>{note.text}<button type="button" className="inb-note-x" aria-label="Dismiss" onClick={() => setModeNote(n => { const { [sec.id]: _gone, ...rest } = n; return rest; })}><X size={12} /></button></div>}
@@ -815,8 +872,9 @@ export function InflowInbox(props: InflowInboxProps) {
         <TooltipProvider>
           <div className="inb-pill" role="toolbar" aria-label="Selected emails" data-testid="inbox-pill">
             <span className="inb-pill-n">{barCount} selected</span>
+            {multiInbox && <span className="inb-pill-reason" role="status" data-testid="pill-multi-inbox">{MULTI_INBOX_REASON}</span>}
             <div className="inb-pill-pick">
-              <Tip text="Assign to bucket" side="top"><Button size="sm" variant="ghost" className="inb-pill-btn" disabled={busy} aria-label="Assign to bucket" aria-expanded={picker} onClick={() => setPicker(p => !p)}><FolderInput className="inb-ico" size={20} aria-hidden /></Button></Tip>
+              <Tip text="Assign to bucket" side="top"><Button size="sm" variant="ghost" className="inb-pill-btn" disabled={busy || multiInbox} title={multiInbox ? MULTI_INBOX_REASON : undefined} aria-label="Assign to bucket" aria-expanded={picker} onClick={() => setPicker(p => !p)}><FolderInput className="inb-ico" size={20} aria-hidden /></Button></Tip>
               {picker && <div className="inb-scrim" onClick={() => setPicker(false)} aria-hidden />}
               {picker && (
                 <div className="inb-picker" role="dialog" aria-label="Assign to bucket" onKeyDown={e => { if (e.key === "Escape") setPicker(false); }}>
@@ -829,11 +887,13 @@ export function InflowInbox(props: InflowInboxProps) {
                 </div>
               )}
             </div>
-            {props.onCreateBucket && <Tip text="Create bucket from these" side="top"><Button size="sm" variant="ghost" className="inb-pill-btn" disabled={busy} aria-label="Create bucket from these" onClick={() => (archChosen.length ? props.onCreateBucket!(barItems, archChosen.map(r => toArchivedExample(r, Date.now()))) : props.onCreateBucket!(barItems))}><FolderPlus className="inb-ico" size={20} aria-hidden /></Button></Tip>}
+            {props.onCreateBucket && <Tip text="Create bucket from these" side="top"><Button size="sm" variant="ghost" className="inb-pill-btn" disabled={busy || multiInbox} title={multiInbox ? MULTI_INBOX_REASON : undefined} aria-label="Create bucket from these" onClick={() => (archChosen.length ? props.onCreateBucket!(barItems, archChosen.map(r => toArchivedExample(r, Date.now()))) : props.onCreateBucket!(barItems))}><FolderPlus className="inb-ico" size={20} aria-hidden /></Button></Tip>}
+            {readItems.length > 0 && <Tip text="Mark as read" side="top"><Button size="sm" variant="ghost" className="inb-pill-btn" disabled={busy} aria-label="Mark as read" onClick={() => void changeMail("read", readItems)}><MailOpen className="inb-ico" size={20} aria-hidden /></Button></Tip>}
+            {archiveItems.length > 0 && <Tip text="Mark as read and archive" side="top"><Button size="sm" variant="ghost" className="inb-pill-btn" disabled={busy} aria-label="Mark as read and archive" onClick={() => void changeMail("read_archive", archiveItems)}><MailCheck className="inb-ico" size={20} aria-hidden /></Button></Tip>}
             {archiveItems.length > 0 && <Tip text="Archive" side="top"><Button size="sm" variant="ghost" className="inb-pill-btn" disabled={busy} aria-label="Archive" onClick={() => void archiveSelected()}><Archive className="inb-ico" size={20} aria-hidden /></Button></Tip>}
             {!grouped && <>
               {chosenRemovable.length > 0 && <Tip text={`Remove from bucket (${chosenRemovable.length})`} side="top"><Button size="sm" variant="ghost" className="inb-pill-btn" disabled={busy} aria-label={`Remove from bucket (${chosenRemovable.length})`} onClick={() => void removeFromBucket(chosenRemovable, `${chosen.length} selected`)}><FolderMinus className="inb-ico" size={20} aria-hidden /></Button></Tip>}
-              <Tip text={`${allRetry(chosenOpen) ? "Retry" : "Approve"} (${chosenOpen.length})`} side="top"><Button size="sm" className="inb-pill-btn inb-pill-approve" disabled={busy || chosenOpen.length === 0} aria-label={`${allRetry(chosenOpen) ? "Retry" : "Approve"} (${chosenOpen.length})`} onClick={() => void run("approve", chosenOpen, `${chosen.length} selected`)}><Check className="inb-ico" size={20} aria-hidden /></Button></Tip>
+              <Tip text={`${allRetry(chosenOpen) ? "Retry" : "Approve"} (${chosenOpen.length})`} side="top"><Button size="sm" className="inb-pill-btn inb-pill-approve" disabled={busy || !!approveOps.selection?.running || chosenOpen.length === 0} aria-label={`${allRetry(chosenOpen) ? "Retry" : "Approve"} (${chosenOpen.length})`} onClick={() => void run("approve", chosenOpen, `${chosen.length} selected`, undefined, "selection")}><Check className="inb-ico" size={20} aria-hidden /></Button></Tip>
             </>}
             <Tip text="Clear selection" side="top"><button type="button" className="inb-pill-x" aria-label="Clear selection" onClick={() => { setSelected(new Set()); setArchSel(new Set()); setPicker(false); }}><X size={14} aria-hidden /></button></Tip>
           </div>
@@ -843,6 +903,116 @@ export function InflowInbox(props: InflowInboxProps) {
     </TooltipProvider>
   );
 }
+
+/** Short button label for the proposed action: the first step of a chain, at most 20 characters. */
+const shortAction = (a: string) => { const first = a.split(" → ")[0].trim(); return first.length > 20 ? `${first.slice(0, 19)}…` : first; };
+/** What a row can call. The parent hands over one object that never changes identity (it forwards to the latest closures), so memoised rows keep bailing out. */
+interface RowActions {
+  open(id: string): void;
+  dragStart(e: React.DragEvent, id: string): void;
+  dragEnd(): void;
+  startPress(e: React.PointerEvent, id: string): void;
+  movePress(e: React.PointerEvent): void;
+  endPress(): void;
+  contextMenu(e: React.MouseEvent): void;
+  toggle(id: string, on: boolean): void;
+  move(item: Item, to: string | null): void;
+  decide(item: Item, kind: "approve" | "skip"): void;
+  openBucket(id: string): void;
+}
+/** Everything one row shows. Only primitives and references that change when the row's own data does, so React.memo's shallow compare is the row's "did anything change". */
+interface InboxRowProps {
+  item: Item;
+  inSection: boolean;
+  bucket: Bucket | undefined;
+  proposal: ProposalView | undefined;
+  /** Given only to a row that renders the proposal's own outcome card (the card state changes with the controller). */
+  controller: InflowInboxProps["proposals"];
+  sender: string;
+  unread: boolean;
+  actionable: boolean;
+  outcome: string | undefined;
+  finished: boolean;
+  reason: string | null | undefined;
+  action: string;
+  retry: boolean;
+  selected: boolean;
+  error: string | undefined;
+  /** An approve / skip on this row already finished this session (hides the Undo link). */
+  decided: boolean;
+  matches: readonly FuseResultMatch[] | undefined;
+  draggable: boolean;
+  /** A bulk run or an approve on this row is in flight: its controls are disabled. */
+  blocked: boolean;
+  /** The email is owned by a bucket that covers its inbox (offers "No bucket" in the move menu). */
+  owned: boolean;
+  buckets: Bucket[];
+  now: number;
+  canMove: boolean;
+  canOpenBucket: boolean;
+  onUndo: InflowInboxProps["onUndo"];
+  actions: RowActions;
+}
+const InboxRow = memo(function InboxRow(r: InboxRowProps) {
+  const { item: i, inSection, bucket: b, proposal: p, controller: pc, sender, unread, actionable, outcome, finished, reason, action, retry, selected: on, error, decided, matches, blocked, owned, actions } = r;
+  const decidable = actionable && !!action;
+  const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+  const chip = <span className="inb-chip" data-none={b ? undefined : true}>{b ? b.name : "No bucket"}<ChevronDown size={11} aria-hidden /></span>;
+  const m = matchOf(b, i);
+  const matchTitle = !m ? "" : m.kind === "pct" ? `${Math.round(m.value * 100)}% sure this belongs in ${b!.name}` : m.kind === "you" ? `You put this in ${b!.name}` : "No confidence recorded";
+  const menuBuckets = r.canMove && !inSection ? pickable(r.buckets, i.workspaceId, [i]) : [];
+  const toggle = useCallback((v: boolean) => actions.toggle(i.id, v), [actions, i.id]);
+  return (
+    <li
+      draggable={r.draggable}
+      onDragStart={e => actions.dragStart(e, i.id)}
+      onDragEnd={actions.dragEnd}
+      className="inb-row" data-testid={`inbox-row-${i.id}`} data-selected={on || undefined} data-unread={unread || actionable || undefined} data-done={finished || undefined}
+      onClick={() => actions.open(i.id)}
+      onPointerDown={e => actions.startPress(e, i.id)} onPointerMove={actions.movePress} onPointerUp={actions.endPress} onPointerCancel={actions.endPress} onContextMenu={actions.contextMenu}>
+      <span className="inb-avatar" aria-hidden style={{ "--hue": hueOf(sender) } as React.CSSProperties}>{on ? <Check size={20} /> : initialOf(sender)}</span>
+      <CheckCell label={`Select ${i.title}`} checked={on} onToggle={toggle} />
+      <button type="button" className="inb-open">
+        <span className="inb-sender">{senderOf(i) ? <Hl text={sender} ranges={rangesFor(matches, i.from?.name?.trim() ? "name" : "email")} /> : sender}</span>
+        <span className="inb-text"><span className="inb-subject"><Hl text={i.title} ranges={rangesFor(matches, "title")} /></span>{i.preview && <span className="inb-snippet">{decodeHtmlEntities(i.preview)}</span>}</span>
+      </button>
+      <span className="inb-meta" onClick={stop}>
+        <InboxChip sourceId={i.sourceId} />
+        {inSection ? null : r.canMove ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild><button type="button" className="inb-chipbtn" aria-label={`Bucket: ${b?.name ?? "No bucket"}. Change bucket`} disabled={blocked}>{chip}</button></DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="inb-menu">
+              {b && r.canOpenBucket && <><DropdownMenuItem onSelect={() => actions.openBucket(b.id)}><ExternalLink size={14} aria-hidden />Open bucket</DropdownMenuItem><DropdownMenuSeparator /></>}
+              <DropdownMenuLabel>Move to</DropdownMenuLabel>
+              {menuBuckets.filter(x => x.id !== i.ownerBucketId).map(x => <DropdownMenuItem key={x.id} onSelect={() => actions.move(i, x.id)}>{x.name}</DropdownMenuItem>)}
+              {owned && <><DropdownMenuSeparator /><DropdownMenuItem onSelect={() => actions.move(i, null)}>No bucket</DropdownMenuItem></>}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : chip}
+        {b && r.canOpenBucket && <button type="button" className="inb-openbucket" title={`Open bucket ${b.name}`} aria-label={`Open bucket ${b.name}`} onClick={() => actions.openBucket(b.id)}><ExternalLink size={14} aria-hidden /></button>}
+        {!outcome && !finished && (action || reason) && (
+          <span className="inb-act" data-swap={decidable || undefined}>
+            {action && <span className="inb-tag" data-testid="action-tag" title={action}>{action}</span>}
+            {reason && <span className="inb-tag inb-tag-amber" data-testid="needs-you" role="note" title={`Needs you: ${reason}`} aria-label={`Needs you: ${reason}`}>Review</span>}
+          </span>
+        )}
+        {outcome && <span className="inb-outcome" role="status">{outcome === "Approved" ? <Tip text="Approved"><span className="inb-approved" role="img" aria-label="Approved"><Check size={14} aria-hidden /></span></Tip> : outcome}{i.proposalId && r.onUndo && !decided && <> · <UndoButton item={i} onUndo={r.onUndo} className="inb-undo" /></>}</span>}
+        {pc && p && <span className="inb-outcome"><ProposalOutcome proposal={p} controller={pc} onUndo={r.onUndo} /></span>}
+      </span>
+      {m ? (
+        <span className="inb-time inb-match" data-testid="match-chip" data-kind={m.kind} data-tone={m.kind === "pct" ? confidenceTone(m.value) : undefined}
+          title={matchTitle} aria-label={matchTitle}><span className={`inb-conf${m.kind === "pct" ? ` inb-conf-${confidenceTone(m.value)}` : ""}`}>{m.kind === "pct" ? `${Math.round(m.value * 100)}%` : m.kind === "you" ? "You" : "—"}</span></span>
+      ) : <span className="inb-time">{fmtListDate(i.receivedAt, r.now)}</span>}
+      {decidable && (
+        <span className="inb-hover" onClick={stop}>
+          <Button size="sm" variant="outline" className="inb-go" disabled={blocked} title={action} aria-label={`${retry ? "Retry" : "Approve"}: ${action} — ${i.title}`} onClick={() => actions.decide(i, "approve")}>{retry ? "Retry" : shortAction(action)}</Button>
+          <Button size="sm" variant="ghost" disabled={blocked} aria-label={`Skip ${i.title}`} onClick={() => actions.decide(i, "skip")}>Skip</Button>
+        </span>
+      )}
+      {error && <p className="inb-error" role="alert">{error}</p>}
+    </li>
+  );
+});
 
 const MODE_OPTIONS: { value: AutoMode; tip: string }[] = [
   { value: "draft", tip: "Off: Scout does nothing with this bucket" },

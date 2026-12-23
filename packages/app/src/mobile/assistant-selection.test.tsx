@@ -18,7 +18,7 @@ it('starts with the selected assistant and preserves the prompt through polling'
   fireEvent.click(screen.getByRole('button', {name:'Claude · Second'}));
   fireEvent.click(screen.getByRole('button', {name:'Smart'}));
   fireEvent(document, new Event('visibilitychange')); 
-  await waitFor(() => expect(screen.getByRole('button', {name:'Assistant and difficulty'}).textContent).toContain('Claude · Second · Smart'));
+  await waitFor(() => expect(screen.getByRole('button', {name:'Assistant and difficulty'}).textContent).toBe('Claude · Smart'));
   fireEvent.submit(screen.getByRole('textbox', { name: 'New thread prompt' }).closest('form')!);
   await waitFor(() => expect(start).toHaveBeenCalledWith(expect.objectContaining({ assistant: 'b', project: 'p', prompt: 'Synthetic task', options: expect.objectContaining({ permission_mode: 'bypass' }) })));
 });

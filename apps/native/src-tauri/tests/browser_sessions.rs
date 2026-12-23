@@ -2,6 +2,10 @@
 #[path = "../src/browser.rs"]
 mod browser;
 #[cfg(target_os = "macos")]
+#[allow(dead_code)]
+#[path = "../src/ui_zoom.rs"]
+mod ui_zoom;
+#[cfg(target_os = "macos")]
 #[path = "../src/writing_tools.rs"]
 mod writing_tools;
 // browser.rs reaches these through `crate::`, so they must sit at the test crate root.
@@ -19,7 +23,11 @@ mod vault_session;
 mod desktop {
     #[derive(Clone)]
     pub(crate) struct Host;
-    pub(crate) async fn rpc(_host: Host, _method: &'static str, _p: serde_json::Value) -> Result<serde_json::Value, String> {
+    pub(crate) async fn rpc(
+        _host: Host,
+        _method: &'static str,
+        _p: serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
         Err("desktop host is not available in this test".into())
     }
 }

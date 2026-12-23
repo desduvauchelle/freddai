@@ -1,6 +1,8 @@
-import { useState } from 'react';
-import { ChevronDown, Check, CircleAlert } from 'lucide-react';
+import { memo, useState } from 'react';
+import { Bot, ChevronDown, Check, CircleAlert, Code2, Terminal } from 'lucide-react';
+import { Badge } from '@freddai/ui/components/badge';
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogTrigger } from '@freddai/ui/components/dialog';
+import { hasNoLevels, noLevelModelLabel } from '@freddai/shared/agent/model-display';
 import { shortcuts } from './shortcuts';
 import { isLevel, levelLabel, levelMapping, levels, selectionLevel, type Level, type ModelConfiguration } from './model-levels';
 import { advancedModelChoices, assistantGroups, assistantsInGroup, assistantSwitchModel, levelSelection, effortChoices, effortLabel, speedChoices, speedLabel, type AgentSelection, type Model } from './agent-selection';
@@ -19,11 +21,17 @@ const shortProvider = (provider?: string) => provider === 'claude' ? 'Claude' : 
 type Step = 'assistants' | 'difficulty' | 'model' | 'thinking' | 'speed';
 
 /** A modal keeps the picker clear of clipped toolbars and mobile keyboards. Wide: assistant + level columns; Custom flips the level column to models and adds a thinking column. Narrow: one tap-only step at a time. */
-export function ComposerAgentPicker({ options, agent, onAgentChange, account, provider = account?.provider, native, value, onChange, disabled = false, loadModels, displayLabel, modelConfiguration, shortcutHints = false, missing = false }: {
+function ComposerAgentPickerImpl({ options, agent, onAgentChange, account, provider = account?.provider, native, value, onChange, disabled = false, loadModels, displayLabel, modelConfiguration, shortcutHints = false, dispatchedModel, inCall = false, missing = false, accountDisabled = false, leadingIcon = false, auto }: {
   /** The thread's connection was removed and no replacement is chosen yet: warn, and ask for a connection. */
-  missing?: boolean; displayLabel?: string; options: AssistantOption[]; agent: string; onAgentChange: (id: string, model: string) => void;
+  /** The model the host actually dispatched on this thread's latest turn; names a level-alias selection on a provider without levels. */
+  dispatchedModel?: string | null;
+  inCall?: boolean; missing?: boolean; accountDisabled?: boolean; displayLabel?: string; options: AssistantOption[]; agent: string; onAgentChange: (id: string, model: string) => void;
   account?: Account; provider?: string; native: boolean; value: AgentSelection;
   onChange: (value: AgentSelection) => void; disabled?: boolean; loadModels?: () => Promise<Model[]>; modelConfiguration?: ModelConfiguration; shortcutHints?: boolean;
+  /** Show a Bot glyph before the label when there is no usage ring (the dashboard titlebar). */
+  leadingIcon?: boolean;
+  /** The agent shown was chosen automatically (usage-based) and the user has not touched the picker: marks it "Auto" and explains why on hover. */
+  auto?: { reason: string };
 }) {
   const [open, setOpen] = useState(false), [step, setStep] = useState<Step>('assistants');
   const [column, setColumn] = useState<'levels' | 'models'>('levels');
@@ -33,13 +41,17 @@ export function ComposerAgentPicker({ options, agent, onAgentChange, account, pr
   const selected = options.find(option => option.id === agent);
   const groups = assistantGroups(options);
   const color = selected?.account?.color || selected?.color || assistantColor(provider);
+  const selectedUsage = selected?.account ? viewOf(selected.account) : undefined;
+  const triggerUsage = selectedUsage && (selectedUsage.remaining !== null || selectedUsage.isError) ? selectedUsage : undefined;
   const prov = provider || '';
   const choices = advancedModelChoices(provider, models);
   const preset = isLevel(value.model) || !value.model;
   const presetLevel: Level = selectionLevel(value.model) === 'custom' ? 'normal' : selectionLevel(value.model) as Level;
   const modelLabel = (id: string) => choices.find(c => c.value === id)?.label || cap(id);
   const mapping = (level: Level) => levelMapping(prov, level, modelConfiguration);
-  const subtitle = (level: Level) => { const m = mapping(level); return `${m.family ? cap(m.family) : 'Provider default'}${m.effort !== 'default' ? ` · ${effortLabel(m.effort)}` : ''}`; };
+  // The catalog is loaded and has no model of the level's family: this level cannot start on this account.
+  const familyMissing = (level: Level) => { const family = mapping(level).family.trim().toLowerCase(); return provider === 'codex' && !!family && models.some(m => m.resolvedFamilies) && !models.some(m => m.resolvedFamilies?.includes(family)); };
+  const subtitle = (level: Level) => { const m = mapping(level); if (familyMissing(level)) return `No ${cap(m.family)} on this account · use Custom`; return `${m.family ? cap(m.family) : 'Provider default'}${m.effort !== 'default' ? ` · ${effortLabel(m.effort)}` : ''}`; };
   const concreteEfforts = (model: string) => effortChoices(prov, model, models);
   const family = preset ? mapping(presetLevel).family : value.model;
   const efforts = concreteEfforts(family);
@@ -47,8 +59,9 @@ export function ComposerAgentPicker({ options, agent, onAgentChange, account, pr
   const concreteSpeeds = (model: string) => speedChoices(prov, model, models);
   const speeds = concreteSpeeds(family);
   const fast = value.speed === 'fast';
-  const summary = `${shortProvider(provider)} · ${preset ? `${family ? cap(family) : 'Provider default'} (${levelLabel(presetLevel)})` : modelLabel(value.model)} · ${activeEffort === 'default' ? 'Default' : effortLabel(activeEffort)} thinking${fast ? ` · ${speedLabel('fast')}` : ''}`;
-  const triggerLevel = provider === "ollama" ? (preset ? "Choose model" : value.model) : `${preset ? levelLabel(presetLevel) : `${modelLabel(value.model)} · ${value.effort === 'default' ? 'Default' : effortLabel(value.effort)}`}${fast ? ' · Fast' : ''}`;
+  const summary = `${shortProvider(provider)} · ${preset ? levelLabel(presetLevel) + ' · ' : ''}${activeEffort === 'default' ? 'Default' : effortLabel(activeEffort)} thinking${fast ? ` · ${speedLabel('fast')}` : ''}`;
+  const dispatched = hasNoLevels(provider) ? (preset ? dispatchedModel || '' : value.model) : '';
+  const triggerLevel = hasNoLevels(provider) ? noLevelModelLabel(value.model, preset, dispatchedModel, "Choose model") : `${preset ? levelLabel(presetLevel) : `${modelLabel(value.model)} · ${value.effort === 'default' ? 'Default' : effortLabel(value.effort)}`}${fast ? ' · Fast' : ''}`;
   const keepSpeed = (model: string) => concreteSpeeds(model).length ? value.speed : undefined;
 
   const pickAssistant = (id: string) => { if (id !== agent) onAgentChange(id, assistantSwitchModel(provider, value.model)); };
@@ -62,10 +75,16 @@ export function ComposerAgentPicker({ options, agent, onAgentChange, account, pr
   const assistantList = <>{groups.map(group => <section key={group} aria-label={providerName(group) || 'Defaults'}>
     <h3>{group ? providerName(group) : 'Automatic'}</h3>
     {assistantsInGroup(options, group).map(option => {
-      const usage = option.account ? viewOf(option.account) : option.usage;
-      return <button type="button" key={option.id} aria-label={usage?.exhausted ? `${option.label}, usage limit reached` : option.label} title={usage?.exhausted ? 'Usage limit reached' : undefined} data-exhausted={usage?.exhausted || undefined} aria-pressed={option.id === agent} disabled={disabled} onClick={() => { pickAssistant(option.id); if (!wide) setStep('difficulty'); }}>
-        {usage && <UsageRing remaining={usage.remaining} color={option.account?.color || option.color || assistantColor(group)} stale={usage.stale} size={28}/>}
-        <span className="composer-agent-label"><strong style={{ color: option.account?.color || option.color || assistantColor(group) }}>{option.label}</strong>{usage && <small className={usage.isError ? 'is-error' : undefined}>{usage.text}</small>}</span>{option.id === agent && <Check size={16}/>}
+      const view = option.account ? viewOf(option.account) : undefined;
+      const usage = view ?? option.usage;
+      // No usage data yet (and no error): show nothing extra rather than an empty or fake ring.
+      const showUsage = !!usage && (usage.remaining !== null || usage.isError);
+      const rowColor = option.account?.color || option.color || assistantColor(group);
+      return <button type="button" key={option.id} aria-label={usage?.exhausted ? `${option.label}, usage limit reached` : option.label} title={[usage?.exhausted ? 'Usage limit reached' : '', view?.detail].filter(Boolean).join('\n') || undefined} aria-description={view && !view.isError ? view.ariaText : undefined} data-exhausted={usage?.exhausted || undefined} aria-pressed={option.id === agent} disabled={disabled} onClick={() => { pickAssistant(option.id); if (!wide) setStep('difficulty'); }}>
+        {showUsage && usage && <UsageRing remaining={usage.remaining} color={rowColor} stale={usage.stale} size={28}>{option.account?.provider === 'codex' ? <Code2 size={14}/> : option.account ? <Terminal size={14}/> : null}</UsageRing>}
+        <span className="composer-agent-label"><strong style={{ color: rowColor }}>{option.label}</strong>{showUsage && usage && (view?.rows.length && !view.isError
+          ? view.rows.map(r => <small key={r.key} className="composer-agent-usage">{r.label && <em>{r.label} </em>}{r.text}</small>)
+          : <small className={usage.isError ? 'is-error composer-agent-usage' : 'composer-agent-usage'}>{usage.text}</small>)}</span>{option.id === agent && <Check size={16}/>}
       </button>;
     })}
   </section>)}</>;
@@ -113,13 +132,15 @@ export function ComposerAgentPicker({ options, agent, onAgentChange, account, pr
   const hint = shortcutHints && <p className="composer-agent-hint" data-testid="composer-agent-shortcuts">
     <span>{keycap('level-smarter')}{keycap('level-faster')}difficulty</span><span>{keycap('assistant-previous')}{keycap('assistant-next')}assistant</span></p>;
 
-  return <Dialog open={open} onOpenChange={next => { setOpen(next); if (next) { setStep(!wide && options.length ? 'assistants' : 'difficulty'); setColumn(!preset ? 'models' : 'levels'); } }}>
+  return <Dialog open={open} onOpenChange={next => { setOpen(next); if (next) { setStep(inCall ? 'model' : !wide && options.length ? 'assistants' : 'difficulty'); setColumn(inCall || !preset ? 'models' : 'levels'); } }}>
     <DialogTrigger asChild>{missing
-      ? <button type="button" className="composer-agent-trigger" data-warning="true" aria-label="Connection removed. Choose a connection to continue." title="Connection removed. Choose a connection to continue." disabled={disabled}>
+      ? <button type="button" className="composer-agent-trigger" data-warning="true" aria-label={accountDisabled ? "Account disabled. Choose a connection to continue." : "Connection removed. Choose a connection to continue."} title={accountDisabled ? "Account disabled. Choose a connection to continue." : "Connection removed. Choose a connection to continue."} disabled={disabled}>
         <CircleAlert size={14} aria-hidden="true"/><span className="composer-agent-trigger-label"><strong>Choose connection</strong></span><ChevronDown size={12}/>
       </button>
-      : <button type="button" className="composer-agent-trigger" aria-label="Assistant and difficulty" disabled={disabled}>
-      <span className="composer-agent-trigger-label"><strong style={{ color }}>{displayLabel || selected?.label || 'Automatic'}</strong>{" "}<span className="composer-agent-trigger-level">· {triggerLevel}</span></span><ChevronDown size={12}/>
+      : <button type="button" className="composer-agent-trigger" aria-label="Assistant and difficulty" title={[auto ? `Auto: ${auto.reason}` : '', dispatched].filter(Boolean).join('\n') || undefined} aria-description={dispatched || undefined} disabled={disabled}>
+      {triggerUsage && <UsageRing remaining={triggerUsage.remaining} color={color} stale={triggerUsage.stale} size={16}/>}
+      {!triggerUsage && leadingIcon && <Bot size={16} aria-hidden="true" className="composer-agent-trigger-icon"/>}
+      <span className="composer-agent-trigger-label"><strong style={{ color }}>{displayLabel || selected?.label || 'Automatic'}</strong>{" "}<span className="composer-agent-trigger-level">· {triggerLevel}</span></span>{auto && <Badge variant="secondary" className="composer-agent-auto" data-testid="composer-agent-auto">Auto</Badge>}<ChevronDown size={12}/>
     </button>}</DialogTrigger>
     <DialogContent className={`composer-agent-modal${wide ? ' is-wide' : ''}`} data-columns={wide ? columnCount : undefined}>
       <DialogTitle>{provider === "ollama" ? "Choose assistant and model" : wide ? wideTitle : titles[step]}</DialogTitle>
@@ -143,3 +164,6 @@ export function ComposerAgentPicker({ options, agent, onAgentChange, account, pr
     </DialogContent>
   </Dialog>;
 }
+
+/** Memoised: callers pass stable `options` / `onChange` / `onAgentChange`, so a snapshot push that changes none of the picker's inputs does not re-render it. */
+export const ComposerAgentPicker = memo(ComposerAgentPickerImpl);

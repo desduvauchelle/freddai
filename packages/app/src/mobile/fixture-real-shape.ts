@@ -55,7 +55,7 @@ export function realShapeData(now = Date.now()) {
   const snapshot: CompanionSnapshot = { projects, threads, schedules, workspaces, accounts: accounts.map(({ id, name, provider }) => ({ id, name, provider })), vault_handoffs: [] };
 
   const state: CompanionCommanderState = { project: { id: 'commander', name: 'Master Chief', objective: null, account: null, model: null }, manages: null, thread_id: chiefThread.id,
-    status: { needs_you: 0, running: 0, done_today: 0 }, proactive_review: { cards: [], incomplete: null }, model_notice: null } as unknown as CompanionCommanderState;
+    status: { needs_you: 0, running: 0, done_today: 0 }, model_notice: null } as unknown as CompanionCommanderState;
   const todoStatuses = [...Array(38).fill('done'), ...Array(11).fill('open'), ...Array(6).fill('in_progress'), ...Array(3).fill('dropped')] as Todo['status'][];
   const todos: Todo[] = todoStatuses.map((status, i) => ({
     id: `todo-${i}`, title: filler(`To-do ${i}`, 46), description: filler('Description', 240), project: plain[i % 6], owner: i % 3 ? 'thread' : 'commander', thread: `rt-${i * 11}`, status,

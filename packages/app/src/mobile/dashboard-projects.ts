@@ -1,4 +1,4 @@
-import type { Workspace } from '../desktop/types';
+import { compareThreadRecency, type Session, type Workspace } from '../desktop/types';
 
 /** Group id of the Pinned section that sits above every workspace. */
 export const PINNED_GROUP_ID = '__pinned__';
@@ -21,4 +21,19 @@ export function dashboardProjectGroups<P extends { id: string; kind?: string | n
   const other = projects.filter(project => !assigned.has(project.id));
   if (other.length) groups.push({ id: '', name: 'Other projects', projects: other });
   return [...lead, ...groups];
+}
+
+/**
+ * THE dashboard project order, shared by desktop and the phone/tablet so the cards never differ: the user's saved order
+ * (`threadList.projectOrder`, written by drag-reorder) first, then projects by their newest thread (user-send recency), then the
+ * remaining projects in list order. `threads` must already be the live ones (no archived/deleted/commander).
+ */
+export function orderDashboardProjects<P extends { id: string }>(projects: readonly P[], threads: readonly Pick<Session, 'id' | 'project' | 'updated' | 'last_user_message_at'>[], savedOrder: readonly string[] = []): P[] {
+  const byId = new Map(projects.map(p => [p.id, p]));
+  const ids = [...new Set([
+    ...savedOrder.filter(id => byId.has(id)),
+    ...[...threads].sort(compareThreadRecency).map(t => t.project).filter(id => byId.has(id)),
+    ...projects.map(p => p.id),
+  ])];
+  return ids.map(id => byId.get(id)!);
 }

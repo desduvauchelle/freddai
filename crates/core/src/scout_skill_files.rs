@@ -21,7 +21,7 @@ pub struct SkillFiles {
 }
 
 /// One path segment (bucket id, skill name): no separators, no dots-only, no control chars.
-fn check_segment(what: &str, s: &str) -> R<()> {
+pub(crate) fn check_segment(what: &str, s: &str) -> R<()> {
     if s.is_empty() {
         return Err(format!("{what} must not be empty"));
     }

@@ -1,11 +1,18 @@
+import { observeTranscriptSize, pinTranscriptToBottom } from "./transcriptPin";
 import "./CallStage.css";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@freddai/ui/components/tooltip";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ChevronDown, ChevronUp, Ear, LoaderCircle, PhoneOff, Square, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Ear, PhoneOff, X } from "lucide-react";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { MICROPHONE_SETTINGS_URL } from "./systemSettings";
 import { UserMessage } from "../conversation/UserMessage";
-import { callPhase, callPhaseLabel, ListeningToggle } from "./callPhase";
-import { CallWave } from "./CallWave";
-import type { CallSnapshot, VoiceCallController } from "./voiceCall";
+import { callPhase, callPhaseLabel, MuteToggle } from "./callPhase";
+import { CallRibbon } from "./CallRibbon";
+import { useCallLevels, type CallSnapshot, type VoiceCallController } from "./voiceCall";
 import { AckCueToggle, SpeakToggle, VoiceStatusLines } from "./SpeakToggle";
+import { useCallDebugActive } from "../conversation/callDebug";
+import { CallWindowToggle } from "./CallWindowToggle";
+import { CallFocusChip, type CallFocusView } from "./CallFocusChip";
 
 /** Keeps showing the last non-empty value while `value` is empty, so text can fade out instead of vanishing. */
 function useHeld<T>(value: T | null | undefined | false | ""): T | null {
@@ -43,16 +50,35 @@ function useNow(running: boolean) {
   return now;
 }
 
-const STAGE_WAVE = { width: 240, height: 40, barWidth: 4, gap: 3 } as const;
-const SLOT_WAVE = { width: 46, height: 16, barWidth: 3, gap: 2 } as const;
-export const JUST_LISTEN_TIP = "Just listen — talk as long as you want, press again to send";
+/** Text that crossfades when it changes: the new text fades in while the previous one fades out in the same grid cell (nothing moves). */
+function Crossfade({ value }: { value: string }) {
+  const shown = useRef(value);
+  const [out, setOut] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (shown.current === value) return;
+    setOut(shown.current);
+    shown.current = value;
+    const id = setTimeout(() => setOut(null), 300);
+    return () => clearTimeout(id);
+  }, [value]);
+  return <span className="call-stage-fade">
+    <span key={value} className="call-stage-fade-in">{value}</span>
+    {out != null && <span key={`out-${out}`} className="call-stage-fade-out" aria-hidden="true" data-text={out} />}
+  </span>;
+}
+export const JUST_LISTEN_TIP = "Shut up and listen";
+
+/** The only part of the stage that reads the ~25 Hz mic levels, so the rest of the stage (and its parents) need not re-render for them. */
+function LiveCallRibbon({ call, snapshot, phase }: { call: VoiceCallController; snapshot: CallSnapshot; phase: ReturnType<typeof callPhase> }) {
+  return <CallRibbon levels={useCallLevels(call, snapshot)} phase={phase} scrim />;
+}
 
 /**
  * Phone-call page for a thread's voice call. The host supplies the agent's avatar and name, the thread's own transcript as `children`
  * (so messages render exactly as in the thread) and the call controller; the stage adds the status line, waveform, the pending
  * speech, the working indicator, errors and the call controls. It fills its positioned parent (`pane`) or the screen (`screen`).
  */
-export function CallStage({ call, snapshot, agentBusy, onEnd, onMinimise, agentName, avatar, children, modelPicker, variant = "pane", density = "comfortable", topInset, onOpenStage }: {
+export function CallStage({ call, snapshot, agentBusy, onEnd, onMinimise, agentName, avatar, children, modelPicker, variant = "pane", density = "comfortable", topInset, onOpenStage, focus }: {
   call: VoiceCallController; snapshot: CallSnapshot; agentBusy: boolean; onEnd: () => void; onMinimise: () => void;
   modelPicker?: ReactNode; agentName: string; avatar: ReactNode; children?: ReactNode;
   /** `composer` renders only the status, errors and call controls, to stand in for a thread's composer (the transcript stays visible above it). */
@@ -63,17 +89,21 @@ export function CallStage({ call, snapshot, agentBusy, onEnd, onMinimise, agentN
   topInset?: string;
   /** Composer variant only: shows an "Open call screen" chevron, and tapping the bar background opens the stage too. */
   onOpenStage?: () => void;
+  /** Master Chief calls: shows which thread "this one" means. Absent (thread calls): no chip. */
+  focus?: CallFocusView;
 }) {
   const phase = callPhase(snapshot, agentBusy);
+  const debugRecording = useCallDebugActive() && snapshot.active;
   const label = callPhaseLabel(phase);
   const now = useNow(snapshot.active);
   const scroller = useRef<HTMLDivElement>(null);
-  const following = useRef(true);
-  // Opens at the bottom and keeps following new messages until the user scrolls up.
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (el && following.current) el.scrollTop = el.scrollHeight;
-  });
+    if (!el) return;
+    const pin = pinTranscriptToBottom(el);
+    const disconnect = observeTranscriptSize(el, pin.onResize);
+    return () => { disconnect(); pin.dispose(); };
+  }, [variant]);
   const speaking = snapshot.speaking;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -83,27 +113,29 @@ export function CallStage({ call, snapshot, agentBusy, onEnd, onMinimise, agentN
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onMinimise, speaking, variant]);
-  const levels = snapshot.levels ?? [];
   const composer = variant === "composer";
-  const problems = (snapshot.error || snapshot.failed) && <div className="call-stage-problems" data-overlay={composer || undefined}>
+  const micPermissionKind = snapshot.errorKind === "mic_denied" || snapshot.errorKind === "mic_restricted";
+  const macOs = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
+  const problems = (snapshot.error || snapshot.failed) && <div className="call-stage-problems">
     {snapshot.failed && <div role="alert" className="call-stage-problem"><p>{snapshot.failed}</p><button type="button" onClick={() => call.retryFailed()}>Retry unsent speech</button></div>}
-    {snapshot.error && <div role="alert" className="call-stage-problem"><p>{snapshot.error}</p><button type="button" aria-label="Dismiss error" onClick={() => call.dismissError()}><X size={14} aria-hidden="true" /></button></div>}
+    {snapshot.error && <div role="alert" className="call-stage-problem"><p>{snapshot.error}</p>{micPermissionKind && macOs && <button type="button" onClick={() => void openUrl(MICROPHONE_SETTINGS_URL).catch(e => console.error("[call] open microphone settings failed", e))}>Open Settings</button>}<button type="button" aria-label="Dismiss error" onClick={() => call.dismissError()}><X size={14} aria-hidden="true" /></button></div>}
   </div>;
-  // The picker floats over the row's left edge (out of flow) so the round buttons are centred and identical in a thread and on the dashboard.
-  // Speak replies and Stop speaking share one slot: while the voice talks Stop speaking fades in over the toggle; with no toggle the slot is still reserved.
+  // One flex row: the picker sits left (shrinks/truncates first), the round buttons are grouped in `.call-stage-buttons` and pushed right. No picker: buttons stay centred.
+  // Only the buttons that exist are rendered (no reserved empty slot), centred; interrupting is done from the status row.
   const speakable = modelPicker ? true : !!snapshot.speakable;
   const controls = <>
     {modelPicker && <div className="call-stage-picker">{modelPicker}</div>}
-    <span className="call-stage-slot" data-speaking={speaking || undefined}>
-      <button type="button" className="call-stage-button call-stage-stop" aria-hidden={!speaking || undefined} tabIndex={speaking ? undefined : -1} disabled={!speaking}
-        aria-label="Stop speaking" title="Stop speaking" onClick={() => call.stopSpeaking()}><Square size={26} aria-hidden="true" /></button>
-      {speakable && <SpeakToggle call={call} snapshot={{ ...snapshot, speakable: true }} className="call-stage-button call-stage-speak" iconSize={26} iconOnly hidden={speaking} />}
-    </span>
+    <div className="call-stage-buttons">
+    <MuteToggle call={call} muted={snapshot.muted} className="call-stage-button call-stage-mute" iconSize={26} />
+    {speakable && <span className="call-stage-slot"><SpeakToggle call={call} snapshot={{ ...snapshot, speakable: true }} className="call-stage-button call-stage-speak" iconSize={26} iconOnly /></span>}
     <AckCueToggle call={call} snapshot={snapshot} className="call-stage-button" iconSize={26} iconOnly />
-    <button type="button" className="call-stage-button call-stage-listen-toggle" data-pressed={!!snapshot.listenOnly} aria-pressed={!!snapshot.listenOnly} aria-label="Just listen" title={JUST_LISTEN_TIP} onClick={() => call.toggleListenOnly()}>
+    <TooltipProvider><Tooltip><TooltipTrigger asChild>
+    <button type="button" className="call-stage-button call-stage-listen-toggle" data-pressed={!!snapshot.listenOnly} aria-pressed={!!snapshot.listenOnly} aria-label="Just listen" onClick={() => call.toggleListenOnly("stage_button")}>
       <Ear size={26} aria-hidden="true" />
     </button>
+    </TooltipTrigger><TooltipContent side="top" sideOffset={6}>{JUST_LISTEN_TIP}</TooltipContent></Tooltip></TooltipProvider>
     <button type="button" className="call-stage-button call-stage-end" aria-label="End call" title="End call" onClick={onEnd}><PhoneOff size={26} aria-hidden="true" /></button>
+    </div>
   </>;
   // Live word count and the tail of what is being captured, so it is obvious the call is listening while nothing is sent.
   const listening = snapshot.listenOnly && <p className="call-stage-listen" data-testid="call-stage-listen" title={snapshot.listenPreview || undefined}>
@@ -113,19 +145,24 @@ export function CallStage({ call, snapshot, agentBusy, onEnd, onMinimise, agentN
   // only its opacity changes (the last text stays put while it fades out), so nothing around it can move.
   const secondaryNode = snapshot.notice ? <p className="call-stage-working" role="status">{snapshot.notice}</p>
     : snapshot.voiceLoading || snapshot.voiceNotice ? <p className="call-stage-voice-line" role="status" data-voice-notice={snapshot.voiceNotice ? "true" : undefined}>{snapshot.voiceLoading ? "Loading voice…" : snapshot.voiceNotice}</p>
+    : phase === "paused" && snapshot.muted ? <p className="call-stage-muted-line">Your mic is off. {agentName} can't hear you</p>
+    : speaking && composer ? <p className="call-stage-interrupt-hint">{snapshot.bargeInArmed ? "Speaking" : "Tap to interrupt"}</p>
     : snapshot.pending && !snapshot.listenOnly ? <p className="call-stage-pending-line" title={snapshot.pending}>{snapshot.pending}</p>
     : listening || null;
   const heldSecondary = useHeld(secondaryNode);
   const secondary = <div className="call-stage-secondary" data-testid="call-stage-secondary" data-visible={!!secondaryNode} aria-hidden={!secondaryNode || undefined} style={{ opacity: secondaryNode ? 1 : 0 }}>{heldSecondary}</div>;
-  const wave = (slot: boolean) => <CallWave levels={levels} phase={phase} {...(slot ? SLOT_WAVE : STAGE_WAVE)} />;
-  const status = <div className="call-stage-status">
-    <span className="call-stage-wave-slot" data-error={phase === "error" || undefined}>
-      {composer ? wave(true) : null}
-      {(!composer || phase === "error") && <span className="call-stage-dot" aria-hidden="true" />}
-    </span>
-    <span className="call-stage-phase" role="status"><span key={label} className="call-stage-phase-text">{label}</span></span>
-    <ListeningToggle className="call-stage-listening-toggle" call={call} muted={snapshot.muted} />
-    <time className="call-stage-time" aria-label="Call duration">{formatCallTime(snapshot.startedAt, now)}</time>
+  // Who is talking (left chip) mirrors the call timer (right chip); the ribbon fills the middle with the phase label centred over it.
+  const hearingYou = phase === "hearing" || snapshot.engine === "speech" && !snapshot.muted && !speaking;
+  const who = phase === "error" ? (snapshot.errorKind ? "No mic" : "Error") : phase === "speaking" ? agentName : snapshot.muted || phase === "paused" ? "Mic off" : hearingYou ? "You" : "Mic on";
+  const status = <div className="call-stage-status" data-interruptible={composer && speaking || undefined}>
+    {composer && speaking && <button type="button" className="call-stage-interrupt" aria-label="Interrupt" onClick={() => call.stopSpeaking()} />}
+    <span className="call-stage-chip call-stage-who" data-who={phase === "speaking" ? "agent" : hearingYou ? "you" : undefined}><i aria-hidden="true" /><span className="call-stage-chip-text"><Crossfade value={who} /></span></span>
+    <div className="call-stage-ribbon">
+      <LiveCallRibbon call={call} snapshot={snapshot} phase={phase} />
+      <span className="call-stage-phase" role="status"><Crossfade value={label} /></span>
+    </div>
+    <time className="call-stage-chip call-stage-time" aria-label="Call duration">{formatCallTime(snapshot.startedAt, now)}</time>
+    {debugRecording && <span className="call-stage-debug" role="status" data-testid="call-debug-indicator"><i aria-hidden="true" />Debug recording</span>}
   </div>;
   if (composer) {
     // Between a call ending and the unsent speech being retried there is no live bar, only the recovery prompt.
@@ -135,6 +172,8 @@ export function CallStage({ call, snapshot, agentBusy, onEnd, onMinimise, agentN
       {problems}
       {status}
       {secondary}
+      {focus && <CallFocusChip view={focus} />}
+      <CallWindowToggle call={call} snapshot={snapshot} />
       <footer className="call-stage-controls">{controls}</footer>
       {onOpenStage && <button type="button" className="call-stage-open" aria-label="Open call screen" title="Open call screen" onClick={onOpenStage}><ChevronUp size={16} aria-hidden="true" /></button>}
     </section>;
@@ -148,10 +187,10 @@ export function CallStage({ call, snapshot, agentBusy, onEnd, onMinimise, agentN
       <h2 className="call-stage-name">{agentName}</h2>
       {status}
       {listening}
-      {wave(false)}
+      {focus && <CallFocusChip view={focus} />}
+      <CallWindowToggle call={call} snapshot={snapshot} />
     </header>
-    <div className="call-stage-chat" ref={scroller} role="region" aria-label="Conversation messages" tabIndex={0}
-      onScroll={() => { const el = scroller.current; if (el) following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
+    <div className="call-stage-chat" ref={scroller} role="region" aria-label="Conversation messages" tabIndex={0}>
       {children}
       {snapshot.pending && <div className="thread-transcript" data-density={density}>
         <article data-role="user" aria-label="Your message (not sent yet)" className="chat-user call-stage-pending">
@@ -159,7 +198,6 @@ export function CallStage({ call, snapshot, agentBusy, onEnd, onMinimise, agentN
         </article>
       </div>}
       {snapshot.notice && <p className="call-stage-working" role="status">{snapshot.notice}</p>}
-      {agentBusy && <p className="call-stage-working"><LoaderCircle size={14} className="call-stage-spin" aria-hidden="true" />Agent is working…</p>}
     </div>
     {(snapshot.voiceLoading || snapshot.voiceNotice) && <div className="call-stage-voice"><VoiceStatusLines snapshot={snapshot} /></div>}
     {problems}

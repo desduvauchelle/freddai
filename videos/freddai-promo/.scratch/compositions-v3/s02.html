@@ -1,0 +1,63 @@
+<template>
+  <style>
+    @font-face{font-family:"Space";src:url("assets/fonts/space-grotesk-latin-wght-normal.woff2") format("woff2");font-weight:300 700;font-display:block}
+    #root{position:absolute;inset:0}
+    #s02-ground{position:absolute;inset:0;background:#faf8f0}
+    #s02-wrap{position:absolute;inset:0}
+    #s02-hrow{position:absolute;left:120px;top:56px;display:flex;align-items:center;gap:36px}
+    #s02-h{margin:0;font:700 150px/0.98 "Space";letter-spacing:-0.07em;color:#191922;white-space:nowrap}
+    .s02-blue{color:#3436d1}
+    #s02-mark{width:160px;height:160px;display:block;transform-origin:50% 60%}
+    .s02-def{position:absolute;left:120px;width:780px;display:flex;align-items:flex-start;gap:22px;font:600 54px/1.15 "Space";letter-spacing:-0.03em;color:#191922}
+    .s02-def svg{flex:0 0 52px;width:52px;height:52px;margin-top:4px}
+    .s02-def .s02-t{display:block}
+    #s02-d1{top:300px}
+    #s02-d2{top:408px}
+    #s02-d3{top:700px}
+    #s02-logos{position:absolute;left:194px;top:566px;display:flex;align-items:center;gap:40px}
+    #s02-logos img{display:block;width:auto}
+    #s02-lg-cc{height:46px}
+    #s02-lg-cx{height:70px}
+    #s02-win{position:absolute;left:960px;top:310px;width:860px;height:545px;border:6px solid #191922;border-radius:18px;box-shadow:14px 18px 0 #191922;overflow:hidden;background:#fff}
+    #s02-win img{display:block;width:100%;height:100%;object-fit:cover}
+    #s02-cap{position:absolute;left:960px;top:910px;width:880px;font:700 28px/1.2 "JetBrains Mono";letter-spacing:0.065em;text-transform:uppercase;color:#565661}
+    #s02-tag{position:absolute;left:120px;top:900px;font:700 36px/1.2 "JetBrains Mono";letter-spacing:0.065em;text-transform:uppercase;color:#3436d1}
+    #s02-blade{position:absolute;left:0;top:0;width:40px;height:1080px;background:#3436d1}
+  </style>
+  <div id="root" data-composition-id="s02" data-width="1920" data-height="1080">
+    <div id="s02-ground" class="clip" data-start="0" data-duration="11.4"></div>
+    <div id="s02-wrap" class="clip" data-start="0" data-duration="11.4">
+      <div id="s02-hrow">
+        <h1 id="s02-h">So I built <span class="s02-blue">Freddai</span>.</h1>
+        <img id="s02-mark" src="assets/brand/dormouse.svg" alt="">
+      </div>
+      <div class="s02-def" id="s02-d1"><svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="26" fill="#3436d1"/><path d="M14 27 L23 36 L39 17" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="s02-t">A free app on my Mac</span></div>
+      <div class="s02-def" id="s02-d2"><svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="26" fill="#3436d1"/><path d="M14 27 L23 36 L39 17" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="s02-t">Runs my Claude Code and Codex agents in one place</span></div>
+      <div id="s02-logos"><img id="s02-lg-cc" src="assets/brand/third-party/claude-code-logo-slate.svg" alt="Claude Code"><img id="s02-lg-cx" src="assets/brand/third-party/codex-lockup-black.svg" alt="Codex"></div>
+      <div class="s02-def" id="s02-d3"><svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="26" fill="#3436d1"/><path d="M14 27 L23 36 L39 17" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="s02-t">Keeps track of the work</span></div>
+      <div id="s02-win"><img src="assets/shots/desktop.png" alt=""></div>
+      <div id="s02-cap">Freddai on my Mac · Sample projects</div>
+      <div id="s02-tag">Here is what it fixes ↓</div>
+    </div>
+    <div id="s02-bladelayer" class="clip" data-start="0" data-duration="11.4"><div id="s02-blade"></div></div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    // blue blade wipe, first 10 frames: content is uncovered left to right behind the blade
+    tl.fromTo("#s02-wrap", { clipPath: "inset(0px 100% 0px 0px)" }, { clipPath: "inset(0px 0% 0px 0px)", duration: 0.33, ease: "power2.inOut" }, 0);
+    tl.fromTo("#s02-blade", { x: -40 }, { x: 1920, duration: 0.33, ease: "power2.inOut" }, 0);
+    // headline lands on "So I built Freddai."
+    tl.fromTo("#s02-h", { clipPath: "inset(-30px 100% -30px 0)", x: -30 }, { clipPath: "inset(-30px -2% -30px 0)", x: 0, duration: 0.5, ease: "power3.out" }, 0.3);
+    tl.fromTo("#s02-mark", { scale: 0, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.33, ease: "back.out(1.6)" }, 0.9);
+    // definition lines, each on its phrase
+    tl.fromTo("#s02-d1", { opacity: 0, x: -60 }, { opacity: 1, x: 0, duration: 0.4, ease: "power3.out" }, 2.1);
+    tl.fromTo("#s02-d2", { opacity: 0, x: -60 }, { opacity: 1, x: 0, duration: 0.4, ease: "power3.out" }, 3.6);
+    tl.fromTo("#s02-logos", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.4, ease: "power3.out" }, 4.6);
+    tl.fromTo("#s02-d3", { opacity: 0, x: -60 }, { opacity: 1, x: 0, duration: 0.4, ease: "power3.out" }, 7.0);
+    // real screenshot rises on the right
+    tl.fromTo("#s02-win", { y: 800, rotation: 2 }, { y: 0, rotation: 2, duration: 0.65, ease: "power3.out" }, 2.4);
+    tl.fromTo("#s02-cap", { opacity: 0 }, { opacity: 1, duration: 0.3, ease: "power2.out" }, 3.2);
+    tl.fromTo("#s02-tag", { opacity: 0, scale: 0.9, transformOrigin: "0 50%" }, { opacity: 1, scale: 1, duration: 0.33, ease: "back.out(1.6)" }, 8.9);
+    window.__timelines["s02"] = tl;
+  </script>
+</template>

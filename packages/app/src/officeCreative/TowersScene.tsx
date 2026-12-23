@@ -135,8 +135,8 @@ export function TowersScene({
           <div className="oc-empty">No visible projects — show hidden projects in Workspace options.</div>
         ) : (
           groups.map((ws, wi) => {
-            const wsActive = ws.workingCount > 0 || ws.needsYouCount > 0 || ws.failedCount > 0;
-            const beaconState = ws.failedCount > 0 ? "failed" : ws.needsYouCount > 0 ? "needs-you" : ws.workingCount > 0 ? "working" : "idle";
+            const wsActive = ws.workingCount > 0 || ws.waitingCount > 0 || ws.failedCount > 0;
+            const beaconState = ws.failedCount > 0 ? "failed" : ws.waitingCount > 0 ? "needs-you" : ws.workingCount > 0 ? "working" : "idle";
             const roofStyle = wi % 3; // 0: terraced spire, 1: sloped skylight, 2: stepped penthouse
             const elevDur = `${Math.max(4.5, ws.projects.length * 1.9).toFixed(1)}s`;
             return (
@@ -169,7 +169,7 @@ export function TowersScene({
                       const overflow = proj.agents.length - shown.length;
                       const floorState =
                         proj.failedCount > 0 ? "failed" :
-                        proj.needsYouCount > 0 ? "needs-you" :
+                        proj.waitingCount > 0 ? "needs-you" :
                         proj.workingCount > 0 ? "working" :
                         proj.queuedCount > 0 ? "starting" :
                         proj.doneCount > 0 ? "done" : "idle";
@@ -216,9 +216,6 @@ export function TowersScene({
                                 <span className="ot-quiet-desk" />
                                 <span className="ot-quiet-plant" />
                               </div>
-                            )}
-                            {proj.cards.length > 0 && (
-                              <span className="ot-sticky" title={`${proj.cards.length} pending proposal${proj.cards.length === 1 ? "" : "s"}`} aria-hidden="true" />
                             )}
                           </div>
                         </div>

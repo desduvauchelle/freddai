@@ -3,17 +3,28 @@
 .message-queue ol { list-style: none; padding: 0; margin: 0; }
 .message-queue li { display: flex; align-items: center; flex-wrap: nowrap; gap: 8px; min-height: 40px; padding: 4px 10px; overflow: hidden; animation: message-queue-row-in var(--motion-base, 240ms) var(--motion-ease-out, ease-out) both; }
 .message-queue li + li { border-top: 1px solid var(--adaptive-border, #3d3d48); }
-.message-queue-icon { width: 14px; height: 14px; color: var(--adaptive-muted, #9690a6); flex: none; }
 .message-queue-preview { flex: 1 1 0; min-width: 0; }
 .message-queue-preview p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .message-queue-actions { display: flex; flex: none; align-items: center; gap: 3px; margin-left: auto; white-space: nowrap; }
 .message-queue-actions button { flex: none; width: 28px; height: 28px; padding: 0; }
+.message-queue-actions button.message-queue-send { width: auto; padding: 0 8px; font-weight: 500; }
 .message-queue-actions button svg { width: 16px; height: 16px; flex: none; }
 .message-queue button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 28px; min-width: 28px; padding: 0 6px; border: 0; border-radius: 5px; background: transparent; color: var(--adaptive-muted, #aaa7b4); font: inherit; font-size: 11px; cursor: pointer; }
-.message-queue button:hover { background: #ffffff0a; color: var(--adaptive-text, #dedbe8); }
+.message-queue-actions button { color: var(--adaptive-text, #dedbe8); }
+@media (hover: hover) { .message-queue button:hover:not(:disabled) { background: #ffffff0a; color: var(--adaptive-text, #dedbe8); } }
+.message-queue button:active:not(:disabled) { background: #ffffff14; }
 .message-queue button:focus-visible { outline: 2px solid #b59ae9; outline-offset: -2px; }
 .message-queue button:disabled { opacity: .4; cursor: default; }
+/* The idle queue's Send action retains its filled text button. */
+.message-queue-actions button.message-queue-send { background: #b59ae9; color: #1d1530; }
+@media (hover: hover) { .message-queue-actions button.message-queue-send:hover:not(:disabled) { background: #c4aef0; color: #1d1530; } }
+.message-queue-actions button.message-queue-send:active:not(:disabled) { background: #a287dc; color: #1d1530; }
+.message-queue-actions button.message-queue-send[data-pending] { opacity: 1; cursor: progress; }
+.message-queue-actions button.message-queue-send:disabled:not([data-pending]) { background: transparent; color: var(--adaptive-muted, #aaa7b4); }
+.message-queue-row-error { white-space: normal; overflow: visible; }
 .message-queue-error { margin: 6px 10px; color: #f3a6a6; overflow-wrap: anywhere; }
+.message-queue-error.message-queue-waiting { color: inherit; opacity: .75; cursor: pointer; }
+.message-queue-error.message-queue-waiting:not([data-open]) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 /* Radix's intrinsic table wrapper otherwise expands to the full queued prompt. */
 .message-queue [data-slot="scroll-area-viewport"] > div { display: block !important; }
 .message-queue-preview form { display: flex; flex-wrap: wrap; gap: 6px; padding: 5px 0; }
@@ -43,3 +54,12 @@
 .message-queue li { position: relative; }
 .message-queue li.message-queue-dragging { z-index: 1; background: var(--adaptive-surface, #292a32); box-shadow: 0 4px 14px #0006; cursor: grabbing; }
 .message-queue li.message-queue-dragging .message-queue-handle { cursor: grabbing; }
+
+/* Auto-dispatch state under a queued entry: deciding / queued · reason / failed. */
+.message-queue-dispatch { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; margin-top: 1px; color: var(--adaptive-muted, #9690a6); font-size: 11px; line-height: 14px; white-space: nowrap; }
+.message-queue-dispatch-reason { min-width: 0; overflow: hidden; text-overflow: ellipsis; opacity: .85; }
+.message-queue-dispatch-failed { color: #f3a6a6; }
+.message-queue-dispatch svg { flex: none; }
+.message-queue-spinner { animation: message-queue-spin 1s linear infinite; }
+@keyframes message-queue-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .message-queue-spinner { animation: none; } }

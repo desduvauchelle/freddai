@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="248" height="80" font-family="system-ui" font-size="11" fill="#233048">
+<rect width="248" height="80" rx="8" fill="#f6f8fb"/>
+<path stroke="#26947d" stroke-width="9" d="M98 19h67"/>
+<path stroke="#aabbd1" stroke-width="9" d="M98 40h82M98 61h94"/>
+<text x="10" y="23">Harbor Hall</text><text x="201" y="23">$2,100</text>
+<text x="10" y="44">Lake Studio</text><text x="201" y="44">$2,550</text>
+<text x="10" y="65">Mission Loft</text><text x="201" y="65">$2,950</text>
+</svg>

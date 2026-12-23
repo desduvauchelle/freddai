@@ -17,40 +17,72 @@ afterEach(() => { cleanup(); resetDrafts(); localStorage.clear(); });
 
 const account: Account = { id: "a", name: "Main", provider: "claude", color: "#fff" };
 const project: Project = { id: "alpha", name: "Alpha", path: "/p/alpha", color: "#888", policy: "inherit", account: null, last: null };
+const home: Project = { id: "home", name: "Personal Agent Home", path: "/p/home", color: "#888", policy: "inherit", account: null, last: null };
 const chiefProject: Project = { id: "chief", name: "Freddie", path: "/p/chief", color: "#888", policy: "inherit", account: null, last: null, kind: "commander" } as Project;
 const NOW = Date.now();
 const thread = (id: string, over: Partial<Session> = {}): Session => ({ id, title: `Title ${id}`, project: "alpha", account: "a", status: "done", updated: NOW - 1000, provider_id: null, messages: [], origin: { kind: "commander", thread: "chief-1" }, ...over } as Session);
 const base = (over: Record<string, unknown> = {}): ComponentProps<typeof HomeView> => ({
-  sessions: [thread("r1", { status: "running", title: "Busy one" }), thread("d1", { title: "Finished one" })], projects: [project, chiefProject], accounts: [account], now: NOW, canCreate: true, native: true,
+  sessions: [
+    thread("old", { title: "Oldest", project: "home", updated: NOW - 5000 }), thread("r1", { status: "running", title: "Busy one", project: "home", updated: NOW - 1000 }), thread("d1", { title: "Finished one", project: "home", updated: NOW - 3000 }),
+    thread("bad", { status: "failed", title: "Broke", project: "home", updated: NOW - 4000 }),
+    thread("proj", { title: "Real project work", project: "alpha", updated: NOW }), thread("own", { title: "Chief chat", project: "chief", origin: null, updated: NOW }),
+    thread("user", { title: "Not delegated", project: "home", origin: { kind: "user" }, updated: NOW }),
+  ], projects: [project, home, chiefProject], accounts: [account], now: NOW, canCreate: true, native: true,
   onNewThread: vi.fn(), onNewThreadAny: vi.fn(), onOpenThread: vi.fn(), onTogglePin: vi.fn(),
   resolveLaunch: vi.fn((id: string) => resolveHomeLaunch({ accounts: [account], projects: [project], sessions: [], preferences: { last_selected: "a" } } as never, id, "bypass")),
   commander: { onOpen: vi.fn(), onSend: vi.fn(async () => {}) }, renderThread: (id: string) => <div data-testid="convo">{id}</div>, ...over,
 }) as unknown as ComponentProps<typeof HomeView>;
 
-it("Studio header has no mic, camera or plus buttons and shows the plain status line", () => {
+it("Studio header has no mic, camera or plus buttons and no status line", () => {
   render(<HomeView {...base()} />);
   const left = screen.getByRole("complementary", { name: "Master Chief" });
   expect(within(left).queryByRole("button", { name: /Dictate|Message Freddie|Show and tell/i })).toBeNull();
-  expect(within(left).getByText("Freddie")).toBeTruthy();
-  expect(within(left).getByText("8 needs you · 1 running · 2 done")).toBeTruthy();
+  expect(within(left).queryByText("Freddie")).toBeNull();
+  expect(within(left).queryByText(/needs you|running|done/)).toBeNull();
+  expect(within(left).queryByRole("button", { name: /Call Freddie/ })).toBeNull();
 });
 
-it("clicking the header opens a right-side overlay with three tabs over the mounted dashboard, without navigating", () => {
+it("Studio header docks a Call button on the halo when calls exist, and Open's label carries no counts", () => {
+  const onCall = vi.fn();
+  render(<HomeView {...base({ commander: { onOpen: vi.fn(), onSend: vi.fn(async () => {}), onCall } })} />);
+  const left = screen.getByRole("complementary", { name: "Master Chief" });
+  fireEvent.click(within(left).getByRole("button", { name: "Call Freddie" }));
+  expect(onCall).toHaveBeenCalledTimes(1);
+  expect(within(left).getByRole("button", { name: "Open Freddie's work" })).toBeTruthy();
+});
+
+it("clicking the header opens a History overlay over the mounted dashboard, without navigating or showing tabs", () => {
   const props = base();
   render(<HomeView {...props} />);
   fireEvent.click(screen.getByRole("button", { name: /Open Freddie's work/ }));
   const dialog = screen.getByRole("dialog");
-  expect(within(dialog).getAllByRole("tab").map(t => t.textContent?.replace(/\d+$/, ""))).toEqual(["Needs you", "Running", "Done"]);
+  expect(within(dialog).getByText("History")).toBeTruthy();
+  expect(within(dialog).queryAllByRole("tab")).toHaveLength(0);
   expect(screen.getByRole("region", { name: "Home", hidden: true })).toBeTruthy();
   expect(props.commander!.onOpen).not.toHaveBeenCalled();
   expect(props.onOpenThread).not.toHaveBeenCalled();
+});
+
+it("History lists only one-off threads in the catch-all project, newest first, with running and failed markers", () => {
+  render(<HomeView {...base()} />);
+  fireEvent.click(screen.getByRole("button", { name: /Open Freddie's work/ }));
+  const list = within(screen.getByRole("dialog")).getByRole("list", { name: "History" });
+  expect(within(list).getAllByRole("button").map(b => b.textContent)).toEqual(["Busy one", "Finished one", "Broke", "Oldest"]);
+  expect(within(list).getByText("Running")).toBeTruthy();
+  expect(within(list).getByText("Failed")).toBeTruthy();
+  for (const hidden of ["Real project work", "Chief chat", "Not delegated"]) expect(within(list).queryByText(hidden)).toBeNull();
+});
+
+it("History shows a hint naming the expected project when it does not exist", () => {
+  render(<HomeView {...base({ projects: [project, chiefProject] })} />);
+  fireEvent.click(screen.getByRole("button", { name: /Open Freddie's work/ }));
+  expect(within(screen.getByRole("dialog")).getByText(/PERSONAL AGENT HOME/)).toBeTruthy();
 });
 
 it("a thread picked in the overlay opens in the thread sheet, not by navigating", () => {
   const props = base();
   render(<HomeView {...props} />);
   fireEvent.click(screen.getByRole("button", { name: /Open Freddie's work/ }));
-  fireEvent.click(screen.getByRole("tab", { name: /Running/ }));
   fireEvent.click(screen.getByRole("button", { name: "Busy one" }));
   expect(screen.getByTestId("project-sheet-thread")).toBeTruthy();
   expect(within(screen.getByTestId("project-sheet-thread")).getByTestId("convo").textContent).toBe("r1");

@@ -13,7 +13,7 @@ beforeEach(() => { vi.spyOn(console, "error").mockImplementation(() => {}); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const second: Source = { ...source, id: "src-gmail-2", account: "me@other.com", label: "Gmail · Other" };
-const row = (n: number, account = "denis@livecase.com"): ArchivedRow => ({ messageId: `a${n}`, threadId: `t${n}`, account, from: `Ann ${n} <ann${n}@x.com>`, subject: `Old receipt ${n}`, snippet: `snippet ${n}`, date: Date.parse("2026-01-02") + n });
+const row = (n: number, account = "owner@livecase.example"): ArchivedRow => ({ messageId: `a${n}`, threadId: `t${n}`, account, from: `Ann ${n} <ann${n}@x.com>`, subject: `Old receipt ${n}`, snippet: `snippet ${n}`, date: Date.parse("2026-01-02") + n });
 
 function Harness({ initial, items = [emailItem, slackItem], sources = [source, second], list, onSync, syncing, onChange }: { initial: Bucket; items?: typeof emailItem[]; sources?: Source[]; list?: (q: { accounts?: string[]; pageToken?: string }) => Promise<ArchivedPage>; onSync?: () => void; syncing?: boolean; onChange?: (b: Bucket) => void }) {
   const [b, setB] = useState(initial);
@@ -50,7 +50,7 @@ describe("Sample data (roomy examples)", () => {
   it("says why there is nothing, and offers a sync, when no mail has been synced from the inboxes", () => {
     const onSync = vi.fn();
     render(<Harness initial={bucket} items={[]} onSync={onSync} />);
-    expect(screen.getByTestId("examples-empty").textContent).toContain("No mail has been synced from these inboxes yet.");
+    expect(screen.getByTestId("examples-empty").textContent).toContain("No mail has been synced from this inbox yet.");
     expect(screen.queryByText("No recent items.")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Sync now" }));
     expect(onSync).toHaveBeenCalledTimes(1);
@@ -61,12 +61,14 @@ describe("Sample data (roomy examples)", () => {
     expect((screen.getByRole("button", { name: /Syncing/ }) as HTMLButtonElement).disabled).toBe(true);
     cleanup();
     render(<Harness initial={{ ...bucket, sourceIds: [] }} items={[]} onSync={vi.fn()} />);
-    expect(screen.getByTestId("examples-empty").textContent).toContain("no inboxes yet");
+    expect(screen.getByTestId("examples-empty").textContent).toContain("no inbox yet");
     expect(screen.queryByRole("button", { name: "Sync now" })).toBeNull();
   });
 
   it("scopes archived mail to the Gmail accounts of the bucket's inboxes", () => {
-    expect(archivedAccountsFor({ ...bucket, sourceIds: [source.id, second.id] }, [source, second])).toEqual(["denis@livecase.com", "me@other.com"]);
+    expect(archivedAccountsFor({ ...bucket, sourceIds: [source.id] }, [source, second])).toEqual(["owner@livecase.example"]);
+    // One inbox per bucket: a stale second id is never searched.
+    expect(archivedAccountsFor({ ...bucket, sourceIds: [source.id, second.id] }, [source, second])).toEqual(["owner@livecase.example"]);
     expect(archivedAccountsFor({ ...bucket, sourceIds: [] }, [source, second])).toBeUndefined();
     expect(archivedAccountsFor({ ...bucket, sourceIds: ["x"] }, [source, second])).toEqual([]);
   });
@@ -75,18 +77,18 @@ describe("Sample data (roomy examples)", () => {
     const user = userEvent.setup();
     const list = vi.fn(async (q: { accounts?: string[]; pageToken?: string }): Promise<ArchivedPage> => q.pageToken ? { rows: [row(3)] } : { rows: [row(1), row(2)], nextPageToken: "p2" });
     const onChange = vi.fn();
-    render(<Harness initial={{ ...bucket, sourceIds: [source.id, second.id] }} list={list} onChange={onChange} />);
+    render(<Harness initial={{ ...bucket, sourceIds: [source.id] }} list={list} onChange={onChange} />);
     expect(list).not.toHaveBeenCalled();
     await user.click(screen.getByRole("switch", { name: "Show archived" }));
     expect(await screen.findByTestId("archived-row-a1")).toBeTruthy();
-    expect(list).toHaveBeenCalledWith(expect.objectContaining({ accounts: ["denis@livecase.com", "me@other.com"], pageToken: undefined }));
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ accounts: ["owner@livecase.example"], pageToken: undefined }));
     expect(screen.getByTestId("archived-row-a2")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Load more archived mail" }));
     expect(await screen.findByTestId("archived-row-a3")).toBeTruthy();
     expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ pageToken: "p2" }));
     expect(screen.queryByRole("button", { name: "Load more archived mail" })).toBeNull();
     await user.click(screen.getByRole("button", { name: /Mark positive: Ann 1/ }));
-    expect(onChange.mock.calls.at(-1)![0].examples.archived[0]).toEqual(expect.objectContaining({ messageId: "a1", account: "denis@livecase.com", subject: "Old receipt 1" }));
+    expect(onChange.mock.calls.at(-1)![0].examples.archived[0]).toEqual(expect.objectContaining({ messageId: "a1", account: "owner@livecase.example", subject: "Old receipt 1" }));
     // Archived mail is also in the Positive tab and the inbox rows stay on top.
     expect(screen.getByRole("tab", { name: "Positive 1" })).toBeTruthy();
     await user.click(screen.getByRole("switch", { name: "Show archived" }));

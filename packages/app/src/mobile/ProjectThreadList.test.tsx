@@ -49,3 +49,10 @@ it('celebrates a just-completed row with the sweep class, a celebrating dot and 
   expect(quiet.classList.contains('companion-row-celebrate')).toBe(false);
   expect(quiet.querySelector('.companion-done-badge')).toBeNull();
 });
+
+it('never renders a status word under a thread title (the status dot carries it)', () => {
+  cleanup();
+  const snapshot = { projects: [], threads: [{ ...t('a', 'p', 'Running one'), status: 'running' }] } as unknown as CompanionSnapshot;
+  const view = render(<ProjectThreadList project="p" snapshot={snapshot} connected onOpen={() => {}} onNew={() => {}} />);
+  expect(view.container.querySelector('[data-testid="thread-status-line"]')).toBeNull();
+});

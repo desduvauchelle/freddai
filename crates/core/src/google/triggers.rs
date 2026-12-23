@@ -183,6 +183,8 @@ impl Trigger {
             next_due: 0,
             run_now: None,
             runs: Vec::new(),
+            problem: None,
+            approved_kinds: Vec::new(),
         }
     }
 }
@@ -1287,7 +1289,7 @@ pub fn end_marker(nonce: &str) -> String {
     format!("{DATA_END} {nonce} -----")
 }
 /// Make marker-like text inside event data visibly different: runs of three or more dashes and the marker words.
-pub(super) fn neutralize(s: &str) -> String {
+pub(crate) fn neutralize(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut dashes = 0usize;
     let flush = |out: &mut String, n: usize| {

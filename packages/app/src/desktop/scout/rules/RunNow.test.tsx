@@ -57,10 +57,10 @@ describe("RunNow", () => {
     expect(a.runItem).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Run now on 2 emails" })).toBeTruthy();
   });
-  it("omits the irreversible suffix and names accounts only with several sources", () => {
-    setup(api(), { bucket: { ...bucket, sourceIds: ["s1", "s2"], steps: [{ id: "st2", kind: "archive", label: "Archive" }] } as unknown as Bucket });
+  it("omits the irreversible suffix and never names accounts (a bucket has one inbox)", () => {
+    setup(api(), { bucket: { ...bucket, sourceIds: ["s1"], steps: [{ id: "st2", kind: "archive", label: "Archive" }] } as unknown as Bucket });
     fireEvent.click(screen.getByRole("button", { name: "Run now on 2 emails" }));
-    expect(screen.getByTestId("run-now-confirm").textContent).toBe("Run on 2 emails from me@gmail.com? Archives can be undone.");
+    expect(screen.getByTestId("run-now-confirm").textContent).toBe("Run on 2 emails? Archives can be undone.");
   });
   it("shows a spinner and Starting immediately, before the host answers", async () => {
     let release: (v: unknown) => void = () => {};
@@ -199,9 +199,13 @@ describe("RunNow", () => {
   });
 
   describe("reasons instead of a bare 'Nothing ran'", () => {
-    it("lists why each skipped example was not run", () => {
+    it("summarises already-handled examples in one neutral line, never as 'Not run' rows", () => {
       setup();
-      expect(screen.getByTestId("run-skip-i3").textContent).toContain('Not run: already handled (status "handled")');
+      expect(screen.queryByTestId("run-skip-i3")).toBeNull();
+      const line = screen.getByTestId("run-now-handled");
+      expect(line.textContent).toBe("1 already handled");
+      expect(line.className).toContain("rn-neutral");
+      expect(screen.getByTestId("run-now-skipped").textContent).not.toContain("Not run");
     });
     it("collapses examples that left the inbox into one neutral line, never one row each", () => {
       const b = { ...bucket, examples: { positive: ["i1", "gone", "gone2", "gone3"], negative: [] } } as unknown as Bucket;
@@ -217,10 +221,9 @@ describe("RunNow", () => {
       setup(api(), { bucket: one });
       expect(screen.getByTestId("run-now-gone").textContent).toBe("1 example is no longer in your inbox — nothing to do.");
     });
-    it("shows no gone line and keeps handled rows neutral when nothing left the inbox", () => {
+    it("shows no gone line when nothing left the inbox", () => {
       setup();
       expect(screen.queryByTestId("run-now-gone")).toBeNull();
-      expect(screen.getByTestId("run-skip-i3").className).toContain("rn-neutral");
     });
     it("explains when the steps cannot act on an email (log only) and never says just 'Nothing ran'", async () => {
       const b = { ...bucket, steps: [{ id: "s1", kind: "log", label: "Log it" }], examples: { positive: ["i1"], negative: [] } } as unknown as Bucket;

@@ -30,8 +30,8 @@ type Editing = { bucket: Bucket; isNew: boolean };
 export const UNBOUND_NOTE = 'These buckets match no mail and cannot run until you pick an inbox.';
 
 /**
- * Buckets grouped by the inbox they belong to (same groups, headings and order as the desktop Rules page: one heading per inbox, "Several inboxes", "No inbox chosen"),
- * each with its mode and pause, an editor sheet per bucket, and "New bucket" from the Mac's templates. A bucket is never global: it applies only to mail from its inboxes.
+ * Buckets grouped by the inbox they belong to (same groups, headings and order as the desktop Rules page: one heading per inbox, "No inbox chosen"),
+ * each with its mode and pause, an editor sheet per bucket, and "New bucket" from the Mac's templates. A bucket is never global: it applies only to mail from its one inbox.
  */
 export function BucketsTab({ client, snapshot }: ScoutTabProps) {
   const load = useScoutLoad(() => loadAll(client), [client]);
@@ -73,7 +73,7 @@ export function BucketsTab({ client, snapshot }: ScoutTabProps) {
 
   if (load.status === 'error' && !data) return <div><p role="alert" className="companion-scout-error">{load.error}</p><Button variant="outline" onClick={load.reload}>Try again</Button></div>;
   if (!data) return <p role="status" className="companion-scout-status">Loading buckets…</p>;
-  const inboxesOf = (b: Bucket): string => isUnboundBucket(b) ? NO_INBOX.label : b.sourceIds.map(id => { const s = data.sources.find(x => x.id === id); return s ? sourceDisplayName(s) : 'Unknown source'; }).join(', ');
+  const inboxesOf = (b: Bucket): string => isUnboundBucket(b) ? NO_INBOX.label : (() => { const s = data.sources.find(x => x.id === b.sourceIds[0]); return s ? sourceDisplayName(s) : 'Unknown source'; })();
   const workspaceOf = (b: Bucket) => (b.workspaceId ? `Workspace: ${workspaces.find(w => w.id === b.workspaceId)?.name ?? 'Unknown workspace'}` : 'All workspaces');
   const hiddenUnbound = scope.filter === 'all' ? 0 : allBuckets.filter(isUnboundBucket).length;
   const startNew = (bucket: Bucket) => { setChoosing(false); setEditing({ bucket, isNew: true }); };

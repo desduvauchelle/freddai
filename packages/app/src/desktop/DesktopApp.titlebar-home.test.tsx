@@ -62,20 +62,21 @@ it('brand is the Dashboard button; there is no sidebar toggle and no separate Ho
   expect(brand.getAttribute('aria-current')).toBe('page');
 });
 
-it('titlebar right side reads: stats, search, quick actions, view options, settings gear; no More actions menu', async () => {
+it('titlebar right side reads: stats, scope + agent, intake + search, quick actions, view + settings; no More actions menu', async () => {
   render(<DesktopApp />);
   await screen.findAllByText('Unit project');
   const actions = document.querySelector('header.app-titlebar .titlebar-actions') as HTMLElement;
   const labelOf = (el: Element) => el.getAttribute('aria-label') ?? el.getAttribute('role') ?? el.className;
   const kids = [...actions.children].map(labelOf);
   const at = (l: string) => kids.findIndex(k => k === l);
-  expect(at('Thread statistics')).toBeGreaterThanOrEqual(0);
-  expect(at('Thread statistics')).toBeLessThan(at('Global search'));
-  expect(at('Global search')).toBeLessThan(at('Quick actions'));
-  expect(at('Quick actions')).toBeLessThan(at('View options'));
-  expect(at('View options')).toBeLessThan(at('Settings'));
+  expect(at('Thread statistics')).toBe(0);
+  expect(at('Thread statistics')).toBeLessThan(at('Scope and agent'));
+  expect(at('Scope and agent')).toBeLessThan(at('Intake and search'));
+  expect(at('Intake and search')).toBeLessThan(at('Quick actions'));
+  expect(at('Quick actions')).toBeLessThan(at('View and settings'));
   expect(kids.some(k => /layout/i.test(k))).toBe(false);
-  expect(kids.at(-1)).toBe('Settings');
+  expect(kids.at(-1)).toBe('View and settings');
+  expect(within(actions.lastElementChild as HTMLElement).getAllByRole('button').map(b => b.getAttribute('aria-label')).at(-1)).toBe('Settings');
   expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();
 });
 
@@ -108,11 +109,12 @@ it('keeps the gaps between titlebar action buttons draggable', async () => {
   expect(within(actions).getAllByRole('button').some(b => b.hasAttribute('data-tauri-drag-region'))).toBe(false);
 });
 
-it('Studio is the only home: no sidebar, no thread-list toggle, Dashboard + Master Chief + Scout in the titlebar', async () => {
+it('Studio is the only home: no sidebar, no thread-list toggle, Dashboard only in the titlebar (Scout is a dashboard tab)', async () => {
   render(<DesktopApp />);
   const header = document.querySelector('header.app-titlebar') as HTMLElement;
   expect(await within(header).findByRole('button', { name: 'Dashboard' })).toBeTruthy();
-  expect(within(header).getByRole('button', { name: 'Scout' })).toBeTruthy();
+  expect(within(header).queryByRole('button', { name: 'Scout' })).toBeNull();
+  expect(within(header).queryByRole('button', { name: 'Open Master Chief' })).toBeNull();
   expect(within(header).queryByRole('button', { name: /thread list/ })).toBeNull();
   expect(screen.queryByRole('region', { name: 'Threads' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Open Scout' })).toBeNull();

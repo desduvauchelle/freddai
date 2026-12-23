@@ -27,7 +27,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(async () => null) }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ onDragDropEvent: vi.fn(async () => () => {}) }) }));
 vi.mock("./Dormouse", () => ({ Dormouse: () => null }));
 beforeEach(() => {
-  localStorage.clear(); localStorage.setItem('freddai.home.layout', 'classic'); fixture.count = 20; fixture.unloaded = false; fixture.commander = false; fixture.status = "done"; fixture.updatePending = false; fixture.pinned = {};
+  localStorage.clear(); fixture.count = 20; fixture.unloaded = false; fixture.commander = false; fixture.status = "done"; fixture.updatePending = false; fixture.pinned = {};
   HTMLElement.prototype.scrollIntoView = vi.fn();
   HTMLElement.prototype.hasPointerCapture = () => false;
   vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
@@ -36,15 +36,12 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 
-const toggle = (name: string) => fireEvent.click(within(screen.getByRole("group", { name: "Thread view" })).getByRole("button", { name: `${name} view` }));
-
-it("Recent lists threads whose transcripts are not loaded (summary only, no messages)", async () => {
+it("The Overview Recent card lists threads whose transcripts are not loaded (summary only, no messages)", async () => {
   fixture.count = 1021; fixture.unloaded = true;
+  localStorage.setItem("freddai.home.studio.view", "overview");
   render(<DesktopApp />);
-  await screen.findByRole("group", { name: "Thread view" });
-  toggle("Recent");
-  expect(screen.queryByText("No recent threads")).toBeNull();
-  const list = within(document.querySelector<HTMLElement>('[aria-label="Thread list"]')!);
-  await waitFor(() => expect(document.querySelectorAll(".thread-presence").length).toBe(50));
-  expect(list.queryByText("No recent threads")).toBeNull();
+  const recent = await screen.findByRole("region", { name: "Recent" });
+  expect(within(recent).getByText("Thread 1020")).toBeTruthy();
+  await waitFor(() => expect(recent.querySelectorAll(".studio-row-open").length).toBe(15));
+  expect(within(recent).queryByText(/No recent/)).toBeNull();
 });

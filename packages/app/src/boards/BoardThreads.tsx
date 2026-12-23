@@ -1,5 +1,6 @@
 import type { BoardMeta, BoardThread } from "./boards-api";
 import { relativeTime } from "../desktop/schedule-status";
+import { threadNeedsAttention } from "../scoutBucketThreads";
 
 /** Ids of the schedules that refresh boards. A thread started by one of them belongs to its board, not to the chat lists. */
 export function boardScheduleIds(boards: readonly Pick<BoardMeta, "refresh">[] | undefined): Set<string> {
@@ -26,7 +27,7 @@ export function isHiddenBoardThread(
 ): boolean {
   const sid = thread.schedule_id ?? thread.scheduleId;
   if (!sid || !scheduleIds.has(sid)) return false;
-  return !(needsYou.has(thread.id) || thread.status === "failed" || thread.status === "waiting" || thread.status === "attention" || !!thread.pending);
+  return !threadNeedsAttention(thread, needsYou);
 }
 
 const statusLabel = (t: BoardThread) => t.needsYou ? "Needs you" : t.status === "running" || t.status === "starting" ? "Running" : t.status === "failed" ? "Failed" : t.status === "done" ? "Done" : t.status;

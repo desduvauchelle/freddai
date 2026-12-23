@@ -1,6 +1,7 @@
 /** Pure helpers shared by the phone's Scout tabs. No React, no client calls. */
 import type { Proposal, PropState } from '../../../desktop/scout/auto-api';
 import { actionChain, isNoteProposal, noteProposalContent, outgoingMail, stepErrors } from '../../../desktop/scout/proposals/proposals-model';
+import { endedWithoutRunning } from '../../../desktop/scout/rules/run-log-model';
 import type { Item, Source } from '../../../desktop/scout/types';
 
 export const sendsMail = (p: Pick<Proposal, 'actions'>): boolean => p.actions.some(a => a.kind === 'send' || a.kind === 'forward');
@@ -17,6 +18,8 @@ export function draftProblem(p: Pick<Proposal, 'actions'>): string | undefined {
 /** How many emails approving these proposals will send (one per send or forward step). */
 export const outgoingCount = (list: readonly Pick<Proposal, 'actions'>[]): number => list.reduce((n, p) => n + p.actions.filter(a => a.kind === 'send' || a.kind === 'forward').length, 0);
 export const isOpenState = (s: PropState): boolean => s === 'pending' || s === 'stale';
+/** Waits for the owner: pending, or stale after a bucket edit. A stale proposal whose "only after read" deferral ended without running ("Not run: ...") does not. */
+export const isOpenProposal = (p: Pick<Proposal, 'state' | 'results' | 'held_reason'>): boolean => isOpenState(p.state) && !endedWithoutRunning(p);
 export const isSettled = (s: PropState): boolean => s === 'executed' || s === 'partial' || s === 'failed' || s === 'rejected' || s === 'stale' || s === 'undone';
 
 /** The one-line "what will be done" of a proposal, worded like the desktop action chain ("Read thread → Draft reply"). */

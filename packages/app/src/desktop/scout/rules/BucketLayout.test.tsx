@@ -76,7 +76,7 @@ describe("bucket editor layout", () => {
     const onSync = vi.fn();
     render(editor(support, { sampleData: { items: [], onSync } }));
     await userEvent.setup().click(screen.getByRole("tab", { name: "Sample data" }));
-    expect(screen.getByTestId("examples-empty").textContent).toContain("No mail has been synced from these inboxes yet.");
+    expect(screen.getByTestId("examples-empty").textContent).toContain("No mail has been synced from this inbox yet.");
     fireEvent.click(screen.getByRole("button", { name: "Sync now" }));
     expect(onSync).toHaveBeenCalled();
   });
@@ -116,29 +116,40 @@ describe("bucket list for a bucket with no inbox", () => {
   });
 });
 
-describe("bucket list for a bucket with several inboxes", () => {
-  const two: Bucket = { ...support, id: "b-two", name: "Receipts", sourceIds: state.items.sources.slice(0, 2).map(s => s.id) };
-  const withTwo = () => ({ ...state, buckets: { ...state.buckets, buckets: [...state.buckets.buckets, two] } });
+describe("bucket list: one inbox per bucket", () => {
+  const [src0, src1] = [state.items.sources[0]!, state.items.sources[1]!];
+  // Two buckets with the same name on different inboxes: each is listed under its own inbox.
+  const a: Bucket = { ...support, id: "b-rec-a", name: "Receipts", sourceIds: [src0.id] };
+  const b: Bucket = { ...support, id: "b-rec-b", name: "Receipts", sourceIds: [src1.id] };
+  const withBoth = () => ({ ...state, buckets: { ...state.buckets, buckets: [...state.buckets.buckets, a, b] } });
 
-  it("lists it once, under Several inboxes, with its inbox count", () => {
-    const s = withTwo();
-    const groups = groupBySource(s, s.buckets.buckets.filter(b => !b.suggested));
-    expect(groups.filter(g => g.buckets.some(b => b.id === "b-two"))).toHaveLength(1);
-    expect(groups.find(g => g.key === "__several")!.label).toBe("Several inboxes");
+  it("lists same-named buckets once each under their own inbox: no 'Several inboxes' group and no 'N inboxes' chip", () => {
+    const s = withBoth();
+    const groups = groupBySource(s, s.buckets.buckets.filter(x => !x.suggested));
+    expect(groups.find(g => g.buckets.some(x => x.id === "b-rec-a"))!.key).toBe(src0.id);
+    expect(groups.find(g => g.buckets.some(x => x.id === "b-rec-b"))!.key).toBe(src1.id);
+    expect(groups.some(g => g.key === "__several")).toBe(false);
     render(<RulesBucketList state={s} onSelect={vi.fn()} onNew={vi.fn()} />);
-    expect(screen.getAllByTestId("rule-row-b-two")).toHaveLength(1);
-    expect(within(screen.getByTestId("group-__several")).getByTestId("rule-row-b-two")).toBeTruthy();
-    expect(screen.getByTestId("inboxes-b-two").textContent).toBe("2 inboxes");
-    expect(screen.queryByTestId("inboxes-b-support")).toBeNull();
+    expect(screen.queryByText("Several inboxes")).toBeNull();
+    expect(screen.queryByText(/\d inboxes/)).toBeNull();
+    expect(within(screen.getByTestId(`group-${src0.id}`)).getByTestId("rule-row-b-rec-a")).toBeTruthy();
+    expect(within(screen.getByTestId(`group-${src1.id}`)).getByTestId("rule-row-b-rec-b")).toBeTruthy();
   });
 
-  it("the editor adds and removes inboxes and the change is saved as a list", async () => {
-    const user = userEvent.setup();
+  it("the editor shows its one inbox read-only: no checkboxes, one header chip, and the When line names it", () => {
+    render(editor({ ...support, sourceIds: [src0.id] }));
+    const card = screen.getByTestId("bucket-inboxes");
+    expect(within(card).queryAllByRole("checkbox")).toHaveLength(0);
+    expect(within(card).queryAllByRole("radio")).toHaveLength(0);
+    expect(screen.getByTestId("bucket-inbox-line").textContent).toBe(`Inbox: ${src0.nickname ?? src0.label}`);
+    expect(screen.getByTestId("bucket-header-inboxes").children).toHaveLength(1);
+    expect(screen.getByTestId("when-summary").textContent).toBe(`A new item arrives in ${src0.nickname ?? src0.label}.`);
+  });
+
+  it("a bucket with no inbox yet gets a single-choice picker that sets exactly one inbox", async () => {
     const onChange = vi.fn();
-    render(editor({ ...support, sourceIds: [state.items.sources[0]!.id] }, { onChange }));
-    const second = state.items.sources[1]!;
-    await user.click(screen.getByRole("checkbox", { name: second.nickname ?? second.label }));
-    expect(onChange.mock.calls.at(-1)![0].sourceIds).toEqual([state.items.sources[0]!.id, second.id]);
-    expect(screen.getByTestId("when-summary").textContent).toContain("A new item arrives in");
+    render(editor({ ...support, sourceIds: [] }, { onChange }));
+    await userEvent.setup().click(screen.getByRole("radio", { name: src1.nickname ?? src1.label }));
+    expect(onChange.mock.calls.at(-1)![0].sourceIds).toEqual([src1.id]);
   });
 });

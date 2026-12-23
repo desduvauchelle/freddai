@@ -38,8 +38,9 @@
 /* Approval toasts: persistent, bottom-left (the thread list there has no fixed footer; the generic toasts own bottom-right), below radix popovers, dropdowns and dialogs (z-50). Hidden (not rendered) while a thread sheet or thread page is open. */
 .approval-toasts {
   position: fixed; bottom: calc(var(--statusbar-height, 0px) + 12px); left: 16px; z-index: 30; width: 360px; max-width: calc(100vw - 32px);
-  max-height: calc(100dvh - var(--statusbar-height, 0px) - 12px - 64px); overflow-y: auto; pointer-events: none; /* 64px keeps the titlebar clear */
+  max-height: calc(100dvh - var(--statusbar-height, 0px) - 12px - 64px); overflow-y: auto; scrollbar-width: none; pointer-events: none; /* 64px keeps the titlebar clear; scrolls by wheel/keys only, no visible scrollbar over the call bar */
 }
+.approval-toasts::-webkit-scrollbar { display: none; }
 .approval-toasts-list { display: flex; flex-direction: column; gap: 8px; }
 .approval-toast {
   pointer-events: auto; display: flex; flex-direction: column; gap: 5px; padding: 8px 10px;

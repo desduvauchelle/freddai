@@ -9,7 +9,7 @@ export function useModelCatalog({ enabled, native, provider, accountId, loadMode
   const key = accountId || provider || '';
   const hasLoader = !!loadModels;
   useEffect(() => {
-    if (!enabled || (!native && !hasLoader) || !['codex', 'ollama', 'antigravity'].includes(provider || '') || (!hasLoader && !accountId)) return;
+    if (!enabled || (!native && !hasLoader) || !['codex', 'ollama', 'antigravity', 'openrouter'].includes(provider || '') || (!hasLoader && !accountId)) return;
     let cancelled = false;
     setError('');
     Promise.resolve(loader.current ? loader.current() : invoke<Model[]>("account_models", { account: accountId })).then(models => {
@@ -17,5 +17,5 @@ export function useModelCatalog({ enabled, native, provider, accountId, loadMode
     }).catch(e => { if (!cancelled) setError(String(e)); });
     return () => { cancelled = true; };
   }, [enabled, native, key, provider, hasLoader, accountId]);
-  return { models: catalog?.key === key ? catalog.models : [] as Model[], error };
+  return { models: catalog?.key === key ? catalog.models : [] as Model[], error, /** The list was read (it may be empty). */ loaded: catalog?.key === key };
 }

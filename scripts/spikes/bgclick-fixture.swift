@@ -42,5 +42,5 @@ final class Fixture: NSObject, NSApplicationDelegate {
 let app = SpyApp.shared
 let delegate = Fixture()
 app.delegate = delegate
-app.setActivationPolicy(.regular)
+app.setActivationPolicy(.accessory) // accessory: no Dock tile (a Dock-visible fixture leaves a stale tile behind when killed)
 app.run()

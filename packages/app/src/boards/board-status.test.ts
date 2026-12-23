@@ -17,6 +17,18 @@ describe("boardStatusPresentation", () => {
   it("ok: does not mention checked within a minute", () => {
     expect(boardStatusPresentation(makeBoard({ updatedAt: NOW - 600_000, checkedAt: NOW - 600_000 + 30_000 }), NOW).line).not.toMatch(/checked/);
   });
+  it("idle pause: says auto-refresh is paused instead of the next refresh, with a muted tone and no banner", () => {
+    const p = boardStatusPresentation(makeBoard({ updatedAt: NOW - 3 * 3_600_000, checkedAt: NOW - 3 * 3_600_000, idlePaused: true, nextRefreshAt: null }), NOW);
+    expect(p.line).toBe("Updated 3 hours ago · auto-refresh paused, not opened in 24h");
+    expect(p.compact).toBe("Paused");
+    expect(p.tone).toBe("ok");
+    expect(p.banner).toBeNull();
+    expect(p.stale).toBe(false);
+  });
+  it("idle pause: refreshing and failed keep their own wording", () => {
+    expect(boardStatusPresentation(makeBoard({ idlePaused: true, status: "refreshing" }), NOW).compact).toBe("Refreshing…");
+    expect(boardStatusPresentation(makeBoard({ idlePaused: true, status: "failed" }), NOW).compact).toBe("Refresh failed");
+  });
   it("refreshing: says Refreshing and keeps the Updated label", () => {
     const p = boardStatusPresentation(makeBoard({ status: "refreshing", statusDetail: { since: NOW - 60_000 } }), NOW);
     expect(p.refreshing).toBe(true);

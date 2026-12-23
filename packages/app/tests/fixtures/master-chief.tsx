@@ -3,8 +3,6 @@
 import { createRoot } from 'react-dom/client';
 import { empty, type Database } from '../../src/desktop/types';
 import '@freddai/ui/styles.css';
-import type { ProactiveReview } from '../../src/conversation/ProactiveReviewCards';
-const review = (window as Window & { reviewFixture?: ProactiveReview }).reviewFixture;
 const q = new URLSearchParams(location.search);
 localStorage.setItem('freddai.theme', q.get('theme') ?? 'freddai');
 const now = Date.now();
@@ -50,12 +48,7 @@ const proposals = [
   { id: 'pr3', tool: 'freddai_gmail_send', project: null, status: 'pending', result: null, error: null, thread: null, created_at: ago(45), decided_at: null, caller_thread: 'mc-thread',
     summary: 'send an email to sam@example.com', arguments: { to: 'sam@example.com', subject: 'Staging relay is back', body: 'Hi Sam, the staging relay is back up. Let me know if you still see timeouts.' } },
 ];
-if (review) {
-  for (const card of review.cards) {
-    all.push(thread(card.proof.thread, 'p1', 'Source conversation', 'done', 60_000,
-      [msg(card.proof.message, 'user', card.proof.quote)]));
-  }
-}
+
 const scoped = (open: string[]) => all.map(s => open.includes(s.id) ? { ...s, transcriptLoaded: true } : { ...s, messages: [], transcriptLoaded: false });
 const project = { id: 'mc', name: 'Master Chief', path: '/offline/mc', objective: null, account: null, model: null };
 const db: Database = { ...empty, accounts: [{ id: 'fixture-agent', name: 'Offline fixture', provider: 'claude', color: '#777' }],
@@ -67,36 +60,35 @@ const db: Database = { ...empty, accounts: [{ id: 'fixture-agent', name: 'Offlin
   sessions: [], preferences: { ...empty.preferences, last_selected: 'fixture-agent' } };
 (window as any).__invokeLog = [];
 let callback = 0;
+const handlers = new Map<number, (event: unknown) => void>();
+const listeners = new Map<number, { event: string; handler: number }>();
+const emit = (event: string, payload: unknown) => {
+  for (const listener of listeners.values()) if (listener.event === event) handlers.get(listener.handler)?.({ event, payload });
+};
+let focus = { state: 'none', reason: 'home', surface: 'mac-main' };
+const sends: unknown[] = [];
+Object.assign(window, { focusTest: { emit, sends } });
 (window as any).__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
 Object.assign(window, { isTauri: true, __TAURI_INTERNALS__: {
   metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
-  transformCallback: () => ++callback, unregisterCallback: () => {},
+  transformCallback: (fn: (event: unknown) => void) => { handlers.set(++callback, fn); return callback; },
+  unregisterCallback: (id: number) => handlers.delete(id),
   invoke: async (command: string, args: Record<string, any> = {}) => {
     (window as any).__invokeLog.push(command);
     switch (command) {
       case 'snapshot_since': return { ...db, sessions: scoped(args.openThreads ?? []), revision: 1, full: true, hostId: 'offline-fixture' };
-      case 'commander_state': return { project, thread_id: 'mc-thread', status: { needs_you: review ? 0 : 7, running: 0, done_today: 5 }, proactive_review: review ? structuredClone(review) : undefined };
-      case 'commander_review_action': {
-        const card = review?.cards.find(c => c.id === args.id);
-        if (!card) throw new Error('Unknown fixture suggestion');
-        (window as any).__reviewActions ??= [];
-        (window as any).__reviewActions.push({ ...args });
-        if (args.action === 'explore') {
-          const id = `explore-${card.id}`;
-          if (!all.some(t => t.id === id)) all.push(thread(id, 'mc', 'Explore suggestion', 'done', 0,
-            [msg('context', 'user', `Explore with evidence: ${card.proof.quote}`)]));
-          return { thread: id };
-        }
-        review!.cards = review!.cards.filter(c => c.id !== args.id);
-        return args.action === 'create_task' ? { task: card.id } : {};
-      }
+      case 'commander_state': return { project, thread_id: 'mc-thread', status: { needs_you: 7, running: 0, done_today: 5 } };
       case 'thread_history': {
         const session = all.find(t => t.id === args.thread);
         if (!session) return null;
         return { messages: session.messages, before: null };
       }
-      case 'commander_todos': return review ? [] : todos;
-      case 'commander_proposals': return review ? [] : proposals;
+      case 'thread_message': {
+        const found = all.find(t => t.id === args.thread)?.messages.find((m: any) => m.id === args.id);
+        return found ? { found: true, id: found.id, role: found.role, author: found.role, text: found.text, at: found.at ?? 0 } : { found: false };
+      }
+      case 'commander_todos': return todos;
+      case 'commander_proposals': return proposals;
       case 'commander_proposal_respond': return { ...proposals[0], status: args.approve ? 'approved' : 'declined', result: 'Started', thread: args.approve ? 's2' : null };
       case 'commander_todo_save': return todos[0];
       case 'commander_notes': return [
@@ -113,7 +105,20 @@ Object.assign(window, { isTauri: true, __TAURI_INTERNALS__: {
       case 'updater_state': return { state: 'idle' };
       case 'voice_status': return { ready: true };
       case 'day_summary': return { date: args.date, summary: null, running: false, threads: 0 };
-      case 'plugin:event|listen': return ++callback;
+      case 'plugin:event|listen': listeners.set(++callback, { event: args.event, handler: args.handler }); return callback;
+      case 'plugin:event|unlisten': listeners.delete(args.eventId); return;
+      case 'whatsapp_control': return { error: null, connected: false };
+      case 'scout_auto_proposals': return { proposals: [] };
+      case 'vanity_stats': return {
+        days: args.dayStarts.slice(1).map(() => ({ threads_started: 0, owner_messages: 0, owner_words: 0, turns_completed: 0, project_ids: [] })),
+        hours_today: args.hourStarts.slice(1).map(() => 0), undated_threads: 0, undated_owner_messages: 0, inferred_threads: 0, inferred_messages: 0,
+      };
+      case 'call_focus_current': return focus;
+      case 'call_focus_report':
+        focus = { ...args.focus, surface: 'mac-main', captured_at_ms: Date.now() };
+        emit('call-focus://changed', focus);
+        return;
+      case 'queue_message': case 'steer_message': case 'launch': sends.push(args); return;
       default: return null;
     }
   },

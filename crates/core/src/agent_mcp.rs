@@ -23,6 +23,15 @@ fn spec_entry(spec: &McpServerSpec) -> Value {
 fn is_http(server: &Value) -> bool {
     server["type"] == "http"
 }
+fn env_map(server: &Value) -> serde_json::Map<String, Value> {
+    server["env"]
+        .as_array()
+        .map(|a| a.as_slice())
+        .unwrap_or(&[])
+        .iter()
+        .filter_map(|h| Some((h["name"].as_str()?.to_owned(), h["value"].clone())))
+        .collect()
+}
 fn header_map(server: &Value) -> serde_json::Map<String, Value> {
     server["headers"]
         .as_array()
@@ -33,39 +42,462 @@ fn header_map(server: &Value) -> serde_json::Map<String, Value> {
         .collect()
 }
 
-/// Connector servers for a launch. Errors are returned so the thread fails to start with the
-/// reason; a launch never silently drops the services server.
-fn connector_servers(root: &Path, restricted: bool) -> Result<Vec<Value>, String> {
-    let Some(connector) = crate::connectors::active(root) else {
+/// Why a launch that should carry the `services` server runs without it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ServicesOutage {
+    pub provider: String,
+    /// Plain words for the chat, e.g. "Composio had a server error (HTTP 500, request 9348...)".
+    pub summary: String,
+}
+
+/// Per-thread outage state of this host process. `current`: the thread's latest launch ran without
+/// `services`. `noticed`: the chat already carries the notice for this episode. `recent`: the last
+/// provider failure, reused for a moment so the two or three lookups of one launch (and launches
+/// queued right behind it) do not each wait for a provider that is down.
+struct OutageState {
+    current: std::collections::BTreeMap<String, ServicesOutage>,
+    noticed: std::collections::BTreeSet<String>,
+    recent: Option<(std::time::Instant, PathBuf, bool, String)>,
+}
+static OUTAGES: std::sync::Mutex<OutageState> = std::sync::Mutex::new(OutageState {
+    current: std::collections::BTreeMap::new(),
+    noticed: std::collections::BTreeSet::new(),
+    recent: None,
+});
+const FAILURE_REUSE: std::time::Duration = std::time::Duration::from_secs(20);
+
+fn outages() -> std::sync::MutexGuard<'static, OutageState> {
+    OUTAGES.lock().unwrap_or_else(|e| e.into_inner())
+}
+/// The outage the thread's latest launch ran under, if any.
+pub(crate) fn services_outage(thread: &str) -> Option<ServicesOutage> {
+    outages().current.get(thread).cloned()
+}
+/// True once per outage episode of a thread: the caller then writes the chat notice.
+pub(crate) fn outage_notice_due(thread: &str) -> bool {
+    let mut state = outages();
+    state.current.contains_key(thread) && state.noticed.insert(thread.to_owned())
+}
+pub(crate) fn outage_notice(outage: &ServicesOutage) -> String {
+    format!("Connected services are unavailable right now: {}. This chat still works. Anything that needs mail, calendar or another connected service will fail until this is resolved. Freddai checks again on every new turn.", outage.summary)
+}
+/// Appended to the turn's prompt so the agent fails service work explicitly instead of guessing.
+pub(crate) fn outage_prompt_note(outage: &ServicesOutage) -> String {
+    format!("[Freddai host note, not written by the user: the connected-services tools (the `services` server: mail, calendar, files, chat apps) could not be attached to this turn: {}. Carry on with everything that does not need them. If part of this request needs one of those services, say plainly that it is unavailable right now and leave that part undone. Do not guess its result and do not report it as done.]", outage.summary)
+}
+
+fn provider_name(id: &str) -> &str {
+    match id {
+        "composio" => "Composio",
+        "imap" => "IMAP mail",
+        "google" => "Google",
+        "apple_mail" => "Apple Mail",
+        other => other,
+    }
+}
+fn http_status(error: &str) -> Option<u16> {
+    let rest = &error[error.find("HTTP ")? + 5..];
+    rest.get(..3)?.parse().ok().filter(|s| (100..600).contains(s))
+}
+/// The provider's request id from a `request <id>` mention (hex and dashes only, so prose never matches).
+fn request_id(error: &str) -> Option<&str> {
+    error.match_indices("request ").find_map(|(at, word)| {
+        let rest = &error[at + word.len()..];
+        let end = rest
+            .find(|c: char| !(c.is_ascii_hexdigit() || c == '-'))
+            .unwrap_or(rest.len());
+        (end >= 8).then(|| &rest[..end])
+    })
+}
+/// `(kind, plain summary)` of a provider error text. The kind is for the log, the summary for people.
+fn describe_outage(provider: &str, error: &str) -> (&'static str, String) {
+    let status = http_status(error);
+    let (kind, phrase) = match status {
+        Some(401 | 403) => ("credential", "rejected Freddai's API key; check it in Settings, Connections"),
+        Some(429) => ("rate_limited", "is limiting requests"),
+        Some(s) if s >= 500 => ("server_error", "had a server error"),
+        Some(_) => ("provider_error", "returned an error"),
+        None if error.contains("(timeout)") => ("timeout", "did not answer in time"),
+        None if error.contains("(connection failed)") => ("unreachable", "could not be reached"),
+        None => ("error", "could not be loaded"),
+    };
+    let details: Vec<String> = [
+        status.map(|s| format!("HTTP {s}")),
+        request_id(error).map(|r| format!("request {r}")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let name = provider_name(provider);
+    if details.is_empty() {
+        (kind, format!("{name} {phrase}"))
+    } else {
+        (kind, format!("{name} {phrase} ({})", details.join(", ")))
+    }
+}
+
+/// Test seam: a scripted connector for a root, so outage handling runs through real launches.
+#[cfg(test)]
+pub(crate) mod test_connector {
+    use super::*;
+    static SCRIPTS: std::sync::Mutex<Vec<(PathBuf, std::sync::Arc<Scripted>)>> = std::sync::Mutex::new(Vec::new());
+    pub(crate) fn set(root: &Path, answers: Vec<Result<Option<McpServerSpec>, String>>) -> std::sync::Arc<Scripted> {
+        let c = std::sync::Arc::new(Scripted::new(answers));
+        let mut scripts = SCRIPTS.lock().unwrap();
+        scripts.retain(|(r, _)| r != root);
+        scripts.push((root.to_path_buf(), c.clone()));
+        c
+    }
+    pub(crate) fn get(root: &Path) -> Option<std::sync::Arc<Scripted>> {
+        SCRIPTS.lock().unwrap().iter().find(|(r, _)| r == root).map(|(_, c)| c.clone())
+    }
+    /// Ends the short failure-reuse window, as time passing would.
+    pub(crate) fn forget_recent_failure() {
+        outages().recent = None;
+    }
+/// A connector whose `mcp_server` answers from a script, one entry per call.
+    pub(crate) struct Scripted {
+        answers: std::sync::Mutex<Vec<Result<Option<McpServerSpec>, String>>>,
+        calls: std::sync::atomic::AtomicUsize,
+        pub(crate) read_only: bool,
+    }
+    impl Scripted {
+        pub(crate) fn new(answers: Vec<Result<Option<McpServerSpec>, String>>) -> Self {
+            Scripted { answers: std::sync::Mutex::new(answers), calls: Default::default(), read_only: true }
+        }
+        pub(crate) fn calls(&self) -> usize {
+            self.calls.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+    impl crate::connectors::ServiceConnector for Scripted {
+        fn id(&self) -> &'static str { "composio" }
+        fn configured(&self) -> bool { true }
+        fn set_credential(&self, _: Option<&str>) -> Result<(), String> { Ok(()) }
+        fn verify(&self) -> Result<(), String> { Ok(()) }
+        fn toolkits(&self) -> Vec<crate::connectors::ToolkitInfo> { Vec::new() }
+        fn list(&self) -> Result<Vec<crate::connectors::ConnectedService>, String> { Ok(Vec::new()) }
+        fn connect(&self, _: &str) -> Result<crate::connectors::ConnectLink, String> { Err("unused".into()) }
+        fn disconnect(&self, _: &str) -> Result<(), String> { Ok(()) }
+        fn mcp_server(&self, _: ToolAccess) -> Result<Option<McpServerSpec>, String> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.answers.lock().unwrap().remove(0)
+        }
+        fn is_write_tool(&self, _: &str) -> bool { false }
+        fn enforces_read_only(&self) -> bool { self.read_only }
+        fn secrets(&self) -> Result<Vec<String>, String> { Ok(vec!["key-abc".into()]) }
+    }
+}
+
+/// Connector servers for a launch. Connected services are optional: when the provider cannot be
+/// reached or answers with an error, the launch goes on without the `services` server, the failure
+/// is logged (`connectors.mcp_unavailable`, secrets removed) and recorded for the thread so the
+/// chat and the agent are told (`services_outage`). The next launch asks the provider again and
+/// logs `connectors.mcp_recovered`. Only a policy refusal still fails the launch.
+fn connector_servers(root: &Path, thread: &str, restricted: bool) -> Result<Vec<Value>, String> {
+    #[cfg(test)]
+    if let Some(scripted) = test_connector::get(root) {
+        return services_or_outage(scripted.as_ref(), root, thread, restricted);
+    }
+    let connector = crate::connectors::active(root).filter(|c| c.configured());
+    let Some(connector) = connector else {
+        let mut state = outages();
+        state.current.remove(thread);
+        state.noticed.remove(thread);
         return Ok(Vec::new());
     };
-    if !connector.configured() {
-        return Ok(Vec::new());
-    }
-    let fail = |error: String| {
+    services_or_outage(connector.as_ref(), root, thread, restricted)
+}
+fn services_or_outage(
+    connector: &dyn crate::connectors::ServiceConnector,
+    root: &Path,
+    thread: &str,
+    restricted: bool,
+) -> Result<Vec<Value>, String> {
+    let provider = connector.id();
+    if restricted && !connector.enforces_read_only() {
+        let error = "this provider cannot restrict tools to read-only server-side, so it is not attached to restricted runs";
         eprintln!(
             "{}",
-            json!({"event": "connectors.mcp_unavailable", "provider": connector.id(), "error": error})
+            json!({"event": "connectors.mcp_unavailable", "provider": provider, "thread": thread, "kind": "policy", "error": error})
         );
-        format!(
-            "Service connectors ({}) unavailable: {error}",
-            connector.id()
-        )
-    };
+        return Err(format!("Service connectors ({provider}) unavailable: {error}"));
+    }
     let access = if restricted {
         ToolAccess::ReadOnly
     } else {
         ToolAccess::Full
     };
-    if restricted && !connector.enforces_read_only() {
-        return Err(fail("this provider cannot restrict tools to read-only server-side, so it is not attached to restricted runs".into()));
+    let reused = outages().recent.as_ref().and_then(|(at, r, ro, error)| {
+        (at.elapsed() < FAILURE_REUSE && r == root && *ro == restricted).then(|| error.clone())
+    });
+    let fresh = reused.is_none();
+    // The provider is asked outside the lock: it can take seconds.
+    let result = match reused {
+        Some(error) => Err(error),
+        None => connector.mcp_server(access),
+    };
+    match result {
+        Ok(spec) => {
+            let mut state = outages();
+            state.recent = None;
+            state.noticed.remove(thread);
+            if state.current.remove(thread).is_some() {
+                eprintln!(
+                    "{}",
+                    json!({"event": "connectors.mcp_recovered", "provider": provider, "thread": thread})
+                );
+            }
+            Ok(spec.map(|s| spec_entry(&s)).into_iter().collect())
+        }
+        Err(mut error) => {
+            for secret in connector.secrets().unwrap_or_default() {
+                if !secret.is_empty() {
+                    error = error.replace(&secret, "[redacted]");
+                }
+            }
+            let (kind, summary) = describe_outage(provider, &error);
+            if fresh {
+                let logged: String = error.chars().take(400).collect();
+                eprintln!(
+                    "{}",
+                    json!({"event": "connectors.mcp_unavailable", "provider": provider, "thread": thread, "kind": kind,
+                        "http_status": http_status(&error), "request_id": request_id(&error), "error": logged,
+                        "launch": "continues_without_services"})
+                );
+            }
+            let mut state = outages();
+            if fresh {
+                state.recent = Some((std::time::Instant::now(), root.to_path_buf(), restricted, error));
+            }
+            state.current.insert(
+                thread.to_owned(),
+                ServicesOutage {
+                    provider: provider.to_owned(),
+                    summary,
+                },
+            );
+            Ok(Vec::new())
+        }
     }
-    Ok(connector
-        .mcp_server(access)
-        .map_err(fail)?
-        .map(|s| spec_entry(&s))
+}
+
+/// Freddai-owned list of extra MCP servers, injected into every agent launch.
+pub(crate) const FREDDAI_SERVERS_FILE: &str = "mcp_servers.json";
+const RESERVED_SERVER_NAMES: [&str; 3] = [
+    "freddai",
+    "freddai_computer",
+    crate::connectors::SERVER_NAME,
+];
+
+pub(crate) fn freddai_servers_path(root: &Path) -> PathBuf {
+    root.join(FREDDAI_SERVERS_FILE)
+}
+
+/// The whole `mcp_servers.json` object (unknown keys included). Missing or empty file = empty object.
+pub(crate) fn read_freddai_file(root: &Path) -> Result<serde_json::Map<String, Value>, String> {
+    let text = match std::fs::read_to_string(freddai_servers_path(root)) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Default::default()),
+        Err(e) => return Err(format!("{FREDDAI_SERVERS_FILE}: cannot read ({e})")),
+    };
+    if text.trim().is_empty() {
+        return Ok(Default::default());
+    }
+    let Value::Object(doc) = serde_json::from_str::<Value>(&text)
+        .map_err(|e| format!("{FREDDAI_SERVERS_FILE}: invalid JSON ({e})"))?
+    else {
+        return Err(format!(
+            "{FREDDAI_SERVERS_FILE}: expected a JSON object at the top level"
+        ));
+    };
+    if doc.get("mcpServers").is_some_and(|v| !v.is_object()) {
+        return Err(format!(
+            "{FREDDAI_SERVERS_FILE}: mcpServers: must be an object"
+        ));
+    }
+    Ok(doc)
+}
+
+/// Atomic write (private temp file + rename), mode 0600 because headers and env may hold secrets.
+pub(crate) fn write_freddai_file(
+    root: &Path,
+    doc: &serde_json::Map<String, Value>,
+) -> Result<(), String> {
+    use std::io::Write;
+    let path = freddai_servers_path(root);
+    std::fs::create_dir_all(root).map_err(|e| format!("Cannot create {}: {e}", root.display()))?;
+    let tmp = root.join(format!(
+        ".{FREDDAI_SERVERS_FILE}.{}.tmp",
+        std::process::id()
+    ));
+    let mut text = serde_json::to_string_pretty(doc).map_err(|e| e.to_string())?;
+    text.push('\n');
+    let result = (|| -> std::io::Result<()> {
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts.open(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, &path)
+    })();
+    if let Err(e) = result {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("{}: write failed ({e})", path.display()));
+    }
+    Ok(())
+}
+
+/// Check one entry; errors name the field path, e.g. `mcpServers.livecase.command: required`.
+pub(crate) fn validate_freddai_entry(name: &str, entry: &Value) -> Result<(), String> {
+    let at = |field: &str| {
+        format!(
+            "mcpServers.{name}{}{field}",
+            if field.is_empty() { "" } else { "." }
+        )
+    };
+    if RESERVED_SERVER_NAMES
+        .iter()
+        .any(|r| r.eq_ignore_ascii_case(name))
+    {
+        return Err(format!("{}: reserved name", at("")));
+    }
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        return Err(format!(
+            "{}: name may only use letters, numbers, - and _",
+            at("")
+        ));
+    }
+    let o = entry
+        .as_object()
+        .ok_or_else(|| format!("{}: must be an object", at("")))?;
+    let text = |k: &str| {
+        o.get(k)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("")
+    };
+    match o.get("type") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(t)) if t == "stdio" || t == "http" => {}
+        Some(Value::String(t)) if t == "sse" => {
+            return Err(format!(
+                "{}: sse is not supported here, use http",
+                at("type")
+            ))
+        }
+        Some(_) => return Err(format!("{}: must be stdio or http", at("type"))),
+    }
+    let http = o.get("type").and_then(Value::as_str) == Some("http");
+    if http {
+        let url = text("url");
+        if url.is_empty() {
+            return Err(format!("{}: required", at("url")));
+        }
+        if !(url.starts_with("http://") || url.starts_with("https://")) {
+            return Err(format!(
+                "{}: must start with http:// or https://",
+                at("url")
+            ));
+        }
+    } else if text("command").is_empty() {
+        return Err(format!("{}: required", at("command")));
+    }
+    if let Some(args) = o.get("args").filter(|v| !v.is_null()) {
+        let list = args
+            .as_array()
+            .ok_or_else(|| format!("{}: must be a list", at("args")))?;
+        if let Some(i) = list.iter().position(|x| !x.is_string()) {
+            return Err(format!("{}[{i}]: must be text", at("args")));
+        }
+    }
+    for key in ["env", "headers"] {
+        if let Some(map) = o.get(key).filter(|v| !v.is_null()) {
+            let map = map
+                .as_object()
+                .ok_or_else(|| format!("{}: must be an object", at(key)))?;
+            if let Some(k) = map.iter().find(|(_, v)| !v.is_string()).map(|(k, _)| k) {
+                return Err(format!("{}.{k}: must be text", at(key)));
+            }
+        }
+    }
+    if o.get("enabled").is_some_and(|v| !v.is_boolean()) {
+        return Err(format!("{}: must be true or false", at("enabled")));
+    }
+    Ok(())
+}
+
+fn pairs(map: Option<&Value>) -> Vec<Value> {
+    map.and_then(Value::as_object)
+        .map(|m| {
+            m.iter()
+                .map(|(k, v)| json!({"name": k, "value": v}))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Enabled Freddai-wide servers in the internal list shape (see [`spec_entry`]). Invalid files are
+/// errors (and a structured event), never silently dropped.
+pub(crate) fn freddai_servers(root: &Path) -> Result<Vec<Value>, String> {
+    let fail = |error: String| {
+        eprintln!(
+            "{}",
+            json!({"event": "mcp.freddai_servers_invalid", "file": freddai_servers_path(root), "error": error})
+        );
+        error
+    };
+    let doc = read_freddai_file(root).map_err(fail)?;
+    let mut out = Vec::new();
+    for (name, entry) in doc
+        .get("mcpServers")
+        .and_then(Value::as_object)
         .into_iter()
-        .collect())
+        .flatten()
+    {
+        validate_freddai_entry(name, entry)
+            .map_err(|e| fail(format!("{FREDDAI_SERVERS_FILE}: {e}")))?;
+        if entry["enabled"] == false {
+            continue;
+        }
+        out.push(if entry["type"] == "http" {
+            json!({"name": name, "type": "http", "url": entry["url"].as_str().unwrap_or_default().trim(),
+                   "headers": pairs(entry.get("headers"))})
+        } else {
+            json!({"name": name, "command": entry["command"].as_str().unwrap_or_default().trim(),
+                   "args": entry.get("args").filter(|a| a.is_array()).cloned().unwrap_or(json!([])),
+                   "env": pairs(entry.get("env"))})
+        });
+    }
+    Ok(out)
+}
+
+/// Attach the Freddai-wide list, except where read-only/guarded/manager scope cannot be enforced
+/// on arbitrary servers (logged once with the count).
+fn attach_freddai_servers(root: &Path, skip_reason: Option<&str>) -> Result<Vec<Value>, String> {
+    let servers = freddai_servers(root);
+    match skip_reason {
+        None => servers,
+        Some(reason) => {
+            // A broken file was already logged by the loader; this run does not use it.
+            let count = servers.map(|s| s.len()).unwrap_or(0);
+            if count > 0 {
+                eprintln!(
+                    "{}",
+                    json!({"event": "mcp.freddai_servers_skipped", "reason": reason, "count": count})
+                );
+            }
+            Ok(Vec::new())
+        }
+    }
 }
 
 /// `manager`: a project manager never gets the user's connected services (mail, calendar, chat, files).
@@ -99,9 +531,25 @@ pub(crate) fn servers_for_scoped(
         crate::computer_use::helper(&exe),
         guarded,
     );
-    if !manager {
-        servers.extend(connector_servers(root, restricted || guarded)?);
+    if manager {
+        let mut state = outages();
+        state.current.remove(thread);
+        state.noticed.remove(thread);
+    } else {
+        crate::runtime::call_mark("mcp.connectors_start");
+        servers.extend(connector_servers(root, thread, restricted || guarded)?);
+        crate::runtime::call_mark("mcp.connectors_ready");
     }
+    let skip = if manager {
+        Some("manager")
+    } else if guarded {
+        Some("guarded")
+    } else if restricted {
+        Some("restricted")
+    } else {
+        None
+    };
+    servers.extend(attach_freddai_servers(root, skip)?);
     Ok(servers)
 }
 #[cfg(test)]
@@ -238,6 +686,18 @@ fn add_args_scoped(
                         cmd.arg("-c")
                             .arg(format!("mcp_servers.{name}.{key}={}", server[key]));
                     }
+                    // Env values are secrets: forward them through Codex's own process
+                    // environment (`env_vars` names), never argv.
+                    let env = env_map(server);
+                    if !env.is_empty() {
+                        let mut names = Vec::new();
+                        for (key, value) in env {
+                            cmd.env(&key, value.as_str().unwrap_or_default());
+                            names.push(Value::String(key).to_string());
+                        }
+                        cmd.arg("-c")
+                            .arg(format!("mcp_servers.{name}.env_vars=[{}]", names.join(",")));
+                    }
                 }
                 cmd.arg("-c")
                     .arg(format!("mcp_servers.{name}.enabled=true"));
@@ -267,16 +727,21 @@ fn add_args_scoped(
                     let config = if is_http(s) {
                         json!({"type":"http","url":s["url"],"headers":header_map(s)})
                     } else {
-                        json!({"command":s["command"],"args":s["args"]})
+                        let env = env_map(s);
+                        if env.is_empty() {
+                            json!({"command":s["command"],"args":s["args"]})
+                        } else {
+                            json!({"command":s["command"],"args":s["args"],"env":env})
+                        }
                     };
                     (s["name"].as_str().unwrap().into(), config)
                 })
                 .collect();
             let config = json!({"mcpServers":configs}).to_string();
-            if servers
+            let secret_bearing = servers
                 .iter()
-                .any(|s| is_http(s) && !header_map(s).is_empty())
-            {
+                .any(|s| (is_http(s) && !header_map(s).is_empty()) || !env_map(s).is_empty());
+            if secret_bearing {
                 // Header values are secrets: pass a 0600 file path, not inline JSON (argv is
                 // visible to `ps`). Overwritten on every launch of the thread.
                 let path = write_private(dir, &format!("mcp-{thread}.json"), &config)?;
@@ -285,7 +750,11 @@ fn add_args_scoped(
                 // the whole server is safe; a non-interactive run cannot answer a permission prompt.
                 // A guarded Scout thread is the exception: a tool the provider has no read-only hint for
                 // would pass that filter, so every call goes through Freddai's own read check.
-                if !guarded {
+                if !guarded
+                    && servers
+                        .iter()
+                        .any(|s| s["name"] == crate::connectors::SERVER_NAME)
+                {
                     cmd.arg("--allowedTools").arg("mcp__services");
                 }
             } else {
@@ -333,6 +802,85 @@ fn write_private(dir: &Path, file: &str, content: &str) -> Result<PathBuf, Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use super::test_connector::Scripted;
+    fn services_spec() -> McpServerSpec {
+        McpServerSpec {
+            name: crate::connectors::SERVER_NAME.into(),
+            transport: McpTransport::Http { url: "https://mcp.example/s".into(), headers: Default::default() },
+        }
+    }
+    const OUTAGE_500: &str = "composio: GET /connected_accounts -> HTTP 500: Failed to fetch API key information from DB (APIKey_InternalServerError, code 809, request 93480f4d-07a6-45f5-ba0d-62be20ae6f5a)";
+
+    /// The 2026-12-21 failure: the provider answers 500 while a turn is launched. The launch goes on
+    /// without `services`, the thread carries the outage once, and the next launch recovers.
+    #[test]
+    fn provider_500_degrades_the_launch_then_recovers() {
+        let root = std::env::temp_dir().join(format!("freddai-outage-{}", uuid::Uuid::new_v4()));
+        let c = Scripted::new(vec![Err(OUTAGE_500.into()), Ok(Some(services_spec()))]);
+        let thread = "t-outage-500";
+
+        assert_eq!(services_or_outage(&c, &root, thread, false), Ok(Vec::new()), "the launch must not fail");
+        let outage = services_outage(thread).expect("the outage is recorded for the thread");
+        assert_eq!(outage.summary, "Composio had a server error (HTTP 500, request 93480f4d-07a6-45f5-ba0d-62be20ae6f5a)");
+        assert!(outage_notice_due(thread), "first affected turn writes the notice");
+        assert!(!outage_notice_due(thread), "one notice per episode");
+        for text in [outage_notice(&outage), outage_prompt_note(&outage)] {
+            assert!(!text.contains('{') && !text.contains("suggested_fix"), "{text}");
+        }
+
+        // The lookups of the same launch reuse the failure instead of asking a provider that is down.
+        assert_eq!(services_or_outage(&c, &root, thread, false), Ok(Vec::new()));
+        assert_eq!(c.calls(), 1);
+
+        // Recovery: once the reuse window is over the provider is asked again and the server is attached.
+        outages().recent = None;
+        let servers = services_or_outage(&c, &root, thread, false).unwrap();
+        assert_eq!(servers.len(), 1);
+        assert_eq!(servers[0]["name"], "services");
+        assert_eq!(services_outage(thread), None);
+        // A later outage is a new episode and is noticed again.
+        outages().current.insert(thread.into(), outage);
+        assert!(outage_notice_due(thread));
+        outages().current.remove(thread);
+        outages().noticed.remove(thread);
+    }
+
+    #[test]
+    fn outage_words_by_failure_kind() {
+        let d = |e: &str| describe_outage("composio", e);
+        assert_eq!(d(OUTAGE_500).0, "server_error");
+        assert_eq!(d("composio: GET /connected_accounts: request failed (timeout): error sending request. Could not load connected services. Check connectivity and retry."),
+            ("timeout", "Composio did not answer in time".to_string()));
+        assert_eq!(d("composio: GET /connected_accounts: request failed (connection failed): x.").1, "Composio could not be reached");
+        assert_eq!(d("composio: GET /connected_accounts -> HTTP 401: invalid api key"),
+            ("credential", "Composio rejected Freddai's API key; check it in Settings, Connections (HTTP 401)".to_string()));
+        assert_eq!(d("composio: POST /tool_router/session -> HTTP 429: slow down").0, "rate_limited");
+        assert_eq!(d("something else").1, "Composio could not be loaded");
+    }
+
+    #[test]
+    fn outage_text_never_carries_the_api_key() {
+        let root = std::env::temp_dir().join(format!("freddai-outage-{}", uuid::Uuid::new_v4()));
+        let c = Scripted::new(vec![Err("composio: GET /x -> HTTP 500: echo key-abc".into())]);
+        services_or_outage(&c, &root, "t-outage-secret", true).unwrap();
+        let state = outages();
+        let (_, _, _, error) = state.recent.as_ref().unwrap();
+        assert!(!error.contains("key-abc") && error.contains("[redacted]"), "{error}");
+        drop(state);
+        outages().current.remove("t-outage-secret");
+        outages().recent = None;
+    }
+
+    /// Unchanged: a provider that cannot filter writes server-side is refused on restricted runs.
+    #[test]
+    fn read_only_policy_refusal_still_fails_the_launch() {
+        let mut c = Scripted::new(vec![]);
+        c.read_only = false;
+        let err = services_or_outage(&c, Path::new("/nonexistent"), "t-policy", true).unwrap_err();
+        assert!(err.contains("cannot restrict tools to read-only"), "{err}");
+        assert_eq!(c.calls(), 0);
+    }
     #[test]
     fn todo_tools_have_standing_permission_only_on_bundled_server() {
         let servers = vec![
@@ -623,5 +1171,165 @@ mod tests {
                 }
             }
         }
+    }
+    fn temp_root() -> PathBuf {
+        let root = std::env::temp_dir().join(format!("freddai-mcp-root-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+    fn write_file(root: &Path, doc: Value) {
+        std::fs::write(freddai_servers_path(root), doc.to_string()).unwrap();
+    }
+    fn sample() -> Value {
+        json!({"mcpServers":{
+            "lc": {"type":"http","url":"https://lc.example/mcp","headers":{"Authorization":"Bearer s3\"cret"}},
+            "tool": {"command":"/bin/tool","args":["--x"],"env":{"TOKEN":"abc"}},
+            "off": {"command":"/bin/off","enabled":false}
+        }})
+    }
+    fn names(list: &[Value]) -> Vec<&str> {
+        list.iter().map(|s| s["name"].as_str().unwrap()).collect()
+    }
+    #[test]
+    fn freddai_servers_load_in_internal_shape_and_skip_disabled() {
+        let root = temp_root();
+        assert!(freddai_servers(&root).unwrap().is_empty());
+        write_file(&root, sample());
+        let list = freddai_servers(&root).unwrap();
+        assert_eq!(names(&list), ["lc", "tool"]);
+        assert_eq!(
+            list[0],
+            json!({"name":"lc","type":"http","url":"https://lc.example/mcp","headers":[{"name":"Authorization","value":"Bearer s3\"cret"}]})
+        );
+        assert_eq!(
+            list[1],
+            json!({"name":"tool","command":"/bin/tool","args":["--x"],"env":[{"name":"TOKEN","value":"abc"}]})
+        );
+    }
+    #[test]
+    fn freddai_servers_attach_to_normal_and_commander_but_not_scoped_runs() {
+        let root = temp_root();
+        write_file(&root, sample());
+        // `servers_for_scoped` serves normal and commander launches alike.
+        let normal = servers_for_scoped(&root, "p", "t", false, false, false).unwrap();
+        assert!(names(&normal).contains(&"lc") && names(&normal).contains(&"tool"));
+        assert!(!names(&normal).contains(&"off"));
+        for (restricted, manager, guarded) in [
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
+        ] {
+            let list = servers_for_scoped(&root, "p", "t", restricted, manager, guarded).unwrap();
+            assert!(
+                !names(&list).contains(&"lc") && !names(&list).contains(&"tool"),
+                "{list:?}"
+            );
+        }
+    }
+    #[test]
+    fn freddai_servers_reject_invalid_entries_naming_the_field() {
+        let root = temp_root();
+        let cases = [
+            (
+                json!({"mcpServers":{"livecase":{"type":"stdio"}}}),
+                "mcp_servers.json: mcpServers.livecase.command: required",
+            ),
+            (
+                json!({"mcpServers":{"h":{"type":"http"}}}),
+                "mcpServers.h.url: required",
+            ),
+            (
+                json!({"mcpServers":{"freddai":{"command":"x"}}}),
+                "mcpServers.freddai: reserved name",
+            ),
+            (
+                json!({"mcpServers":{"Services":{"command":"x"}}}),
+                "mcpServers.Services: reserved name",
+            ),
+            (
+                json!({"mcpServers":{"freddai_computer":{"command":"x"}}}),
+                "reserved name",
+            ),
+            (
+                json!({"mcpServers":{"a":{"command":"x","env":{"K":1}}}}),
+                "mcpServers.a.env.K: must be text",
+            ),
+            (
+                json!({"mcpServers":{"a":{"command":"x","args":["ok",2]}}}),
+                "mcpServers.a.args[1]: must be text",
+            ),
+        ];
+        for (doc, want) in cases {
+            write_file(&root, doc);
+            let err = freddai_servers(&root).unwrap_err();
+            assert!(err.contains(want), "{err}");
+            assert!(servers_for_scoped(&root, "p", "t", false, false, false)
+                .unwrap_err()
+                .contains(want));
+        }
+        std::fs::write(freddai_servers_path(&root), "{nope").unwrap();
+        assert!(freddai_servers(&root)
+            .unwrap_err()
+            .starts_with("mcp_servers.json: invalid JSON"));
+    }
+    #[test]
+    fn freddai_servers_translate_for_claude_and_codex_without_secrets_in_argv() {
+        let root = temp_root();
+        write_file(&root, sample());
+        let list = freddai_servers(&root).unwrap();
+        let dir = root.join("connectors");
+        let mut claude = Command::new("unused");
+        add_args(&mut claude, "claude", &list, &dir, "th", false).unwrap();
+        let args: Vec<_> = claude.get_args().map(|a| a.to_str().unwrap()).collect();
+        assert_eq!(
+            args,
+            ["--mcp-config", dir.join("mcp-th.json").to_str().unwrap(),]
+        );
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(args[1]).unwrap()).unwrap();
+        assert_eq!(
+            v["mcpServers"]["lc"]["headers"]["Authorization"],
+            "Bearer s3\"cret"
+        );
+        assert_eq!(
+            v["mcpServers"]["tool"],
+            json!({"command":"/bin/tool","args":["--x"],"env":{"TOKEN":"abc"}})
+        );
+        let mut codex = Command::new("unused");
+        add_args(&mut codex, "codex", &list, &dir, "th", false).unwrap();
+        let args: Vec<_> = codex
+            .get_args()
+            .map(|a| a.to_str().unwrap().to_owned())
+            .collect();
+        assert!(
+            args.iter().all(|a| !a.contains("abc") && !a.contains("s3")),
+            "{args:?}"
+        );
+        let doc: toml_edit::DocumentMut = args
+            .chunks(2)
+            .map(|p| p[1].as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+            .parse()
+            .unwrap();
+        assert_eq!(
+            doc["mcp_servers"]["lc"]["url"].as_str(),
+            Some("https://lc.example/mcp")
+        );
+        assert_eq!(
+            doc["mcp_servers"]["lc"]["env_http_headers"]["Authorization"].as_str(),
+            Some("FREDDAI_LC_HDR_AUTHORIZATION")
+        );
+        assert_eq!(
+            doc["mcp_servers"]["tool"]["command"].as_str(),
+            Some("/bin/tool")
+        );
+        assert_eq!(
+            doc["mcp_servers"]["tool"]["env_vars"][0].as_str(),
+            Some("TOKEN")
+        );
+        let envs: Vec<_> = codex.get_envs().collect();
+        assert!(envs
+            .iter()
+            .any(|(k, v)| *k == "TOKEN" && *v == Some(std::ffi::OsStr::new("abc"))));
     }
 }

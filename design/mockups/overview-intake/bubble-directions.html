@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Freddai · Intake bubble studies</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f2f4;color:#202329;font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif}main{max-width:1296px;margin:auto;padding:32px 36px}header{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:22px}h1{font-size:32px;margin:0;letter-spacing:-1.2px;font-weight:640}header p{margin:0 0 3px;font-size:14px;color:#57616e}#grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}article{background:#fff;border:1px solid #dfe2e7;border-radius:16px;overflow:hidden}h2{font-size:18px;letter-spacing:-.45px;margin:18px 22px 0;font-weight:620;display:flex;align-items:center;gap:12px}h2 b{font:550 13px ui-monospace,monospace;color:#586575;background:#eff2f5;padding:4px 7px;border-radius:6px}canvas{display:block;width:100%;height:auto}a{color:inherit} @media(max-width:850px){#grid{grid-template-columns:1fr}main{padding:16px}header{display:block}header p{margin-top:10px}}
+</style>
+<main><header><h1>Freddai  /  Intake bubbles</h1><p>Email, chat and terminal &nbsp;·&nbsp; Enlarged on the left, 24–40 px in the pile</p></header><div id="grid"></div></main>
+<script>
+const names=['Sea glass','Porcelain','Soft clay','Ink stickers','Soap film','Arcade pixels','Enamel pins','Holographic foil','Dark crystal','Gummy candy'];
+const hues=[213,165,265];
+const inks=['#194fb9','#006a58','#6732aa'];
+const TAU=Math.PI*2;
+function token(g,style,k,x,y,size,tilt=0){
+  g.save();g.translate(x,y);g.scale(size/100,size/100);
+  const h=hues[k],ink=inks[k],color=(l,s=80,shift=0)=>'hsl('+(h+shift)+' '+s+'% '+l+'%)';
+  function stops(grad,values){values.forEach((c,i)=>grad.addColorStop(i/(values.length-1),c));return grad}
+  const linear=(...v)=>stops(g.createLinearGradient(-24,-43,24,45),v);
+  const radial=(...v)=>stops(g.createRadialGradient(-12,-17,1,0,0,49),v);
+  function oval(a,b,rx,ry,fill,rot=0){g.beginPath();g.ellipse(a,b,rx,ry,rot,0,TAU);g.fillStyle=fill;g.fill()}
+  function disk(r,fill,line,width=1){g.beginPath();g.arc(0,0,r,0,TAU);if(fill){g.fillStyle=fill;g.fill()}if(line){g.lineWidth=width;g.strokeStyle=line;g.stroke()}}
+  function shine(r,start,end,width,paint){g.beginPath();g.arc(0,0,r,start,end);g.strokeStyle=paint;g.lineWidth=width;g.lineCap='round';g.stroke()}
+  function letter(paint,w=4.5,filled=false){
+    g.save();g.rotate(tilt);g.strokeStyle=g.fillStyle=paint;g.lineJoin=g.lineCap='round';g.lineWidth=w;
+    if(k===0){
+      g.beginPath();g.roundRect(-23,-16,46,32,5);if(filled)g.fill();else g.stroke();
+      if(filled)g.strokeStyle=ink;
+      g.stroke(new Path2D('M-20 -11 L-3 1 Q0 3 3 1 L20 -11'));
+    }else if(k===1){
+      const chat=new Path2D('M-10 -19 H10 Q23 -19 23 -6 V3 Q23 15 10 15 H2 L-9 22 L-8 15 H-10 Q-23 15 -23 3 V-6 Q-23 -19 -10 -19 Z');
+      if(filled)g.fill(chat);else g.stroke(chat);
+      for(const a of [-10,0,10])oval(a,-2,2.7,2.7,filled?ink:paint);
+    }else{
+      g.translate(1,-1);g.lineWidth=w+1.1;g.stroke(new Path2D('M-19 -12 L-6 0 -19 12 M2 12 H20'));
+    }
+    g.restore()
+  }
+  g.save();g.shadowColor='#1b253a30';g.shadowOffsetY=3;g.shadowBlur=5;disk(46,'#ffffff');g.restore();
+  switch(style){
+    case 0:
+      disk(48,radial(color(73),color(57),color(40),color(63,90,-12)),color(45),1);
+      disk(44,null,'#ffffff70',1.5);shine(40,3.74,4.94,3,'#ffffffa0');shine(40,.62,1.57,4,'#caffff93');
+      oval(-19,-32,10,3.4,'#ffffff9e',-.46);letter('white',4.4);break;
+    case 1:
+      disk(48,linear('#fff',color(97,50),color(86,46)),color(78,34),1.5);
+      disk(40,linear(color(87,50),'#fff'), '#ffffff',2.6);disk(36,'#fdfdff');letter(ink,5);break;
+    case 2:
+      disk(47,radial(color(90,78),color(80,73),color(68,66),color(58,51)),color(56,46),1);
+      g.save();g.shadowColor=ink+'66';g.shadowOffsetY=2;g.shadowBlur=3;letter(ink,6);g.restore();break;
+    case 3:
+      g.save();g.translate(2,3);disk(46,'#20232b');g.restore();disk(46,'white','#1f2630',3);
+      disk(39,['#8ac5ff','#84e4b2','#c4a2ff'][k],'#1f2630',2.8);letter('#1f2630',5.4);break;
+    case 4:{
+      const spectrum=stops(g.createConicGradient(k*1.6,0,0),['#73d6fa','#9d99fa','#ffb3dc','#ecbb79','#74ebcc','#73d6fa']);
+      disk(47,radial('#fff',color(97,91),color(89,90),color(75,94)),spectrum,3);
+      disk(41,null,'#ffffffb0',2);shine(39,3.65,4.83,5,'white');shine(41,.1,1.2,3,'#ffffffde');letter(ink,4.7);break}
+    case 5:{
+      const matrix=['0000111110000','0011222221100','0123333333210','0123333333210','1233333333321','1233333333321','1233333333321','1233333333321','1233333333321','0123333333210','0122222222210','0011222221100','0000111110000'];
+      matrix.forEach((row,j)=>[...row].forEach((n,i)=>{if(n!=='0'){g.fillStyle=['',ink,color(60),color(87)][+n];g.fillRect((i-6.5)*7.4,(j-6.5)*7.4,7.65,7.65)}}));
+      const pixels=[['1111111','1100011','1010101','1001001','1000001','1111111'],['0111110','1000001','1010101','1000001','0111110','0100000'],['1000000','0100000','0010000','0100000','1001111']][k];
+      g.fillStyle=ink;pixels.forEach((row,j)=>[...row].forEach((v,i)=>{if(v==='1')g.fillRect((i-3.5)*7,(j-pixels.length/2)*7,7.25,7.25)}));break}
+    case 6:
+      disk(48,linear('#694b27','#ffebae','#9e773c','#fff3b7','#825625'),'#77582d',1);
+      disk(42,linear(color(47,64),color(29,65)), '#ffdf9e',2);disk(37,null,'#ffdc8e77',1.4);letter('#ffe6a6',4.4);break;
+    case 7:{
+      const foil=stops(g.createConicGradient(-1.4,0,0),[color(68),'#cfebff','#f6d1fa',color(79),'#fff8b7','#89e9ec',color(70),'#f4eaff',color(68)]);
+      disk(48,foil,color(65,45),1);disk(43,null,'#ffffffb3',1.6);disk(34,'#ffffff59');letter(ink,5.4);break}
+    case 8:
+      disk(48,linear('#464e60','#191d29','#10141c'), '#101824',1.2);
+      disk(43,null,color(72),2);shine(40,3.85,4.9,1.6,'#ffffff80');g.save();g.shadowColor=color(58);g.shadowBlur=7;letter(color(80,98),4.5);g.restore();break;
+    case 9:
+      disk(48,radial(color(67,87),color(54,86),color(41,90),color(36,88)),color(32),1.2);
+      shine(40,3.63,4.5,6,'#ffffff88');oval(1,-39,3,3,'#ffffffaa');shine(40,.5,1.86,3.5,color(70,99,-14));letter('white',5,true);break;
+  }
+  g.restore()
+}
+const pile=[[373,133,32],[407,131,36],[442,134,30],[477,129,40],[513,133,32],[547,131,36],[579,135,26],[389,104,31],[423,101,34],[454,105,29],[496,97,32],[530,102,31],[562,105,28],[437,74,26],[514,71,30]];
+// Rest each token against the floor or its nearest supporting neighbour.
+pile.forEach((ball,i)=>{
+  const [x,,d]=ball;
+  const radius=d*.48;
+  ball[1]=150-radius;
+  for(const [cx,cy,cd] of pile.slice(0,i)){
+    const reach=radius+cd*.48;
+    const distance=Math.abs(x-cx);
+    if(distance<reach)ball[1]=Math.min(ball[1],cy-Math.sqrt(reach**2-distance**2));
+  }
+});
+names.forEach((name,i)=>{
+ const card=document.createElement('article');card.innerHTML='<h2><b>'+String(i+1).padStart(2,'0')+'</b>'+name+'</h2>';
+ const c=document.createElement('canvas');c.width=1208;c.height=336;c.setAttribute('aria-label',name+' email, chat and terminal icons');card.append(c);document.querySelector('#grid').append(card);
+ const g=c.getContext('2d');g.scale(2,2);
+ g.fillStyle='#edf0f4';g.fillRect(332,25,1,119);g.fillRect(350,150,245,1);
+ for(let k=0;k<3;k++)token(g,i,k,65+101*k,82,84);
+ pile.forEach(([x,y,d],j)=>token(g,i,(j+Math.floor(j/4))%3,x,y,d,Math.sin(j*7)*.24));
+});
+</script></html>

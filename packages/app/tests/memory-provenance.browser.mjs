@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const out = fileURLToPath(new URL('../../../output/memory-provenance/', import.meta.url));
 mkdirSync(out, { recursive: true });
-const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
 try {
  for (const theme of ['light','dark']) for (const width of [1200, 820]) {
   const page = await browser.newPage({ viewport: { width, height: 900 } });

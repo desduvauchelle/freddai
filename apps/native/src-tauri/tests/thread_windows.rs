@@ -4,6 +4,10 @@
 #[path = "../src/thread_windows.rs"]
 mod thread_windows;
 #[cfg(target_os = "macos")]
+#[allow(dead_code)]
+#[path = "../src/ui_zoom.rs"]
+mod ui_zoom;
+#[cfg(target_os = "macos")]
 #[path = "../src/writing_tools.rs"]
 mod writing_tools;
 

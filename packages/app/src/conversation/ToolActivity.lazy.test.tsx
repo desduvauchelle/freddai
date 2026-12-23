@@ -14,5 +14,6 @@ it('reads tool output only when its individual call opens and releases it on clo
   await waitFor(() => expect(screen.getByText('loaded output')).toBeTruthy());
   expect(read).toHaveBeenCalledExactlyOnceWith('tool', 0, 'hash');
   await act(async () => { group.open = false; fireEvent(group, new Event('toggle')); });
-  expect(screen.queryByText('loaded output')).toBeNull();
+  // The body stays for the ~200 ms collapse transition, then the output is released.
+  await waitFor(() => expect(screen.queryByText('loaded output')).toBeNull());
 });

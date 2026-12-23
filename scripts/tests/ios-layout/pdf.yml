@@ -8,6 +8,7 @@ targets:
     platform: iOS
     sources:
       - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/PdfViewerUITests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/HeaderNav.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.freddai.pdf-ui-tests

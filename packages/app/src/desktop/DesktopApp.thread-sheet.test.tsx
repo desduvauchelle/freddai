@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { empty, type Database } from './types';
+import { homeThreadButton } from './home-test-helpers';
 import { DesktopApp } from './DesktopApp';
 import { resetDrafts } from './drafts';
 
@@ -21,7 +22,7 @@ const baseSnapshot: Database = {
 };
 beforeEach(() => {
   snapshot = baseSnapshot;
-  localStorage.clear(); localStorage.setItem('freddai.home.layout', 'classic'); resetDrafts();
+  localStorage.clear(); resetDrafts();
   window.history.replaceState(null, '', '/');
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -34,17 +35,24 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); window.history.replaceState(null, '', '/'); vi.unstubAllGlobals(); });
 
-const sidebarRow = async () => (await within(screen.getByLabelText('Thread list')).findByText('Existing conversation')).closest('.task-row') as HTMLElement;
+const sidebarRow = () => homeThreadButton('Existing conversation');
+/** Opens a thread via global search (Ctrl+K) - the route to another thread while a page thread replaces Home. */
+async function openViaSearch(query: string) {
+  fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+  const input = await screen.findByRole('combobox');
+  fireEvent.change(input, { target: { value: query } });
+  fireEvent.keyDown(input, { key: 'ArrowDown' });
+  fireEvent.keyDown(input, { key: 'Enter' });
+}
 const sheet = () => screen.findByRole('dialog', { name: 'Thread' });
 
-it('opens a sidebar thread in a right sheet while Home stays mounted underneath', async () => {
+it('opens a Home thread row in a right sheet while Home stays mounted underneath', async () => {
   render(<DesktopApp />);
   fireEvent.click(await sidebarRow());
   const dialog = await sheet();
   expect(within(dialog).getByText('Original conversation message')).toBeTruthy();
   expect(dialog.getAttribute('data-testid')).toBe('thread-sheet');
   expect(screen.getByRole('region', { name: 'Home', hidden: true })).toBeTruthy();
-  expect((await sidebarRow()).getAttribute('aria-current')).toBe('true');
 });
 
 it('closes on Escape and leaves the page untouched', async () => {
@@ -132,12 +140,15 @@ it('thread window title bar drags via a backdrop, never via the chat name, and d
 
 it('ignores pending launch placeholders', async () => {
   render(<DesktopApp />);
-  fireEvent.click(await screen.findByRole('button', { name: 'New task in Unit project' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'New thread' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Project' }));
+  fireEvent.click(await screen.findByRole('option', { name: /^Unit project/ }));
   fireEvent.change(await screen.findByRole('textbox', { name: 'Task prompt' }), { target: { value: 'Never acknowledged' } });
   fireEvent.click(screen.getByRole('button', { name: 'Start thread' }));
   await waitFor(() => expect(bridge.invoke).toHaveBeenCalledWith('launch', expect.anything()));
-  const pending = await screen.findAllByLabelText('Starting new thread');
-  for (const row of pending) await act(async () => { fireEvent.click(row); });
+  if (!screen.queryByRole('region', { name: 'Home', hidden: true })) fireEvent.click(screen.getAllByRole('button', { name: 'Dashboard' })[0]);
+  const pending = await homeThreadButton('Never acknowledged');
+  await act(async () => { fireEvent.click(pending); });
   expect(screen.queryByRole('dialog', { name: 'Thread' })).toBeNull();
 });
 
@@ -145,7 +156,7 @@ it('keeps the New thread draft mounted under the sheet and returns to it on Esca
   render(<DesktopApp />);
   fireEvent.click(await screen.findByRole('button', { name: 'New thread' }));
   await screen.findByRole('textbox', { name: 'Task prompt' });
-  fireEvent.click(await sidebarRow());
+  await openViaSearch('Existing');
   const dialog = await sheet();
   const draft = () => [...document.querySelectorAll('.new-conversation')].filter(el => !dialog.contains(el));
   expect(draft().length).toBe(1);
@@ -189,28 +200,30 @@ it('focuses the pane instead of stacking a sheet when the thread is already in a
   snapshot = { ...baseSnapshot, sessions: [...baseSnapshot.sessions, other] };
   localStorage.setItem('freddai.split', JSON.stringify({ split: true, right: 'old' }));
   render(<DesktopApp />);
-  const row = async (title: string) => (await within(screen.getByLabelText('Thread list')).findByText(title)).closest('.task-row') as HTMLElement;
+  const row = homeThreadButton;
   fireEvent.click(await row('Second conversation'));
   fireEvent.keyDown(await screen.findByRole('button', { name: 'Thread actions' }), { key: 'ArrowDown' });
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Open as page' }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Thread' })).toBeNull());
   expect(screen.getByLabelText('Conversation, left pane').className).toContain('split-pane-focused');
-  fireEvent.click(await row('Existing conversation'));
+  // Blur first: the search dialog restores focus to the previously focused (left) composer on close, which re-focuses the left pane (reported separately).
+  (document.activeElement as HTMLElement).blur();
+  await openViaSearch('Existing');
   await new Promise(r => setTimeout(r, 50));
   expect(screen.queryByRole('dialog', { name: 'Thread' })).toBeNull();
-  expect(screen.getByLabelText('Conversation, right pane').className).toContain('split-pane-focused');
+  await waitFor(() => expect(screen.getByLabelText('Conversation, right pane').className).toContain('split-pane-focused'));
 });
 
 it('Escape in the sheet does not deselect the page thread underneath', async () => {
   const other = { ...baseSnapshot.sessions[0], id: 'other', title: 'Second conversation', messages: [{ id: 'm2', role: 'user', text: 'Second message' }] };
   snapshot = { ...baseSnapshot, sessions: [...baseSnapshot.sessions, other] };
   render(<DesktopApp />);
-  const row = async (title: string) => (await within(screen.getByLabelText('Thread list')).findByText(title)).closest('.task-row') as HTMLElement;
+  const row = homeThreadButton;
   fireEvent.click(await row('Existing conversation'));
   fireEvent.keyDown(await screen.findByRole('button', { name: 'Thread actions' }), { key: 'ArrowDown' });
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Open as page' }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Thread' })).toBeNull());
-  fireEvent.click(await row('Second conversation'));
+  await openViaSearch('Second');
   fireEvent.keyDown(await sheet(), { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Thread' })).toBeNull());
   expect(screen.getByText('Original conversation message')).toBeTruthy();
@@ -220,12 +233,12 @@ it('keeps the page thread mounted under the sheet while another thread opens in 
   const other = { ...baseSnapshot.sessions[0], id: 'other', title: 'Second conversation', messages: [{ id: 'm2', role: 'user', text: 'Second message' }] };
   snapshot = { ...baseSnapshot, sessions: [...baseSnapshot.sessions, other] };
   render(<DesktopApp />);
-  const row = async (title: string) => (await within(screen.getByLabelText('Thread list')).findByText(title)).closest('.task-row') as HTMLElement;
+  const row = homeThreadButton;
   fireEvent.click(await row('Existing conversation'));
   fireEvent.keyDown(await screen.findByRole('button', { name: 'Thread actions' }), { key: 'ArrowDown' });
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Open as page' }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Thread' })).toBeNull());
-  fireEvent.click(await row('Second conversation'));
+  await openViaSearch('Second');
   const dialog = await sheet();
   expect(within(dialog).getByText('Second message')).toBeTruthy();
   const page = screen.getByText('Original conversation message');
@@ -241,7 +254,7 @@ it('switching the sheet to another thread keeps one dialog, shows the new thread
   const other = { ...baseSnapshot.sessions[0], id: 'other', title: 'Second conversation', messages: [{ id: 'm2', role: 'user', text: 'Second message' }] };
   snapshot = { ...baseSnapshot, sessions: [...baseSnapshot.sessions, other] };
   render(<DesktopApp />);
-  const row = async (title: string) => (await within(screen.getByLabelText('Thread list')).findByText(title)).closest('.task-row') as HTMLElement;
+  const row = homeThreadButton;
   fireEvent.click(await row('Existing conversation'));
   const first = await sheet();
   expect(within(first).getByText('Original conversation message')).toBeTruthy();
@@ -259,7 +272,7 @@ it('switching threads during the exit animation re-opens the sheet instead of cl
   const other = { ...baseSnapshot.sessions[0], id: 'other', title: 'Second conversation', messages: [{ id: 'm2', role: 'user', text: 'Second message' }] };
   snapshot = { ...baseSnapshot, sessions: [...baseSnapshot.sessions, other] };
   render(<DesktopApp />);
-  const row = async (title: string) => (await within(screen.getByLabelText('Thread list')).findByText(title)).closest('.task-row') as HTMLElement;
+  const row = homeThreadButton;
   fireEvent.click(await row('Existing conversation'));
   fireEvent.click(within(await sheet()).getByRole('button', { name: 'Close' }));
   fireEvent.click(await row('Second conversation'));
@@ -268,7 +281,7 @@ it('switching threads during the exit animation re-opens the sheet instead of cl
 });
 
 
-it.each(['Home', 'new draft', 'page thread'] as const)('attaches a native file drop only to the thread sheet over %s, even above sidebar bounds', async background => {
+it.each(['Home', 'new draft', 'page thread'] as const)('attaches a native file drop only to the thread sheet over %s', async background => {
   bridge.invoke.mockImplementation(async (command: string) => {
     if (command === 'snapshot_since') return { ...snapshot, revision: 1, hostId: 'unit-host', full: true };
     if (command === 'stage_attachments') return [{ id: 'drop-file', name: 'dropped.txt', bytes: 5, mime: 'text/plain', sha256: 'fixture' }];
@@ -278,14 +291,12 @@ it.each(['Home', 'new draft', 'page thread'] as const)('attaches a native file d
   render(<DesktopApp />);
   if (background === 'new draft') fireEvent.click(await screen.findByRole('button', { name: 'New thread' }));
   if (background === 'page thread') {
-    fireEvent.click((await within(screen.getByLabelText('Thread list')).findByText('Background conversation')).closest('.task-row')!);
+    fireEvent.click(await homeThreadButton('Background conversation'));
     fireEvent.keyDown(await screen.findByRole('button', { name: 'Thread actions' }), { key: 'ArrowDown' });
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Open as page' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Thread' })).toBeNull());
   }
-  const navigation = document.querySelector<HTMLElement>('.project-navigation')!;
-  vi.spyOn(navigation, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 2000, top: 0, bottom: 2000 } as DOMRect);
-  fireEvent.click(await sidebarRow());
+  if (background === 'Home') fireEvent.click(await sidebarRow()); else await openViaSearch('Existing');
   const dialog = await sheet();
   await waitFor(() => expect(bridge.events['tauri://drag-drop']).toBeTruthy());
   await act(async () => { bridge.events['tauri://drag-drop']({ payload: { paths: ['/unit/dropped.txt'], position: { x: 700, y: 300 } } }); });
@@ -304,7 +315,7 @@ it('stages a native file drop into a thread rendered inside the Home project she
   });
   render(<DesktopApp />);
   const home = await screen.findByRole('region', { name: 'Home' });
-  fireEvent.click((await within(home).findAllByText('Unit project'))[0]);
+  fireEvent.click((await within(home).findAllByRole('button', { name: 'Show threads in Unit project' }))[0]);
   const projectSheet = await waitFor(() => { const el = document.querySelector<HTMLElement>('[data-slot="sheet-content"][data-state="open"]'); expect(el).toBeTruthy(); return el!; });
   fireEvent.click(await within(projectSheet).findByText('Existing conversation'));
   await waitFor(() => expect(projectSheet.querySelector('textarea[data-thread-id="old"]')).toBeTruthy());
@@ -335,8 +346,7 @@ it('marks the open thread composer droppable while a native drag hovers and clea
   expect(form().getAttribute('data-drop-active')).toBe('true');
   expect(within(form()).getByText('Drop to attach')).toBeTruthy();
   await act(async () => { bridge.events['tauri://drag-leave']({ payload: {} }); });
-  expect(form().getAttribute('data-drop-active')).toBeNull();
-  expect(within(form()).queryByText('Drop to attach')).toBeNull();
+  await waitFor(() => expect(form().getAttribute('data-drop-active')).toBeNull());
 });
 
 it('renders a dropped file as an attachment card with a remove button and no status text', async () => {

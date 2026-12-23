@@ -46,7 +46,7 @@ export function ActivationStrip({ bucket, sources, auto, sample, items, proposal
   const unreadable = missing || loadingState || failedState;
   const unavailable = !!disabled || sample || !auto || !auto.canActivate || missing;
   const unassigned = bucket.sourceIds.length === 0;
-  const UNASSIGNED_TIP = "No email account assigned. Pick one under Inboxes, then choose this mode.";
+  const UNASSIGNED_TIP = "No email account assigned. Pick one under Inbox, then choose this mode.";
   const [decided, setDecided] = useState<{ proposals: Proposal[] } | { error: string } | undefined>();
   const watching = !sample && !!auto && mode === "training";
   useEffect(() => {

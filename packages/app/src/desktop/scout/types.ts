@@ -149,7 +149,7 @@ export type ConditionOp = "is" | "is_not" | "is_in" | "mentions" | "doesnt_menti
 export interface Condition { id: string; field: ConditionField; op: ConditionOp; value: string }
 export interface SkillCheck { skill: string; question: string }
 
-export type StepKind = "read_thread" | "match_issue" | "label" | "draft_reply" | "send" | "file_ticket" | "archive" | "delete" | "forward" | "notify" | "add_crm" | "snooze" | "log" | "use_skill" | "custom" | "unsubscribe" | "create_task" | "update_note" | "feed";
+export type StepKind = "read_thread" | "match_issue" | "label" | "draft_reply" | "send" | "file_ticket" | "archive" | "delete" | "forward" | "notify" | "add_crm" | "snooze" | "log" | "use_skill" | "custom" | "unsubscribe" | "create_task" | "update_note" | "feed" | "form_draft";
 export interface BucketStep { id: string; kind: StepKind; label: string; detail?: string; /** "Gmail", "Linear", "Skill", "Lucy CRM" */ tool?: string; asksIfUnsure?: boolean; /** Default true. Disabled steps are skipped by the runner. */ enabled?: boolean; /** `use_skill` steps: name of the bucket-private skill (scout-skills/<bucketId>/<skillName>). */ skillName?: string; /** `update_note` steps: title of the note (default: the bucket name). */ noteTitle?: string; /** `update_note` steps: workspace the note belongs to (default: the bucket's workspace). */ noteWorkspaceId?: string; /** `use_skill` steps: model list, 0..3. First is the default, the rest are backups used when the earlier one's account runs low on usage. Absent/empty = activation account, normal level. */ models?: StepModel[]; /** `snooze` steps: when the item comes back. */ snoozeRule?: SnoozeRule; /** `snooze` steps with rule "at": epoch ms. */ snoozeAt?: number; /** `forward` steps: explicit email addresses the mail is forwarded to. */ recipients?: string[] }
 export type SnoozeRule = "later_today" | "tomorrow_morning" | "next_week" | "at";
 /** One model choice of a `use_skill` step (AgentSelection with the agent required). `model` is a `freddai-level:<level>` preset or a concrete model id. */
@@ -188,6 +188,8 @@ export interface Bucket {
   steps: BucketStep[];
   stopIf: string[];
   followThrough: boolean;
+  /** When on, the host leaves unread mail alone: notifications fire right away, but mailbox and feed steps wait until the provider reports the mail as read. Absent or false = act immediately. Scout never marks mail as read itself. */
+  onlyAfterRead?: boolean;
   createdAt: number;
   updatedAt: number;
   /** Proposed by Freddai, not yet accepted. */
@@ -225,7 +227,7 @@ export interface InflowCheck {
 // ---------- Files ----------
 
 /** A bucket the triage run proposes for a group of 3+ similar uncaught items. store.ts merges it into the buckets as `sug-<hash(name)>` (suggested, pending). */
-export interface SuggestedBucket { name: string; code: string; summary: string; why: string; conditions: Condition[]; steps: BucketStep[]; matchedItemIds: string[] }
+export interface SuggestedBucket { name: string; code: string; summary: string; why: string; /** "any" = a mail matching one rule joins (alternative phrases/senders); "all" = every rule must match. Parser defaults to "any" for 2+ rules. */ match: "all" | "any"; conditions: Condition[]; steps: BucketStep[]; matchedItemIds: string[] }
 export interface ItemsFile { version: 3; generated: number; lastSyncedAt?: number; sources: Source[]; workspaces: Workspace[]; items: Item[]; /** Identities the triage run could not read, with the exact tool error. */ unreadable?: Array<{ sourceId: string; error: string }>; /** At most 5, written by the triage run. */ suggestedBuckets?: SuggestedBucket[] }
 /** User choices on a source that a triage run must not overwrite. `workspaceId: ""` means cleared. */
 export interface SourcePref { paused?: boolean; removed?: boolean; added?: boolean; workspaceId?: string; projectId?: string; nickname?: string }

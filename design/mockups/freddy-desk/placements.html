@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><link rel="icon" href="data:,"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Freddy Desk — placements</title><link rel="stylesheet" href="kit.css"></head>
+<body>
+<div class="top"><h1>Freddy Desk</h1><nav><a href="index.html">Overview</a><a class="on" href="placements.html">Placements</a><a href="scenarios.html">Scenarios</a></nav></div>
+<div class="wrap">
+<h2 style="font-size:18px">Three places Desk could live</h2>
+<div class="tabs2" id="tabs"></div>
+<div class="devrow" id="row"></div>
+<p class="cap" id="cap"></p>
+<div class="proscons"><div class="pro"><h4>Pros</h4><ul id="pros"></ul></div><div class="con"><h4>Cons</h4><ul id="cons"></ul></div></div>
+</div>
+<script src="kit.js"></script>
+<script>
+const chatS = K.u('Draft the intro for the blog post')+K.a('Here is a first pass. I kept it under 120 words.')+K.u('Make it less formal');
+const mcChat = K.a('Morning. Nothing needs a decision right now.');
+const P = {
+A:{label:'A · Master Chief Tools tab',
+ cap:'Desk is one more tab in Master Chief’s Tools panel. Mac: right panel. iPhone: Master Chief → Tools → Desk. iPad: same inside the Master Chief sheet.',
+ pros:['Zero new navigation; Master Chief already owns to-dos, notes, memory, schedules.'],
+ cons:['Buried two levels deep; Tools is Chief-only so project threads can’t reach it.','On iPhone it is 3 taps away.','Mixes config tabs with daily work.'],
+ mac:()=>K.mac({side:'Master Chief',main:K.macThread('<b>Master Chief</b>',mcChat),
+   right:`<div style="width:520px;flex:none;border-left:1px solid var(--border);display:flex;flex-direction:column"><div class="tools" style="font-size:11px;flex-wrap:wrap">${['Board','Activity','Threads','Settings','Notes','Memory','Procedures','Schedules','Connections'].map(t=>`<span>${t}</span>`).join('')}<span class="on new">Desk</span></div><div class="sh-b">${K.deskGeneric()}</div></div>`}),
+ phone:()=>K.phone({seg:'Master Chief',body:K.a('Morning. Nothing needs a decision right now.'),pages:[{top:96,title:'Tools',sub:'Master Chief',html:`<div class="tools" style="margin:-8px -14px 8px;font-size:11px">${['Board','Activity','Threads','Notes','Memory'].map(t=>`<span>${t}</span>`).join('')}<span class="on new">Desk</span></div><div class="note">Path: Master Chief → Tools → scroll tabs → Desk (3 taps)</div>${K.deskGeneric()}`}]}),
+ ipad:()=>K.ipad({base:K.ipadGrid(),form:{head:'<b>Master Chief</b> › Tools',body:`<div class="tools" style="margin:-12px -18px 10px;font-size:12px">${['Board','Activity','Threads','Settings','Notes','Memory','Procedures','Schedules','Connections'].map(t=>`<span>${t}</span>`).join('')}<span class="on new">Desk</span></div>${K.deskGeneric(true)}`}})},
+B:{label:'B · On-demand Desk drawer (recommended)',
+ cap:'A neutral “Desk ⌘J” button in the Mac titlebar (no count; a small neutral dot only when a Decision exists) opens a 480px right sheet over any thread. iPhone: a Desk button in the home bar next to Master Chief | Overview, plus a Desk item in a thread’s ⋯ menu, opens a page sheet stacked over the thread. iPad: the same neutral Desk button in the top bar opens a 420pt right sheet. Desk always opens on Done today. When Freddy asks: only for outward, irreversible steps with no standing rule, things only you can physically do, or a real taste call with no default.',
+ pros:['One keystroke/tap from anywhere; chat stays visible and uncluttered.','The entry is neutral and independent of any “attention” state: no count, no capsule, unread threads and Done-today items never light it up.','Reuses ThreadSheet (Mac) and page sheets (iPhone/iPad): no new navigation pattern.','Can open pre-filtered to the current project.'],
+ cons:['One more button in the titlebar, home bar and iPad top bar.','Sheets over sheets on iPhone need care.','Not glanceable when closed: only a neutral dot when a Decision exists (by design).'],
+ mac:()=>K.mac({desk:{dot:true,on:true},main:K.macThread('Recursive / Claude / <b>Blog post: Lucy agents</b>',chatS),sheet:K.deskGeneric(),sheetW:480}),
+ phone:()=>K.phone({seg:'Overview',body:K.phoneOverview(),desk:{dot:true},pages:[{top:100,title:'Blog post: Lucy agents',sub:'Recursive · Claude',right:K.dots(false),html:chatS},{top:190,title:'Desk',right:'<span class="x" style="margin-left:auto">×</span>',html:K.deskGeneric()}]}),
+ ipad:()=>K.ipad({desk:{on:true,dot:true},base:K.ipadGrid(),rsheet:K.deskGeneric()})},
+C:{label:'C · Dashboard view',
+ cap:'Desk becomes a fourth view in the dashboard switcher (Mac) and a third home segment (iPhone, iPad). Full page, leaves the conversation.',
+ pros:['Big canvas for a full week view.','Glanceable from home.'],
+ cons:['Leaves the conversation.','Dashboard is already dense.','A third home segment on iPhone competes with Master Chief.','Duplicates Overview’s “Pinned / Running / Scheduled” cards.'],
+ mac:()=>K.mac({side:'Dashboard',main:`<div class="mmain"><div class="thead"><span class="switch"><span>By project</span><span>Overview</span><span>Scout</span><span class="on new">Desk</span></span></div><div class="tscr">${K.deskGeneric(true)}</div></div>`}),
+ phone:()=>K.phone({seg:'Desk',segs:['Master Chief','Overview','Desk'],body:K.deskGeneric(),composer:false}),
+ ipad:()=>K.ipad({segs:['By project','Overview','Desk'],seg:'Desk',base:`<div style="padding:16px 24px">${K.deskGeneric(true)}</div>`})}
+};
+let cur=new URLSearchParams(location.search).get('p')||'B';
+function render(){
+  const p=P[cur];
+  document.getElementById('tabs').innerHTML=Object.keys(P).map(k=>`<button data-k="${k}" class="${k===cur?'on':''}">${P[k].label}</button>`).join('');
+  const sizes={mac:1100,phone:408,ipad:1048};
+  document.getElementById('row').innerHTML=['mac','phone','ipad'].map(d=>`<div class="devcol" style="flex:${sizes[d]} 1 0"><h3>${{mac:'Mac',phone:'iPhone',ipad:'iPad'}[d]}</h3>${K.frame(d,p[d]())}</div>`).join('');
+  document.getElementById('cap').textContent=p.cap;
+  document.getElementById('pros').innerHTML=p.pros.map(x=>`<li>${x}</li>`).join('');
+  document.getElementById('cons').innerHTML=p.cons.map(x=>`<li>${x}</li>`).join('');
+  K.fit();
+}
+document.getElementById('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(b){cur=b.dataset.k;render();history.replaceState(null,'','?p='+cur)}});
+render();
+</script></body></html>

@@ -49,7 +49,7 @@ it("numbers needs-you agents oldest first so numbers never shift when a newer on
   expect(first.agents.map(a => [a.threadId, a.tag])).toEqual([["a", 2], ["b", 1]]);
   const next = officeModel([thread("a", { pending, updated: NOW - 100 }), thread("b", { pending, updated: NOW - 200 }), thread("c", { pending, updated: NOW })], projects, NOW);
   expect(Object.fromEntries(next.agents.map(a => [a.threadId, a.tag]))).toEqual({ a: 2, b: 1, c: 3 });
-  expect(first.summary).toBe("2 need you");
+  expect(first.summary).toBe("Nothing running");
 });
 
 it("sends settled threads with queued runs to the lobby", () => {
@@ -107,7 +107,6 @@ it('keeps the boss room but does not clone Commander conversations into workers 
   expect(model.summary).toBe('1 working');
 });
 
-const hold = (id: string, over: Record<string, unknown> = {}) => ({ id, tool: 'freddai_start_task', summary: `Start ${id}`, project: 'beta', arguments: { prompt: 'x' }, status: 'pending', ...over });
 
 it('shows one Commander desk: working while any Commander thread runs, idle otherwise, never on project desks', () => {
   const chief = { ...project('chief', 'Ada'), kind: 'commander' as const };
@@ -117,15 +116,4 @@ it('shows one Commander desk: working while any Commander thread runs, idle othe
   const quiet = officeModel([thread('c2', { project: 'chief', status: 'done' })], [chief, ...projects], NOW);
   expect(quiet.commander).toMatchObject({ state: 'idle', running: 0 });
   expect(officeModel([], projects, NOW).commander).toBeNull();
-});
-
-it('turns only pending freddai_start_task holds into cards, routed to the target room or the lobby', () => {
-  const chief = { ...project('chief', 'Ada'), kind: 'commander' as const };
-  const m = officeModel([], [chief, ...projects], NOW, [], new Set(), [
-    hold('a'), hold('b', { project: 'nowhere' }), hold('c', { project: null }), hold('d', { project: 'chief' }),
-    hold('e', { status: 'approved' }), hold('f', { tool: 'freddai_save_schedule' }), hold('g', { arguments: { title: 'Fix login' } }),
-  ]);
-  expect(m.cards.map(c => [c.proposalId, c.projectId])).toEqual([['a', 'beta'], ['b', null], ['c', null], ['d', null], ['g', 'beta']]);
-  expect(m.cards.find(c => c.proposalId === 'g')?.title).toBe('Fix login');
-  expect(m.cards[0].title).toBe('Start a');
 });

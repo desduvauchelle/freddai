@@ -1,0 +1,11 @@
+/* Loading placeholder for a thread's transcript: same column as the real rows, fills the visible area (the activity strip below does not move when rows replace it). */
+.transcript-skeleton { display: flex; flex-direction: column; justify-content: flex-end; box-sizing: border-box; min-height: calc(var(--companion-viewport-height, 100dvh) - 230px); padding: 0 16px 8px; }
+.transcript-skeleton-rows { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 800px; margin-inline: auto; }
+.transcript-skeleton-rows > i { display: block; height: 44px; border-radius: 14px; background: color-mix(in srgb, var(--foreground, currentColor) 7%, transparent); }
+.transcript-skeleton-rows > i[data-side="user"] { align-self: flex-end; width: 62%; }
+.transcript-skeleton-rows > i[data-side="assistant"] { width: 88%; height: 72px; }
+.transcript-skeleton-rows > i[data-short] { width: 56%; height: 44px; }
+.transcript-skeleton-summary { margin: 0; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; color: var(--muted-foreground, #a29ba9); font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.transcript-skeleton .companion-transcript-loading { margin: 14px auto 0; }
+@keyframes transcript-skeleton-pulse { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: no-preference) { .transcript-skeleton-rows > i { animation: transcript-skeleton-pulse 1.4s ease-in-out infinite; } }

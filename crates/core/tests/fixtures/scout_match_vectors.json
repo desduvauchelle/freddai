@@ -4296,7 +4296,62 @@
    "expect": false
   },
   {
-   "name": "sourceIds includes the item's source",
+   "name": "sourceIds is exactly the item's source",
+   "bucket": {
+    "id": "b",
+    "name": "B",
+    "code": "BB",
+    "workspaceId": null,
+    "enabled": true,
+    "priority": 1,
+    "trigger": "new_message",
+    "sourceIds": [
+     "s1"
+    ],
+    "conditions": {
+     "match": "all",
+     "rules": [
+      {
+       "id": "r0",
+       "field": "from",
+       "op": "contains",
+       "value": ""
+      }
+     ]
+    },
+    "steps": [],
+    "stopIf": [],
+    "followThrough": false,
+    "createdAt": 0,
+    "updatedAt": 0
+   },
+   "item": {
+    "id": "gmail:me@example.com:aa",
+    "sourceId": "s1",
+    "type": "email",
+    "title": "Weekly digest",
+    "preview": "This week in widgets. Unsubscribe here.",
+    "workspaceId": "w",
+    "projectId": "p",
+    "status": "new",
+    "lane": "focus",
+    "receivedAt": 1,
+    "followThrough": false,
+    "pinned": false,
+    "from": {
+     "name": "Widget News",
+     "email": "News@Widgets.Example"
+    },
+    "data": {
+     "kind": "email",
+     "account": "me@example.com",
+     "thread": []
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "a bucket listing several inboxes matches nothing (one inbox per bucket)",
    "bucket": {
     "id": "b",
     "name": "B",
@@ -4349,7 +4404,7 @@
      "thread": []
     }
    },
-   "expect": true
+   "expect": false
   },
   {
    "name": "unknown op never matches",

@@ -6,7 +6,7 @@ const out = process.env.FREDDAI_LAYOUT_SCREENSHOTS || '/tmp/office2-shots';
 mkdirSync(out, { recursive: true });
 const base = process.env.FREDDAI_PREVIEW_URL || 'http://127.0.0.1:1420';
 const fixture = fileURLToPath(new URL('./fixtures/office2.html', import.meta.url));
-const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' });
+const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
 const logs = [];
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

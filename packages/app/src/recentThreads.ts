@@ -16,6 +16,8 @@ export const asThreadNavView = (value: unknown): ThreadNavView => (value === 're
 type RecentCandidate = {
   id: string; updated: number; last_user_message_at?: number | null;
   pinned?: boolean; archived?: boolean; status: string; deleted_at?: number | null;
+  /** Private (incognito) threads are never listed. */
+  private?: boolean;
 };
 
 /** Same activity key as `compareThreadRecency`: the last user send, falling back to `updated`. */
@@ -30,7 +32,7 @@ export const recentLimit = (pages: number, paging: RecentPaging = RECENT_PAGING)
  */
 export function selectRecentThreads<T extends RecentCandidate>(threads: readonly T[], pages = 0, paging: RecentPaging = RECENT_PAGING) {
   const live = threads
-    .filter(t => t.deleted_at == null && !t.archived && t.status !== 'archived' && t.status !== 'deleted')
+    .filter(t => !t.private && t.deleted_at == null && !t.archived && t.status !== 'archived' && t.status !== 'deleted')
     .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || activity(b) - activity(a) || a.id.localeCompare(b.id));
   const shown = live.slice(0, recentLimit(pages, paging));
   return { threads: shown, total: live.length, remaining: live.length - shown.length, expanded: pages > 0 };

@@ -32,16 +32,16 @@ export function addArchivedExamples(b: Bucket, rows: ArchivedExample[]): Bucket 
   const have = new Set((b.examples?.archived ?? []).map(a => a.messageId));
   const add = rows.filter((r, i) => !have.has(r.messageId) && rows.findIndex(x => x.messageId === r.messageId) === i);
   if (!add.length) return b;
-  return { ...b, examples: { positive: b.examples?.positive ?? [], negative: b.examples?.negative ?? [], ...b.examples, archived: [...(b.examples?.archived ?? []), ...add] } };
+  return { ...b, examples: { ...b.examples, positive: b.examples?.positive ?? [], negative: b.examples?.negative ?? [], archived: [...(b.examples?.archived ?? []), ...add] } };
 }
 export function removeArchivedExample(b: Bucket, messageId: string): Bucket {
   const list = b.examples?.archived;
   if (!list?.some(a => a.messageId === messageId)) return b;
-  return { ...b, examples: { positive: b.examples!.positive, negative: b.examples!.negative, ...b.examples, archived: list.filter(a => a.messageId !== messageId) } };
+  return { ...b, examples: { ...b.examples, positive: b.examples?.positive ?? [], negative: b.examples?.negative ?? [], archived: list.filter(a => a.messageId !== messageId) } };
 }
 
 /** Which list an item is in, or null. */
-export const exampleOf = (b: Bucket, id: string): ExampleKind | null => b.examples?.positive.includes(id) ? "positive" : b.examples?.negative.includes(id) ? "negative" : null;
+export const exampleOf = (b: Bucket, id: string): ExampleKind | null => b.examples?.positive?.includes(id) ? "positive" : b.examples?.negative?.includes(id) ? "negative" : null;
 
 /** Moves the step at `from` to `to`. Out-of-range indexes throw: a silent no-op would hide a UI bug. */
 export function reorderSteps(b: Bucket, from: number, to: number): Bucket {
@@ -62,9 +62,7 @@ export function toggleStep(b: Bucket, stepId: string, enabled?: boolean): Bucket
   return { ...b, steps: b.steps.map(s => (s.id === stepId ? { ...s, enabled: enabled ?? !isStepEnabled(s) } : s)) };
 }
 
-export function addSource(b: Bucket, sourceId: string): Bucket {
-  return b.sourceIds.includes(sourceId) ? b : { ...b, sourceIds: [...b.sourceIds, sourceId] };
-}
-export function removeSource(b: Bucket, sourceId: string): Bucket {
-  return b.sourceIds.includes(sourceId) ? { ...b, sourceIds: b.sourceIds.filter(s => s !== sourceId) } : b;
+/** Sets the bucket's ONE inbox. Only for a bucket with no inbox yet: a saved bucket's inbox is fixed (the editor shows it read-only). */
+export function setInbox(b: Bucket, sourceId: string): Bucket {
+  return b.sourceIds.length === 1 && b.sourceIds[0] === sourceId ? b : { ...b, sourceIds: [sourceId] };
 }

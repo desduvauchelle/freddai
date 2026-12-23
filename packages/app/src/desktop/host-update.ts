@@ -37,7 +37,7 @@ export type RestartResult = { interrupted: number; resume: string[]; forced: boo
 export type RestartPhase =
   | { kind: "restarting"; count: number }
   | { kind: "done"; text: string }
-  | { kind: "failed"; error: string };
+  | { kind: "failed"; error: string; label?: string };
 
 export function restartingNotice(count: number): string {
   return count > 0
@@ -53,6 +53,23 @@ export function restartDoneNotice(resumed: number, failed: number): string {
 
 export function restartFailedNotice(error: string): string {
   return `Restart failed: ${error}`;
+}
+
+/** What the native layer reports after replacing a background host that predates the current macOS login session. */
+export type HostSessionRestart = { reason: "login_session"; resume?: string[]; interrupted?: number; forced?: boolean; error?: string };
+
+export const SESSION_RESTART_PREFIX = "macOS started a new login session";
+
+/** Success text: the restart happened on its own, so say why, and that running threads were resumed. */
+export function sessionRestartDoneNotice(resumed: number, failed: number): string {
+  const base = `${SESSION_RESTART_PREFIX}, so Freddai restarted its background service.`;
+  if (failed > 0) return `${base} Resumed ${resumed} ${resumed === 1 ? "thread" : "threads"}, ${failed} failed to resume — open ${failed === 1 ? "it" : "them"} to retry.`;
+  return resumed > 0 ? `${base} Running ${resumed === 1 ? "thread was" : "threads were"} resumed.` : base;
+}
+
+/** Failure text: names the error and the manual way out. */
+export function sessionRestartFailedNotice(error: string): string {
+  return `${SESSION_RESTART_PREFIX}, but Freddai could not restart its background service: ${error}`;
 }
 
 /** Ids to auto-resume: the persisted list, minus threads that cannot be blindly continued. */

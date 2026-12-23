@@ -27,23 +27,23 @@ final class ThreadSheetExpandUITests: XCTestCase {
     let app = XCUIApplication(bundleIdentifier: appID)
     app.terminate(); app.launch()
     sleep(3)
-    let tile = app.buttons["companion-dashboard"]
-    if !tile.waitForExistence(timeout: 6) {
-      let menu = app.buttons["Threads"]
-      if menu.waitForExistence(timeout: 10) { menu.tap() }
-      _ = tile.waitForExistence(timeout: 5)
-    }
-    if tile.exists { tile.tap() }
+    app.showOverview(timeout: 10)
     XCTAssertTrue(app.scrollViews["dashboard-scroll"].waitForExistence(timeout: 10), "dashboard did not appear")
     return app
   }
   private func threadRows(_ app: XCUIApplication) -> XCUIElementQuery { app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "dashboard-thread-")) }
   private func openThread(_ app: XCUIApplication, index: Int = 0) {
     let row = threadRows(app).element(boundBy: index)
+    if !row.waitForExistence(timeout: 3) {  // the Dashboard remembers its last page; thread rows are not on every page
+      for page in ["Master Chief", "Overview"] where !row.exists {
+        let seg = app.segmentedControls.buttons[page]
+        if seg.exists { seg.tap(); sleep(1) }
+      }
+    }
     XCTAssertTrue(row.waitForExistence(timeout: 8), "no dashboard thread row \(index)")
     for _ in 0..<6 where !row.isHittable { app.scrollViews["dashboard-scroll"].swipeUp(velocity: .slow) }
     row.tap()
-    XCTAssertTrue(app.buttons["Close conversation"].waitForExistence(timeout: 10), "thread did not open (no close button)")
+    XCTAssertTrue(app.buttons["thread-expand"].waitForExistence(timeout: 10), "thread did not open (no expand button)")
     sleep(2)
   }
   private func window(_ app: XCUIApplication) -> CGRect { app.windows.firstMatch.frame }
@@ -58,7 +58,7 @@ final class ThreadSheetExpandUITests: XCTestCase {
     XCTAssertEqual(c.width, want, accuracy: 24, "\(label): sheet width \(c.width) vs \(want)")
     XCTAssertTrue(app.buttons["thread-expand"].exists, "\(label): expand button missing")
     XCTAssertFalse(app.buttons["thread-collapse"].exists)
-    XCTAssertTrue(app.buttons["Close conversation"].exists)
+    XCTAssertFalse(app.buttons["Close conversation"].exists, "\(label): close X must be hidden while the thread is a partial sheet")
   }
   private func assertExpanded(_ app: XCUIApplication, _ label: String) {
     let w = window(app), c = contentFrame(app)
@@ -82,6 +82,8 @@ final class ThreadSheetExpandUITests: XCTestCase {
     start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -300)))
   }
   private func closeToDashboard(_ app: XCUIApplication, _ label: String) {
+    // The X only shows at full page: from the sheet, expand first.
+    if !app.buttons["Close conversation"].exists, app.buttons["thread-expand"].exists { app.buttons["thread-expand"].tap(); sleep(2) }
     app.buttons["Close conversation"].tap()
     XCTAssertTrue(app.scrollViews["dashboard-scroll"].waitForExistence(timeout: 8), "\(label): dashboard did not come back")
     XCTAssertFalse(app.buttons["Close conversation"].waitForExistence(timeout: 2), "\(label): close button still present")
@@ -198,8 +200,8 @@ final class ThreadSheetExpandUITests: XCTestCase {
     shoot("16-dashboard-after-keyboard-close")
   }
 
-  /// (d) Open, expand, close with X, then a project sheet and Commander open normally.
-  func testReopenProjectAndCommanderAfterExpandedClose() throws {
+  /// (d) Open, expand, close with X, then a project sheet and a thread open normally.
+  func testReopenProjectAndThreadAfterExpandedClose() throws {
     try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad only")
     let app = launch(true)
     openThread(app)
@@ -207,7 +209,6 @@ final class ThreadSheetExpandUITests: XCTestCase {
     assertExpanded(app, "expanded")
     closeToDashboard(app, "close-expanded")
     let scroll = app.scrollViews["dashboard-scroll"]
-    for _ in 0..<6 where !app.buttons["dashboard-commander-avatar"].isHittable { scroll.swipeDown(velocity: .slow) }
     let card = app.buttons["dashboard-project-freddai"]
     XCTAssertTrue(card.waitForExistence(timeout: 8))
     for _ in 0..<8 where !card.isHittable { scroll.swipeUp(velocity: .slow) }
@@ -222,13 +223,11 @@ final class ThreadSheetExpandUITests: XCTestCase {
     strip.press(forDuration: 0.1, thenDragTo: strip.withOffset(CGVector(dx: 0, dy: w.height * 0.6)))
     XCTAssertTrue(app.scrollViews["dashboard-scroll"].waitForExistence(timeout: 8), "project sheet did not dismiss by swipe")
     XCTAssertFalse(managerTab.waitForExistence(timeout: 2), "project sheet still present")
-    for _ in 0..<8 where !app.buttons["dashboard-commander-avatar"].isHittable { scroll.swipeDown(velocity: .slow) }
-    let avatar = app.buttons["dashboard-commander-avatar"]
-    XCTAssertTrue(avatar.waitForExistence(timeout: 8))
-    avatar.tap()
-    XCTAssertTrue(app.buttons["Close conversation"].waitForExistence(timeout: 8), "Commander did not open")
-    sleep(2); shoot("18-commander-after-expanded-close")
-    assertSheet(app, "commander-sheet")
+    app.showOverview(timeout: 10)
+    openThread(app)
+    sleep(2); shoot("18-thread-after-expanded-close")
+    assertSheet(app, "thread-sheet")
+    app.buttons["thread-expand"].tap(); sleep(2)
     app.buttons["Close conversation"].tap()
     XCTAssertTrue(app.scrollViews["dashboard-scroll"].waitForExistence(timeout: 8))
   }

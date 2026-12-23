@@ -4,6 +4,7 @@
  */
 import type { Bucket, BucketStep, MatchedSnapshot, Condition, Item, StepKind, Trigger } from "../types";
 import { SUPPORTED_STEPS } from "../buckets/auto-model";
+import { dominantSourceId } from "../model";
 import { domainOf, emailOf, type Candidate, type ManualAction } from "./mine";
 
 /** Past-tense verb for the summary: "You archived 21 of them." */
@@ -131,7 +132,9 @@ const only = <T,>(xs: T[]): T | undefined => (new Set(xs).size === 1 ? xs[0] : u
 /** Proposed bucket for a candidate. `now` is ms epoch (detectedAt, createdAt). */
 export function draftBucket(c: Candidate, opts: { now: number; windowDays: number; priority: number }): Bucket {
   const id = `sug-${hashKey(c.pattern)}`;
-  const items = [...c.items].sort((a, b) => b.receivedAt - a.receivedAt || a.id.localeCompare(b.id));
+  // A bucket belongs to exactly one inbox: keep the account with the most matched emails and only its mail.
+  const account = dominantSourceId(c.items);
+  const items = [...c.items].filter(i => !account || i.sourceId === account).sort((a, b) => b.receivedAt - a.receivedAt || a.id.localeCompare(b.id));
   const ids = items.map(i => i.id);
   const summary = summaryFor({ ...c, items }, opts.windowDays);
   const steps = stepsFor(c.action, id, c.label, c.action === "label" && !!c.fromGmail && (c.alsoArchived ?? 0) >= c.actedSame * 0.8);
@@ -142,7 +145,7 @@ export function draftBucket(c: Candidate, opts: { now: number; windowDays: numbe
     id, name: nameFor(c), code: codeFor(c), description: summary,
     workspaceId: ws ?? null,
     enabled: false, priority: opts.priority, trigger: triggerFor(items),
-    sourceIds: [...new Set(items.map(i => i.sourceId))].sort(),
+    sourceIds: account ? [account] : [],
     conditions: { match: "all", rules: [cond] },
     steps, stopIf: [], followThrough: c.action === "reply",
     createdAt: opts.now, updatedAt: opts.now,

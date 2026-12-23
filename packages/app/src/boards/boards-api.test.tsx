@@ -6,16 +6,20 @@ import { createBoardsClient, useBoards, type BoardsClient } from "./boards-api";
 import { makeBoard } from "./boards-test-utils";
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
-const client = (list: BoardsClient["list"]): BoardsClient => ({ list, get: vi.fn(), refresh: vi.fn(), action: vi.fn(), pinToDashboard: vi.fn(), unpinFromDashboard: vi.fn() });
+const client = (list: BoardsClient["list"]): BoardsClient => ({ list, get: vi.fn(), refresh: vi.fn(), action: vi.fn(), pinToDashboard: vi.fn(), unpinFromDashboard: vi.fn(), setScope: vi.fn(), data: vi.fn() });
 
 it("calls the host methods with the contract's names and params", async () => {
   const call = vi.fn(async () => ({}));
   const c = createBoardsClient(call as never);
   await c.list({ includeArchived: true }); await c.get("a", 3); await c.refresh("a"); await c.action("a", "rollback", 2); await c.action("a", "archive");
-  await c.pinToDashboard("a"); await c.pinToDashboard("a", "large"); await c.unpinFromDashboard("a");
+  await c.pinToDashboard("a"); await c.pinToDashboard("a", "large"); await c.unpinFromDashboard("a"); await c.setScope("a", { kind: "project", id: "p" });
+  await c.data("a", "set", { key: "k", value: { n: 1 } }); await c.data("a", "usage"); await c.data("a", "sql", { query: "select ?", params: [1] });
+  await c.get("a", undefined, { viewed: true }); await c.get("a", { viewed: false }); await c.get("a", 2, { viewed: false });
   expect(call.mock.calls).toEqual([["boards_list", { includeArchived: true }], ["boards_get", { id: "a", version: 3 }], ["boards_refresh", { id: "a" }],
     ["boards_action", { id: "a", action: "rollback", version: 2 }], ["boards_action", { id: "a", action: "archive" }],
-    ["boards_action", { id: "a", action: "pin_dashboard" }], ["boards_action", { id: "a", action: "pin_dashboard", size: "large" }], ["boards_action", { id: "a", action: "unpin_dashboard" }]]);
+    ["boards_action", { id: "a", action: "pin_dashboard" }], ["boards_action", { id: "a", action: "pin_dashboard", size: "large" }], ["boards_action", { id: "a", action: "unpin_dashboard" }], ["boards_set_scope", { id: "a", scope: { kind: "project", id: "p" } }],
+    ["boards_data", { id: "a", op: "set", key: "k", value: { n: 1 } }], ["boards_data", { id: "a", op: "usage" }], ["boards_data", { id: "a", op: "sql", query: "select ?", params: [1] }],
+    ["boards_get", { id: "a", viewed: true }], ["boards_get", { id: "a", viewed: false }], ["boards_get", { id: "a", version: 2, viewed: false }]]);
 });
 
 describe("useBoards", () => {
@@ -65,7 +69,8 @@ describe("useBoards", () => {
     expect(result.current.boards).toHaveLength(1);
     list.mockRejectedValue(raw);
     await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
-    expect(log).toHaveBeenCalledTimes(2);
+    expect(log.mock.calls.filter(c => c[0] === "boards.unavailable_stale_host")).toHaveLength(2);
+    expect(log.mock.calls.filter(c => c[0] === "boards.list_received")).toHaveLength(1);
   });
   it("falls back to a console warning that carries the event name when no logger is given", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

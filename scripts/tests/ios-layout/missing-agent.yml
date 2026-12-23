@@ -1,0 +1,17 @@
+name: MissingAgentUITests
+options:
+  deploymentTarget:
+    iOS: '16.0'
+targets:
+  MissingAgentUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/MissingAgentUITests.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.freddai.missing-agent-ui-tests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGNING_ALLOWED: NO
+    scheme:
+      testTargets: [MissingAgentUITests]

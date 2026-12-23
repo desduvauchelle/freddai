@@ -309,6 +309,9 @@ fn claude_transcript(path: &Path) -> Result<Transcript, String> {
             at: None,
             full: None,
             quotes: vec![],
+            dispatch: None,
+            report_back: None,
+            callback: None,
         });
     };
     loop {
@@ -611,6 +614,9 @@ fn codex_transcript(path: &Path) -> Result<Transcript, String> {
             at: None,
             full: None,
             quotes: vec![],
+            dispatch: None,
+            report_back: None,
+            callback: None,
         });
     }
     Ok(finish(messages, truncated))

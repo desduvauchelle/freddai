@@ -129,17 +129,35 @@ export async function readFullText(message: Message, reader: ToolTextReader | un
   throw new Error('Tool output is too large to read.');
 }
 
-export type CardIdentity = { account?: string; messageId?: string; threadId?: string; draftId?: string };
+export type CardIdentity = {
+  account?: string; messageId?: string; threadId?: string; draftId?: string;
+  /** Draft lives on the Connected services (Composio) backend: the Google host ops cannot see it. */
+  services?: boolean;
+  /** Attachment file names the draft tool reported (or was given), for read-only display. */
+  attachmentNames?: string[];
+};
+
+/** File names from a tool `attachments` value: strings (names or absolute paths) or {filename|name} objects. */
+function attachmentNamesOf(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap(x => {
+    const s = typeof x === 'string' ? x : str(record(x)?.filename) ?? str(record(x)?.name);
+    return s ? [s.split(/[\\/]/).pop() || s] : [];
+  });
+}
 
 /** The small identifiers a card needs: from the call input (account, message/thread/draft id) and, for draft_create, the result's draft_id. */
 export async function resolveIdentity(spec: GmailCardSpec, reader: ToolTextReader | undefined): Promise<CardIdentity> {
   const call = record(parseJson(await readFullText(spec.call, reader)));
   const input = record(call?.input) ?? {};
   const identity: CardIdentity = { account: str(input.account), messageId: str(input.message_id), threadId: str(input.thread_id), draftId: str(input.draft_id) };
-  if (spec.kind === 'draft' && !identity.draftId) {
+  if (spec.kind === 'draft') {
     const payload = resultPayload(await readFullText(spec.result, reader));
-    identity.draftId = str(payload?.draft_id);
+    if (!identity.draftId) identity.draftId = str(payload?.draft_id);
     identity.account ??= str(payload?.account);
+    identity.services = payload?.backend === 'services' || str(payload?.connected_account_id) !== undefined;
+    const names = attachmentNamesOf(payload?.attachments);
+    identity.attachmentNames = names.length ? names : attachmentNamesOf(input.attachments);
     if (!identity.draftId) throw new Error('The draft tool result has no draft_id.');
   }
   if (spec.kind === 'read' && !identity.messageId && !identity.threadId) throw new Error('The read call has no message_id or thread_id.');

@@ -23,7 +23,7 @@ it("derives stable ids and orders oldest first", () => {
 
 it("renders one toast per pending session in a labelled region", () => {
   render(<ApprovalToasts requests={requests([command("a", "Alpha", 1), command("b", "Beta", 2)])} {...fns()} />);
-  const region = screen.getByRole("region", { name: "Requests needing you" });
+  const region = screen.getByRole("region", { name: "Requests waiting for an answer" });
   expect(within(region).getAllByTestId("approval-toast")).toHaveLength(2);
   expect(screen.getByRole("group", { name: "Approval needed: Alpha" })).toBeTruthy();
   expect(screen.getAllByText("rm -rf build", { exact: false }).length).toBeGreaterThan(0);
@@ -66,7 +66,7 @@ it("shows at most three and a +N more row that goes to Home", async () => {
   const f = fns();
   render(<ApprovalToasts requests={requests([1, 2, 3, 4, 5].map(n => command(`s${n}`, `T${n}`, n)))} {...f} />);
   expect(screen.getAllByTestId("approval-toast")).toHaveLength(3);
-  await userEvent.click(screen.getByRole("button", { name: "+2 more need you" }));
+  await userEvent.click(screen.getByRole("button", { name: "See all waiting threads" }));
   expect(f.onShowAll).toHaveBeenCalled();
 });
 

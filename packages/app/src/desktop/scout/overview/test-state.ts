@@ -57,8 +57,8 @@ export function makeTestState(over: { sample?: boolean; finished?: boolean } = {
     buckets: {
       version: 2, rulesLearned: [],
       buckets: [
-        { id: "b1", name: "Support email", code: "SU", workspaceId: "lc", enabled: true, priority: 1, trigger: "new_message", sourceIds: ["s-gmail-lc", "s-gmail-pa"], conditions: { match: "all", rules: [] }, steps: [], stopIf: [], followThrough: false, createdAt: ago(9999), updatedAt: ago(999) },
-        { id: "b2", name: "Newsletters", code: "NL", workspaceId: null, enabled: true, priority: 2, trigger: "new_message", sourceIds: ["s-gmail-lc", "s-slack-lc", "s-github", "s-cal", "s-gmail-pa", "s-zoom"], conditions: { match: "any", rules: [] }, steps: [], stopIf: [], followThrough: false, createdAt: ago(9999), updatedAt: ago(999) },
+        { id: "b1", name: "Support email", code: "SU", workspaceId: "lc", enabled: true, priority: 1, trigger: "new_message", sourceIds: ["s-gmail-lc"], conditions: { match: "all", rules: [] }, steps: [], stopIf: [], followThrough: false, createdAt: ago(9999), updatedAt: ago(999) },
+        { id: "b2", name: "Newsletters", code: "NL", workspaceId: null, enabled: true, priority: 2, trigger: "new_message", sourceIds: ["s-gmail-lc"], conditions: { match: "any", rules: [] }, steps: [], stopIf: [], followThrough: false, createdAt: ago(9999), updatedAt: ago(999) },
         { id: "b3", name: "Demo bookings", code: "DB", workspaceId: "lc", enabled: false, priority: 3, trigger: "invite_arrives", sourceIds: [], conditions: { match: "all", rules: [] }, steps: [], stopIf: [], followThrough: false, createdAt: ago(9999), updatedAt: ago(999), suggested: true },
       ],
     },

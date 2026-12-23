@@ -173,7 +173,7 @@ pub fn chief_level(routing: &TaskRouting) -> Option<&str> {
         .map(|r| r.level.as_str())
         .filter(|l| DIFFICULTIES.contains(l))
 }
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct RouteDecision {
     /// The category route's accounts in order of preference (the caller still checks they exist).
     pub accounts: Vec<String>,
@@ -189,6 +189,25 @@ pub fn route(
     category: Option<&str>,
     difficulty: Option<&str>,
     project_model: Option<&str>,
+) -> Result<RouteDecision, String> {
+    route_with(routing, category, difficulty, project_model, false)
+}
+/// Same as `route`, but the category's stored fixed level is ignored: it was tuned for agents that are unavailable
+/// right now, so the caller's difficulty decides (like `auto`; a project's concrete model pin still wins).
+pub fn route_ignoring_fixed_level(
+    routing: &TaskRouting,
+    category: Option<&str>,
+    difficulty: Option<&str>,
+    project_model: Option<&str>,
+) -> Result<RouteDecision, String> {
+    route_with(routing, category, difficulty, project_model, true)
+}
+fn route_with(
+    routing: &TaskRouting,
+    category: Option<&str>,
+    difficulty: Option<&str>,
+    project_model: Option<&str>,
+    ignore_fixed: bool,
 ) -> Result<RouteDecision, String> {
     if let Some(c) = category.filter(|c| !TASK_CATEGORIES.contains(c)) {
         return Err(format!(
@@ -212,13 +231,21 @@ pub fn route(
     };
     if let Some((c, r)) = category
         .zip(route)
-        .filter(|(_, r)| DIFFICULTIES.contains(&r.level.as_str()))
+        .filter(|(_, r)| !ignore_fixed && DIFFICULTIES.contains(&r.level.as_str()))
     {
-        return Ok(decide(
-            &r.level,
-            format!("{c} preference: fixed {}", r.level),
-        ));
+        // A fixed level legitimately overrides the caller (Settings says so), but never silently.
+        let reason = match difficulty.filter(|d| *d != r.level) {
+            Some(d) => format!(
+                "{c} preference: fixed {} (caller asked {d}; Task routing in Settings pins this level)",
+                r.level
+            ),
+            None => format!("{c} preference: fixed {}", r.level),
+        };
+        return Ok(decide(&r.level, reason));
     }
+    let unavailable = category
+        .filter(|_| ignore_fixed && route.is_some())
+        .map(|c| format!("{c} preference unavailable"));
     if let Some(m) = project_model.filter(|m| *m != "latest" && !m.starts_with("freddai-level:")) {
         return Ok(RouteDecision {
             accounts,
@@ -227,13 +254,14 @@ pub fn route(
             reason: format!("project pins model {m}"),
         });
     }
+    let label = unavailable.as_deref().unwrap_or("auto");
     Ok(match difficulty {
-        Some(d) => decide(d, format!("auto: caller rated {d}")),
+        Some(d) => decide(d, format!("{label}: caller rated {d}")),
         None => RouteDecision {
             accounts,
             model: None,
             level: None,
-            reason: "auto: no difficulty given".into(),
+            reason: format!("{label}: no difficulty given"),
         },
     })
 }
@@ -258,7 +286,11 @@ pub fn resolve_codex<'a>(family: &str, effort: &str, rows: &'a [Value]) -> Resul
         })
         .collect();
     matches.sort_by(|a, b| version(b.0).cmp(&version(a.0)));
-    let (id,row) = exact.and_then(|r| r["model"].as_str().map(|id|(id,r))).or_else(||matches.first().copied()).ok_or_else(||format!("No available model in family '{family}'. Update Settings → Model configuration or choose Custom."))?;
+    let (id,row) = exact.and_then(|r| r["model"].as_str().map(|id|(id,r))).or_else(||matches.first().copied()).ok_or_else(||{
+        let available: Vec<&str> = rows.iter().filter(|r| r["hidden"] != true).filter_map(|r| r["model"].as_str()).collect();
+        let available = if available.is_empty() { "none".to_string() } else { available.join(", ") };
+        format!("No available model at this level on this account (it has: {available}). Pick another level or connection, or choose Custom.")
+    })?;
     if effort != "default"
         && !row["supportedReasoningEfforts"]
             .as_array()
@@ -269,6 +301,34 @@ pub fn resolve_codex<'a>(family: &str, effort: &str, rows: &'a [Value]) -> Resul
         ));
     }
     Ok(id)
+}
+/// Attach account-specific preview matches using the same resolver as launch.
+pub fn annotate_catalog(rows: &mut [Value]) {
+    let families: std::collections::BTreeSet<String> = rows
+        .iter()
+        .filter_map(|row| row["model"].as_str())
+        .flat_map(|id| {
+            id.split(|c: char| !c.is_ascii_alphanumeric())
+                .chain(std::iter::once(id))
+        })
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
+        .collect();
+    for family in families {
+        if let Ok(id) = crate::model_levels::resolve_codex(&family, "default", rows) {
+            let id = id.to_owned();
+            if let Some(row) = rows
+                .iter_mut()
+                .find(|row| row["model"] == id && row["hidden"] != true)
+            {
+                if let Some(items) = row["resolvedFamilies"].as_array_mut() {
+                    items.push(serde_json::json!(family));
+                } else {
+                    row["resolvedFamilies"] = serde_json::json!([family]);
+                }
+            }
+        }
+    }
 }
 pub fn resolve(
     config: &Configuration,
@@ -375,6 +435,25 @@ mod tests {
         assert!(resolve_codex("luna", "default", &rows).is_err());
     }
     #[test]
+    fn missing_family_error_lists_what_is_available() {
+        let rows = vec![
+            json!({"model":"gpt-6-luna"}),
+            json!({"model":"gpt-5.6-luna"}),
+        ];
+        let err = resolve_codex("astra", "default", &rows).unwrap_err();
+        assert!(err.starts_with("No available model at this level"), "{err}");
+        assert!(!err.contains("family") && !err.contains("astra"), "{err}");
+        assert!(
+            err.contains("it has: ")
+                && err.contains("gpt-6-luna")
+                && err.contains("gpt-5.6-luna"),
+            "{err}"
+        );
+        assert!(resolve_codex("astra", "default", &[])
+            .unwrap_err()
+            .contains("it has: none"));
+    }
+    #[test]
     fn central_changes_apply_to_saved_and_legacy_levels() {
         let mut c = Configuration::new();
         c.insert(
@@ -434,9 +513,34 @@ mod tests {
                 Some("a"),
                 Some("freddai-level:smart"),
                 Some("smart"),
-                "coding preference: fixed smart"
+                "coding preference: fixed smart (caller asked fast; Task routing in Settings pins this level)"
             )
         );
+        let same = route(&r, Some("coding"), Some("smart"), None).unwrap();
+        assert_eq!(same.reason, "coding preference: fixed smart");
+        let none = route(&r, Some("coding"), None, None).unwrap();
+        assert_eq!(none.reason, "coding preference: fixed smart");
+    }
+    #[test]
+    fn task_routing_route_ignoring_fixed_level_follows_the_caller_like_auto() {
+        let r = routing(&[("research", Some("a"), "fast")]);
+        let d = route_ignoring_fixed_level(&r, Some("research"), Some("smart"), None).unwrap();
+        assert_eq!(
+            (d.model.as_deref(), d.level.as_deref(), d.reason.as_str()),
+            (
+                Some("freddai-level:smart"),
+                Some("smart"),
+                "research preference unavailable: caller rated smart"
+            )
+        );
+        let d = route_ignoring_fixed_level(&r, Some("research"), None, None).unwrap();
+        assert_eq!(
+            (d.model, d.level, d.reason.as_str()),
+            (None, None, "research preference unavailable: no difficulty given")
+        );
+        // A concrete project pin keeps the same precedence as auto.
+        let d = route_ignoring_fixed_level(&r, Some("research"), Some("smart"), Some("gpt-5")).unwrap();
+        assert_eq!((d.model, d.reason.as_str()), (None, "project pins model gpt-5"));
     }
     #[test]
     fn task_routing_route_auto_prefers_concrete_project_pin_then_difficulty() {

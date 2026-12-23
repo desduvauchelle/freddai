@@ -13,7 +13,7 @@ const shots = [
   ['read-phone-light', 'read', 'light', 390], ['thread-phone-dark', 'thread', 'dark', 390], ['draft-phone-light', 'draft', 'light', 390], ['draft-phone-dark', 'draft', 'dark', 390],
   ['draft-error-phone-light', 'error', 'light', 390], ['draft-sent-phone-light', 'sent', 'light', 390],
 ];
-const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' });
+const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
 const logs = [];
 try {
   for (const [name, view, theme, width] of shots) {

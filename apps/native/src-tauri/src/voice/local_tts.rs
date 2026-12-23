@@ -14,7 +14,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Mutex, MutexGuard};
+use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -93,6 +93,8 @@ pub struct SynthResult {
     pub wav: Vec<u8>,
     pub audio_ms: f64,
     pub gen_ms: f64,
+    /// How long the request waited for the helper (other chunks were being synthesised first).
+    pub queue_wait_ms: u64,
 }
 
 /// A failed speech request. `code` is stable and machine-readable; `message` is for people.
@@ -181,8 +183,89 @@ pub struct Supervisor {
     emit: Emit,
     cfg: Config,
     inner: Mutex<Inner>,
-    /// Serialises `synthesize` callers: one request in the helper at a time.
-    synth_gate: Mutex<()>,
+    /// Serialises `synthesize` callers (one request in the helper at a time) and picks the next one by priority:
+    /// newest reply first, lowest chunk `seq` within it, so a reply's first chunk is never stuck behind its own read-ahead.
+    synth_gate: SynthGate,
+}
+
+/// Which request a synthesis caller is: the reply (utterance) it belongs to and its chunk number. Callers that do not
+/// say (older clients) are FIFO among themselves and ahead of nothing newer.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SynthTag {
+    pub reply: Option<String>,
+    pub seq: Option<u32>,
+}
+
+#[derive(Default)]
+struct GateState {
+    busy: bool,
+    next_ticket: u64,
+    next_rank: u64,
+    /// First-arrival order of each reply id (newer replies have a larger number).
+    reply_rank: HashMap<String, u64>,
+    /// Waiting callers: (ticket, reply rank, seq).
+    waiting: Vec<(u64, u64, u32)>,
+}
+
+/// A mutex that, when it is released, hands over to the waiting caller with the highest reply rank and then the
+/// lowest `seq` (ties: arrival order). Untagged callers have rank 0 and seq 0, so they stay first come first served.
+#[derive(Default)]
+struct SynthGate {
+    state: Mutex<GateState>,
+    cv: Condvar,
+}
+
+struct SynthPermit<'a> {
+    gate: &'a SynthGate,
+}
+
+impl Drop for SynthPermit<'_> {
+    fn drop(&mut self) {
+        lock(&self.gate.state).busy = false;
+        self.gate.cv.notify_all();
+    }
+}
+
+impl SynthGate {
+    fn acquire(&self, tag: &SynthTag) -> (SynthPermit<'_>, Duration) {
+        let started = Instant::now();
+        let mut g = lock(&self.state);
+        let ticket = g.next_ticket;
+        g.next_ticket += 1;
+        let rank = match &tag.reply {
+            Some(r) => {
+                let fresh = g.next_rank + 1;
+                let rank = *g.reply_rank.entry(r.clone()).or_insert(fresh);
+                g.next_rank = g.next_rank.max(rank);
+                if g.reply_rank.len() > 64 {
+                    // Keep the map small: forget the oldest replies.
+                    let mut ranks: Vec<u64> = g.reply_rank.values().copied().collect();
+                    ranks.sort_unstable();
+                    let cut = ranks[ranks.len() - 32];
+                    g.reply_rank.retain(|_, v| *v >= cut);
+                }
+                rank
+            }
+            None => 0,
+        };
+        let seq = tag.seq.unwrap_or(0);
+        g.waiting.push((ticket, rank, seq));
+        loop {
+            if !g.busy {
+                let best = g
+                    .waiting
+                    .iter()
+                    .min_by(|a, b| b.1.cmp(&a.1).then(a.2.cmp(&b.2)).then(a.0.cmp(&b.0)))
+                    .map(|w| w.0);
+                if best == Some(ticket) {
+                    g.busy = true;
+                    g.waiting.retain(|w| w.0 != ticket);
+                    return (SynthPermit { gate: self }, started.elapsed());
+                }
+            }
+            g = self.cv.wait(g).unwrap_or_else(|e| e.into_inner());
+        }
+    }
 }
 
 /// Boundary kinds the helper understands for `speak.join`.
@@ -248,10 +331,21 @@ fn valid_id(id: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
 }
 
+const DUBLIN: &str = "irish-dublin-03";
+
+fn presets() -> &'static [LocalVoice] {
+    static PRESETS: OnceLock<Vec<LocalVoice>> = OnceLock::new();
+    PRESETS.get_or_init(|| {
+        serde_json::from_str(include_str!("../../../voice-tts/presets/catalog.json"))
+            .expect("bundled voice catalog")
+    })
+}
+
 /// disabled -> not_set_up -> no_voice, in that order. Pure reads, no notices.
 fn check_preconditions(
     root: &Path,
     installing: bool,
+    bundled: bool,
 ) -> Result<LocalVoice, (&'static str, String)> {
     let s = settings::load(root).map_err(|e| ("settings", e))?;
     if !s.local_voice_enabled {
@@ -271,9 +365,9 @@ fn check_preconditions(
             .into(),
         ));
     }
-    selected_voice(s.local_voice_id.as_deref(), &list_voices(root)).ok_or((
+    selected_voice(s.local_voice_id.as_deref(), &voice_options(root, bundled)).ok_or((
         "no_voice",
-        "No local voice selected. Import a reference voice in Voice settings.".into(),
+        "No local voice selected. Choose a voice in Voice settings.".into(),
     ))
 }
 
@@ -302,12 +396,27 @@ pub fn list_voices(root: &Path) -> Vec<LocalVoice> {
     out
 }
 
-fn selected_voice(selected: Option<&str>, voices: &[LocalVoice]) -> Option<LocalVoice> {
-    match selected {
-        Some(id) => voices.iter().find(|v| v.id == id).cloned(),
-        None if voices.len() == 1 => voices.first().cloned(),
-        None => None,
+fn voice_options(root: &Path, bundled: bool) -> Vec<LocalVoice> {
+    let mut voices = list_voices(root);
+    if bundled {
+        for preset in presets() {
+            if !voices.iter().any(|v| v.id == preset.id) {
+                voices.push(preset.clone());
+            }
+        }
     }
+    voices
+}
+
+fn selected_voice(selected: Option<&str>, voices: &[LocalVoice]) -> Option<LocalVoice> {
+    if let Some(id) = selected {
+        return voices.iter().find(|v| v.id == id).cloned();
+    }
+    let mut imported = voices
+        .iter()
+        .filter(|v| !presets().iter().any(|p| p.id == v.id));
+    let first = imported.next()?;
+    imported.next().is_none().then(|| first.clone())
 }
 
 /// Bundled resource next to `Contents/MacOS`, env override, debug dev fallback (same rule as show_and_tell).
@@ -376,7 +485,7 @@ impl Supervisor {
                 synth_waiters: HashMap::new(),
                 behind_notified: None,
             }),
-            synth_gate: Mutex::new(()),
+            synth_gate: SynthGate::default(),
         })
     }
 
@@ -387,12 +496,16 @@ impl Supervisor {
 
     // ---- status / notices -------------------------------------------------------------
 
+    fn bundled_voices(&self) -> bool {
+        cfg!(target_os = "macos") && matches!(self.cfg.launch, Launch::Bundled)
+    }
+
     pub fn status(&self) -> LocalVoiceStatus {
         let s = settings::load(&self.root).unwrap_or_else(|e| {
             eprintln!("voice.local_tts.settings_load_failed error={e}");
             Default::default()
         });
-        let voices = list_voices(&self.root);
+        let voices = voice_options(&self.root, self.bundled_voices());
         let g = lock(&self.inner);
         let setup = if g.setup == SetupState::Installing {
             "installing"
@@ -464,7 +577,7 @@ impl Supervisor {
     /// Silent precondition check shared by speak/warm/synthesize/status. Err = (code, message).
     fn check_runnable(&self) -> Result<LocalVoice, (&'static str, String)> {
         let installing = lock(&self.inner).setup == SetupState::Installing;
-        check_preconditions(&self.root, installing)
+        check_preconditions(&self.root, installing, self.bundled_voices())
     }
 
     fn require_runnable(&self) -> Result<LocalVoice, String> {
@@ -479,8 +592,17 @@ impl Supervisor {
             Launch::Custom { server, .. } => Ok(server.clone()),
             Launch::Bundled => {
                 let dir = locate_helper_dir().map_err(|e| ("helper_missing", e))?;
-                let vdir = voices_dir(&self.root).join(&voice.id);
+                let imported = voices_dir(&self.root).join(&voice.id);
+                let vdir = if !imported.join("voice.json").is_file()
+                    && presets().iter().any(|preset| preset.id == voice.id)
+                {
+                    dir.join("presets").join(&voice.id)
+                } else {
+                    imported
+                };
                 let mut args = vec![
+                    // Imports must never create __pycache__ inside the signed app bundle.
+                    "-B".into(),
                     dir.join("server.py").to_string_lossy().to_string(),
                     "--model".into(),
                     MODEL.into(),
@@ -851,8 +973,16 @@ impl Supervisor {
     fn ensure_running(self: &Arc<Self>, voice: &LocalVoice) -> Result<(), String> {
         let started = {
             let mut g = lock(&self.inner);
-            if g.proc.is_some() {
-                return Ok(());
+            if let Some(proc) = &g.proc {
+                if proc.voice_id == voice.id {
+                    return Ok(());
+                }
+                if g.speaking || !g.queue.is_empty() || !g.synth_waiters.is_empty() {
+                    return Err("The voice is still in use. Try again after playback ends.".into());
+                }
+                if let Some(proc) = Self::detach(&mut g, Engine::Stopped, None).0 {
+                    terminate(proc);
+                }
             }
             self.start_locked(&mut g, voice).map_err(|(code, msg)| {
                 g.engine = Engine::Error;
@@ -934,8 +1064,8 @@ impl Supervisor {
         let res = {
             let mut g = lock(&self.inner);
             g.last_activity = Instant::now();
-            if g.proc.is_none() {
-                Err("The local voice helper stopped before it could speak".to_string())
+            if g.proc.as_ref().is_none_or(|proc| proc.voice_id != voice.id) {
+                Err("The local voice changed before it could speak".to_string())
             } else if g.engine == Engine::Ready {
                 Self::write_line(&mut g, &line)
             } else {
@@ -970,6 +1100,15 @@ impl Supervisor {
     /// Renders `text` to a WAV on the host. Blocking; concurrent callers queue behind each other. Never falls back
     /// to another voice: every failure is a notice (logged as `ev=local_tts_notice`) and a coded `SpeechError`.
     pub fn synthesize(self: &Arc<Self>, text: &str) -> Result<SynthResult, SpeechError> {
+        self.synthesize_tagged(text, &SynthTag::default())
+    }
+
+    /// `synthesize` for a reply chunk: while several requests wait, the one with the lowest `seq` of the newest reply goes first.
+    pub fn synthesize_tagged(
+        self: &Arc<Self>,
+        text: &str,
+        tag: &SynthTag,
+    ) -> Result<SynthResult, SpeechError> {
         let text = text.trim();
         if text.is_empty() {
             return Err(self.speech_fail("empty_text", "There is no text to speak"));
@@ -981,7 +1120,8 @@ impl Supervisor {
                 format!("The text is {chars} characters; the limit is {MAX_SYNTH_CHARS}"),
             ));
         }
-        let _gate = lock(&self.synth_gate);
+        let (_gate, queue_wait) = self.synth_gate.acquire(tag);
+        let queue_wait_ms = queue_wait.as_millis() as u64;
         let voice = self
             .check_runnable()
             .map_err(|(code, msg)| self.speech_fail(code, msg))?;
@@ -1034,7 +1174,9 @@ impl Supervisor {
         let (tx, rx) = mpsc::channel();
         {
             let mut g = lock(&self.inner);
-            if g.proc.is_none() || g.engine != Engine::Ready {
+            if g.proc.as_ref().is_none_or(|proc| proc.voice_id != voice.id)
+                || g.engine != Engine::Ready
+            {
                 drop(g);
                 return Err(self.speech_fail(
                     "helper_exited",
@@ -1060,13 +1202,27 @@ impl Supervisor {
                 let wav = std::fs::read(&path);
                 cleanup();
                 match wav {
-                    Ok(wav) if !wav.is_empty() => {
-                        eprintln!("ev=local_tts_synth id={id} chars={chars} audio_ms={audio_ms} gen_ms={gen_ms} bytes={}", wav.len());
+                    Ok(mut wav) if !wav.is_empty() => {
+                        // Level the reply for a phone loudspeaker (one pass, per-reply consistent gain); the debug recording below stores what is actually sent.
+                        let lv =
+                            crate::voice::loudness::normalize_wav(&mut wav, tag.reply.as_deref());
+                        eprintln!("ev=local_tts_normalize id={id} applied={} reason={} lufs_in={} gain_db={:.1} peak_in_dbfs={:.1} peak_out_dbfs={:.1} ms={:.1}", lv.applied, lv.reason, lv.lufs_in.map(|l| format!("{l:.1}")).unwrap_or_else(|| "-".into()), lv.gain_db, lv.peak_in_dbfs, lv.peak_out_dbfs, lv.ms);
+                        eprintln!("ev=local_tts_synth id={id} chars={chars} audio_ms={audio_ms} gen_ms={gen_ms} bytes={} reply={} seq={} queue_wait_ms={queue_wait_ms}", wav.len(), tag.reply.as_deref().unwrap_or("-"), tag.seq.map(|s| s.to_string()).unwrap_or_else(|| "-".into()));
+                        crate::voice::call_debug::tts_synth(
+                            text,
+                            tag.reply.as_deref(),
+                            tag.seq,
+                            &wav,
+                            audio_ms as u64,
+                            gen_ms as u64,
+                            queue_wait_ms as u64,
+                        );
                         lock(&self.inner).last_activity = Instant::now();
                         Ok(SynthResult {
                             wav,
                             audio_ms,
                             gen_ms,
+                            queue_wait_ms,
                         })
                     }
                     Ok(_) => Err(self.speech_fail(
@@ -1160,21 +1316,27 @@ impl Supervisor {
     }
 
     pub fn select_voice(&self, id: &str) -> Result<LocalVoice, String> {
-        let voice = list_voices(&self.root)
+        if crate::call_presence::any_active(&self.root) {
+            return Err("End the active call before changing Freddy’s voice.".into());
+        }
+        let voice = voice_options(&self.root, self.bundled_voices())
             .into_iter()
             .find(|v| v.id == id)
             .ok_or_else(|| format!("Unknown local voice \"{id}\""))?;
-        settings::modify(&self.root, |s| {
-            s.local_voice_id = Some(id.to_string());
-            Ok(())
-        })?;
-        let other = lock(&self.inner)
-            .proc
-            .as_ref()
-            .map(|p| p.voice_id != id)
-            .unwrap_or(false);
-        if other {
-            self.kill_helper();
+        {
+            let mut g = lock(&self.inner);
+            if g.speaking || !g.queue.is_empty() || !g.synth_waiters.is_empty() {
+                return Err("End playback before changing Freddy’s voice.".into());
+            }
+            settings::modify(&self.root, |s| {
+                s.local_voice_id = Some(id.to_string());
+                Ok(())
+            })?;
+            if g.proc.as_ref().is_some_and(|p| p.voice_id != id) {
+                if let Some(proc) = Self::detach(&mut g, Engine::Stopped, None).0 {
+                    terminate(proc);
+                }
+            }
         }
         self.emit_status();
         Ok(voice)
@@ -1234,7 +1396,7 @@ impl Supervisor {
                 }
             })
             .map(|id| (vdir.join(&id), id))
-            .find(|(d, _)| !d.exists())
+            .find(|(d, id)| !d.exists() && !presets().iter().any(|preset| preset.id == *id))
             .map(|(d, id)| (id, d))
             .expect("infinite range");
         let voice = LocalVoice {
@@ -1441,7 +1603,7 @@ pub fn synthesize(root: &Path, text: &str) -> Result<SynthResult, SpeechError> {
 #[cfg_attr(not(test), allow(dead_code))]
 /// Pure read of the setting/setup/voice preconditions; never starts anything.
 pub fn speech_status(root: &Path) -> SpeechStatus {
-    match check_preconditions(root, false) {
+    match check_preconditions(root, false, cfg!(target_os = "macos")) {
         Ok(v) => SpeechStatus {
             available: true,
             reason: None,
@@ -1476,8 +1638,10 @@ pub fn release_headless() {
 /// `voice_local_remote(operation, input)` (satellite Mac and host GUI): same handler as the `local_speech` companion operation.
 pub fn local_speech_remote(root: &Path, operation: &str, input: &Value) -> Result<Value, String> {
     let mut m = json!({ "operation": operation });
-    if let Some(t) = input.get("text") {
-        m["text"] = t.clone();
+    for key in ["text", "reply", "seq", "id"] {
+        if let Some(v) = input.get(key) {
+            m[key] = v.clone();
+        }
     }
     local_speech(root, &m)
 }
@@ -1487,7 +1651,7 @@ fn speech_err_string(e: &SpeechError) -> String {
 }
 
 /// The `local_speech` operation, shared by the companion channel and `voice_local_remote`.
-/// Input `{operation: status|warm|synthesize|release, text?}`. Errors are `local_voice:<code>: <message>`.
+/// Input `{operation: status|warm|synthesize|release|voices|select_voice|voice_preview, text?, id?}`. Errors are `local_voice:<code>: <message>`.
 pub fn local_speech(root: &Path, input: &Value) -> Result<Value, String> {
     local_speech_with(&headless(root), input)
 }
@@ -1497,15 +1661,46 @@ pub fn local_speech_with(sup: &Arc<Supervisor>, input: &Value) -> Result<Value, 
     let bad = |m: &str| SpeechError::new("bad_request", m).wire();
     let op = input["operation"]
         .as_str()
-        .ok_or_else(|| bad("`operation` must be one of status, warm, synthesize, release"))?;
+        .ok_or_else(|| bad("`operation` must be one of status, warm, synthesize, release, voices, select_voice, voice_preview"))?;
     match op {
         "status" => serde_json::to_value(sup.speech_status()).map_err(|e| bad(&e.to_string())),
+        "voices" => {
+            settings::load(&sup.root).map_err(|m| SpeechError::new("settings", m).wire())?;
+            let status = sup.status();
+            Ok(json!({ "voice": status.voice, "voices": status.voices,
+                "enabled": status.enabled, "setup": status.setup }))
+        }
+        "select_voice" => {
+            let id = input["id"].as_str().ok_or_else(|| bad("`id` must be a string"))?;
+            let voice = sup.select_voice(id)
+                .map_err(|m| sup.speech_fail("selection_failed", m).wire())?;
+            Ok(json!(voice))
+        }
+        "voice_preview" => {
+            if input["id"].as_str() != Some(DUBLIN) {
+                return Err(bad("No local preview for this voice"));
+            }
+            let path = voices_dir(&sup.root).join(DUBLIN).join("preview.wav");
+            let bytes = std::fs::read(&path).map_err(|e| sup.speech_fail(
+                "preview_unavailable", format!("Dublin preview is unavailable: {e}")
+            ).wire())?;
+            if bytes.len() > MAX_WAV_BYTES {
+                return Err(bad("Dublin preview exceeds the audio size limit"));
+            }
+            Ok(json!({ "audio": base64::engine::general_purpose::STANDARD.encode(bytes) }))
+        }
         "warm" => {
             let voice = sup
                 .check_runnable()
                 .map_err(|(code, msg)| speech_err_string(&sup.speech_fail(code, msg)))?;
+            let started = Instant::now();
             sup.ensure_running(&voice)
                 .map_err(|m| SpeechError::new("synth_failed", m).wire())?;
+            eprintln!(
+                "ev=local_speech_warm voice={} start_ms={}",
+                voice.id,
+                started.elapsed().as_millis()
+            );
             Ok(json!({}))
         }
         "release" => {
@@ -1516,7 +1711,13 @@ pub fn local_speech_with(sup: &Arc<Supervisor>, input: &Value) -> Result<Value, 
             let text = input["text"]
                 .as_str()
                 .ok_or_else(|| bad("`text` must be a string"))?;
-            let r = sup.synthesize(text).map_err(|e| speech_err_string(&e))?;
+            let tag = SynthTag {
+                reply: input["reply"].as_str().map(|r| r.chars().take(128).collect()),
+                seq: input["seq"].as_u64().map(|n| n.min(u32::MAX as u64) as u32),
+            };
+            let r = sup
+                .synthesize_tagged(text, &tag)
+                .map_err(|e| speech_err_string(&e))?;
             if r.wav.len() > MAX_WAV_BYTES {
                 let e = sup.speech_fail(
                     "audio_too_large",
@@ -1527,15 +1728,32 @@ pub fn local_speech_with(sup: &Arc<Supervisor>, input: &Value) -> Result<Value, 
                 );
                 return Err(e.wire());
             }
+            let audio = base64::engine::general_purpose::STANDARD.encode(&r.wav);
+            // `macDoneMs` is the Mac's clock (epoch ms) when the response body was ready; the phone logs its own clock beside it.
+            let mac_done_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            eprintln!(
+                "ev=local_speech_response reply={} seq={} wav_bytes={} b64_bytes={} queue_wait_ms={} gen_ms={} mac_done_ms={mac_done_ms}",
+                tag.reply.as_deref().unwrap_or("-"),
+                tag.seq.map(|s| s.to_string()).unwrap_or_else(|| "-".into()),
+                r.wav.len(),
+                audio.len(),
+                r.queue_wait_ms,
+                r.gen_ms
+            );
             Ok(json!({
-                "audio": base64::engine::general_purpose::STANDARD.encode(&r.wav),
+                "audio": audio,
                 "mime": "audio/wav",
                 "audioMs": r.audio_ms,
                 "genMs": r.gen_ms,
+                "queueWaitMs": r.queue_wait_ms,
+                "macDoneMs": mac_done_ms,
             }))
         }
         other => Err(bad(&format!(
-            "`operation` must be one of status, warm, synthesize, release (got {other:?})"
+            "`operation` must be one of status, warm, synthesize, release, voices, select_voice, voice_preview (got {other:?})"
         ))),
     }
 }
@@ -2082,6 +2300,64 @@ done
     }
 
     #[test]
+    fn local_tts_presets_preserve_an_implicit_import_and_reject_a_missing_explicit_voice() {
+        let fx = standard("preset-default", "ok");
+        let voices = voice_options(&fx.root, true);
+        assert_eq!(voices.len(), 5);
+        assert_eq!(selected_voice(None, &voices).unwrap().id, "mine");
+        assert!(selected_voice(Some("missing"), &voices).is_none());
+        assert_eq!(
+            selected_voice(Some("preset-rowan"), &voices).unwrap().name,
+            "Rowan"
+        );
+    }
+
+    #[test]
+    fn local_tts_mac_bridge_preserves_the_voice_id() {
+        let fx = standard("preview-bridge", "ok");
+        install_headless_for_test(&fx.root, fx.sup.clone());
+        let dir = voices_dir(&fx.root).join(DUBLIN);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("preview.wav"), b"RIFFpreview").unwrap();
+        let preview =
+            local_speech_remote(&fx.root, "voice_preview", &json!({"id":DUBLIN})).unwrap();
+        assert_eq!(preview["audio"], "UklGRnByZXZpZXc=");
+        let selected =
+            local_speech_remote(&fx.root, "select_voice", &json!({"id":"mine"})).unwrap();
+        assert_eq!(selected["id"], "mine");
+    }
+
+    #[test]
+    fn local_tts_remote_selection_persists_and_replaces_an_idle_warm_helper() {
+        let fx = standard("remote-select", "ok");
+        let other = Supervisor::new(fx.root.clone(), Arc::new(|_, _| {}), fx.sup.cfg.clone());
+        fx.sup.warm().unwrap();
+        let old_pid = fx.sup.pid().unwrap();
+        let wav = voices_dir(&fx.root).join("mine/reference.wav");
+
+        crate::call_presence::phone_beat(&fx.root, "device", "test-call").unwrap();
+        let error = local_speech_with(&other, &json!({"operation":"select_voice","id":"mine"}))
+            .unwrap_err();
+        assert!(error.contains("End the active call"));
+        assert_eq!(fx.sup.pid(), Some(old_pid));
+        crate::call_presence::phone_end(&fx.root, "device").unwrap();
+
+        other
+            .import_voice(wav.to_str().unwrap(), "Hello.", "Other", "")
+            .unwrap();
+        let reply =
+            local_speech_with(&other, &json!({"operation":"select_voice","id":"other"})).unwrap();
+        assert_eq!(reply["id"], "other");
+        let fresh = Supervisor::new(fx.root.clone(), Arc::new(|_, _| {}), fx.sup.cfg.clone());
+        assert_eq!(fresh.status().voice.unwrap().id, "other");
+        fx.sup.synthesize("Hello.").unwrap();
+        assert_ne!(fx.sup.pid(), Some(old_pid));
+        assert!(!pid_alive(old_pid));
+        assert_eq!(lock(&fx.sup.inner).proc.as_ref().unwrap().voice_id, "other");
+        fx.sup.release();
+    }
+
+    #[test]
     fn local_tts_select_other_voice_kills_running_helper() {
         let fx = standard("select", "ok");
         let wav = fx.root.join("in.wav");
@@ -2310,6 +2586,60 @@ done
         );
         assert!(tmp_files(&fx.root).is_empty());
         fx.sup.release();
+    }
+
+    #[test]
+    fn local_tts_synth_gate_serves_lowest_seq_of_newest_reply_first() {
+        let gate = Arc::new(SynthGate::default());
+        let order = Arc::new(Mutex::new(Vec::<String>::new()));
+        let (held, _) = gate.acquire(&SynthTag::default());
+        let tag = |r: &str, s: u32| SynthTag {
+            reply: Some(r.into()),
+            seq: Some(s),
+        };
+        let mut hs = vec![];
+        // Arrival order: old reply seq 0, new reply seq 2, new seq 1, new seq 0.
+        for (r, s) in [("old", 0u32), ("new", 2), ("new", 1), ("new", 0)] {
+            let (g, o) = (gate.clone(), order.clone());
+            let t = tag(r, s);
+            hs.push(std::thread::spawn(move || {
+                let (_p, _) = g.acquire(&t);
+                lock(&o).push(format!("{r}{s}"));
+                std::thread::sleep(Duration::from_millis(20));
+            }));
+            // Make arrival order deterministic.
+            wait_until("waiter queued", || {
+                lock(&gate.state).waiting.len() == hs.len()
+            });
+        }
+        drop(held);
+        for h in hs {
+            h.join().unwrap();
+        }
+        assert_eq!(*lock(&order), vec!["new0", "new1", "new2", "old0"]);
+    }
+
+    #[test]
+    fn local_tts_synth_gate_untagged_callers_stay_first_come_first_served() {
+        let gate = Arc::new(SynthGate::default());
+        let order = Arc::new(Mutex::new(Vec::<usize>::new()));
+        let (held, _) = gate.acquire(&SynthTag::default());
+        let mut hs = vec![];
+        for i in 0..3usize {
+            let (g, o) = (gate.clone(), order.clone());
+            hs.push(std::thread::spawn(move || {
+                let (_p, _) = g.acquire(&SynthTag::default());
+                lock(&o).push(i);
+            }));
+            wait_until("waiter queued", || {
+                lock(&gate.state).waiting.len() == hs.len()
+            });
+        }
+        drop(held);
+        for h in hs {
+            h.join().unwrap();
+        }
+        assert_eq!(*lock(&order), vec![0, 1, 2]);
     }
 
     #[test]

@@ -33,8 +33,10 @@ it('renders the Commander cluster above the projects and opens the screen from t
   expect(within(cluster).getByRole('button', { name: 'Open Master Chief' })).toBeTruthy();
   expect(within(cluster).getByRole('button', { name: 'Message Master Chief' })).toBeTruthy();
   expect(within(cluster).getByRole('button', { name: /Dictate task in Master Chief/ })).toBeTruthy();
-  const pill = await within(cluster).findByRole('button', { name: /status: 2 needs you · 1 running · 2 done/ });
-  expect(pill.textContent).toBe('2 needs you1 running2 done');
+  const pill = await within(cluster).findByRole('button', { name: /status: 1 running · 2 done/ });
+  expect(pill.textContent).toBe('1 running2 done');
+  expect(cluster.textContent).not.toMatch(/needs? you/i);
+  expect(cluster.querySelector('[data-needs]')).toBeNull();
   // The commander project is the cluster, not a card in the project list.
   expect(screen.queryByRole('article', { name: 'Project Master Chief' })).toBeNull();
   fireEvent.click(screen.getByRole('tab', { name: 'Overview' }));
@@ -42,7 +44,7 @@ it('renders the Commander cluster above the projects and opens the screen from t
   fireEvent.click(screen.getByRole('tab', { name: 'Master Chief' }));
   const again = await screen.findByRole('region', { name: 'Master Chief cluster' });
   fireEvent.click(within(again).getByRole('button', { name: 'Open Master Chief' }));
-  fireEvent.click(await within(again).findByRole('button', { name: /status: 2 needs you/ }));
+  fireEvent.click(await within(again).findByRole('button', { name: /status: 1 running/ }));
   expect(onOpen).toHaveBeenCalledTimes(2);
 });
 
@@ -93,15 +95,26 @@ it('shows a failed approval loudly instead of as success', () => {
 const data = (over: Partial<CommanderData> = {}): CommanderData => ({ state: null, proposals: [], todos: [], notes: [], activity: [], activityError: '', exists: true, loaded: true, error: '', loading: false, refresh: vi.fn(async () => {}), ensure: vi.fn(), ...over });
 const clientWith = (commander: Partial<CommanderClient>): CompanionClient => ({ ...disconnectedClient, commander: commander as CommanderClient });
 
-it('shows the check count and a visible done action for a review to-do under Needs you', async () => {
-  const saveTodo = vi.fn(async (t: Partial<Todo>) => todo(t.id!, null, t));
-  const review = todo('r', 'lucy', { status: 'needs_review', owner: 'thread', thread: 'th-1', verification: [
-    { requirement: 'Dark mode on all cards', status: 'met', evidence: 'screenshot' }, { requirement: 'Contrast checked', status: 'unclear', evidence: null }] });
-  render(<CommanderPanel tab="waiting" client={clientWith({ saveTodo })} data={data({ todos: [review] })} projects={projects} onOpenThread={vi.fn()} />);
-  expect(screen.getByText('1 of 2 checks met')).toBeTruthy();
-  expect(screen.getByText('Thread no longer available')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: "Yes, it's done" }));
-  await waitFor(() => expect(saveTodo).toHaveBeenCalledWith({ id: 'r', status: 'done', completion_basis: 'user_confirmed' }));
+it('lists a review to-do at the end of the Board tab under no heading and in no count, as a "Not reviewed" row with Mark done, Dismiss and Open thread', async () => {
+  const saveTodo = vi.fn(async (t: Partial<Todo>) => todo(t.id!, null, t)), onOpenThread = vi.fn(), refresh = vi.fn(async () => {});
+  const older = todo('r1', 'lucy', { status: 'needs_review', owner: 'thread', thread: 'th-1', updated_at: '2026-11-07T12:00:00Z' });
+  const newer = todo('r2', 'lucy', { status: 'needs_review', updated_at: '2026-11-07T14:00:00Z' });
+  const { container } = render(<CommanderPanel tab="board" client={clientWith({ saveTodo })} data={data({ todos: [older, newer], refresh })} projects={projects} board={{ ...emptyBoard, next: [boardItem('a', 'next')] }} onOpenThread={onOpenThread} />);
+  expect(screen.queryByRole('list', { name: 'To-dos to review' })).toBeNull();
+  const nextHeading = screen.getByText('Next').closest('div,h3,header')!;
+  expect(nextHeading.textContent).toMatch(/1$/);
+  const rows = container.querySelectorAll('.chief-review-rows li');
+  expect([...rows].map(r => r.querySelector('.chief-row-title')!.textContent)).toEqual(['Todo r2', 'Todo r1']);
+  expect(container.querySelector('section')!.lastElementChild!.className).toContain('chief-review-rows');
+  const row = rows[1] as HTMLElement;
+  expect(within(row).getByText('Not reviewed')).toBeTruthy();
+  expect(container.textContent).not.toMatch(/needs? you/i);
+  fireEvent.click(within(row).getByRole('button', { name: 'Open thread: Todo r1' }));
+  expect(onOpenThread).toHaveBeenCalledWith('th-1');
+  fireEvent.click(within(row).getByRole('button', { name: 'Dismiss' }));
+  await waitFor(() => expect(saveTodo).toHaveBeenLastCalledWith({ id: 'r1', status: 'dropped' }));
+  fireEvent.click(within(row).getByRole('button', { name: 'Mark done' }));
+  await waitFor(() => expect(saveTodo).toHaveBeenLastCalledWith({ id: 'r1', status: 'done', completion_basis: 'user_confirmed' }));
 });
 
 const emptyBoard = { in_progress: [], next: [], done: [], recurring: [] };
@@ -139,19 +152,20 @@ it("a manager's Threads tab lists every thread of its project merged with delega
   expect(within(list).getAllByRole('button').map(b => b.textContent)).toEqual(['Thread new', 'Thread deleg', 'Thread old']);
 });
 
-it('shows approvals and review to-dos under Waiting and reports a save error', async () => {
+it('reports a failed review to-do save loudly in the Board tab', async () => {
   const saveTodo = vi.fn().mockRejectedValue(new Error('disk full'));
-  render(<CommanderPanel tab="waiting" client={clientWith({ saveTodo, respond: vi.fn() })} data={data({ proposals: [proposal()], todos: [todo('r', 'lucy', { status: 'needs_review' })] })} projects={projects} onOpenThread={vi.fn()} />);
-  expect(screen.getByRole('article', { name: 'Proposal: Start a task in Lucy Web' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Drop it' }));
+  const review = todo('r', 'lucy', { status: 'needs_review' });
+  render(<CommanderPanel tab="board" client={clientWith({ saveTodo, respond: vi.fn() })} data={data({ proposals: [proposal()], todos: [review] })} projects={projects} onOpenThread={vi.fn()} />);
+  expect(screen.queryByRole('article', { name: /Proposal:/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
   expect((await screen.findByRole('alert')).textContent).toContain('disk full');
 });
 
-it('shows the sheet tabs with a waiting badge, reports tab changes and closes from the backdrop', () => {
+it('shows the sheet tabs without a Needs you tab, reports tab changes and closes from the backdrop', () => {
   const onTab = vi.fn(), onClose = vi.fn();
-  render(<CommanderSheet open onClose={onClose} tab="waiting" onTab={onTab} waiting={3}><p>body</p></CommanderSheet>);
+  render(<CommanderSheet open onClose={onClose} tab="board" onTab={onTab}><p>body</p></CommanderSheet>);
   expect(screen.getByRole('dialog', { name: 'Master Chief' }).getAttribute('data-detent')).toBe('medium');
-  expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Needs you3', 'Board', 'Activity', 'Threads', 'Notes', 'Settings']);
+  expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Board', 'Activity', 'Threads', 'Notes', 'Settings']);
   fireEvent.click(screen.getByRole('tab', { name: /Notes/ }));
   expect(onTab).toHaveBeenCalledWith('notes');
   fireEvent.click(screen.getByRole('button', { name: 'Expand sheet' }));
@@ -162,7 +176,7 @@ it('shows the sheet tabs with a waiting badge, reports tab changes and closes fr
 
 it('nested sheet renders the tabs and body in place with no backdrop, grabber or modal semantics, and Escape closes it', () => {
   const onTab = vi.fn(), onClose = vi.fn();
-  const { container } = render(<CommanderSheet nested open onClose={onClose} tab="waiting" onTab={onTab} waiting={2}><p>body</p></CommanderSheet>);
+  const { container } = render(<CommanderSheet nested open onClose={onClose} tab="board" onTab={onTab}><p>body</p></CommanderSheet>);
   expect(container.querySelector('.companion-sheet-root')?.hasAttribute('data-nested')).toBe(true);
   const region = screen.getByRole('region', { name: 'Master Chief' });
   expect(region.getAttribute('aria-modal')).toBeNull();
@@ -177,29 +191,26 @@ it('nested sheet renders the tabs and body in place with no backdrop, grabber or
   expect(onClose).toHaveBeenCalled();
 });
 
-it('opens the Commander chat with a compact header and no pinned tabs or approval, and approves from the avatar sheet', async () => {
+it('opens the Commander chat with a compact header, a clean avatar, no Needs you tab and the held action asked inline at the end of the transcript', async () => {
   const client = createFixtureClient();
   render(<MobileApp client={client} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Dashboard' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Open Master Chief' }));
   const header = await screen.findByRole('banner', { name: 'Master Chief header' });
-  // Name pill only: no status text block.
   expect(within(header).queryByText(/needs you ·/)).toBeNull();
-  // Chat is the main view; the old tab bar and pinned approval card are gone.
   expect(await screen.findByText(/Two things need you/)).toBeTruthy();
   expect(screen.queryByRole('tab')).toBeNull();
-  expect(screen.queryByRole('article', { name: /Proposal: Start a task in Lucy Web/ })).toBeNull();
-  // The avatar carries the waiting badge and opens the sheet.
-  const avatar = await within(header).findByRole('button', { name: /open Needs you, Board, Activity, Threads and Notes/ });
-  expect(within(header).getByRole('status').textContent).toMatch(/\d/);
+  // The fixture's pending proposal has no originating conversation, so it is asked here, in the main conversation.
+  const group = await screen.findByRole('group', { name: 'Needs your answer' });
+  expect(within(group).getAllByRole('article')).toHaveLength(1);
+  expect(document.querySelector('.companion-compose-area [aria-label*="approval" i], .companion-compose-area .proposal-questions, .companion-compose-area .commander-card')).toBeNull();
+  const avatar = await within(header).findByRole('button', { name: /open Board, Activity, Threads and Notes/ });
+  expect(within(header).queryByRole('status')).toBeNull();
+  expect(header.querySelector('[data-needs], .companion-fh-badge')).toBeNull();
   fireEvent.click(avatar);
-  expect(screen.getAllByRole('tab').map(t => t.textContent?.replace(/\d+$/, ''))).toEqual(['Needs you', 'Board', 'Activity', 'Threads', 'Notes', 'Settings']);
-  const card = await screen.findByRole('article', { name: /Proposal: Start a task in Lucy Web/ });
-  fireEvent.click(within(card).getByRole('button', { name: /Yes/ }));
-  await waitFor(() => expect(within(card).getByRole('status').textContent).toContain('Started a task.'));
-  fireEvent.click(screen.getByRole('tab', { name: 'Board' }));
+  expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Board', 'Activity', 'Threads', 'Notes', 'Settings']);
+  expect(screen.getByRole('tab', { name: 'Board' }).getAttribute('aria-selected')).toBe('true');
   expect(await screen.findByRole('textbox', { name: 'New to-do' })).toBeTruthy();
-  expect(screen.queryByRole('tab', { name: /To-dos/ })).toBeNull();
   fireEvent.click(screen.getByRole('tab', { name: /Notes/ }));
   expect(await screen.findByText('Weekly focus')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Close Master Chief sheet' }));
@@ -233,7 +244,7 @@ it('lists hidden background work in the avatar sheet and opens it from there', a
   expect(screen.queryByText('Background research')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Master Chief' }));
   const header = await screen.findByRole('banner', { name: 'Master Chief header' });
-  fireEvent.click(within(header).getByRole('button', { name: /open Needs you/ }));
+  fireEvent.click(within(header).getByRole('button', { name: /open Board/ }));
   fireEvent.click(screen.getByRole('tab', { name: 'Threads' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Background research' }));
   expect(screen.queryByRole('dialog', { name: 'Master Chief' })).toBeNull();

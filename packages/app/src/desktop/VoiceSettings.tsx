@@ -1,10 +1,13 @@
+import { RecordingReview } from "../RecordingReview";
 import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { useVisiblePoll } from "../hooks/use-visible-poll";
 import { Button } from "@freddai/ui/components/button";
 import { Badge } from "@freddai/ui/components/badge";
 import { Field, FieldContent, FieldDescription, FieldLabel } from "@freddai/ui/components/field";
 import { Switch } from "@freddai/ui/components/switch";
 import { LocalVoiceSettings } from "./LocalVoiceSettings";
+import { VoiceDictionarySettings } from "./VoiceDictionarySettings";
 import { LANGUAGE_OPTIONS, SHORTCUT_OPTIONS, downloadPercent, formatBytes, useVoice, voice, type VoiceModel, type VoiceShortcut } from "./voice";
 
 export function VoiceSettings({ native }: { native: boolean }) {
@@ -14,6 +17,11 @@ export function VoiceSettings({ native }: { native: boolean }) {
     if (!native) return;
     void voice.refresh();
   }, [native]);
+  const [debugMessage, setDebugMessage] = useState(""), [debugError, setDebugError] = useState("");
+  const debugAction = async (run: () => Promise<string>) => {
+    setDebugMessage(""); setDebugError("");
+    try { setDebugMessage(await run()); } catch (e) { setDebugError(e instanceof Error ? e.message : String(e)); }
+  };
   useVisiblePoll(() => voice.refresh(), downloading ? 500 : 3000, { enabled: native });
   if (!native) return <section aria-labelledby="voice-settings-heading">
     <h2 id="voice-settings-heading" className="sr-only">Voice</h2>
@@ -38,7 +46,26 @@ export function VoiceSettings({ native }: { native: boolean }) {
       </FieldContent>
       <Switch id="voice-remove-fillers" checked={status?.removeFillerWords ?? true} disabled={!status} onCheckedChange={next => void voice.updateSettings({ removeFillerWords: next })} />
     </Field>
+    <div className="space-y-3">
+      <Field orientation="horizontal">
+        <FieldContent>
+          <FieldLabel htmlFor="voice-call-debug">Call debug recording</FieldLabel>
+          <FieldDescription>Keep the audio, transcripts, replies and timings of every voice call on this Mac (in the call-debug folder) so calls can be analysed afterwards. Off by default. The original 30-call / 2 GB rotation stops once recording review is configured. Turning review off pauses it without resuming automatic deletion.</FieldDescription>
+        </FieldContent>
+        <Switch id="voice-call-debug" checked={status?.callDebug ?? false} disabled={!status} onCheckedChange={next => void voice.updateSettings({ callDebug: next })} />
+      </Field>
+      <div className="flex gap-2">
+        <Button variant="outline" size="sm" onClick={() => void debugAction(async () => { await invoke("call_debug_open_folder"); return ""; })}>Open debug folder</Button>
+        <Button variant="outline" size="sm" onClick={() => {
+          if (!window.confirm("Delete all call debug recordings on this Mac? This cannot be undone.")) return;
+          void debugAction(async () => { const r = await invoke<{ deleted: number }>("call_debug_delete_all"); return `Deleted ${r.deleted} ${r.deleted === 1 ? "recording" : "recordings"}.`; });
+        }}>Delete all recordings</Button>
+      </div>
+      {debugMessage && <p role="status" className="capture-help">{debugMessage}</p>}
+      {debugError && <p role="alert" className="inline-error">{debugError}</p>}
+    </div>
     <div>
+      <RecordingReview />
       <h3>Speech models</h3>
       {!status && !statusError && <p className="capture-help">Loading…</p>}
       {status?.modelNotice && <p role="alert" className="inline-error">{status.modelNotice}</p>}
@@ -80,6 +107,7 @@ export function VoiceSettings({ native }: { native: boolean }) {
         : `${activeModel.name} detects the language itself, so this setting is not used. It applies to the Whisper models.`}</FieldDescription>}
     </Field>
     {statusError && <p role="alert" className="inline-error">{statusError}</p>}
+    <VoiceDictionarySettings />
     <LocalVoiceSettings />
   </section>;
 }

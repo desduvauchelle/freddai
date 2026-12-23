@@ -26,7 +26,8 @@ export function deriveThreadEvents(prev: Session[] | null, next: Session[], now:
   };
   for (const s of next) {
     const old = before.get(s.id);
-    if (!old || s.archived || s.deleted_at) continue;
+    // The scheduler delivers these turns from its outbox, honoring each routine's notification setting.
+    if (!old || s.private || s.archived || s.deleted_at || s.options?.routine_turn) continue;
     if (s.status === "waiting" && s.pending && (old.status !== "waiting" || !old.pending)) {
       const tool = s.pending.request?.tool_name;
       push("needsApproval", s, tool ? `Needs your approval: ${tool}` : "Waiting for your input");

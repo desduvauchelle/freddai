@@ -58,7 +58,7 @@ pub struct DragRegions {
     pub holes: Vec<Rect>,
 }
 
-/// Called by the webview whenever its drag regions or interactive holes change (CSS px == AppKit points).
+/// Called by the webview whenever its drag regions or interactive holes change (CSS px; AppKit points = CSS px * ui zoom).
 #[tauri::command]
 pub(crate) fn set_drag_regions(
     app: tauri::AppHandle,
@@ -221,8 +221,10 @@ mod mac {
         let local: Point = msg_send![view, convertPoint: in_window, fromView: none];
         let flipped: bool = msg_send![view, isFlipped];
         let bounds: CgRect = msg_send![view, bounds];
-        let y = top_left_y(local.y, bounds.size.h, flipped);
-        let x = local.x;
+        // View points -> CSS px: the page is scaled by the app-wide interface zoom (ui_zoom.rs).
+        let zoom = crate::ui_zoom::current();
+        let y = top_left_y(local.y, bounds.size.h, flipped) / zoom;
+        let x = local.x / zoom;
         let click_count: isize = msg_send![ev, clickCount];
         // Lock is released before any nested-event-loop call (performWindowDragWithEvent:).
         let guard = lock_registry();

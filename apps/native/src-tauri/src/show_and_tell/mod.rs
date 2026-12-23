@@ -39,9 +39,11 @@ pub enum TargetKind {
     #[default]
     Region,
     Window,
+    /// The whole display (`select --mode screen`); recorded with the same display/rect args as a region.
+    Screen,
 }
 
-/// The recorded target: a display region (`kind: region`) or an app window (`kind: window`, plus the window fields).
+/// The recorded target: a display region (`kind: region`), an entire display (`kind: screen`) or an app window (`kind: window`, plus the window fields).
 /// For windows `x`/`y`/`width`/`height` are the window frame at selection time (the recording size stays fixed).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Region {
@@ -122,6 +124,7 @@ fn parse_selection(stdout: &str) -> Result<Region, String> {
     let kind = match v["kind"].as_str() {
         None | Some("region") => TargetKind::Region,
         Some("window") => TargetKind::Window,
+        Some("screen") => TargetKind::Screen,
         Some(other) => {
             return Err(format!(
                 "showandtell-helper select returned unknown kind \"{other}\""
@@ -150,13 +153,14 @@ fn parse_selection(stdout: &str) -> Result<Region, String> {
     })
 }
 
-/// `show_and_tell_start` mode: "zone" (drag a region, the default) or "app" (pick a window).
+/// `show_and_tell_start` mode: "zone" (drag a region, the default), "app" (pick a window) or "screen" (click a display).
 fn select_mode_arg(mode: &str) -> Result<&'static str, String> {
     match mode {
         "zone" => Ok("region"),
         "app" => Ok("window"),
+        "screen" => Ok("screen"),
         other => Err(format!(
-            "Unknown show and tell mode \"{other}\" (expected zone or app)"
+            "Unknown show and tell mode \"{other}\" (expected zone, app or screen)"
         )),
     }
 }
@@ -628,8 +632,16 @@ fn start_blocking(
         return Ok(json!({"id":id,"cancelled":true}));
     }
     if code != Some(0) {
-        return fail(helper::error_from_stderr(
+        use std::os::unix::process::ExitStatusExt;
+        let signal = status.as_ref().ok().and_then(|s| s.signal());
+        eprintln!(
+            "{}",
+            json!({"event":"show_and_tell.select_exit","id":id,"code":code,"signal":signal,"status":status.as_ref().map(|s| s.to_string()).unwrap_or_else(|e| e.clone()),"stderr":stderr.chars().rev().take(2000).collect::<String>().chars().rev().collect::<String>()})
+        );
+        return fail(helper::error_from_exit(
             &stderr,
+            code,
+            signal,
             "region selection failed",
         ));
     }
@@ -1159,9 +1171,28 @@ fn check_attachment_names(report: &str, staged: &[String]) -> Result<Vec<String>
     Err(format!("The report references attachments {referenced:?} but the staged attachments are {staged:?} (referenced but not attached: {missing:?}; attached but not referenced: {unreferenced:?}, or out of order)"))
 }
 
+/// The RPC `launch` params for one fix thread. A reply to an existing thread queues behind a running turn
+/// (`queue_if_busy`, like composer follow-ups); its `request_id` is stable per walk + launch so a retry is deduped
+/// by the runtime instead of posting the report twice. New threads are unchanged.
+fn launch_params(
+    opts: &SendOpts,
+    walk_id: &str,
+    label: &str,
+    report: &str,
+    ids: &[String],
+) -> Value {
+    let mut options = json!({"permission_mode": opts.permission_mode, "model": opts.model, "effort": opts.effort, "attachments": ids});
+    if opts.reply_to_thread.is_some() {
+        options["queue_if_busy"] = json!(true);
+        options["request_id"] = json!(format!("show-and-tell:{walk_id}:{label}"));
+    }
+    json!({"project": opts.project, "account": opts.account, "prompt": report, "existing": opts.reply_to_thread, "options": options})
+}
+
 /// `label` names the launch in logs: "all" for the single thread, "item N" for a per-bug thread.
 async fn launch_fix_thread(
     host: &Host,
+    walk_id: &str,
     opts: &SendOpts,
     label: &str,
     report: &str,
@@ -1200,10 +1231,12 @@ async fn launch_fix_thread(
             return Err(format!("Show and tell attachment mismatch ({label}): {error}").into());
         }
     }
-    let launched = rpc(host.clone(), "launch", json!({
-        "project": opts.project, "account": opts.account, "prompt": report, "existing": opts.reply_to_thread,
-        "options": {"permission_mode": opts.permission_mode, "model": opts.model, "effort": opts.effort, "attachments": ids},
-    })).await?;
+    let launched = rpc(
+        host.clone(),
+        "launch",
+        launch_params(opts, walk_id, label, report, &ids),
+    )
+    .await?;
     launched
         .as_str()
         .map(str::to_owned)
@@ -1280,8 +1313,15 @@ async fn pipeline(
             // Renumber from 01 so the attachment names match the `attachment:NN.png` the item report writes.
             let paths = stage_item_frames(&dir.join("stage"), i, &globals)?;
             let item_report = analysis::render_item_report(i, total, item, &kinds, &lines);
-            match launch_fix_thread(host, opts, &format!("item {}", i + 1), &item_report, &paths)
-                .await
+            match launch_fix_thread(
+                host,
+                id,
+                opts,
+                &format!("item {}", i + 1),
+                &item_report,
+                &paths,
+            )
+            .await
             {
                 Ok(sid) => ids.push(sid),
                 Err(Stop::Cancelled) => return Err(Stop::Cancelled),
@@ -1303,7 +1343,7 @@ async fn pipeline(
         }
         return Ok(ids);
     }
-    launch_fix_thread(host, opts, "all", &report, &frames)
+    launch_fix_thread(host, id, opts, "all", &report, &frames)
         .await
         .map(|sid| vec![sid])
 }
@@ -1339,6 +1379,10 @@ fn spawn_pipeline(app: AppHandle, host: Host, id: String, opts: SendOpts, mode: 
             }
             Err(Stop::Cancelled) => {}
             Err(Stop::Failed(error)) => {
+                eprintln!(
+                    "{}",
+                    json!({"event":"show_and_tell.processing_failed","id":id,"error":error})
+                );
                 if let Ok(dir) = walk_dir(&host.root, &id) {
                     update_walk(&dir, |w| {
                         w.phase = "error".into();
@@ -1661,6 +1705,47 @@ pub fn init(app: &AppHandle, root: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launch_params_reply_queues_with_stable_request_id() {
+        let opts = SendOpts {
+            project: "p".into(),
+            account: Some("a".into()),
+            model: None,
+            effort: None,
+            permission_mode: "ask".into(),
+            reply_to_thread: Some("t1".into()),
+            split: "single".into(),
+        };
+        let ids = vec!["att1".to_string()];
+        let v = launch_params(&opts, "w1", "all", "report", &ids);
+        assert_eq!(v["existing"], "t1");
+        assert_eq!(v["options"]["queue_if_busy"], true);
+        assert_eq!(v["options"]["request_id"], "show-and-tell:w1:all");
+        assert_eq!(v, launch_params(&opts, "w1", "all", "report", &ids));
+        assert_ne!(
+            v["options"]["request_id"],
+            launch_params(&opts, "w1", "item 2", "r", &ids)["options"]["request_id"]
+        );
+    }
+
+    #[test]
+    fn launch_params_new_thread_has_no_queue_or_request_id() {
+        let opts = SendOpts {
+            project: "p".into(),
+            account: None,
+            model: None,
+            effort: None,
+            permission_mode: "ask".into(),
+            reply_to_thread: None,
+            split: "single".into(),
+        };
+        let v = launch_params(&opts, "w1", "all", "report", &[]);
+        assert!(v["existing"].is_null());
+        assert!(
+            v["options"].get("queue_if_busy").is_none() && v["options"].get("request_id").is_none()
+        );
+    }
 
     #[test]
     fn extracts_references_in_first_use_order() {
@@ -2223,6 +2308,31 @@ mod tests {
         assert!(parse_selection(r#"{"kind":"tab","display_id":1}"#)
             .unwrap_err()
             .contains("unknown kind"));
+        let screen = parse_selection(r#"{"kind":"screen","display_id":3,"global_x":-1512,"global_y":0,"x":0,"y":0,"width":1512,"height":982,"scale":2}"#).unwrap();
+        assert_eq!(
+            (screen.kind, screen.display_id, screen.window_id),
+            (TargetKind::Screen, Some(3), None)
+        );
+        assert_eq!(
+            screen.record_args(),
+            [
+                "--display-id",
+                "3",
+                "--x",
+                "0",
+                "--y",
+                "0",
+                "--width",
+                "1512",
+                "--height",
+                "982"
+            ]
+        );
+        assert_eq!(screen.public().x, -1512.0);
+        assert_eq!(
+            serde_json::to_value(screen.public()).unwrap()["kind"],
+            "screen"
+        );
         assert!(parse_selection("").is_err());
     }
 
@@ -2236,10 +2346,20 @@ mod tests {
     }
 
     #[test]
+    fn screen_mode_is_persisted_as_last_mode() {
+        let root = std::env::temp_dir().join(format!("sat-mode-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        remember_mode(&root, "screen");
+        assert_eq!(settings::load(&root).unwrap().last_mode, "screen");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn start_modes() {
         assert_eq!(select_mode_arg("zone"), Ok("region"));
         assert_eq!(select_mode_arg("app"), Ok("window"));
-        assert!(select_mode_arg("screen").is_err());
+        assert_eq!(select_mode_arg("screen"), Ok("screen"));
+        assert!(select_mode_arg("tab").is_err());
     }
 
     #[test]

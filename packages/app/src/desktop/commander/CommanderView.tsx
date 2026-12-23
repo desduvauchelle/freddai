@@ -1,25 +1,21 @@
-import { ProactiveReviewCards } from "../../conversation/ProactiveReviewCards";
 import { delegatedThreadsOf } from "../../commanderThreads";
 import type { Session } from "../types";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, Settings, Wrench, X } from "lucide-react";
 import { Dormouse } from "../Dormouse";
 import { MASCOT_PRIORITY } from "../mascot-state";
 import type { Project, Schedule } from "../types";
-import { ProposalCard, useWaitingContext } from "./WaitingCard";
-import { commanderApi, type Proposal } from "./api";
+import { useChiefProposals, ProposalContexts } from "./ChiefProposals";
+import { commanderApi } from "./api";
 import { ManagerAvatar } from "../../avatar/ManagerAvatar";
 import { ManagerAvatarPicker } from "../../avatar/ManagerAvatarPicker";
 import { ManagerAvatarContext } from "../../avatar/ManagerAvatarContext";
 import { AWAY_MS, awayCards, awayGap, recordVisit, type AwayCard } from "./away";
-import { CommanderTools, pendingProposals, groupReviewTodos, type ToolsTab } from "./CommanderTools";
-import { statusText } from "./CommanderCluster";
-import { CommanderTrailingContext } from "./TrailingContext";
-import { DecisionNotesContext } from "../../conversation/decisions";
-import { decisionNotesOf } from "./decisionNotes";
+import { CommanderTools, type ToolsTab } from "./CommanderTools";
 import { ManagerObjectiveLine } from "./ManagerObjective";
 import { ProjectObjective } from "./ProjectObjective";
 import { useCommander } from "./useCommander";
+import { navStart, navState } from "../../diagnostics/nav-timing";
 import { COMMANDER_SCOPE, scopeProjectId, type ChiefScope } from "./scope";
 import "./commander.css";
 
@@ -29,14 +25,14 @@ const toolsKey = (scope: ChiefScope) => scope.kind === "manager" ? `${TOOLS_KEY}
 export const STARTER_PROMPTS = ["Give me a status of this project", "What needs me right now?", "Set up a weekly dependency and vulnerability check"];
 /** The Master Chief view needs at least this much width for the tools panel to dock beside the chat; narrower it overlays. */
 export const DOCK_MIN_WIDTH = 900;
-const TAB_IDS: ToolsTab[] = ["settings", "threads", "waiting", "board", "activity", "notes", "memory", "procedures", "schedules", "connections"];
+const TAB_IDS: ToolsTab[] = ["settings", "threads", "board", "activity", "notes", "memory", "procedures", "schedules", "connections"];
 type ToolsState = { open: boolean; tab: ToolsTab; n: number };
 function readTools(scope: ChiefScope = COMMANDER_SCOPE): ToolsState {
   try {
     const v = JSON.parse(localStorage.getItem(toolsKey(scope)) ?? "null") as { open?: unknown; tab?: unknown } | null;
-    if (v && typeof v === "object") return { open: v.open !== false, tab: v.tab === "todos" ? "board" : TAB_IDS.includes(v.tab as ToolsTab) ? v.tab as ToolsTab : "waiting", n: 0 };
+    if (v && typeof v === "object") return { open: v.open !== false, tab: v.tab === "todos" || v.tab === "waiting" ? "board" : TAB_IDS.includes(v.tab as ToolsTab) ? v.tab as ToolsTab : "board", n: 0 };
   } catch (e) { console.error("[commander] couldn't read tools panel state", e); }
-  return { open: true, tab: "waiting", n: 0 };
+  return { open: true, tab: "board", n: 0 };
 }
 
 /** What the host's first-message composer gets: the "Starting…" lock and a launcher that goes through the same one-at-a-time path as the chips. */
@@ -74,7 +70,7 @@ export function FirstRun({ name, projectId, objective, onObjectiveSaved, onSend,
   </div>;
 }
 
-export function CommanderView({ projects, schedules = [], threads = [], scope = COMMANDER_SCOPE, allProjects, managedProject, onProjectChanged, renderConversation, onSelectThread, onOpenThread, onReplyToThread, onNewThread, onManageSchedules, renderSchedules, onFirstMessage, renderFirstComposer }: {
+export function CommanderView({ projects, schedules = [], threads = [], scope = COMMANDER_SCOPE, allProjects, managedProject, onProjectChanged, renderConversation, onSelectThread, onOpenThread, onNewThread, onManageSchedules, renderSchedules, onFirstMessage, renderFirstComposer }: {
   projects: Project[]; schedules?: Schedule[]; threads?: Session[];
   /** Every project including hidden manager projects: used to attribute delegated threads to the chief that started them. Defaults to `projects`. */
   allProjects?: Project[];
@@ -89,8 +85,6 @@ export function CommanderView({ projects, schedules = [], threads = [], scope = 
   /** Asks the host to select the commander thread so `renderConversation` can render it. */
   onSelectThread: (threadId: string) => void;
   onOpenThread: (id: string) => void;
-  /** Sends an answer into any thread from a "Needs you" to-do card. */
-  onReplyToThread?: (threadId: string, text: string) => Promise<void>;
   /** Existing new-thread launch path. */
   onNewThread: (projectId: string) => void;
   onManageSchedules?: () => void;
@@ -110,14 +104,25 @@ export function CommanderView({ projects, schedules = [], threads = [], scope = 
   const viewRef = useRef<HTMLElement>(null), [docked, setDocked] = useState(false);
   const data = useCommander({ scope, activity: rawTools.open && rawTools.tab === "activity" });
   const { state: rawState, proposals, todos, error } = data;
-  // A manager's own conversation waiting on a permission or question needs the user too; the host's count only has proposals and review todos, so adding these does not double count.
-  const pendingOwn = manager && rawState ? threads.filter(t => t.project === rawState.project.id && !!t.pending && !t.archived && !t.deleted_at && !["archived", "deleted"].includes(t.status)).length : 0;
-  const state = rawState && pendingOwn ? { ...rawState, status: { ...rawState.status, needs_you: rawState.status.needs_you + pendingOwn } } : rawState;
+  const state = rawState;
   const explicitTools = toolsAsked || hadStoredTools;
   const tools: ToolsState = { ...rawTools, open: explicitTools ? rawTools.open : docked };
   const choose = (f: (t: ToolsState) => ToolsState) => { setToolsAsked(true); setTools(f); };
   const name = manager ? scope.projectName : state?.project.name ?? "Master Chief";
   const threadId = state?.thread_id ?? null;
+  // Navigation timing (diagnostics only): one navigation per mount of this scope.
+  const navId = scopeProjectId(scope) ?? "main";
+  useEffect(() => { navStart("desktop.commander", navId); }, [navId]);
+  // Did this visit start from last-known data in the shared store (shown at once) or wait on the network?
+  const navSource = useRef<{ id: string; source: "store" | "network" } | undefined>(undefined);
+  if (navSource.current?.id !== navId) navSource.current = { id: navId, source: rawState ? "store" : "network" };
+  const hasConversation = !!threadId, hasState = !!rawState;
+  useEffect(() => {
+    if (error) navState("desktop.commander", navId, "error", { error: error.slice(0, 120) });
+    else if (!hasState && !data.loaded) navState("desktop.commander", navId, "loading");
+    else if (hasConversation) navState("desktop.commander", navId, "content", { thread: threadId, source: navSource.current?.source ?? "network" });
+    else navState("desktop.commander", navId, "empty", { state: hasState });
+  }, [navId, error, hasState, hasConversation, data.loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const el = viewRef.current;
     if (!el) return;
@@ -139,50 +144,40 @@ export function CommanderView({ projects, schedules = [], threads = [], scope = 
     startingRef.current = true; setStarting(true);
     return (async () => { try { if (extra === undefined) await onFirstMessage(text); else await onFirstMessage(text, extra); } catch (e) { console.error("[commander] first message failed", e); throw e; } finally { await data.refresh(); startingRef.current = false; setStarting(false); } })();
   };
-  const [decided, setDecided] = useState<Record<string, Proposal>>({});
 
   const [away, setAway] = useState<{ gap: number; since: number } | null>(null), [dismissed, setDismissed] = useState(false);
-
   useEffect(() => {
     const now = Date.now(), gap = recordVisit(now);
     if (gap !== null && gap > AWAY_MS) setAway({ gap, since: now - gap });
     return () => { recordVisit(); };
   }, []);
   useEffect(() => { if (threadId) onSelectThread(threadId); }, [threadId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const pending = pendingProposals(proposals);
-  const waitingCount = pending.length + groupReviewTodos(todos, proposals).length;
-  const panelShowsWaiting = tools.open && tools.tab === "waiting";
-  // Answered proposals leave the pinned tray at once; they live on as compact lines in the conversation (persisted: they come from the stored proposals, so a reload shows them too).
-  const trayCards = panelShowsWaiting ? [] : pending.filter(p => !decided[p.id]);
-  const decisionNotes = useMemo(() => decisionNotesOf([...proposals.filter(p => p.status !== "pending"), ...Object.values(decided)], threadId), [proposals, decided, threadId]);
-  const waitingCtx = useWaitingContext(threads, projects, todos, name);
-  const cards = away && !dismissed ? awayCards(todos, proposals, projects, away.since) : [];
+  // Answered proposals live on as compact lines in the conversation (persisted: they come from the stored proposals, so a reload shows them too).
+  const cards = away && !dismissed ? awayCards(todos, projects, away.since) : [];
 
   // Each chief lists only its own project's threads and the threads started from its own conversation.
   const toolThreads = delegatedThreadsOf(threads, allProjects ?? projects, state?.project.id).filter(t => t.id !== threadId && !(t as { archived?: boolean }).archived);
-  const tray = <>{!manager && <ProactiveReviewCards review={state?.proactive_review} act={commanderApi.reviewAction}
-    refresh={data.refresh} onOpenThread={onOpenThread} />}{trayCards.length > 0 ? <div className="commander-approvals" aria-label="Waiting on you">
-    {trayCards.map(p => <ProposalCard key={p.id} proposal={p} ctx={waitingCtx} scopeProject={scopeProjectId(scope)}
-      onDecided={r => { setDecided(d => ({ ...d, [r.id]: r })); void data.refresh(); }} onOpenThread={onOpenThread} />)}
-  </div> : null}</>;
+  // A held action is asked once, inline, as the last thing in the conversation that made it. There is no queue: other conversations' questions and ones older than a day are not shown anywhere.
+  // Before the first message there is no thread yet: only a proposal with no originating conversation (an email follow-up) can be asked here.
+  const { decisionNotes, questionCards } = useChiefProposals({ threadId, proposals, threads, projects, todos, name, scopeProject: scopeProjectId(scope), onOpenThread, refresh: data.refresh });
 
   function followCard(card: AwayCard) {
     setDismissed(true);
-    if (card.thread) onOpenThread(card.thread); else choose(t => ({ open: true, tab: card.tab ?? "waiting", n: t.n + 1 }));
+    if (card.thread) onOpenThread(card.thread); else choose(t => ({ open: true, tab: card.tab ?? "board", n: t.n + 1 }));
   }
 
   return <section className="commander-view" aria-label={manager ? `${name} manager` : name} ref={viewRef} data-docked={docked || undefined}>
     <div className="commander-main">
     <header className="commander-header">
       <div className="commander-header-center">
-        <div className="commander-header-avatar" data-needs={(state?.status.needs_you ?? 0) > 0}>
+        <div className="commander-header-avatar">
           {manager
             ? (managedProject
               ? <ManagerAvatarPicker avatar={managedProject.manager_avatar} name={scope.projectName} color={scope.projectColor} size={60} state={(state?.status.running ?? 0) > 0 ? "think" : "idle"}
                   save={async next => { await commanderApi.managerAvatarSet(managedProject.id, next.style === "letter" ? null : next); try { await onProjectChanged?.(); } catch (e) { console.error("[commander] project reload after avatar save failed", e); } }} />
               : <ManagerAvatar avatar={null} name={scope.projectName} color={scope.projectColor} size={60} />)
             : <span className="commander-header-art" aria-hidden="true" inert>
-            <Dormouse size={56} priority={MASCOT_PRIORITY.header} mood={(state?.status.running ?? 0) > 0 ? 2 : (state?.status.needs_you ?? 0) > 0 ? 4 : 0} label={(state?.status.running ?? 0) > 0 ? "Working" : "Ready"} pauseControl={false} />
+            <Dormouse size={56} priority={MASCOT_PRIORITY.header} mood={(state?.status.running ?? 0) > 0 ? 2 : 0} label={(state?.status.running ?? 0) > 0 ? "Working" : "Ready"} pauseControl={false} />
           </span>}
           {!(manager && managedProject) && <button type="button" className="commander-avatar-open" aria-label={`${name} tools`} aria-expanded={tools.open} title="Open tools" onClick={() => choose(t => ({ ...t, open: !tools.open }))} />}
         </div>
@@ -191,12 +186,11 @@ export function CommanderView({ projects, schedules = [], threads = [], scope = 
             ? <span className="chief-header-title"><i style={{ background: scope.projectColor ?? "var(--muted-foreground)" }} aria-hidden="true" />{name}<span className="chief-header-role">Manager</span></span>
             : name}</strong>
           {manager && managedProject && <ManagerObjectiveLine projectId={managedProject.id} objective={managedProject.objective} onSaved={onProjectChanged} />}
-          {state && <small className="commander-status" role="status">{statusText(state.status)}</small>}
         </span>
       </div>
       <div className="commander-header-actions">
         {!manager && <button type="button" className="commander-header-btn" onClick={() => choose(t => ({ open: true, tab: "settings", n: t.n + 1 }))}><Settings size={15} aria-hidden="true" /><span>Settings</span></button>}
-        <button type="button" className="commander-header-btn" aria-expanded={tools.open} onClick={() => choose(t => ({ ...t, open: !tools.open }))}><Wrench size={15} aria-hidden="true" /><span>Tools</span>{!tools.open && waitingCount > 0 && <b className="commander-tools-badge" aria-hidden="true" title={`${waitingCount} waiting on you`}>{waitingCount}</b>}</button>
+        <button type="button" className="commander-header-btn" aria-expanded={tools.open} onClick={() => choose(t => ({ ...t, open: !tools.open }))}><Wrench size={15} aria-hidden="true" /><span>Tools</span></button>
       </div>
     </header>
 
@@ -210,11 +204,11 @@ export function CommanderView({ projects, schedules = [], threads = [], scope = 
         <button type="button" className="commander-icon-btn commander-away-dismiss" aria-label="Dismiss" onClick={() => setDismissed(true)}><X size={14} aria-hidden="true" /></button>
       </aside>}
       {threadId
-        ? <div className="commander-conversation"><ManagerAvatarContext.Provider value={manager && managedProject ? { avatar: managedProject.manager_avatar, name: scope.projectName, color: scope.projectColor } : null}><DecisionNotesContext.Provider value={decisionNotes}><CommanderTrailingContext.Provider value={tray}>{renderConversation(threadId)}</CommanderTrailingContext.Provider></DecisionNotesContext.Provider></ManagerAvatarContext.Provider></div>
+        ? <div className="commander-conversation"><ManagerAvatarContext.Provider value={manager && managedProject ? { avatar: managedProject.manager_avatar, name: scope.projectName, color: scope.projectColor } : null}><ProposalContexts decisionNotes={decisionNotes} questionCards={questionCards}>{renderConversation(threadId)}</ProposalContexts></ManagerAvatarContext.Provider></div>
         : manager
           ? <div className="commander-empty-chat">{data.loaded ? <FirstRun name={name} projectId={managedProject?.id} objective={managedProject?.objective} onObjectiveSaved={onProjectChanged} starting={starting} onSend={onFirstMessage ? t => { startFirst(t).catch(() => {}); } : undefined}
-            composer={renderFirstComposer?.({ starting, send: startFirst })} /> : <p>Loading…</p>}{tray}</div>
-          : <div className="commander-empty-chat"><p>{state ? `Say hello to ${name}. Your first message starts the conversation.` : "Loading…"}</p>{tray}</div>}
+            composer={renderFirstComposer?.({ starting, send: startFirst })} /> : <p>Loading…</p>}{questionCards}</div>
+          : <div className="commander-empty-chat"><p>{state ? `Say hello to ${name}. Your first message starts the conversation.` : "Loading…"}</p>{questionCards}</div>}
 
       {!manager && !threadId && state && <button type="button" className="commander-send" onClick={() => onNewThread(state.project.id)}>Start conversation</button>}
 
@@ -224,6 +218,6 @@ export function CommanderView({ projects, schedules = [], threads = [], scope = 
     {tools.open && !docked && <div className="commander-tools-backdrop" aria-hidden="true" onClick={() => choose(t => ({ ...t, open: false }))} />}
     {tools.open && <CommanderTools key={scopeProjectId(scope) ?? "commander"} scope={scope} threads={toolThreads} allThreads={threads} commanderName={name} data={data} projects={projects} schedules={schedules} commanderId={state?.project.id}
       initialTab={tools.tab} tabRequest={tools.n} docked={docked} onTabChange={tab => setTools(t => ({ ...t, tab }))}
-      onOpenThread={id => { if (!docked) choose(t => ({ ...t, open: false })); onOpenThread(id); }} onReplyToThread={onReplyToThread} onManageSchedules={onManageSchedules} renderSchedules={renderSchedules} onClose={() => choose(t => ({ ...t, open: false }))} />}
+      onOpenThread={id => { if (!docked) choose(t => ({ ...t, open: false })); onOpenThread(id); }} onManageSchedules={onManageSchedules} renderSchedules={renderSchedules} onClose={() => choose(t => ({ ...t, open: false }))} />}
   </section>;
 }

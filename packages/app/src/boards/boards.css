@@ -23,8 +23,8 @@
 .board-view-content { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .board-view-content[data-stale] { box-shadow: inset 0 3px 0 0 color-mix(in oklab, var(--destructive) 50%, transparent); }
 .board-view-content[data-stale] .board-frame { opacity: .72; }
-.board-frame { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; background: #fff; overflow: hidden; }
-.board-frame-iframe { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+.board-frame { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; background: var(--background); overflow: hidden; }
+.board-frame-iframe { display: block; width: 100%; height: 100%; border: 0; background: var(--background); }
 .board-frame-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 14px; color: var(--muted-foreground); background: var(--background); pointer-events: none; }
 .board-view-content > .board-frame-loading { position: static; flex: 1; }
 .board-frame-error { margin: auto; padding: 24px; text-align: center; color: var(--destructive); background: var(--background); width: 100%; align-self: center; }
@@ -68,7 +68,15 @@
 .board-chip-hint { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted-foreground); white-space: nowrap; }
 .board-chip-button[data-status="failed"] .board-chip-hint { color: var(--destructive); font-weight: 600; }
 .board-chips[data-variant="footer"] { margin-top: 8px; }
-.board-chips[data-variant="footer"] .board-chip-button { padding: 2px 7px; font-size: 11px; max-width: 100%; }
+.board-chips[data-variant="footer"] .board-chips-list { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 4px; }
+.board-chips[data-variant="footer"] .board-chip-button, .board-chips[data-variant="footer"] .board-chip-more { width: 100%; max-width: 100%; padding: 6px 10px; border: 0; border-radius: 8px; font-size: 12.5px; }
+.board-chips[data-variant="footer"] .board-chip-button { background: color-mix(in oklab, var(--muted) 70%, transparent); }
+.board-chips[data-variant="footer"] .board-chip-button:hover { background: color-mix(in oklab, var(--foreground) 9%, var(--muted)); }
+.board-chips[data-variant="footer"] .board-chip-more { background: transparent; color: var(--muted-foreground); }
+.board-chips[data-variant="footer"] .board-chip-more:hover { background: color-mix(in oklab, var(--muted) 70%, transparent); color: var(--foreground); }
+.board-chips[data-variant="footer"] .board-chip-button .board-chip-text { flex: 1; }
+.board-chips[data-variant="footer"] .board-chip-title { font-weight: 500; }
+.board-chips[data-variant="footer"] .board-chip-button > .board-dot, .board-chips[data-variant="footer"] .board-chip-button > .board-spin { margin-left: auto; flex-shrink: 0; }
 .board-chip-more { padding: 2px 7px; border: 0; background: transparent; font-size: 11px; color: var(--muted-foreground); }
 .board-chips-all { flex-shrink: 0; margin-left: auto; padding: 5px 4px; border: 0; background: transparent; color: var(--muted-foreground); }
 .board-chips-all:hover { color: var(--foreground); text-decoration: underline; }
@@ -120,30 +128,42 @@
 .board-window-error { margin: 0; padding: 8px 12px; }
 /* Dashboard widgets: pinned boards on Home. Large spans two columns only when the section is wide enough. */
 .dashboard-widgets { container-type: inline-size; min-width: 0; margin-top: 16px; }
-.dashboard-widgets-grid { display: grid; grid-auto-flow: dense; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 0 12px; grid-auto-rows: 1px; align-items: start; }
-/* Fixed widget heights (header 56 + borders 2 + body 220/380/600) let each widget span whole 1px rows, so dense packing fills the gaps beside a tall widget. The extra 12 is the row gap. */
-.board-widget { --h: 278; height: calc(var(--h) * 1px); grid-row: span calc(var(--h) + 12); }
-.board-widget[data-size="medium"] { --h: 438; }
-.board-widget[data-size="large"] { --h: 658; }
-@container (min-width: 680px) { .board-widget[data-size="large"] { grid-column: span 2; } }
-.board-widget { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--card, var(--background)); color: var(--foreground); overflow: hidden; }
-.board-widget[data-tone="failed"] { border-color: color-mix(in oklab, var(--destructive) 55%, var(--border)); }
-.board-widget-header { display: flex; align-items: center; gap: 6px; padding: 0 8px 0 12px; height: 56px; box-sizing: border-box; flex-shrink: 0; border-bottom: 1px solid var(--border); min-width: 0; }
-.board-widget-title { flex: 1; min-width: 0; display: grid; gap: 3px; }
-.board-widget-title h3 { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.board-widget-meta { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; font-size: 11px; color: var(--muted-foreground); }
-.board-widget-status { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-.board-widget-status[data-tone="failed"] { color: var(--destructive); font-weight: 600; }
-.board-widget-dot { width: 7px; height: 7px; border-radius: 50%; background: color-mix(in oklab, var(--muted-foreground) 55%, transparent); flex-shrink: 0; }
-.board-widget-status[data-tone="failed"] .board-widget-dot { background: var(--destructive); }
+.dashboard-widgets-grid { display: grid; grid-auto-flow: dense; grid-template-columns: repeat(auto-fill, minmax(var(--home-card-min, 260px), 1fr)); column-gap: var(--home-grid-gap, 8px); row-gap: 0; grid-auto-rows: 1px; align-items: start; }
+/* Fixed widget heights (header 40 + gap 6 + card 220/380/600) let each widget span whole 1px rows, so dense packing fills the gaps beside a tall widget. The extra 12 is the row gap. */
+.board-widget { --h: 266; height: calc(var(--h) * 1px); grid-row: span calc(var(--h) + 12); }
+.board-widget[data-size="medium"] { --h: 426; }
+.board-widget[data-size="large"] { --h: 646; }
+/* Large spans two columns only when the grid has at least two: auto mode needs 2 x --home-card-min (260) + gap (8) = 528px; a fixed column count never goes below HOME_COLUMN_MIN_WIDTH (180), so 2 x 180 + 8 = 368px. */
+@container (min-width: 528px) { .dashboard-widgets:not([data-columns]) .board-widget[data-size="large"], .dashboard-widgets[data-columns="auto"] .board-widget[data-size="large"] { grid-column: span 2; } }
+@container (min-width: 368px) { .dashboard-widgets[data-columns]:not([data-columns="auto"]) .board-widget[data-size="large"] { grid-column: span 2; } }
+/* The article has no chrome: a plain heading row (like .studio-group-head) on the dashboard background, a 6px gap, then the card (.board-widget-body, styled like .home-tile). */
+.board-widget { display: flex; flex-direction: column; gap: 6px; min-width: 0; color: var(--foreground); overflow: hidden; }
+/* Heading row: plain title left, ⋯ menu right, one full-width bottom divider. No box, fill or radius. 40px fits two title lines. */
+.board-widget-header { display: flex; align-items: center; gap: 4px; padding: 0; height: 40px; box-sizing: border-box; flex-shrink: 0; min-width: 0; border-bottom: 1px solid var(--border); background: transparent; }
+.board-widget-heading { flex: 1; align-self: stretch; min-width: 0; margin: 0; display: flex; font: inherit; }
+/* The title button fills the row up to the ⋯ menu. Text starts at the card's left edge. Up to two lines, then an ellipsis. */
+.board-widget-title { box-sizing: border-box; display: flex; align-items: center; flex: 1; min-width: 0; height: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--foreground); font: inherit; font-size: 13px; font-weight: 600; line-height: 1.2; text-align: left; cursor: pointer; overflow: hidden; }
+.board-widget-title > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; min-width: 0; overflow: hidden; overflow-wrap: anywhere; }
+.board-widget-title:hover > span { text-decoration: underline; }
+.board-widget-title:focus-visible { outline: 2px solid var(--ring, var(--muted-foreground)); outline-offset: -2px; }
 .board-widget-sizes { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; flex-shrink: 0; }
 .board-widget-sizes button { min-width: 24px; height: 24px; padding: 0 6px; font-size: 11px; font-weight: 600; color: var(--muted-foreground); background: transparent; }
 .board-widget-sizes button + button { border-left: 1px solid var(--border); }
 .board-widget-sizes button[aria-pressed="true"] { background: var(--accent); color: var(--foreground); }
 .board-widget-sizes button:disabled { opacity: .6; }
 .board-widget-action { width: 26px; height: 26px; flex-shrink: 0; }
+/* Overflow menu: one icon-only row of compact 28px targets. Checked size = filled bg + border; keyboard/hover highlight = ring. */
+.board-widget-sizes { display: flex; flex-direction: row; gap: 4px; padding: 2px 8px 6px; }
+.board-widget-size { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--muted-foreground); cursor: default; }
+.board-widget-size:hover:not(:disabled), .board-widget-size:focus-visible { background: var(--accent); color: var(--foreground); outline: none; }
+.board-widget-size:disabled { opacity: 0.5; }
+.board-widget-size[aria-checked="true"] { background: var(--accent); color: var(--foreground); border-color: var(--border); }
+.board-widget-size svg { fill: none; }
+.board-widget-size[aria-checked="true"] svg { fill: currentColor; }
 .board-widget-error { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 8px 12px; font-size: 12px; color: var(--destructive); border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
-.board-widget-body { position: relative; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-.board-widget-body .board-frame { flex: 1; }
+/* The card: same 1px border, 5px radius, --card fill as .home-tile, but no padding: the board iframe fills the card edge to edge so its scrollbar sits flush against the right border (each board keeps its own content padding inside the iframe). The frame sets --background to the card fill so its host surfaces (frame, loading state, inline element background) match the card; the iframe document stays isolated and owns its own colors. Height is inline (border-box). */
+.board-widget-body { position: relative; display: flex; flex-direction: column; min-height: 0; box-sizing: border-box; padding: 0; border: 1px solid var(--border); border-radius: 5px; background: var(--card); overflow: hidden; }
+.board-widget[data-tone="failed"] .board-widget-body { border-color: color-mix(in oklab, var(--destructive) 55%, var(--border)); }
+.board-widget-body .board-frame { flex: 1; background: transparent; --background: var(--card); }
 .board-widget-body[data-stale] .board-frame { opacity: .72; }
 .board-widget-load-error { border-bottom: 0; align-self: stretch; }

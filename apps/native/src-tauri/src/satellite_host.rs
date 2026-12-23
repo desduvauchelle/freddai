@@ -20,11 +20,14 @@ use std::{
 /// Commands that act on the satellite's own windows, screen, microphone, updater or show-and-tell state.
 /// Each prefix/name is matched by `runs_on_satellite`.
 const SATELLITE_PREFIXES: [&str; 4] = ["voice_", "show_and_tell_", "satellite_", "updater_"];
-const SATELLITE_ONLY: [&str; 14] = [
+const SATELLITE_ONLY: [&str; 17] = [
     "open_project_vscode",
     "open_thread_window",
     "open_app_window",
     "focus_main_window",
+    "dashboard_home_ack",
+    "dashboard_take_recovery",
+    "ui_error_log",
     "browser_view",
     "preview_open",
     "preview_port_listening",
@@ -37,17 +40,21 @@ const SATELLITE_ONLY: [&str; 14] = [
     "restart_app",
 ];
 /// Host-side flows that open a browser or loopback listener on the host Mac.
-const HOST_BROWSER_FLOWS: [&str; 6] = [
+const HOST_BROWSER_FLOWS: [&str; 10] = [
     "google_config_get",
     "google_config_set",
     "google_connect_start",
     "google_connect_status",
     "login",
     "cancel_login",
+    "mcp_status",
+    "mcp_login",
+    "mcp_login_state",
+    "mcp_login_cancel",
 ];
 
 /// Scout commands forwarded to the host by name; the host owns all Scout data (`<root>/scout-v6/`).
-const SCOUT_OPS: [&str; 22] = [
+const SCOUT_OPS: [&str; 24] = [
     "scout_auto_state",
     "scout_sync_now",
     "scout_import_status",
@@ -58,9 +65,11 @@ const SCOUT_OPS: [&str; 22] = [
     "scout_mail_send",
     "scout_mail_draft",
     "scout_mail_archive",
+    "scout_mail_mark_read",
     "scout_auto_delete_bucket",
     "scout_auto_run_item",
     "scout_feed_list",
+    "scout_feed_mark_read",
     "scout_notify_pending",
     "scout_notify_ack",
     "scout_notes_list",
@@ -105,6 +114,7 @@ pub fn is_read_only(command: &str) -> bool {
             | "snapshot_since"
             | "terminal_poll"
             | "tool_text"
+            | "thread_message"
             | "generated_file"
             | "markdown_file_read"
             | "preview_attachment"
@@ -115,6 +125,7 @@ pub fn is_read_only(command: &str) -> bool {
             | "auth_status"
             | "login_state"
             | "account_usage"
+            | "recommended_agent"
             | "account_models"
             | "git_status"
             | "git_history"
@@ -135,6 +146,7 @@ pub fn is_read_only(command: &str) -> bool {
             | "commander_activity"
             | "commander_proposals"
             | "commander_settings_get"
+            | "commander_token_maxing_get"
             | "commander_profile"
             | "commander_memory"
             | "commander_procedures"
@@ -278,6 +290,28 @@ fn dispatch_with(
     result
 }
 
+/// The user's one voice dictionary lives on the host; satellites edit and read it here (payloads mirror desktop.rs).
+fn voice_dictionary_command(root: &Path, command: &str, args: &Value) -> Result<Value, String> {
+    use freddai_core::voice_dictionary as dict;
+    fn json_of<T: serde::Serialize>(v: T) -> Result<Value, String> {
+        serde_json::to_value(v).map_err(|e| e.to_string())
+    }
+    match command {
+        "voice_dictionary_list" => dict::list(root).map(|rules| json!({ "rules": rules })),
+        "voice_dictionary_add" => json_of(dict::add(root, get(args, "input")?, "settings")?),
+        "voice_dictionary_update" => json_of(dict::update(
+            root,
+            &get::<String>(args, "id")?,
+            get(args, "patch")?,
+        )?),
+        "voice_dictionary_remove" => json_of(dict::remove(root, &get::<String>(args, "id")?)?),
+        "voice_dictionary_preview" => {
+            json_of(dict::apply_from_disk(root, &get::<String>(args, "text")?)?)
+        }
+        _ => Err(format!("Unknown desktop command: {command}")),
+    }
+}
+
 fn run(ctx: &Ctx, command: &str, args: &Value) -> Result<Value, String> {
     if crate::companion_operations::is_desktop_only(command) {
         return Err("desktop-only operation".into());
@@ -290,6 +324,9 @@ fn run(ctx: &Ctx, command: &str, args: &Value) -> Result<Value, String> {
         let (operation, input): (String, Value) = (get(args, "operation")?, get(args, "input")?);
         return crate::voice::local_tts::local_speech_remote(ctx.root, &operation, &input);
     }
+    if command.starts_with("voice_dictionary_") {
+        return voice_dictionary_command(ctx.root, command, args);
+    }
     if runs_on_satellite(command) {
         return Err(format!("{command} runs on the satellite Mac, not the host"));
     }
@@ -299,6 +336,8 @@ fn run(ctx: &Ctx, command: &str, args: &Value) -> Result<Value, String> {
         // host, so neither can be completed from a satellite. `cancel_login` only pairs with `login`.
         return Err(match command {
             "login" | "cancel_login" => "Sign in on your original Mac: the login flow opens a browser there.".to_string(),
+            // MCP servers are edited in this Mac's own agent config files, while sign-in and its status run through the host's CLI profiles.
+            "mcp_status" | "mcp_login" | "mcp_login_state" | "mcp_login_cancel" => "MCP server sign-in must be done on your original Mac: the login flow opens a browser there.".to_string(),
             _ => format!("{command} must be done on your original Mac: the Google sign-in lands on its browser."),
         });
     }
@@ -327,6 +366,10 @@ fn run(ctx: &Ctx, command: &str, args: &Value) -> Result<Value, String> {
                 other => other,
             }
         }
+        "thread_message" => {
+            let (thread, id): (String, String) = (get(args, "thread")?, get(args, "id")?);
+            ctx.rpc("thread_message", json!({"thread": thread, "id": id}))
+        }
         "generated_file" => {
             let (thread, href, offset, length): (String, String, u64, Option<u64>) =
                 (get(args, "thread")?, get(args, "href")?, get(args, "offset")?, get(args, "length")?);
@@ -344,6 +387,7 @@ fn run(ctx: &Ctx, command: &str, args: &Value) -> Result<Value, String> {
         "detect_existing_sign_ins" => ctx.rpc("detect_existing_sign_ins", json!({})),
         "connect_existing" => ctx.rpc("connect_existing", json!({"provider": get::<String>(args, "provider")?, "name": get::<Option<String>>(args, "name")?, "color": get::<Option<String>>(args, "color")?})),
         "add_account" => ctx.rpc("add_account", json!({"name": get::<String>(args, "name")?, "provider": get::<String>(args, "provider")?, "color": get::<String>(args, "color")?})),
+        "set_account_enabled" => ctx.rpc("set_account_enabled", json!({"account": get::<String>(args, "account")?, "enabled": get::<bool>(args, "enabled")?})),
         "remove_account" => ctx.rpc("remove_account", json!({"account": get::<String>(args, "account")?})),
         "rename_account" => ctx.rpc("rename_account", json!({"account": get::<String>(args, "account")?, "name": get::<String>(args, "name")?})),
         "recolor_account" => ctx.rpc("recolor_account", json!({"account": get::<String>(args, "account")?, "color": get::<String>(args, "color")?})),
@@ -373,8 +417,13 @@ fn run(ctx: &Ctx, command: &str, args: &Value) -> Result<Value, String> {
         "commander_note_write" => ctx.rpc("commander_note_write", with_project(args, json!({"name": get::<String>(args, "name")?, "body": get::<String>(args, "body")?}))?),
         "commander_note_delete" => ctx.rpc("commander_note_delete", with_project(args, json!({"name": get::<String>(args, "name")?}))?),
         "commander_proposals" => ctx.rpc("commander_proposals", with_project(args, json!({}))?),
-        "commander_review_action" => ctx.rpc("commander_review_action", json!({"id": get::<String>(args, "id")?, "action": get::<String>(args, "action")?})),
-        "commander_proposal_respond" => ctx.rpc("commander_proposal_respond", with_project(args, json!({"id": get::<String>(args, "id")?, "approve": get::<bool>(args, "approve")?, "prompt": get::<Option<String>>(args, "prompt")?}))?),
+        "commander_proposal_respond" => {
+            let mut p = with_project(args, json!({"id": get::<String>(args, "id")?, "approve": get::<bool>(args, "approve")?, "prompt": get::<Option<String>>(args, "prompt")?}))?;
+            if let Some(mode) = get::<Option<String>>(args, "permission_mode")? {
+                p["permission_mode"] = json!(mode);
+            }
+            ctx.rpc("commander_proposal_respond", p)
+        }
         "manager_ensure" => ctx.rpc("manager_ensure", json!({"project": get::<String>(args, "project")?})),
         "commander_activity" => {
             let mut p = with_project(args, json!({}))?;
@@ -383,6 +432,8 @@ fn run(ctx: &Ctx, command: &str, args: &Value) -> Result<Value, String> {
         }
         "commander_settings_get" => ctx.rpc("commander_settings_get", json!({})),
         "commander_settings_save" => ctx.rpc("commander_settings_save", json!({"settings": get::<Value>(args, "settings")?})),
+        "commander_token_maxing_get" => ctx.rpc("commander_token_maxing_get", json!({})),
+        "commander_token_maxing_save" => ctx.rpc("commander_token_maxing_save", json!({"settings": get::<Value>(args, "settings")?})),
         "commander_profile" => ctx.rpc("commander_profile", json!({})),
         "commander_profile_save" => ctx.rpc("commander_profile_save", json!({"name": get::<Option<String>>(args, "name")?, "soul": get::<Option<String>>(args, "soul")?, "user": get::<Option<String>>(args, "user")?, "reason": get::<Option<String>>(args, "reason")?})),
         "commander_revision_restore" => ctx.rpc("commander_revision_restore", json!({"file": get::<String>(args, "file")?, "at": get::<String>(args, "at")?})),
@@ -406,13 +457,15 @@ fn run(ctx: &Ctx, command: &str, args: &Value) -> Result<Value, String> {
         "apple_mail_set_enabled" => ctx.rpc("apple_mail_set_enabled", json!({"enabled": get::<bool>(args, "enabled")?})),
         "apple_mail_check_access" => ctx.rpc("apple_mail_check_access", json!({})),
         "scout_auto_state" | "scout_sync_now" | "scout_import_status" | "scout_import_run" => ctx.rpc(scout_op(command)?, json!({})),
-        "scout_list_archived" | "scout_mail_thread" | "scout_mail_attachment" | "scout_mail_send" | "scout_mail_draft" | "scout_mail_archive"
-        | "scout_auto_delete_bucket" | "scout_auto_run_item" | "scout_feed_list" | "scout_notify_pending" | "scout_notify_ack"
+        "scout_list_archived" | "scout_mail_thread" | "scout_mail_attachment" | "scout_mail_send" | "scout_mail_draft" | "scout_mail_archive" | "scout_mail_mark_read"
+        | "scout_auto_delete_bucket" | "scout_auto_run_item" | "scout_feed_list" | "scout_feed_mark_read" | "scout_notify_pending" | "scout_notify_ack"
         | "scout_notes_list" | "scout_notes_get" | "scout_notes_passes" | "scout_notes_run_pass" | "scout_notes_restore"
         | "scout_notes_mark_read" | "scout_notes_set_thread" => ctx.rpc(scout_op(command)?, params_arg(args)?),
         "scout_auto_activate" => ctx.rpc("scout_auto_activate", json!({"bucket_id": get::<String>(args, "bucket_id")?, "mode": get::<String>(args, "mode")?, "revision": get::<String>(args, "revision")?, "account": get::<Option<String>>(args, "account")?, "project": get::<Option<String>>(args, "project")?})),
         "scout_auto_pause" => ctx.rpc("scout_auto_pause", json!({"bucket_id": get::<String>(args, "bucket_id")?, "paused": get::<bool>(args, "paused")?})),
         "scout_auto_proposals" => ctx.rpc("scout_auto_proposals", json!({"state": get::<Option<String>>(args, "state")?, "bucket_id": get::<Option<String>>(args, "bucket_id")?})),
+        "scout_auto_muted_senders" => ctx.rpc("scout_auto_muted_senders", json!({})),
+        "scout_auto_unmute_sender" => ctx.rpc("scout_auto_unmute_sender", json!({"sender": get::<String>(args, "sender")?, "account": get::<String>(args, "account")?, "bucket_id": get::<String>(args, "bucket_id")?})),
         "scout_auto_respond" => ctx.rpc("scout_auto_respond", json!({"id": get::<String>(args, "id")?, "decision": get::<String>(args, "decision")?, "request_id": get::<Option<String>>(args, "request_id")?})),
         "scout_auto_issue_action" => ctx.rpc("scout_auto_issue_action", json!({"id": get::<String>(args, "id")?, "action": get::<String>(args, "action")?, "until": get::<Option<Value>>(args, "until")?, "note": get::<Option<String>>(args, "note")?})),
         "scout_auto_run_status" => ctx.rpc("scout_auto_run_status", json!({"proposal_id": get::<String>(args, "proposal_id")?})),
@@ -460,6 +513,7 @@ fn run(ctx: &Ctx, command: &str, args: &Value) -> Result<Value, String> {
         "auth_check" => ctx.rpc("auth_check", json!({"account": get::<String>(args, "account")?})),
         "account_models" => ctx.rpc("account_models", json!({"account": get::<String>(args, "account")?})),
         "account_usage" => ctx.rpc("account_usage", json!({"account": get::<String>(args, "account")?})),
+        "recommended_agent" => ctx.rpc("recommended_agent", json!({"project": get::<String>(args, "project")?})),
         "consume_reset" => ctx.rpc("consume_reset", json!({"account": get::<String>(args, "account")?, "creditId": get::<String>(args, "credit_id")?, "idempotencyKey": get::<String>(args, "idempotency_key")?})),
         "vanity_stats" => ctx.rpc("vanity_stats", json!({"day_starts":get::<Vec<u64>>(args,"dayStarts")?, "hour_starts":get::<Vec<u64>>(args,"hourStarts")?, "month_starts":get::<Option<Vec<u64>>>(args,"monthStarts")?.unwrap_or_default()})),
         "day_summary" => ctx.rpc("day_summary", json!({"date": get::<String>(args, "date")?})),
@@ -485,6 +539,7 @@ fn run(ctx: &Ctx, command: &str, args: &Value) -> Result<Value, String> {
         "thread_action" => ctx.rpc("thread_action", json!({"session": get::<String>(args, "session")?, "action": get::<String>(args, "action")?, "project": get::<Option<String>>(args, "project")?})),
         "mark_read" => ctx.rpc("mark_read", json!({"thread": get::<String>(args, "thread")?, "at": get::<u64>(args, "at")?})),
         "merge_read" => ctx.rpc("merge_read", json!({"cursors": get::<Value>(args, "cursors")?})),
+        "dismiss_callbacks" => ctx.rpc("dismiss_callbacks", json!({"thread": get::<String>(args, "thread")?, "ids": get::<Vec<String>>(args, "ids")?})),
         "rename_session" => ctx.rpc("rename_session", json!({"session": get::<String>(args, "session")?, "title": get::<String>(args, "title")?})),
         "remove_worktree" => ctx.rpc("remove_worktree", json!({"session": get::<String>(args, "session")?})),
         "save_schedule" => {
@@ -498,9 +553,11 @@ fn run(ctx: &Ctx, command: &str, args: &Value) -> Result<Value, String> {
         }
         "schedule_action" => ctx.rpc("schedule_action", json!({"schedule": get::<String>(args, "schedule")?, "action": get::<String>(args, "action")?})),
         "boards_list" => ctx.rpc("boards_list", json!({"includeArchived": get::<Option<bool>>(args, "includeArchived")?})),
-        "boards_get" => ctx.rpc("boards_get", json!({"id": get::<String>(args, "id")?, "version": get::<Option<u32>>(args, "version")?})),
+        "boards_get" => ctx.rpc("boards_get", json!({"id": get::<String>(args, "id")?, "version": get::<Option<u32>>(args, "version")?, "viewed": get::<Option<bool>>(args, "viewed")?})),
         "boards_refresh" => ctx.rpc("boards_refresh", json!({"id": get::<String>(args, "id")?})),
         "boards_action" => ctx.rpc("boards_action", json!({"id": get::<String>(args, "id")?, "action": get::<String>(args, "action")?, "version": get::<Option<u32>>(args, "version")?})),
+        "boards_data" => ctx.rpc("boards_data", args.clone()),
+        "boards_set_scope" => ctx.rpc("boards_set_scope", json!({"id": get::<String>(args, "id")?, "scope": args.get("scope").cloned().unwrap_or(Value::Null)})),
         // Deprecated pre-rename names (an older satellite build); the host answers them with the old reply keys.
         "pages_list" => ctx.rpc("pages_list", json!({"includeArchived": get::<Option<bool>>(args, "includeArchived")?})),
         "pages_get" => ctx.rpc("pages_get", json!({"id": get::<String>(args, "id")?, "version": get::<Option<u32>>(args, "version")?})),
@@ -527,11 +584,16 @@ fn run(ctx: &Ctx, command: &str, args: &Value) -> Result<Value, String> {
         }
         "save_thread_list" => {
             let settings: crate::thread_list_settings::ThreadListSettings = get(args, "settings")?;
+            let fail = |step: &str, p: &std::path::Path, e: &dyn std::fmt::Display| -> String {
+                eprintln!("ev=thread_list.save_failed step={step} path={} error={e}", p.display());
+                format!("save_thread_list {step} {}: {e}", p.display())
+            };
             let dir = root.join("companion");
-            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(&dir).map_err(|e| fail("create_dir", &dir, &e))?;
             let temporary = dir.join("thread-list.json.tmp");
-            std::fs::write(&temporary, serde_json::to_vec(&settings).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-            std::fs::rename(temporary, dir.join("thread-list.json")).map_err(|e| e.to_string())?;
+            let target = dir.join("thread-list.json");
+            std::fs::write(&temporary, serde_json::to_vec(&settings).map_err(|e| e.to_string())?).map_err(|e| fail("write_tmp", &temporary, &e))?;
+            std::fs::rename(&temporary, &target).map_err(|e| fail("rename", &target, &format!("{e} (from {})", temporary.display())))?;
             Ok(Value::Null)
         }
         "agent_config" => {
@@ -849,6 +911,10 @@ mod tests {
             "google_connect_start",
             "login",
             "cancel_login",
+            "mcp_status",
+            "mcp_login",
+            "mcp_login_state",
+            "mcp_login_cancel",
         ] {
             let e = run_with(&root, command, json!({})).unwrap_err();
             assert!(e.contains("original Mac"), "{command}: {e}");
@@ -934,12 +1000,60 @@ mod tests {
     }
 
     #[test]
+    fn host_serves_every_voice_dictionary_command_from_its_own_root() {
+        let root = std::env::temp_dir().join(format!(
+            "fr-sat-dict-{}",
+            &crate::companion_crypto::random()[..12]
+        ));
+        fs::create_dir_all(root.join("voice")).unwrap();
+        let rule = run_with(
+            &root,
+            "voice_dictionary_add",
+            json!({"input": {"heard": "zorp wave", "replacement": "Zorpwave"}}),
+        )
+        .unwrap();
+        let id = rule["id"].as_str().unwrap().to_string();
+        let listed = run_with(&root, "voice_dictionary_list", json!({})).unwrap();
+        assert!(listed["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == id.as_str()));
+        let preview = run_with(
+            &root,
+            "voice_dictionary_preview",
+            json!({"text": "Open zorp wave."}),
+        )
+        .unwrap();
+        assert_eq!(preview["text"], "Open Zorpwave.");
+        let updated = run_with(
+            &root,
+            "voice_dictionary_update",
+            json!({"id": id, "patch": {"enabled": false}}),
+        )
+        .unwrap();
+        assert_eq!(updated["enabled"], false);
+        run_with(&root, "voice_dictionary_remove", json!({"id": id})).unwrap();
+        let listed = run_with(&root, "voice_dictionary_list", json!({})).unwrap();
+        assert!(!listed["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == id.as_str()));
+        assert!(run_with(&root, "voice_dictionary_bogus", json!({}))
+            .unwrap_err()
+            .starts_with("Unknown desktop command"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn scout_commands_are_served_and_forwarded_with_host_payloads() {
         let (root, rx, host) = fake_host(
             "scout",
             vec![
                 ("scout_auto_state", json!({"buckets": []})),
                 ("scout_feed_list", json!({"entries": []})),
+                ("scout_feed_mark_read", json!({})),
                 ("scout_auto_pause", json!(null)),
                 ("google_history_signals", json!({})),
                 ("openrouter_status", json!({})),
@@ -952,6 +1066,14 @@ mod tests {
         rx.recv().unwrap();
         run_with(&root, "scout_feed_list", json!({"params": {"limit": 5}})).unwrap();
         assert_eq!(rx.recv().unwrap()["params"], json!({"limit": 5}));
+        assert!(!is_read_only("scout_feed_mark_read"));
+        run_with(
+            &root,
+            "scout_feed_mark_read",
+            json!({"params": {"ids": ["p1"]}}),
+        )
+        .unwrap();
+        assert_eq!(rx.recv().unwrap()["params"], json!({"ids": ["p1"]}));
         run_with(
             &root,
             "scout_auto_pause",

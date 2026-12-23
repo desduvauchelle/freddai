@@ -1,5 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { resetCommanderStore } from "./useCommander";
+afterEach(() => resetCommanderStore()); // the Master Chief store is module-level: keep tests independent
 import type { Project } from "../types";
 import type { CommanderState, Proposal, Todo } from "./api";
 
@@ -49,7 +51,8 @@ it("cluster renders avatar, mic and plus controls, and the avatar opens the view
   const avatar = await screen.findByRole("button", { name: "Open Commander" });
   expect(screen.getByRole("button", { name: "Dictate to Commander" })).toBeTruthy();
   const plus = screen.getByRole("button", { name: "Message Commander" });
-  expect(await screen.findByText("1 needs you")).toBeTruthy();
+  expect(await screen.findByText("0 running")).toBeTruthy();
+  expect(screen.queryByText(/needs you/)).toBeNull();
   fireEvent.click(avatar);
   expect(onOpen).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button", { name: "Dictate to Commander" }));
@@ -104,20 +107,21 @@ it("to-dos are grouped by project with names", async () => {
   await waitFor(() => expect(data.refresh).toHaveBeenCalled());
 });
 
-it("away block shows at most 3 cards and only after a >10 minute gap", async () => {
+it("away block shows at most 2 cards (finished, up next), never a waiting-on-you card, and only after a >10 minute gap", async () => {
   const many = [
     ...Array.from({ length: 6 }, (_, i) => todo(`d${i}`, { status: "done", updated_at: new Date().toISOString() })),
     ...Array.from({ length: 6 }, (_, i) => todo(`r${i}`, { status: "needs_review" })),
     ...Array.from({ length: 6 }, (_, i) => todo(`o${i}`)),
   ];
   const props = [proposal({ id: "a" }), proposal({ id: "b" })];
-  expect(awayCards(many, props, projects, Date.now() - 3600_000).length).toBeLessThanOrEqual(3);
+  expect(awayCards(many, projects, Date.now() - 3600_000).map(c => c.kind)).toEqual(["finished", "next"]);
   api.state.mockResolvedValue(state({ thread_id: null })); api.todos.mockResolvedValue(many); api.proposals.mockResolvedValue(props);
   const view = () => render(<CommanderView projects={projects} renderConversation={() => null} onSelectThread={vi.fn()} onOpenThread={vi.fn()} onNewThread={vi.fn(async () => {})} />);
   localStorage.setItem(LAST_VISIT_KEY, String(Date.now() - 30 * 60_000));
   view();
   const away = await screen.findByRole("complementary", { name: "While you were away" });
-  await waitFor(() => expect(within(away).getAllByRole("button").filter(b => b.classList.contains("commander-away-card")).length).toBe(3));
+  await waitFor(() => expect(within(away).getAllByRole("button").filter(b => b.classList.contains("commander-away-card")).length).toBe(2));
+  expect(within(away).queryByText(/waiting on you/)).toBeNull();
   cleanup();
   localStorage.setItem(LAST_VISIT_KEY, String(Date.now() - 60_000));
   view();
@@ -125,11 +129,15 @@ it("away block shows at most 3 cards and only after a >10 minute gap", async () 
   expect(screen.queryByRole("complementary", { name: "While you were away" })).toBeNull();
 });
 
-it("view pins pending proposals, offers Commander settings, and surfaces refresh errors", async () => {
+it("view offers Commander settings, shows no approval queue in the empty chat, and surfaces refresh errors", async () => {
   api.proposals.mockResolvedValue([proposal()]);
   render(<CommanderView projects={projects} renderConversation={() => null} onSelectThread={vi.fn()} onOpenThread={vi.fn()} onNewThread={vi.fn(async () => {})} />);
-  expect(await screen.findByRole("article", { name: "Proposal: Start the pricing page" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
+  // A proposal of an older, other conversation is not asked anywhere (it is 2026-11-07, long past the 24 hour limit).
+  expect(await screen.findByRole("button", { name: "Settings" })).toBeTruthy();
+  await waitFor(() => expect(api.proposals).toHaveBeenCalled());
+  await act(async () => { await new Promise(r => setTimeout(r, 50)); });
+  expect(screen.queryByRole("article", { name: /Proposal:/ })).toBeNull();
+  expect(screen.queryByLabelText("Waiting on you")).toBeNull();
   api.state.mockRejectedValue(new Error("host down"));
   await act(async () => { await new Promise(r => setTimeout(r, 3100)); });
   expect((await screen.findByRole("alert")).textContent).toContain("host down");
@@ -159,26 +167,29 @@ it("approved JSON results read as a human line, never raw JSON", async () => {
   expect(screen.queryByText(/cb3cb075-309e/)).toBeNull();
 });
 
-it("view hands proposal cards to the conversation to render inline after the messages", async () => {
-  localStorage.setItem("freddai.commander.tools", JSON.stringify({ open: false, tab: "waiting" }));
+it("view hands the inline question to the conversation to render after the messages", async () => {
+  localStorage.setItem("freddai.commander.tools", JSON.stringify({ open: false, tab: "board" }));
   api.state.mockResolvedValue({ ...state(), thread_id: "t1" });
-  api.proposals.mockResolvedValue([proposal()]);
+  api.proposals.mockResolvedValue([proposal({ created_at: new Date().toISOString(), caller_thread: "t1" })]);
   render(<CommanderView projects={projects} renderConversation={() => <div data-testid="conv"><CommanderTrailingContext.Consumer>{t => t}</CommanderTrailingContext.Consumer></div>} onSelectThread={vi.fn()} onOpenThread={vi.fn()} onNewThread={vi.fn(async () => {})} />);
   const card = await screen.findByRole("article", { name: "Proposal: Start the pricing page" });
   expect(within(screen.getByTestId("conv")).getByRole("article", { name: "Proposal: Start the pricing page" })).toBe(card);
 });
 
-it("tools panel stays closed (with a waiting badge) while it would overlay the chat; opens on Needs you, remembers the last tab and closed state", async () => {
-  api.proposals.mockResolvedValue([proposal()]);
+it("tools panel stays closed (no badge) while it would overlay the chat; opens on Board, remembers the last tab and closed state", async () => {
+  api.proposals.mockResolvedValue([proposal({ created_at: new Date().toISOString() })]);
+  api.todos.mockResolvedValue([todo("r1", { status: "needs_review" })]);
   const view = () => render(<CommanderView projects={projects} renderConversation={() => null} onSelectThread={vi.fn()} onOpenThread={vi.fn()} onNewThread={vi.fn(async () => {})} />);
   const first = view();
   await screen.findAllByText("Commander");
   expect(screen.queryByRole("dialog", { name: "Commander tools" })).toBeNull();
-  expect((await screen.findByTitle("1 waiting on you")).textContent).toBe("1");
+  expect(screen.queryByTitle(/waiting on you/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Tools" }).querySelector("b")).toBeNull();
   expect(localStorage.getItem("freddai.commander.tools") ?? "").not.toContain("open"); // the default is not stored as a choice
   fireEvent.click(screen.getByRole("button", { name: "Tools" }));
   expect(await screen.findByRole("dialog", { name: "Commander tools" })).toBeTruthy();
-  expect(screen.getByRole("tab", { name: /Needs you/ }).getAttribute("aria-selected")).toBe("true");
+  expect(screen.queryByRole("tab", { name: /Needs you/ })).toBeNull();
+  expect(screen.getByRole("tab", { name: "Board" }).getAttribute("aria-selected")).toBe("true");
   fireEvent.click(screen.getByRole("tab", { name: "Notes" }));
   fireEvent.click(screen.getByRole("button", { name: "Close tools" }));
   expect(JSON.parse(localStorage.getItem("freddai.commander.tools")!)).toEqual({ open: false, tab: "notes" });

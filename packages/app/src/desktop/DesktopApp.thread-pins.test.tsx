@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { empty } from "./types";
 import { DesktopApp } from "./DesktopApp";
+import { homeThreadButton } from "./home-test-helpers";
 
 const host = vi.hoisted(() => ({
   pinned: {} as Record<string, boolean>,
@@ -27,7 +28,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(async () => null) }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ onDragDropEvent: vi.fn(async () => () => {}) }) }));
 vi.mock("./Dormouse", () => ({ Dormouse: () => null }));
 beforeEach(() => {
-  localStorage.clear(); localStorage.setItem('freddai.home.layout', 'classic'); host.pinned = {}; host.calls = []; host.failPin = false; host.deleted = [];
+  localStorage.clear(); host.pinned = {}; host.calls = []; host.failPin = false; host.deleted = [];
   HTMLElement.prototype.scrollIntoView = vi.fn();
   HTMLElement.prototype.hasPointerCapture = () => false;
   vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
@@ -35,10 +36,8 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-const rowFor = async (title: string) => {
-  const list = await screen.findByLabelText("Thread list");
-  return (await within(list).findByText(title)).closest(".task-row") as HTMLElement;
-};
+/** The Home row (li) for a thread: the first one in document order (Pinned & running radar, else its project card). */
+const rowFor = async (title: string) => (await homeThreadButton(title)).closest("li") as HTMLElement;
 
 it("unpin goes to the host, then the local overlay entry is cleared", async () => {
   host.pinned = { a: true };
@@ -47,7 +46,7 @@ it("unpin goes to the host, then the local overlay entry is cleared", async () =
   fireEvent.click(within(row).getByRole("button", { name: "Unpin thread" }));
   await waitFor(() => expect(host.calls).toEqual([{ command: "thread_action", args: { session: "a", action: "unpin", project: null } }]));
   await waitFor(() => expect(localStorage.getItem("freddai.threadPins")).toBeNull());
-  await waitFor(() => expect(within(row).queryByRole("button", { name: "Unpin thread" })).toBeNull());
+  await waitFor(() => expect(within(screen.getByRole("region", { name: "Home", hidden: true })).queryByRole("button", { name: "Unpin thread" })).toBeNull());
 });
 
 it("a failed unpin clears the local entry and the thread shows the host value again", async () => {
@@ -57,7 +56,7 @@ it("a failed unpin clears the local entry and the thread shows the host value ag
   fireEvent.click(within(row).getByRole("button", { name: "Unpin thread" }));
   await waitFor(() => expect(host.calls).toHaveLength(1));
   await waitFor(() => expect(localStorage.getItem("freddai.threadPins")).toBeNull());
-  await waitFor(() => expect(within(row).getByRole("button", { name: "Unpin thread" })).toBeTruthy());
+  await waitFor(() => expect(within(screen.getByRole("region", { name: "Home", hidden: true })).getAllByRole("button", { name: "Unpin thread" }).length).toBeGreaterThan(0));
   expect((await screen.findAllByText(/host refused pin/)).length).toBeGreaterThan(0);
 });
 

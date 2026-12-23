@@ -1,8 +1,8 @@
-// Threads from the former in-app Scout feature (now a separate app) stay hidden so old automation runs don't flood the lists.
+// Origin test for threads Scout's automation started (runs, skills). The lists hide them unless they need the user: see `hiddenFromDashboard` in scoutBucketThreads.ts.
 const LEGACY_SCOUT_KINDS = ["scout_run", "scout_skill"];
 
-export function isLegacyScoutThread(thread: { origin?: { kind?: string } | string | null }): boolean {
+export function isLegacyScoutThread(thread: { origin?: { kind?: string | null } | string | null }): boolean {
   const origin = thread.origin;
   const kind = typeof origin === "string" ? origin : origin?.kind;
-  return kind !== undefined && LEGACY_SCOUT_KINDS.includes(kind);
+  return kind != null && LEGACY_SCOUT_KINDS.includes(kind);
 }

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@freddai/ui/components/button";
-import type { Item } from "../types";
+import type { Bucket, Item } from "../types";
+import { proposalBelongsToBucketInbox } from "../model";
 import { scoutAutoApi, type NotePass, type Proposal, type ScoutAutoApi } from "../auto-api";
-import { evid, howRan, notePassView, resultOutcome, stepKindOf, WAITING } from "./run-log-model";
+import { evid, howRan, notePassView, notRunReason, readCheckErrors, resultOutcome, STEP_WAITS_READ, stepKindOf, waitingForRead, WAITING, WAITING_READ } from "./run-log-model";
 import { isNoteProposal, stepSummary } from "../proposals/proposals-model";
 
 const PAGE = 20;
@@ -11,6 +12,8 @@ const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export interface RunLogProps {
   bucketId: string;
   items: Item[];
+  /** The bucket's inbox: proposals whose mail is from another account are never listed (a bucket belongs to exactly one inbox). */
+  bucket?: Pick<Bucket, "sourceIds">;
   api?: ScoutAutoApi;
   /** Bump to reload (after a Run now). */
   refreshKey?: number;
@@ -21,19 +24,26 @@ export interface RunLogProps {
 }
 
 function stepLines(p: Proposal): { text: string; tone?: "warn" | "bad" }[] {
-  return p.results.map(r => {
+  const readErrors = readCheckErrors(p); // the same lookup error on several parked steps is said once, on its own line under all the steps
+  const steps = p.results.flatMap(r => {
     const k = stepKindOf(p, r.step_id);
     const o = resultOutcome(r, k, p.undone_at);
-    if (o.state === "done") return { text: `✓ ${stepSummary(p.actions.find(a => a.step_id === r.step_id) ?? { kind: k, args: null }, r) ?? k}` };
-    if (o.state === "undone") return { text: `↺ ${k} undone` };
-    if (o.note) return { text: `⚠ ${o.note}`, tone: "warn" as const };
-    if (o.state === "failed") return { text: `✗ ${k}: ${o.error}`, tone: "bad" as const };
-    return { text: `— ${k} skipped` };
+    // Parked until the mail is read: still waiting (retried at the next check); a read-check error is shown, not hidden.
+    if (o.state === "waiting_read") return [{ text: `… ${k}: ${STEP_WAITS_READ}`, tone: "warn" as const }];
+    if (o.notRun) return [{ text: `— ${k} not run` }]; // the reason is said once, under the steps
+    if (o.state === "done") return [{ text: `✓ ${stepSummary(p.actions.find(a => a.step_id === r.step_id) ?? { kind: k, args: null }, r) ?? k}` }];
+    if (o.state === "undone") return [{ text: `↺ ${k} undone` }];
+    if (o.note && o.soft) return [{ text: `· ${k}: ${o.note}` }]; // a calm remark (soft unsubscribe outcome, waiting for the owner), never a warning
+    if (o.note) return [{ text: `⚠ ${o.note}`, tone: "warn" as const }];
+    if (o.state === "failed") return [{ text: `✗ ${k}: ${o.error}`, tone: "bad" as const }];
+    return [{ text: `— ${k} skipped` }];
   });
+  const notRun = notRunReason(p);
+  return [...steps, ...readErrors.map(e => ({ text: `✗ ${e}`, tone: "bad" as const })), ...(notRun ? [{ text: notRun, tone: "warn" as const }] : [])];
 }
 
 /** Activity log of what this bucket has done, newest first, so the owner can double check. */
-export function RunLog({ bucketId, items, api = scoutAutoApi, refreshKey = 0, onUndone, hideHeading }: RunLogProps) {
+export function RunLog({ bucketId, bucket, items, api = scoutAutoApi, refreshKey = 0, onUndone, hideHeading }: RunLogProps) {
   const [list, setList] = useState<Proposal[] | undefined>();
   const [passes, setPasses] = useState<NotePass[]>([]);
   const [error, setError] = useState<string | undefined>();
@@ -81,7 +91,7 @@ export function RunLog({ bucketId, items, api = scoutAutoApi, refreshKey = 0, on
       )}
       {list && list.length > 0 && (
         <ul className="rl-log-list">
-          {list.slice(0, shown).map(p => {
+          {list.filter(p => !bucket || proposalBelongsToBucketInbox(bucket, p, items.find(i => i.id === p.item_id))).slice(0, shown).map(p => {
             const it = items.find(i => i.id === p.item_id);
             const noteUpdate = isNoteProposal(p);
             const sender = noteUpdate ? "Note update" : it ? (it.from?.name ?? it.from?.email ?? "Unknown sender") : (evid(p, "From") ?? "Unknown sender");
@@ -92,8 +102,8 @@ export function RunLog({ bucketId, items, api = scoutAutoApi, refreshKey = 0, on
                   <span className="rl-muted">{new Date(p.created_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span>
                   <span className="rl-log-who">{sender}</span><span className="rl-muted">{subject}</span>
                 </div>
-                <span className="rl-muted">{WAITING.has(p.state) || p.held_reason ? "Waiting for your OK" : howRan(p)}</span>
-                {!WAITING.has(p.state) && (
+                <span className="rl-muted">{waitingForRead(p) ? WAITING_READ : WAITING.has(p.state) ? "Waiting for your OK" : notRunReason(p) ? "Not run" : howRan(p)}</span>
+                {(!WAITING.has(p.state) || waitingForRead(p)) && (
                   <div className="rl-log-steps">{stepLines(p).map((l, i) => <span key={i} className={l.tone ? `rl-log-${l.tone}` : undefined}>{l.text}</span>)}</div>
                 )}
                 {p.undoable && !p.undone_at && <div><Button size="sm" variant="outline" disabled={busy === p.id} onClick={() => void undo(p)}>Undo</Button></div>}

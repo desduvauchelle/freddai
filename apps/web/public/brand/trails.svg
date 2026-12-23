@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 320" fill="none">
+<defs>
+ <pattern id="grove" width="26" height="26" patternUnits="userSpaceOnUse"><path stroke="#87b788" stroke-width="2" d="m6 11 3-5 3 5m6 12 2-4 2 4"/></pattern>
+ <path id="ridge" d="M-30 240Q130 280 176 153T289 -20M350 343C210 240 257 145 370 144S427 48 529 31"/>
+ <path id="route" d="M101 215C100 178 170 202 160 154S195 88 224 124 238 203 298 184 319 115 381 91"/>
+</defs>
+<path fill="#e9e7c7" d="M0 0h480v320H0z"/>
+<path fill="#badca1" d="M0 0h337Q177 62 152 155T0 242ZM480 320H152Q251 184 337 165T480 53Z"/>
+<path fill="url(#grove)" d="M0 0h245Q157 25 122 134T0 205ZM480 320H217Q274 211 368 185T480 99Z"/>
+<g stroke="#77945f" opacity=".48"><use href="#ridge"/><use href="#ridge" x="15" y="14"/><use href="#ridge" x="30" y="28"/><use href="#ridge" x="-17" y="-16"/><use href="#ridge" x="-34" y="-32"/><use href="#ridge" x="-51" y="-48"/><use href="#ridge" x="-68" y="-64"/></g>
+<path stroke="#85c9e7" stroke-width="15" d="M352 -20C368 50 236 58 258 147S146 219 174 337"/>
+<path stroke="#fff" stroke-width="8" d="M-20 283Q60 225 91 229T265 253 520 216M37 -10Q34 123 105 222T32 348"/>
+<use href="#route" stroke="white" stroke-width="12"/><use href="#route" stroke="#2447e1" stroke-width="7" stroke-linecap="round" stroke-dasharray="8 12"/>
+<circle cx="101" cy="215" r="11" stroke="white" stroke-width="5" fill="#2447e1"/>
+<path d="M381 94Q359 68 359 55a22 22 0 0 1 44 0Q403 68 381 94Z" fill="#fc5023" stroke="#132319" stroke-width="3"/><circle cx="381" cy="55" r="7" fill="white"/>
+</svg>

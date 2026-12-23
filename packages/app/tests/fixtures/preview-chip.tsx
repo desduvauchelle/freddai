@@ -1,12 +1,15 @@
 import { createRoot } from 'react-dom/client';
-import { MobileApp } from '../../src/mobile/MobileApp';
-import type { CompanionSnapshot } from '../../src/mobile/companion';
+import { MessageMarkdown } from '../../src/conversation/MessageMarkdown';
+import { PreviewContext, PreviewExternalContext } from '../../src/conversation/localhostPreview';
 import '@freddai/ui/styles.css';
-const data: CompanionSnapshot = {projects:[{id:'p',name:'Synthetic project',color:'#777',canStart:true,provider:'claude'}],threads:[{id:'t',project:'p',title:'Preview chip',status:'done',updated:Date.now(),messages:[{id:'m1',role:'user',text:'Show me the app'},{id:'m2',role:'assistant',text:'The dev server is running at http://localhost:3000/ and the docs at http://localhost:5173/some/very/long/path/that/goes/on?query=value&other=thing'}],canReply:true,queued:0,error:null,provider:'claude',options:{model:'sonnet',effort:'high',permission_mode:'ask'}}]};
-createRoot(document.getElementById('root')!).render(<MobileApp client={{
- async snapshot(){return structuredClone(data);},
- async models(){return [];},
- async attach(file){return {id:crypto.randomUUID(),name:file.name,bytes:file.size,mime:file.type,sha256:'synthetic'};},
- async queue(){}, async action(){},
- start:async()=>'t', reply:async()=>undefined, respond:async()=>undefined,
-}}/>);
+// Fake hosts record their calls on window so the browser test can assert on them. `?mac=1` makes the external open report where:'mac'; `?fail=1` rejects it.
+const q = new URLSearchParams(location.search);
+const w = window as unknown as { __preview: string[]; __external: string[] };
+w.__preview = []; w.__external = [];
+const text = 'Two pages are running: http://localhost:5020/author/6b21bc0b5584d93b217f0333 and http://localhost:5020/host-new/7UHC9L?page=questions';
+createRoot(document.getElementById('root')!).render(
+  <PreviewContext.Provider value={async url => { w.__preview.push(url); }}>
+    <PreviewExternalContext.Provider value={async url => { w.__external.push(url); if (q.get('fail')) throw 'external_open_failed'; return { where: q.get('mac') ? 'mac' : 'device' }; }}>
+      <div style={{ padding: 12 }}><MessageMarkdown text={text} /></div>
+    </PreviewExternalContext.Provider>
+  </PreviewContext.Provider>);

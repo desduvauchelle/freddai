@@ -1,15 +1,19 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { macReview, ReviewContext } from "../RecordingReview";
 import { isTauri } from '@tauri-apps/api/core';
 import { useSatelliteMode } from '../desktop/satellite';
 import { openPath, openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from '@freddai/ui/components/dialog';
 import type { ReactNode } from 'react';
-import { Copy, ExternalLink, FolderSearch } from 'lucide-react';
+import { Copy, Download, ExternalLink, FolderSearch, Link2, Share } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@freddai/ui/components/tooltip';
 import { MessageMarkdown } from './MessageMarkdown';
 import { hasNativeImageViewer, imageViewerStatus, onImageViewerAction, presentImage, presentPdf, type ImageViewerAction } from '../mobile/native-shell';
 import { PdfViewer } from '../pdf/PdfViewer';
-import { MediaBarButtons, MediaOverlayButtons, MediaToast, useMediaActions } from './MediaActions';
+import { useGalleryImage } from './LightboxGallery';
+import { Lightbox, type LightboxToolbarSpec } from './Lightbox';
+import { useLightboxFlight } from './lightboxFlight';
+import { MediaBarButtons, MediaOverlayButtons, MediaToast, useMediaActions, type ShareKind } from './MediaActions';
 import './InlineMedia.css';
 
 export type FileChunk = { mime: string; size: number; offset: number; data: string; path?: string; previewable?: boolean; kind?: 'image' | 'video' | 'audio' | 'pdf' | 'text' | 'other' };
@@ -250,45 +254,53 @@ function useNearViewport(holder: React.RefObject<HTMLSpanElement | null>) {
   return visible;
 }
 
-function Lightbox({ open, onOpenChange, src, alt, title, description, children, media }: { open: boolean; onOpenChange: (open: boolean) => void; src: string; alt: string; title: string; description: string; children?: ReactNode; media?: ReactNode }) {
-  return <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent className="generated-lightbox" onEscapeKeyDown={e => e.stopPropagation()}>
-      <DialogHeader className="sr-only"><DialogTitle>{title}</DialogTitle><DialogDescription>{description}</DialogDescription></DialogHeader>
-      <div className="generated-lightbox-stage" onClick={event => { if (event.target === event.currentTarget) onOpenChange(false); }}>
-        {media ?? <img src={src} alt={alt} referrerPolicy="no-referrer" />}
-      </div>
-      {children}
-    </DialogContent>
-  </Dialog>;
-}
-
 /** Inline thumbnail that loads when scrolled into view and opens a full-viewport lightbox. */
 export function InlineImage({ href, alt }: { href: string; alt: string }) {
   const holder = useRef<HTMLSpanElement>(null);
   const visible = useNearViewport(holder);
   const [open, setOpen] = useState(false);
-  const { loaded, path, error, setError } = useGeneratedFile(href, visible);
+  // Keep loading while open so a lightbox reached by arrow keys works for images that never scrolled into view.
+  const { loaded, path, error, setError } = useGeneratedFile(href, visible || open);
   const url = loaded?.kind === 'media' ? loaded.url : '';
   const viewer = useNativeImageViewer(setError);
   const nativeViewer = hasNativeImageViewer();
+  const thumb = useRef<HTMLButtonElement>(null);
+  const gallery = useGalleryImage({ title: alt || href.split('/').pop() || 'Image', host: holder, trigger: () => thumb.current, enabled: !nativeViewer && !error && loaded?.kind !== 'none', open, setOpen });
+  const flight = useLightboxFlight({ getThumb: () => thumb.current?.querySelector('img') ?? null, instant: gallery.instant });
   const viewerReport: ActionReporter = (note, isError) => { if (viewer.viewing.current) viewer.status(note, isError); };
-  const actions = usePathActions(path, href, viewerReport);
   const media = useMediaActions({ path, src: url, name: baseName(href), kind: 'image' }, viewerReport);
+  const actions = usePathActions(path, href, (note, isError) => note ? media.notify(note, isError) : media.dismiss());
   const mediaActions: PathAction[] = [{ id: 'download', label: 'Download', run: media.download }, { id: 'share', label: 'Share', run: media.share }];
+  const openLightbox = () => { flight.capture(); gallery.onOpenChange(true); };
+  const action = (id: string) => path ? actions.find(a => a.id === id) : undefined;
+  const openApp = action('open'), reveal = action('reveal'), copyPath = action('copy');
+  const toolbar: LightboxToolbarSpec = {
+    primary: [
+      { id: 'download', label: 'Download', icon: Download, run: media.download },
+      { id: 'share', label: media.shareLabel, icon: shareIcon(media.shareKind), run: media.share },
+      ...(openApp ? [{ id: 'open', label: 'Open in default app', icon: ExternalLink, run: openApp.run, narrowOverflow: true }] : []),
+    ],
+    overflow: [
+      ...(reveal ? [{ id: 'reveal', label: 'Reveal in Finder', icon: FolderSearch, run: reveal.run }] : []),
+      ...(copyPath ? [{ id: 'copy', label: 'Copy path', icon: Copy, run: copyPath.run }] : []),
+    ],
+    overflowHeader: path || undefined,
+  };
+  const placeholder = error ? <span role="alert">{alt || href}: {error}</span> : <span role="status">{loaded?.kind === 'none' ? `${alt || href} is not an image` : `Loading ${alt || 'image'}…`}</span>;
   return <span ref={holder} className="generated-thumb generated-media-host">
     {error ? <span role="alert" className="generated-thumb-error">{alt || href}: {error}</span>
       : !url ? <span role="status" className="generated-thumb-loading">{loaded?.kind === 'none' ? `${alt || href} is not an image` : `Loading ${alt || 'image'}…`}</span>
       : <span className="generated-media-frame">
-        <button type="button" className="generated-thumb-button" aria-label={`Open image: ${alt || href}`} onClick={() => nativeViewer ? viewer.present({ src: url, title: alt || href.split('/').pop() || 'Image', caption: path || null }, [...(path ? actions : []), ...mediaActions]) : setOpen(true)}>
+        <button ref={thumb} type="button" className="generated-thumb-button" aria-label={`Open image: ${alt || href}`} onClick={() => nativeViewer ? viewer.present({ src: url, title: alt || href.split('/').pop() || 'Image', caption: path || null }, [...(path ? actions : []), ...mediaActions]) : openLightbox()}>
           <img src={url} alt={alt} loading="lazy" onError={() => setError('The image could not be displayed.')} />
         </button>
         <MediaOverlayButtons api={media} label={`image: ${alt || baseName(href)}`} />
       </span>}
-    {url && <MediaToast api={media} />}
-    {url && !nativeViewer && <Lightbox open={open} onOpenChange={setOpen} src={url} alt={alt} title={alt || href.split('/').pop() || 'Image'} description="Image preview from your Mac">
-      {path && <PathActions path={path} href={href} />}
-      <div className="generated-file-actions"><MediaBarButtons api={media} /><MediaToast api={media} /></div>
-    </Lightbox>}
+    {url && !open && <MediaToast api={media} />}
+    {(url || open) && !nativeViewer && <Lightbox open={open} onOpenChange={setOpen} gallery={gallery} flight={flight} toolbar={toolbar} toast={<MediaToast api={media} />}
+      src={url} alt={alt} title={alt || href.split('/').pop() || 'Image'} description="Image preview from your Mac"
+      onImageError={() => setError('The image could not be displayed.')}
+      media={url && !error ? undefined : placeholder} />}
   </span>;
 }
 
@@ -298,43 +310,61 @@ export function RemoteImage({ src, alt }: { src: string; alt: string }) {
   const visible = useNearViewport(holder);
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [note, setNote] = useState('');
+  // The full-size image failed inside the open lightbox: keep it open and say so there (the thumbnail itself still renders).
+  const [stageFailed, setStageFailed] = useState(false);
+  useEffect(() => { if (!open) setStageFailed(false); }, [open]);
   const [viewerError, setViewerError] = useState('');
   const label = alt || src.split('?')[0].split('/').pop() || 'image';
   const viewer = useNativeImageViewer(setViewerError);
   const nativeViewer = hasNativeImageViewer();
-  const report: ActionReporter = (message, isError) => { if (viewer.viewing.current) viewer.status(message, isError); else setNote(message); };
+  const thumb = useRef<HTMLButtonElement>(null);
+  const gallery = useGalleryImage({ title: label, host: holder, trigger: () => thumb.current, enabled: !nativeViewer && !failed, open, setOpen });
+  const flight = useLightboxFlight({ getThumb: () => thumb.current?.querySelector('img') ?? null, instant: gallery.instant });
+  const media = useMediaActions({ src, remote: true, name: label, kind: 'image' }, (message, isError) => { if (viewer.viewing.current) viewer.status(message, isError); });
+  const report: ActionReporter = (message, isError) => message ? media.notify(message, isError) : media.dismiss();
   const openLink = () => {
     setViewerError(''); report('', false);
     if (isTauri()) void openUrl(src).catch(e => report(`Could not open the link: ${String(e)}`, true));
     else window.open(src, '_blank', 'noopener,noreferrer');
   };
   const copyLink = () => { report('', false); void navigator.clipboard.writeText(src).then(() => report('Link copied', false), e => report(`Could not copy the link: ${String(e)}`, true)); };
-  const media = useMediaActions({ src, remote: true, name: label, kind: 'image' }, report);
   const linkActions: PathAction[] = [{ id: 'openLink', label: 'Open link', run: openLink }, { id: 'copyLink', label: 'Copy link', run: copyLink }, { id: 'download', label: 'Download', run: media.download }, { id: 'share', label: 'Share', run: media.share }];
+  const openLightbox = () => { flight.capture(); gallery.onOpenChange(true); };
+  const toolbar: LightboxToolbarSpec = stageFailed ? {
+    // Only what still makes sense for an image that will not load.
+    primary: [{ id: 'openLink', label: 'Open link in browser', icon: ExternalLink, run: openLink }, { id: 'copyLink', label: 'Copy link', icon: Link2, run: copyLink }],
+    overflowHeader: src,
+  } : {
+    primary: [
+      { id: 'download', label: 'Download', icon: Download, run: media.download },
+      { id: 'share', label: media.shareLabel, icon: shareIcon(media.shareKind), run: media.share },
+    ],
+    overflow: [
+      { id: 'openLink', label: 'Open link in browser', icon: ExternalLink, run: openLink },
+      // When navigator.share is missing the primary button already is "Copy link".
+      ...(media.shareKind === 'copy-link' ? [] : [{ id: 'copyLink', label: 'Copy link', icon: Link2, run: copyLink }]),
+    ],
+    overflowHeader: src,
+  };
   return <span ref={holder} className="generated-thumb generated-media-host">
     {failed ? <span role="alert" className="generated-thumb-error">The image could not be loaded: <a href={src} target="_blank" rel="noopener noreferrer">{src}</a></span>
       : !visible ? <span role="status" className="generated-thumb-loading">Loading {label}…</span>
       : <span className="generated-media-frame">
-        <button type="button" className="generated-thumb-button" aria-label={`Open image: ${label}`} onClick={() => nativeViewer ? viewer.present({ src, title: label, caption: null }, linkActions) : setOpen(true)}>
+        <button ref={thumb} type="button" className="generated-thumb-button" aria-label={`Open image: ${label}`} onClick={() => nativeViewer ? viewer.present({ src, title: label, caption: null }, linkActions) : openLightbox()}>
           <img src={src} alt={alt || label} loading="lazy" referrerPolicy="no-referrer" onError={() => { setFailed(true); setOpen(false); }} />
         </button>
         <MediaOverlayButtons api={media} label={`image: ${label}`} />
       </span>}
-    {visible && !failed && <MediaToast api={media} />}
+    {visible && !failed && !open && <MediaToast api={media} />}
     {viewerError && <span role="alert" className="generated-thumb-error">{label}: {viewerError}</span>}
-    {visible && !failed && !nativeViewer && <Lightbox open={open} onOpenChange={setOpen} src={src} alt={alt || label} title={label} description="Hosted image preview">
-      <div className="generated-file-actions">
-        <code>{src}</code>
-        <button type="button" onClick={openLink}>Open link</button>
-        <button type="button" onClick={copyLink}>Copy link</button>
-        <MediaBarButtons api={media} />
-        {note && <small role={note.startsWith('Link copied') ? 'status' : 'alert'}>{note}</small>}
-        <MediaToast api={media} />
-      </div>
-    </Lightbox>}
+    {(visible || open) && !failed && !nativeViewer && <Lightbox open={open} onOpenChange={setOpen} gallery={gallery} flight={flight} toolbar={toolbar} toast={<MediaToast api={media} />}
+      src={src} alt={alt || label} title={label} description="Hosted image preview"
+      onImageError={() => setStageFailed(true)}
+      media={stageFailed ? <span role="alert" className="generated-lightbox-error">The image could not be loaded.</span> : undefined} />}
   </span>;
 }
+
+const shareIcon = (kind: ShareKind) => kind === 'copy-image' ? Copy : kind === 'copy-link' ? Link2 : Share;
 
 // React's media element typings omit referrerPolicy, but browsers honor it on <video>/<audio> (hosted media must not leak the app origin).
 const NO_REFERRER = { referrerPolicy: 'no-referrer' } as object;
@@ -370,6 +400,22 @@ export function InlineVideo({ href, alt, audio = false }: { href: string; alt: s
   const loading = (play || eager) && !url && !error && !unsupported;
   const pct = progress && progress.total ? Math.min(100, Math.round(progress.loaded / progress.total * 100)) : 0;
   const media = useMediaActions({ path: path || info?.path, src: url, name, kind: 'video' });
+  const companionReview = useContext(ReviewContext);
+  const satellite = useSatelliteMode();
+  const location = path || info?.path;
+  useEffect(() => {
+    const el = holder.current;
+    if (!location || (!audio && !/\.mp4$/i.test(location)) || !el || unsupported || error || satellite || !window.IntersectionObserver) return;
+    const review = companionReview ?? (isTauri() && /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints < 2 ? macReview : undefined);
+    if (!review) return;
+    const observer = new IntersectionObserver(entries => {
+      if (document.hidden || !document.hasFocus() || !entries.some(e => e.isIntersecting)) return;
+      observer.disconnect();
+      void review({event:true, shown:[location]}).catch(e => setError("Could not record first display: " + String(e)));
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [audio, location, companionReview, satellite, unsupported, error, setError]);
   const mediaProps = { controls: true, preload: 'metadata' as const, src: url, onError: () => setError(`The ${audio ? 'audio' : 'video'} could not be played.`) };
   const player = (inLightbox: boolean) => audio
     ? <audio {...mediaProps} autoPlay />

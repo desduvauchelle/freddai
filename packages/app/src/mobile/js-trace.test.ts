@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { installJsTrace, resetJsTraceForTests, tracePoll } from './js-trace';
+import { formatTransportEvent, installJsTrace, resetJsTraceForTests, tracePoll } from './js-trace';
+
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }));
 
 type W = Window & { __TAURI_INTERNALS__?: unknown; webkit?: unknown; __freddaiDiag?: { summary(): string } };
 const w = window as W;
@@ -50,4 +52,15 @@ describe('js-trace', () => {
     expect(has('poll.stop name=snapshot reason=cleanup')).toBe(true);
     hang();
   });
+});
+
+describe('formatTransportEvent', () => {
+  it('formats a transport change', () => {
+    expect(formatTransportEvent({ kind: 'changed', from: 'direct', to: 'relay', reason: 'direct_and_tailscale_failed', op: 'sync' }))
+      .toBe('transport.changed from=direct to=relay reason=direct_and_tailscale_failed op=sync');
+  });
+  it('formats a probe', () => {
+    expect(formatTransportEvent({ kind: 'probe', result: 'fail', elapsed_ms: 2001, op: 'sync' })).toBe('transport.probe result=fail elapsed_ms=2001 op=sync');
+  });
+  it('survives junk', () => { expect(formatTransportEvent(null)).toBe('transport.unknown'); });
 });

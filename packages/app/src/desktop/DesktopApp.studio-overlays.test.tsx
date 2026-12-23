@@ -49,31 +49,28 @@ it('Studio: a dashboard thread row opens the thread sheet and the dashboard stay
   expect(home()).toBeTruthy();
 });
 
-it('Studio: the titlebar Master Chief button opens its work sheet over the dashboard instead of navigating', async () => {
+it('Studio: the titlebar has no Master Chief or Scout icon buttons (Master Chief lives on the dashboard)', async () => {
   setup();
   await screen.findAllByText('Other chat');
-  fireEvent.click(await within(header()).findByRole('button', { name: 'Open Master Chief' }));
+  expect(within(header()).queryByRole('button', { name: 'Open Master Chief' })).toBeNull();
+  expect(within(header()).queryByRole('button', { name: 'Scout' })).toBeNull();
+});
+
+it('Studio: the conversation History button opens the Master Chief History over the dashboard', async () => {
+  setup();
+  await screen.findAllByText('Other chat');
+  fireEvent.click(await screen.findByRole('button', { name: 'Master Chief history' }));
   const dialog = await screen.findByRole('dialog');
-  expect(within(dialog).getByRole('tab', { name: /Needs you/ }).getAttribute('aria-selected')).toBe('true');
+  expect(within(dialog).getByText('History')).toBeTruthy();
   expect(home()).toBeTruthy();
   expect(screen.queryByRole('region', { name: 'Master Chief' })).toBeNull();
 });
 
-it('Studio: the titlebar Needs-you bell opens the Needs you tab over the dashboard', async () => {
-  setup();
-  await screen.findAllByText('Other chat');
-  fireEvent.click(await within(header()).findByRole('button', { name: /nothing needs you|need you/ }));
-  const dialog = await screen.findByRole('dialog');
-  expect(within(dialog).getByRole('tab', { name: /Needs you/ }).getAttribute('aria-selected')).toBe('true');
-  expect(home()).toBeTruthy();
-  expect(screen.queryByRole('region', { name: 'Master Chief' })).toBeNull();
-});
-
-it('Studio: from Settings the bell keeps its old behaviour and opens the Master Chief page', async () => {
+it('Studio: from Settings the History button keeps its old behaviour and opens the Master Chief page', async () => {
   setup();
   await screen.findAllByText('Other chat');
   fireEvent.click(within(header()).getByRole('button', { name: 'Settings' }));
   await screen.findByRole('navigation', { name: 'Settings sections' });
-  fireEvent.click(await within(header()).findByRole('button', { name: /nothing needs you|need you/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Master Chief history' }));
   expect(await screen.findByRole('region', { name: 'Master Chief' })).toBeTruthy();
 });

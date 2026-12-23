@@ -1,4 +1,5 @@
 import { MessageInput } from "../../conversation/MessageComposer";
+import { haptic } from "../../mobile/native-shell";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ArrowUp, ArrowUpRight, Check, CircleAlert, CircleHelp, Pencil, Trash2, X } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@freddai/ui/components/tooltip";
@@ -7,7 +8,7 @@ import { msg } from "./CommanderMemory";
 import { ApprovalCard } from "./ApprovalCard";
 import { ProjectPill } from "../../ProjectPill";
 import { ResultMarkdown } from "./ResultMarkdown";
-import { describeWaiting, emailSourceLine, relativeAge, threadState, type ThreadState, type WaitingContext, type WaitingItem, type WaitingThread } from "./describeWaiting";
+import { describeWaiting, emailSourceLine, startLevelLabel, relativeAge, threadState, type ThreadState, type WaitingContext, type WaitingItem, type WaitingThread } from "./describeWaiting";
 import type { Todo } from "./api";
 import { alsoTitles } from "./reviewGroups";
 
@@ -95,135 +96,35 @@ function Row({ label, text, strong, pre, lines }: { label: string; text: string;
   return <div className="commander-wrow"><span className="commander-wlabel">{label}</span><Clamped text={text} strong={strong} pre={pre} lines={lines} /></div>;
 }
 
-/**
- * One consistent "waiting on you" card for pending proposals and to-dos needing review:
- * what was asked, what was done, the actual question, and what each answer does.
- */
-export function WaitingCard({ item, merged = NO_TODOS, ctx, onDecided, onChanged, onOpenThread, onReplyToThread, now, scopeProject }: {
+/** One card for a pending proposal: what was asked, the actual question, and what each answer does. (To-dos for review are plain Board rows, not cards.) */
+export function WaitingCard({ item, ctx, onDecided, onOpenThread, now, scopeProject }: {
   item: WaitingItem; ctx: WaitingContext;
-  /** Other to-dos for the same thread that this to-do card also stands for: shown as "Also:", and every answer is applied to them too. */
-  merged?: readonly Todo[];
   /** Proposal answered (approved, declined or failed): the parent keeps showing the outcome. */
   onDecided?: (p: Proposal) => void;
-  /** To-do updated. */
-  onChanged?: () => void;
-  onOpenThread?: (id: string) => void;
-  /** Sends text into a thread (running: queued; idle: starts a new turn). Without it a to-do card has no answer controls. */
-  onReplyToThread?: (threadId: string, text: string) => Promise<void>; now?: number;
+  onOpenThread?: (id: string) => void; now?: number;
   /** The manager whose store holds this item. Answers must be sent to that store; omit for Master Chief. */ scopeProject?: string;
 }) {
   const d = describeWaiting(item, ctx, now);
-  const v = d.todo;
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const original = d.details.prompt ?? "";
   const [editing, setEditing] = useState(false), [prompt, setPrompt] = useState(original);
-  const age = v?.age ?? relativeAge(d.at, now);
-  const [reply, setReply] = useState("");
-  const replyRef = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { const el = replyRef.current; if (el) { el.style.height = "auto"; el.style.height = `${Math.min(el.scrollHeight, 120)}px`; } }, [reply]);
+  const age = relativeAge(d.at, now);
   const title = item.type === "proposal" ? item.proposal.summary : item.todo.title;
-  const also = item.type === "todo" ? alsoTitles(item.todo.title, merged) : [];
 
-  async function answerProposal(approve: boolean) {
+  async function answerProposal(approve: boolean, permissionMode?: "ask") {
     if (item.type !== "proposal") return;
+    haptic();
     setBusy(true); setError("");
     try {
       const edited = approve && editing && prompt !== original ? prompt : undefined;
-      const result = await (scopeProject ? commanderApi.proposalRespond(item.proposal.id, approve, edited, scopeProject) : commanderApi.proposalRespond(item.proposal.id, approve, edited));
+      const result = await (permissionMode ? commanderApi.proposalRespond(item.proposal.id, approve, edited, scopeProject, { permissionMode })
+        : scopeProject ? commanderApi.proposalRespond(item.proposal.id, approve, edited, scopeProject) : commanderApi.proposalRespond(item.proposal.id, approve, edited));
       setEditing(false); onDecided?.(result);
     } catch (e) { setError(`Couldn't send your answer: ${msg(e)}`); } finally { setBusy(false); }
   }
-  /** Applies one change to the shown to-do and every merged one, so none is left waiting. Throws the first failure after trying all. */
-  async function saveAll(patchFor: (id: string) => Parameters<typeof commanderApi.todoSave>[0]) {
-    if (item.type !== "todo") return;
-    const results = await Promise.allSettled([item.todo, ...merged].map(t => { const patch = patchFor(t.id); return scopeProject ? commanderApi.todoSave(patch, scopeProject) : commanderApi.todoSave(patch); }));
-    const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
-    if (failed) throw failed.reason;
-  }
-  async function answerTodo(status: "done" | "open" | "dropped") {
-    if (item.type !== "todo") return;
-    setBusy(true); setError("");
-    try {
-      await saveAll(id => status === "done" ? { id, status, completion_basis: "user_confirmed" as const } : { id, status });
-      onChanged?.();
-    } catch (e) {
-      console.error("[commander] to-do answer failed", { id: item.todo.id, status, scopeProject, error: msg(e) });
-      setError(`Couldn't update "${title}": ${msg(e)}`);
-      // A to-do the host cannot find is gone or lives elsewhere; reload so the card is not a permanent dead end. The error stays visible.
-      if (/not found/i.test(msg(e))) onChanged?.();
-    } finally { setBusy(false); }
-  }
-
-  /** Sends the answer into the linked thread; only then moves the to-do on. Both failures stay on the card. */
-  async function sendAnswer(answer: string) {
-    const text = answer.trim();
-    if (item.type !== "todo" || !v || !d.threadId || !onReplyToThread || !text) return;
-    setBusy(true); setError("");
-    try { await onReplyToThread(d.threadId, `Decision on “${v.headline}”: ${text}`); }
-    catch (e) {
-      console.error("[commander] reply to thread failed", { todo: item.todo.id, thread: d.threadId, error: msg(e) });
-      setError(`Couldn't send your answer to the thread: ${msg(e)}`); setBusy(false); return;
-    }
-    try {
-      await saveAll(id => ({ id, status: "in_progress" as const }));
-      setReply(""); onChanged?.();
-    } catch (e) {
-      console.error("[commander] to-do update after reply failed", { todo: item.todo.id, thread: d.threadId, error: msg(e) });
-      setError(`Your answer was sent to the thread, but updating the to-do failed: ${msg(e)}`);
-    } finally { setBusy(false); }
-  }
-
   const canEdit = item.type === "proposal" && item.proposal.tool === "freddai_start_task" && typeof item.proposal.arguments?.prompt === "string";
   const hasDetails = canEdit;
-  if (item.type === "todo" && v) {
-    const decision = v.replyMode === "inline" && !!onReplyToThread;
-    const inThread = v.replyMode === "in_thread" && !!d.threadId;
-    return <article className="commander-wcard" data-kind="todo" data-todo-kind={v.kind} data-tone={d.tone} aria-label={`To-do to review: ${title}`}>
-      <ThreadLine state={v.thread} id={v.thread.id} onOpenThread={onOpenThread} age={age} />
-      <div className="commander-wcard-head">
-        <span className="commander-wtag" data-tone={d.tone}>{d.tag}</span>
-        {v.result?.status && <span className="commander-wstatus">{v.result.status}</span>}
-        <ProjectPill name={d.projectName} color={d.projectColor} />
-        <LiveChip state={v.thread} />
-      </div>
-      {also.length > 0 && <p className="commander-walso" title={also.join("\n")}>Also: {also.join(" · ")}</p>}
-      {v.userQuestion && <p className="commander-wquestion"><strong>{v.userQuestion}</strong></p>}
-      <AskRow ask={v.ask} />
-      <ResultRow result={v.result} />
-      {v.checks && <p className="commander-wchecks">{v.checks}</p>}
-      {d.details.verification.length > 0 && <details className="commander-wdetails">
-        <summary>Checks</summary>
-        <ul className="commander-checklist" aria-label="Verification">
-          {d.details.verification.map((c, i) => <li key={i} data-status={c.status}>
-            {c.status === "met" ? <Check size={12} aria-hidden="true" /> : c.status === "missing" ? <X size={12} aria-hidden="true" /> : <CircleHelp size={12} aria-hidden="true" />}
-            <span>{c.requirement}{c.evidence ? <em> — {c.evidence}</em> : null}</span><span className="sr-only">{c.status}</span>
-          </li>)}
-        </ul>
-      </details>}
-      {decision && <div className="commander-wdecide">
-        {v.options.length > 0 && <div className="commander-woptions" role="group" aria-label="Answer options">
-          {v.options.map(o => <button key={o} type="button" className="commander-btn commander-woption" data-variant="ghost" disabled={busy} title={o} onClick={() => void sendAnswer(o)}>{o}</button>)}
-        </div>}
-        <div className="commander-wreply">
-          <textarea ref={replyRef} rows={1} aria-label="Answer the thread" placeholder="Answer the thread…" value={reply} disabled={busy} onChange={e => setReply(e.target.value)}
-            onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void sendAnswer(reply); } }} />
-          <button type="button" className="commander-btn commander-wicon" data-variant="yes" aria-label="Send answer" disabled={busy || !reply.trim()} onClick={() => void sendAnswer(reply)}><ArrowUp size={15} aria-hidden="true" /></button>
-        </div>
-      </div>}
-      {inThread && <div className="commander-winthread">
-        <p>This thread is waiting on a question or permission inside the thread.</p>
-        {onOpenThread && <button type="button" className="commander-btn" data-variant="yes" onClick={() => onOpenThread(d.threadId!)}>Answer in thread</button>}
-      </div>}
-      {error && <p className="commander-error" role="alert"><CircleAlert size={13} aria-hidden="true" />{error}</p>}
-      <TooltipProvider>
-        <div className="commander-card-actions commander-wactions">
-          <IconAction label="Yes, it's done" tip={v.tips.yes} variant="yes" Icon={Check} disabled={busy} onClick={() => void answerTodo("done")} />
-          <IconAction label="Drop it" tip={v.tips.drop} variant="ghost" Icon={Trash2} disabled={busy} onClick={() => void answerTodo("dropped")} />
-          {d.threadId && onOpenThread && <IconAction label="Open thread" tip={v.tips.open} variant="ghost" Icon={ArrowUpRight} onClick={() => onOpenThread(d.threadId!)} extra="commander-wopen" />}
-        </div>
-      </TooltipProvider>
-    </article>;
-  }
+  const level = item.type === "proposal" ? startLevelLabel(item.proposal) : null;
   const linked = d.threadId ? ctx.threadsById[d.threadId] : undefined;
   const linkedState = threadState(linked, now);
   return <article className="commander-wcard" data-kind={d.kind} data-tone={d.tone} aria-label={`Proposal: ${title}`}>
@@ -241,10 +142,11 @@ export function WaitingCard({ item, merged = NO_TODOS, ctx, onDecided, onChanged
     {d.emailSource && <Row label="From an email" text={emailSourceLine(d.emailSource)} />}
     {d.emailSource?.reason.trim() && <Row label="Why suggested" text={d.emailSource.reason.trim()} />}
     <ResultRow result={d.result} />
+    {level && item.type === "proposal" && <div className="commander-wrow commander-wlevel"><span className="commander-wlabel">Starts with</span><span className="commander-chip" data-level={item.proposal.permission_mode}>{level}</span></div>}
     {hasDetails && <details className="commander-wdetails">
       <summary>Details</summary>
       {editing && <MessageInput className="commander-card-prompt" aria-label="Task prompt" rows={5} value={prompt} disabled={busy} onValueChange={setPrompt} />}
-      {canEdit && <button type="button" className="commander-btn" data-variant="ghost" disabled={busy} aria-pressed={editing} onClick={() => setEditing(v => !v)}><Pencil size={13} aria-hidden="true" />{editing ? "Done editing" : "Edit instructions"}</button>}
+      {canEdit && <button type="button" className="commander-btn" data-variant="ghost" disabled={busy} aria-pressed={editing} onClick={() => { haptic(); setEditing(v => !v); }}><Pencil size={13} aria-hidden="true" />{editing ? "Done editing" : "Edit instructions"}</button>}
       {d.details.verification.length > 0 && <ul className="commander-checklist" aria-label="Verification">
         {d.details.verification.map((v, i) => <li key={i} data-status={v.status}>
           {v.status === "met" ? <Check size={12} aria-hidden="true" /> : v.status === "missing" ? <X size={12} aria-hidden="true" /> : <CircleHelp size={12} aria-hidden="true" />}
@@ -257,6 +159,7 @@ export function WaitingCard({ item, merged = NO_TODOS, ctx, onDecided, onChanged
       <div className="commander-card-actions commander-wactions">
         <IconAction label={d.yesLabel} tip={`${d.yesLabel}. ${d.yes}`} variant="yes" Icon={Check} disabled={busy} onClick={() => void answerProposal(true)} />
         <IconAction label={d.noLabel} tip={`${d.noLabel}. ${d.no}`} variant="ghost" Icon={X} disabled={busy} onClick={() => void answerProposal(false)} />
+        {item.type === "proposal" && item.proposal.permission_mode === "bypass" && <button type="button" className="commander-link" disabled={busy} onClick={() => void answerProposal(true, "ask")}>Start with Ask instead</button>}
         {d.threadId && onOpenThread && <IconAction label={d.threadLabel} tip={d.threadLabel} variant="ghost" Icon={ArrowUpRight} onClick={() => onOpenThread(d.threadId!)} extra="commander-wopen" />}
       </div>
     </TooltipProvider>

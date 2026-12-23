@@ -14,10 +14,18 @@ pub(crate) fn validate(operation: &str) -> Result<(), String> {
     if !SCOUT_PHONE_OPERATIONS.contains(&operation)
         && ![
             "thread_history",
+            "thread_message",
+            "thread_reply",
+            "call_prewarm",
+            "call_presence",
+            "call_debug_events",
+            "call_debug_set",
+            "recording_review",
             "tool_text",
             "vscode_available",
             "open_project_vscode",
             "save_model_configuration",
+            "save_thread_todo_card",
             "browse_folders",
             "create_folder",
             "add_project",
@@ -27,6 +35,7 @@ pub(crate) fn validate(operation: &str) -> Result<(), String> {
             "set_project_pinned",
             "resume_thread",
             "move_project",
+            "skill_catalog",
             "save_workspaces",
             "generated_file",
             "models",
@@ -55,10 +64,11 @@ pub(crate) fn validate(operation: &str) -> Result<(), String> {
             "local_speech",
             "commander_settings_get",
             "commander_settings_save",
+            "commander_token_maxing_get",
+            "commander_token_maxing_save",
             "commander_state",
             "commander_proposals",
             "commander_proposal_respond",
-            "commander_review_action",
             "commander_todos",
             "commander_todo_save",
             "commander_notes",
@@ -72,12 +82,14 @@ pub(crate) fn validate(operation: &str) -> Result<(), String> {
             "commander_profile_save",
             "commander_revision_restore",
             "preview_open",
+            "preview_open_external",
             "show_and_tell_begin",
             "show_and_tell_chunk",
             "show_and_tell_finish",
             "show_and_tell_status",
             "show_and_tell_upload_status",
             "push_token",
+            "cloud_push",
             "vault_list",
             "vault_operations",
             "vault_handoffs",
@@ -86,6 +98,8 @@ pub(crate) fn validate(operation: &str) -> Result<(), String> {
             "boards_get",
             "boards_refresh",
             "boards_action",
+            "boards_data",
+            "boards_set_scope",
             "pages_list",
             "pages_get",
             "pages_refresh",
@@ -107,6 +121,7 @@ pub(crate) const SCOUT_PHONE_OPERATIONS: &[&str] = &[
     "scout_auto_proposals",
     "scout_auto_run_status",
     "scout_feed_list",
+    "scout_feed_mark_read",
     "scout_notes_list",
     "scout_notes_get",
     "scout_inbox_read",
@@ -237,9 +252,103 @@ pub(crate) fn host_capabilities(root: &std::path::Path) -> serde_json::Value {
     };
     capabilities_from_hello(&hello)
 }
+/// Shown when a private launch reaches a host that predates private threads.
+pub(crate) const PRIVATE_HOST_OUTDATED: &str = "Private threads need the updated Freddai background service, which finishes updating once your running threads are done. Nothing was sent. Try again in a moment.";
+
+/// Whether this `hello` reply comes from a host that honours `options.private`. Older hosts omit the flag.
+pub(crate) fn private_threads_supported(hello: &serde_json::Value) -> bool {
+    hello["private_threads"].as_u64().is_some_and(|v| v >= 1)
+}
+
+pub(crate) fn launch_wants_private(params: &serde_json::Value) -> bool {
+    params["options"]["private"].as_bool() == Some(true)
+}
+
+/// The single path for every native `launch` (desktop command, satellite forwarding via `desktop::rpc`, phone
+/// `/v1/start`). A private launch is refused BEFORE anything is sent when the running host cannot honour it (an old host
+/// silently ignores `private` and would save an ordinary thread), and the created thread is checked to really be private.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub(crate) fn launch_checked(
+    root: &std::path::Path,
+    params: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    use serde_json::json;
+    if !launch_wants_private(&params) {
+        return freddai_core::host::call(root, "launch", params);
+    }
+    let refuse = |reason: &str, detail: &str| {
+        eprintln!(
+            "{}",
+            json!({"event":"private.launch_refused","ev":"private.launch_refused","reason":reason,"detail":detail})
+        );
+        Err(PRIVATE_HOST_OUTDATED.to_string())
+    };
+    match freddai_core::host::call(root, "hello", json!({})) {
+        Ok(hello) if private_threads_supported(&hello) => {}
+        Ok(hello) => {
+            return refuse(
+                "host_outdated",
+                &format!("hello has no private_threads (build={})", hello["build"]),
+            )
+        }
+        Err(e) if e.contains("Unknown host command") => return refuse("host_outdated", &e),
+        Err(e) => {
+            eprintln!(
+                "{}",
+                json!({"event":"private.launch_refused","ev":"private.launch_refused","reason":"hello_failed","error":e})
+            );
+            return Err(format!("Could not check that the background service supports private threads: {e}. Nothing was sent."));
+        }
+    }
+    let reply = freddai_core::host::call(root, "launch", params)?;
+    let Some(thread) = reply.as_str().map(str::to_owned) else {
+        return Ok(reply);
+    };
+    match freddai_core::host::call(root, "reply_target", json!({"thread":thread})) {
+        Ok(target) if target["private"].as_bool() == Some(true) => Ok(reply),
+        outcome => {
+            let why = match outcome {
+                Ok(_) => "created_not_private".to_string(),
+                Err(e) => format!("unverified: {e}"),
+            };
+            eprintln!(
+                "{}",
+                json!({"event":"private.launch_not_private","ev":"private.launch_not_private","thread":thread,"why":why})
+            );
+            Err(format!("Freddai could not confirm that thread {thread} is private; it may have been created as a normal, saved thread. Please open it and delete it."))
+        }
+    }
+}
+/// Strict payload for `save_thread_todo_card`: exactly `{ "enabled": <bool> }`; anything else is refused by name.
+pub(crate) fn thread_todo_card_enabled(input: &serde_json::Value) -> Result<bool, String> {
+    let object = input.as_object().ok_or(
+        "Invalid save_thread_todo_card input: expected an object with a boolean `enabled`",
+    )?;
+    if let Some(extra) = object.keys().find(|k| k.as_str() != "enabled") {
+        return Err(format!(
+            "Invalid save_thread_todo_card input: unexpected field `{extra}`"
+        ));
+    }
+    object
+        .get("enabled")
+        .and_then(serde_json::Value::as_bool)
+        .ok_or_else(|| {
+            "Invalid save_thread_todo_card input: `enabled` must be a boolean".to_string()
+        })
+}
+/// Payload checks that go with the operation allowlist; runs on the phone before the request leaves it and again on the Mac.
+pub(crate) fn validate_input(operation: &str, input: &serde_json::Value) -> Result<(), String> {
+    if operation == "save_thread_todo_card" {
+        thread_todo_card_enabled(input)?;
+    }
+    Ok(())
+}
 pub(crate) fn capabilities_from_hello(hello: &serde_json::Value) -> serde_json::Value {
     // `task_routing` is the host's account-list capability; a host that does not report it supports one account per category (1).
     let mut caps = serde_json::json!({"schedule_model_sequence": hello["schedule_model_sequence"] == true, "task_routing": hello["task_routing"].as_u64().unwrap_or(1)});
+    if hello["call_model_override"] == true {
+        caps["call_model_override"] = serde_json::json!(true);
+    }
     // Present only when the host answers the phone's Scout operations; absent on older hosts.
     if hello["scout_phone"].as_u64().is_some_and(|v| v >= 1) {
         caps["scout"] = serde_json::json!(true);
@@ -252,6 +361,14 @@ pub(crate) fn capabilities_from_hello(hello: &serde_json::Value) -> serde_json::
     // Present only when the host stores and forwards message quotes (replies that reference an earlier message).
     if hello["quotes"] == true {
         caps["quotes"] = serde_json::json!(true);
+    }
+    // Present only when the host can retry a failed turn in place (`options.retry_failed`).
+    if hello["retry_failed"] == true {
+        caps["retry_failed"] = serde_json::json!(true);
+    }
+    // Present only when the host stores the host-wide thread to-do card preference; absent on older hosts so the UI says to update the Mac.
+    if hello["thread_todo_card"].as_u64().is_some_and(|v| v >= 1) {
+        caps["thread_todo_card"] = serde_json::json!(true);
     }
     // Present only when the host serves the `wait_change` long poll behind the desktop change push.
     if hello["wait_change"].as_u64().is_some_and(|v| v >= 1) {
@@ -325,6 +442,91 @@ pub(crate) fn require_schedule_support(
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+    /// Fake host on a unix socket: answers each scripted (method, reply) in order and records every method received.
+    #[cfg(unix)]
+    fn fake_host(
+        script: Vec<(&'static str, serde_json::Value)>,
+    ) -> (std::path::PathBuf, std::thread::JoinHandle<Vec<String>>) {
+        use std::io::{BufRead, BufReader, Write};
+        let root = std::env::temp_dir().join(format!("fr-priv-{}", &crate::companion_crypto::random()[..12]));
+        std::fs::create_dir_all(&root).unwrap();
+        let socket = std::os::unix::net::UnixListener::bind(root.join("host.sock")).unwrap();
+        socket.set_nonblocking(true).unwrap();
+        let handle = std::thread::spawn(move || {
+            let mut seen = vec![];
+            let mut script = script.into_iter();
+            let idle = std::time::Instant::now();
+            while idle.elapsed() < std::time::Duration::from_millis(1500) {
+                let Ok((mut c, _)) = socket.accept() else {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                    continue;
+                };
+                c.set_nonblocking(false).unwrap();
+                let mut line = String::new();
+                BufReader::new(c.try_clone().unwrap()).read_line(&mut line).unwrap();
+                let request: serde_json::Value = serde_json::from_str(&line).unwrap();
+                seen.push(request["method"].as_str().unwrap().to_owned());
+                match script.next() {
+                    Some((_, reply)) => writeln!(c, "{reply}").unwrap(),
+                    None => writeln!(c, "{}", json!({"error":"unscripted"})).unwrap(),
+                }
+            }
+            seen
+        });
+        (root, handle)
+    }
+    fn private_params() -> serde_json::Value {
+        json!({"project":"p","account":"a","prompt":"hi","existing":null,"options":{"private":true}})
+    }
+    #[cfg(unix)]
+    #[test]
+    fn private_launch_goes_through_when_host_reports_the_capability() {
+        let (root, host) = fake_host(vec![
+            ("hello", json!({"result":{"version":"2","private_threads":1}})),
+            ("launch", json!({"result":"t9"})),
+            ("reply_target", json!({"result":{"id":"t9","private":true}})),
+        ]);
+        let reply = super::launch_checked(&root, private_params()).unwrap();
+        assert_eq!(reply, json!("t9"));
+        assert_eq!(host.join().unwrap(), ["hello", "launch", "reply_target"]);
+        let _ = std::fs::remove_dir_all(root);
+    }
+    #[cfg(unix)]
+    #[test]
+    fn private_launch_is_refused_without_sending_launch_to_an_old_host() {
+        for hello in [
+            json!({"result":{"version":"2","build":"old-host"}}),
+            json!({"error":"Unknown host command: hello"}),
+        ] {
+            let (root, host) = fake_host(vec![("hello", hello)]);
+            let error = super::launch_checked(&root, private_params()).unwrap_err();
+            assert_eq!(error, "Private threads need the updated Freddai background service, which finishes updating once your running threads are done. Nothing was sent. Try again in a moment.");
+            assert_eq!(host.join().unwrap(), ["hello"], "launch must never be sent");
+            let _ = std::fs::remove_dir_all(root);
+        }
+    }
+    #[cfg(unix)]
+    #[test]
+    fn private_launch_that_comes_back_not_private_is_reported_with_the_thread_id() {
+        let (root, host) = fake_host(vec![
+            ("hello", json!({"result":{"private_threads":1}})),
+            ("launch", json!({"result":"t9"})),
+            ("reply_target", json!({"result":{"id":"t9"}})),
+        ]);
+        let error = super::launch_checked(&root, private_params()).unwrap_err();
+        assert!(error.contains("t9") && error.contains("normal"), "{error}");
+        host.join().unwrap();
+        let _ = std::fs::remove_dir_all(root);
+    }
+    #[cfg(unix)]
+    #[test]
+    fn ordinary_launch_sends_no_hello() {
+        let (root, host) = fake_host(vec![("launch", json!({"result":"t1"}))]);
+        let params = json!({"project":"p","prompt":"hi","options":null});
+        assert_eq!(super::launch_checked(&root, params).unwrap(), json!("t1"));
+        assert_eq!(host.join().unwrap(), ["launch"]);
+        let _ = std::fs::remove_dir_all(root);
+    }
     #[test]
     fn schedule_end_support_rejects_older_hosts() {
         assert!(super::require_schedule_end_support(&json!({"version":"2"})).is_err());
@@ -388,6 +590,30 @@ mod tests {
             json!({"schedule_model_sequence":false,"task_routing":1})
         );
         assert_eq!(
+            super::capabilities_from_hello(&json!({"thread_todo_card":1}))["thread_todo_card"],
+            json!(true)
+        );
+        assert!(
+            super::capabilities_from_hello(&json!({"thread_todo_card":true}))["thread_todo_card"]
+                .is_null()
+        );
+        assert!(
+            super::capabilities_from_hello(&json!({"model_configuration":1}))["thread_todo_card"]
+                .is_null()
+        );
+        assert!(super::validate("save_thread_todo_card").is_ok());
+        assert!(super::validate_input("save_thread_todo_card", &json!({"enabled":false})).is_ok());
+        assert!(
+            super::validate_input("save_thread_todo_card", &json!({"enabled":"no"}))
+                .unwrap_err()
+                .contains("enabled")
+        );
+        assert!(
+            super::validate_input("save_thread_todo_card", &json!({"enabled":true,"x":1}))
+                .unwrap_err()
+                .contains("`x`")
+        );
+        assert_eq!(
             super::capabilities_from_hello(&json!({"schedule_model_sequence":1})),
             json!({"schedule_model_sequence":false,"task_routing":1})
         );
@@ -397,11 +623,12 @@ mod tests {
         for op in super::SCOUT_PHONE_OPERATIONS {
             assert_eq!(super::validate(op), Ok(()), "{op}");
         }
-        for op in [
+        let expected = [
             "scout_auto_state",
             "scout_auto_proposals",
             "scout_auto_run_status",
             "scout_feed_list",
+            "scout_feed_mark_read",
             "scout_notes_list",
             "scout_notes_get",
             "scout_inbox_read",
@@ -425,11 +652,12 @@ mod tests {
             "scout_sources_write",
             "scout_file_write",
             "openrouter_check_model",
-        ] {
+        ];
+        for op in expected {
             assert_eq!(super::validate(op), Ok(()), "{op}");
             assert!(super::is_scout_phone_operation(op), "{op}");
         }
-        assert_eq!(super::SCOUT_PHONE_OPERATIONS.len(), 27);
+        assert_eq!(super::SCOUT_PHONE_OPERATIONS.len(), expected.len());
     }
     #[test]
     fn scout_secrets_oauth_skills_import_and_mail_composition_stay_on_the_mac() {
@@ -478,6 +706,10 @@ mod tests {
             super::validate("scout_mail_archive"),
             Err("Unknown composer operation".into())
         );
+        assert_eq!(
+            super::validate("scout_mail_mark_read"),
+            Err("Unknown composer operation".into())
+        );
     }
     #[test]
     fn boards_operations_reach_the_mac_and_need_the_host_flag() {
@@ -486,6 +718,8 @@ mod tests {
             "boards_get",
             "boards_refresh",
             "boards_action",
+            "boards_data",
+            "boards_set_scope",
         ] {
             assert_eq!(super::validate(op), Ok(()));
         }
@@ -509,6 +743,14 @@ mod tests {
         assert_eq!(
             super::capabilities_from_hello(&json!({"quotes":true})),
             json!({"schedule_model_sequence":false,"task_routing":1,"quotes":true})
+        );
+        assert_eq!(
+            super::capabilities_from_hello(&json!({"retry_failed":true})),
+            json!({"schedule_model_sequence":false,"task_routing":1,"retry_failed":true})
+        );
+        assert_eq!(
+            super::capabilities_from_hello(&json!({"retry_failed":1})),
+            json!({"schedule_model_sequence":false,"task_routing":1})
         );
         assert_eq!(
             super::capabilities_from_hello(&json!({"quotes":1})),
@@ -646,10 +888,11 @@ mod tests {
             "voice_connection",
             "commander_settings_get",
             "commander_settings_save",
+            "commander_token_maxing_get",
+            "commander_token_maxing_save",
             "commander_state",
             "commander_proposals",
             "commander_proposal_respond",
-            "commander_review_action",
             "commander_todos",
             "commander_todo_save",
             "commander_notes",
@@ -696,6 +939,7 @@ mod tests {
     #[test]
     fn preview_open_reaches_the_mac() {
         assert_eq!(super::validate("preview_open"), Ok(()));
+        assert_eq!(super::validate("preview_open_external"), Ok(()));
     }
     #[test]
     fn vault_handoffs_and_reads_reach_the_mac_but_writes_and_fills_do_not() {

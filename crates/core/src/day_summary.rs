@@ -33,6 +33,18 @@ pub struct DaySummary {
     pub account: String,
     pub model: String,
     pub threads: usize,
+    /// Short refs (`T1`, `T2`, …) the prompt gave the threads it included; the summary's bullets cite
+    /// them so the UI can link each item to its thread. Absent in summaries cached before refs existed.
+    #[serde(default)]
+    pub refs: Vec<ThreadRef>,
+}
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+pub struct ThreadRef {
+    #[serde(rename = "ref")]
+    pub r#ref: String,
+    pub thread_id: String,
+    pub title: String,
+    pub project: String,
 }
 #[derive(Clone, Serialize, Debug, PartialEq)]
 pub struct DayError {
@@ -51,6 +63,7 @@ impl DayError {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct ThreadDigest {
+    pub id: String,
     pub project: String,
     pub project_path: String,
     pub account: String,
@@ -107,6 +120,7 @@ pub fn collect(db: &Database, date: NaiveDate, tz: &impl TimeZone) -> Vec<Thread
         .iter()
         .filter(|s| {
             s.deleted_at.is_none()
+                && !s.private
                 && (within(s.updated) || s.last_user_message_at.is_some_and(within))
         })
         .map(|s| digest(db, s))
@@ -123,6 +137,7 @@ fn digest(db: &Database, s: &Session) -> ThreadDigest {
         .map(|m| clip(&m.text, USER_PROMPT_CAP))
         .collect();
     ThreadDigest {
+        id: s.id.clone(),
         project: project
             .map(|p| p.name.clone())
             .unwrap_or_else(|| "Unknown project".into()),
@@ -150,16 +165,29 @@ fn digest(db: &Database, s: &Session) -> ThreadDigest {
 
 /// Builds the prompt, keeping the total excerpt size within `cap` characters. Threads are given an
 /// equal share (newest first); threads beyond what fits are only counted, never silently dropped.
-pub fn build_prompt(date: NaiveDate, threads: &[ThreadDigest], cap: usize) -> String {
+/// Also returns the ref table (`T1`… in the order written) for the threads included in the prompt.
+pub fn build_prompt(
+    date: NaiveDate,
+    threads: &[ThreadDigest],
+    cap: usize,
+) -> (String, Vec<ThreadRef>) {
     let max_threads = (cap / 600).max(1);
     let shown = &threads[..threads.len().min(max_threads)];
     let share = (cap / shown.len().max(1)).max(300);
     let mut body = String::new();
-    for t in shown {
+    let mut refs = Vec::with_capacity(shown.len());
+    for (i, t) in shown.iter().enumerate() {
+        let r = format!("T{}", i + 1);
         let mut block = format!(
-            "### Project: {}\nThread: {} [{}]\n",
+            "### Project: {}\nThread {r}: {} [{}]\n",
             t.project, t.title, t.status
         );
+        refs.push(ThreadRef {
+            r#ref: r,
+            thread_id: t.id.clone(),
+            title: t.title.clone(),
+            project: t.project.clone(),
+        });
         let mut room = share.saturating_sub(block.chars().count());
         // Keep the first request and the latest ones; they carry the intent and the direction changes.
         let picks: Vec<&String> = if t.users.len() > 4 {
@@ -188,12 +216,14 @@ pub fn build_prompt(date: NaiveDate, threads: &[ThreadDigest], cap: usize) -> St
     if omitted > 0 {
         body.push_str(&format!("({omitted} older threads omitted for length)\n"));
     }
-    format!(
+    let prompt = format!(
         "Summarize what was accomplished on {date} across these coding-agent threads. Write markdown in two parts. \
          Part 1: a `## Overall` heading first, with 2-4 short bullets on the day's headline outcomes across all projects and threads, then a single bullet starting with `Open:` listing the most important unfinished items or things that need the user (omit it if there are none). \
          Part 2: for each project, a `## <project>` heading, then short bullets for what was done, then bullets starting with `Open:` for what is still unfinished or needs the user. \
+         End every bullet in Part 2 with the ref(s) of the thread(s) it came from in square brackets, e.g. `[T7]` or `[T3][T12]`. Use only refs that appear below. Do not put refs in the Overall section. \
          Be terse and concrete; no preamble, no closing remarks. Do not use tools. Only use the information below.\n\n{body}"
-    )
+    );
+    (prompt, refs)
 }
 
 /// Chooses the account whose agent writes the summary: the claude/codex account with the most threads
@@ -207,6 +237,7 @@ pub fn pick_account<'a>(
         .iter()
         .filter(|t| ["codex", "claude"].contains(&t.provider.as_str()))
     {
+        if db.accounts.iter().any(|a| a.id == t.account && a.disabled) { continue; }
         let e = counts.entry(t.account.as_str()).or_default();
         e.0 += 1;
         e.1 = e.1.max(t.updated);
@@ -403,16 +434,6 @@ pub(crate) fn side_claude(
     if let Some(effort) = effort {
         cmd.args(["--effort", effort]);
     }
-    side_text(cmd, cwd, prompt, timeout, "Claude")
-}
-
-pub(crate) fn side_text(
-    mut cmd: Command,
-    cwd: &str,
-    prompt: &str,
-    timeout: Duration,
-    provider: &str,
-) -> Result<String, String> {
     if !cwd.is_empty() {
         cmd.current_dir(cwd);
     }
@@ -447,14 +468,14 @@ pub(crate) fn side_text(
     });
     let out = rx.recv_timeout(timeout);
     let result = match out {
-        Err(_) => Err(format!("timed out waiting for {provider}")),
-        Ok(Err(e)) => Err(format!("cannot read {provider} output: {e}")),
+        Err(_) => Err("timed out waiting for Claude".to_owned()),
+        Ok(Err(e)) => Err(format!("cannot read Claude output: {e}")),
         Ok(Ok(text)) => {
             let status = child.wait().map_err(|e| e.to_string());
             match status {
                 Ok(s) if s.success() => Ok(text),
                 Ok(s) => Err(format!(
-                    "{provider} exited with {s}: {}",
+                    "claude exited with {s}: {}",
                     clip(&errs.join().unwrap_or_default(), 400)
                 )),
                 Err(e) => Err(e),
@@ -505,7 +526,7 @@ pub fn generate(
     )
     .map_err(|e| fail(DayError::new("model_configuration", e)))?;
     let cmd = make_cmd(account).map_err(|e| fail(DayError::new("provider_unavailable", e)))?;
-    let prompt = build_prompt(date, &threads, INPUT_CAP);
+    let (prompt, refs) = build_prompt(date, &threads, INPUT_CAP);
     let raw = match account.provider.as_str() {
         "codex" => side_codex(
             cmd,
@@ -545,6 +566,7 @@ pub fn generate(
         account: account.id.clone(),
         model: model.unwrap_or_else(|| "provider default".into()),
         threads: threads.len(),
+        refs,
     };
     write_cache(root, &summary).map_err(|e| fail(DayError::new("cache_write_failed", e)))?;
     crate::timing::log(
@@ -832,10 +854,126 @@ fn auto_step(
     }
 }
 
+/// Length in bytes of a thread-ref token (`[T7]`, `[T3, T12]`) at the start of `s`, or None. A `[T7](url)` markdown link is not a ref.
+fn thread_ref_len(s: &str) -> Option<usize> {
+    let b = s.as_bytes();
+    let ws = |mut i: usize| {
+        while i < b.len() && b[i] == b' ' {
+            i += 1;
+        }
+        i
+    };
+    let tnum = |i: usize| -> Option<usize> {
+        if i < b.len() && (b[i] == b'T' || b[i] == b't') {
+            let mut j = i + 1;
+            while j < b.len() && b[j].is_ascii_digit() {
+                j += 1;
+            }
+            (j > i + 1).then_some(j)
+        } else {
+            None
+        }
+    };
+    if b.first() != Some(&b'[') {
+        return None;
+    }
+    let mut i = tnum(ws(1))?;
+    loop {
+        let j = ws(i);
+        if j < b.len() && matches!(b[j], b',' | b';' | b'&' | b'/') {
+            i = tnum(ws(j + 1))?;
+        } else {
+            i = j;
+            break;
+        }
+    }
+    if i < b.len() && b[i] == b']' && b.get(i + 1) != Some(&b'(') {
+        Some(i + 1)
+    } else {
+        None
+    }
+}
+
+/// Removes thread refs (`[T7]`, `[T3][T12]`, `[T3, T12]`) from summary markdown for consumers that show it as plain text
+/// (the UI resolves them through `DaySummary.refs`). Other bracketed text, such as links and `[x]`, is left alone.
+pub(crate) fn strip_thread_refs(markdown: &str) -> String {
+    markdown
+        .split('\n')
+        .map(|line| {
+            if !line.contains('[') {
+                return line.to_owned();
+            }
+            let mut out = String::with_capacity(line.len());
+            let mut changed = false;
+            let mut rest = line;
+            while let Some(pos) = rest.find('[') {
+                out.push_str(&rest[..pos]);
+                rest = &rest[pos..];
+                if let Some(n) = thread_ref_len(rest) {
+                    changed = true;
+                    out.push(' ');
+                    rest = &rest[n..];
+                } else {
+                    out.push('[');
+                    rest = &rest[1..];
+                }
+            }
+            out.push_str(rest);
+            if !changed {
+                return out;
+            }
+            let indent = out.len() - out.trim_start().len();
+            let mut tidy = out[..indent].to_owned();
+            let mut prev_space = false;
+            for c in out[indent..].trim_end().chars() {
+                if c == ' ' {
+                    prev_space = true;
+                    continue;
+                }
+                if prev_space
+                    && !matches!(c, '.' | ',' | ';' | ':' | '!' | '?')
+                    && !tidy.trim().is_empty()
+                {
+                    tidy.push(' ');
+                } else if prev_space && tidy.trim().is_empty() {
+                    // leading gap after a removed ref at line start: drop it
+                }
+                prev_space = false;
+                tidy.push(c);
+            }
+            tidy
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use chrono_tz::America::New_York;
+
+    #[test]
+    fn strip_thread_refs_removes_tokens_and_tidies() {
+        assert_eq!(
+            strip_thread_refs("- Fixed the redirect [T7]"),
+            "- Fixed the redirect"
+        );
+        assert_eq!(strip_thread_refs("- Fixed it [T3][T12]"), "- Fixed it");
+        assert_eq!(strip_thread_refs("- Fixed it [T3, T12]"), "- Fixed it");
+        assert_eq!(strip_thread_refs("- Fixed it [T7]."), "- Fixed it.");
+        assert_eq!(
+            strip_thread_refs("- Fixed [T2] the redirect"),
+            "- Fixed the redirect"
+        );
+        assert_eq!(
+            strip_thread_refs("## A\n- x [T1]\n  - y [T2]\n"),
+            "## A\n- x\n  - y\n"
+        );
+        let kept = "See [the docs](http://x.y) and [x] and [T7](http://x.y) [Tab]";
+        assert_eq!(strip_thread_refs(kept), kept);
+        let plain = "## A\n- plain  text, no refs \n";
+        assert_eq!(strip_thread_refs(plain), plain);
+    }
 
     fn db(sessions: Vec<Value>) -> Database {
         serde_json::from_value(json!({
@@ -914,6 +1052,7 @@ mod tests {
     fn prompt_is_capped_and_counts_omitted_threads() {
         let many: Vec<ThreadDigest> = (0..200)
             .map(|i| ThreadDigest {
+                id: format!("id{i}"),
                 project: "Project A".into(),
                 project_path: "/tmp".into(),
                 account: "a".into(),
@@ -926,7 +1065,10 @@ mod tests {
             })
             .collect();
         let cap = 6_000;
-        let prompt = build_prompt(NaiveDate::from_ymd_opt(2026, 5, 10).unwrap(), &many, cap);
+        let (prompt, refs) =
+            build_prompt(NaiveDate::from_ymd_opt(2026, 5, 10).unwrap(), &many, cap);
+        assert_eq!(refs.len(), (cap / 600).max(1));
+        assert_eq!(refs.last().unwrap().r#ref, format!("T{}", refs.len()));
         let instruction_len = prompt.split("### Project").next().unwrap().chars().count();
         assert!(
             prompt.chars().count() < cap + instruction_len + 1_500,
@@ -938,7 +1080,9 @@ mod tests {
     }
     #[test]
     fn prompt_asks_for_overall_section_before_project_sections() {
-        let prompt = build_prompt(NaiveDate::from_ymd_opt(2026, 5, 10).unwrap(), &[], 6_000);
+        let (prompt, refs) =
+            build_prompt(NaiveDate::from_ymd_opt(2026, 5, 10).unwrap(), &[], 6_000);
+        assert!(refs.is_empty());
         let overall = prompt
             .find("`## Overall`")
             .expect("overall section requested");
@@ -954,6 +1098,7 @@ mod tests {
     #[test]
     fn long_threads_keep_first_and_latest_user_prompts() {
         let t = ThreadDigest {
+            id: "s1".into(),
             project: "P".into(),
             project_path: String::new(),
             account: "a".into(),
@@ -964,7 +1109,7 @@ mod tests {
             users: (0..8).map(|i| format!("prompt{i}")).collect(),
             assistant: String::new(),
         };
-        let p = build_prompt(
+        let (p, _) = build_prompt(
             NaiveDate::from_ymd_opt(2026, 5, 10).unwrap(),
             &[t],
             INPUT_CAP,
@@ -1004,6 +1149,12 @@ mod tests {
             account: "a".into(),
             model: "default".into(),
             threads: 2,
+            refs: vec![ThreadRef {
+                r#ref: "T1".into(),
+                thread_id: "s1".into(),
+                title: "t".into(),
+                project: "P".into(),
+            }],
         };
         write_cache(&root, &s).unwrap();
         assert_eq!(read_cache(&root, "2026-05-10").unwrap(), Some(s));
@@ -1025,6 +1176,49 @@ mod tests {
         assert!(summary.markdown.contains("Fixed the login redirect"));
         assert_eq!((summary.provider.as_str(), summary.threads), ("codex", 1));
         assert_eq!(read_cache(&root, "2026-05-10").unwrap(), Some(summary));
+    }
+    #[test]
+    fn prompt_numbers_threads_and_asks_for_bracketed_refs() {
+        let d = NaiveDate::from_ymd_opt(2026, 5, 10).unwrap();
+        let (s, _) = day_bounds(&New_York, d).unwrap();
+        let database = db(vec![
+            sess("first", "a", s + 1, json!({})),
+            sess("second", "a", s + 2, json!({})),
+        ]);
+        let threads = collect(&database, d, &New_York);
+        let (prompt, refs) = build_prompt(d, &threads, INPUT_CAP);
+        assert!(prompt.contains("Thread T1: T second [done]"), "{prompt}");
+        assert!(prompt.contains("Thread T2: T first [done]"), "{prompt}");
+        assert!(prompt.contains("End every bullet in Part 2 with the ref(s)"));
+        assert!(prompt.contains("`[T7]` or `[T3][T12]`"));
+        let ids: Vec<_> = refs
+            .iter()
+            .map(|r| (r.r#ref.as_str(), r.thread_id.as_str(), r.project.as_str()))
+            .collect();
+        assert_eq!(
+            ids,
+            vec![("T1", "second", "Project A"), ("T2", "first", "Project A")]
+        );
+    }
+    #[test]
+    fn generated_summary_json_carries_refs_and_old_cache_still_loads() {
+        let (database, d) = one_day();
+        let root = temp("refs");
+        let summary = generate(&database, &root, d, &New_York, &fixture("codex")).unwrap();
+        assert_eq!(summary.refs.len(), 1);
+        assert_eq!(summary.refs[0].thread_id, "x");
+        let raw: Value =
+            serde_json::from_slice(&fs::read(cache_path(&root, "2026-05-10")).unwrap()).unwrap();
+        assert_eq!(
+            raw["refs"],
+            json!([{"ref":"T1","thread_id":"x","title":"T x","project":"Project A"}])
+        );
+        // A file written before `refs` existed has no such key and must still deserialize.
+        let mut old = raw.clone();
+        old.as_object_mut().unwrap().remove("refs");
+        fs::write(cache_path(&root, "2026-05-12"), old.to_string()).unwrap();
+        let loaded = read_cache(&root, "2026-05-12").unwrap().unwrap();
+        assert!(loaded.refs.is_empty());
     }
     #[test]
     fn generates_through_fake_claude_print_mode() {

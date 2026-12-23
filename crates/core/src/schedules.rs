@@ -35,7 +35,30 @@ pub struct Schedule {
     pub run_now: Option<u64>,
     #[serde(default)]
     pub runs: Vec<Run>,
+    /// Set when the primary agent or model no longer resolves (a fallback may still run). Host-owned:
+    /// recomputed on save, at dispatch and by the proactive check; never trusted from a client.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<ScheduleProblem>,
+    /// Approval kinds (`claude:tool:<name>`) the owner allowed "for this schedule" on one of its runs. Later runs
+    /// auto-allow them. Host-owned: never trusted from a client; cleared when the prompt changes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approved_kinds: Vec<String>,
 }
+/// Why a schedule's primary agent or model cannot run. Serialised snake_case like the rest of `Schedule`:
+/// `{"kind":"agent_missing"|"model_unavailable","message":"...","entry":0,"detected_at":1760000000000}`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ScheduleProblem {
+    pub kind: String,
+    pub message: String,
+    /// Index in the model sequence; None for a schedule without one.
+    #[serde(default)]
+    pub entry: Option<usize>,
+    /// Epoch ms (same clock as `Run.due` / `next_due`).
+    #[serde(default)]
+    pub detected_at: u64,
+}
+pub const PROBLEM_AGENT_MISSING: &str = "agent_missing";
+pub const PROBLEM_MODEL_UNAVAILABLE: &str = "model_unavailable";
 /// One step of a schedule's model sequence.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ScheduleModel {
@@ -95,70 +118,40 @@ pub fn remaining_percent(windows: &[UsageWindow], model: &str) -> Option<f64> {
         .map(|w| (100.0 - w.used_percent).clamp(0.0, 100.0))
         .reduce(f64::min)
 }
-#[derive(Clone, Debug, PartialEq)]
-pub struct SkippedModel {
-    pub index: usize,
-    pub remaining: f64,
-}
-#[derive(Clone, Debug, PartialEq)]
-pub struct ModelChoice {
-    pub index: usize,
-    /// Entries before the chosen one, with the quota that made them lose.
-    pub skipped: Vec<SkippedModel>,
-    /// Entries whose usage could not be read (counted as available), with the reason.
-    pub unknown: Vec<(usize, String)>,
-}
-/// Picks the entry a scheduled run uses. `remaining(index, entry)` returns the remaining percent or
-/// an error when usage is unknown; unknown counts as NOT low. First entry at or above the threshold
-/// wins; if all are low, the first with anything left; if all are empty, entry 0. Reads stop at the winner.
-pub fn choose_model(
-    models: &[ScheduleModel],
-    mut remaining: impl FnMut(usize, &ScheduleModel) -> Result<f64, String>,
-) -> Result<ModelChoice, String> {
-    let mut readings: Vec<f64> = Vec::new();
-    let mut unknown = Vec::new();
-    let mut chosen = None;
-    for (index, entry) in models.iter().enumerate() {
-        match remaining(index, entry) {
-            Ok(left)
-                if entry
-                    .reserve_percent
-                    .map_or(left < SCHEDULE_LOW_REMAINING_PERCENT, |limit| {
-                        left <= f64::from(limit)
-                    }) =>
-            {
-                readings.push(left)
-            }
-            Ok(_) => {
-                chosen = Some(index);
-                break;
-            }
-            Err(reason) => {
-                unknown.push((index, reason));
-                chosen = Some(index);
-                break;
-            }
+pub const UNLOCK_SUFFIX: &str = ":unlock";
+/// A run blocked for usage is retried at most this long after it was due.
+const USAGE_RETRY_WINDOW_MS: u64 = 24 * 3_600_000;
+/// Request id suffix of the turn that continues a run on another agent after a usage limit.
+pub const RECOVER_SUFFIX: &str = ":recover";
+/// A failed run is only continued automatically this long after it was due.
+const LIMIT_RECOVERY_WINDOW_MS: u64 = 2 * 60 * 60 * 1000;
+
+/// True when a stored tool message is the computer-use helper's lock error, i.e. its text (or, for a
+/// persisted `tool_result` JSON block, its `content`/`text`/`error` text) starts with `mac_locked`.
+/// A tool output that merely mentions the word (a grep of the repo) does not count.
+fn tool_reports_mac_locked(text: &str) -> bool {
+    fn starts(t: &str) -> bool {
+        t.trim_start().starts_with("mac_locked")
+    }
+    fn walk(v: &serde_json::Value) -> bool {
+        match v {
+            serde_json::Value::String(t) => starts(t),
+            serde_json::Value::Array(a) => a.iter().any(walk),
+            serde_json::Value::Object(o) => ["content", "text", "error"]
+                .iter()
+                .any(|k| o.get(*k).is_some_and(walk)),
+            _ => false,
         }
     }
-    if chosen.is_none() && models.iter().any(|entry| entry.reserve_percent.is_some()) {
-        return Err("All scheduled models reached their remaining usage limits. This run was blocked before launch.".into());
+    if starts(text) {
+        return true;
     }
-    let index = chosen.unwrap_or_else(|| readings.iter().position(|left| *left > 0.0).unwrap_or(0));
-    let skipped = readings
-        .iter()
-        .take(index)
-        .enumerate()
-        .map(|(index, remaining)| SkippedModel {
-            index,
-            remaining: *remaining,
-        })
-        .collect();
-    Ok(ModelChoice {
-        index,
-        skipped,
-        unknown,
-    })
+    text.trim_start().starts_with(['{', '['])
+        && serde_json::from_str::<serde_json::Value>(text).is_ok_and(|v| walk(&v))
 }
+const UNLOCK_RETRY_WINDOW_MS: u64 = 12 * 60 * 60 * 1000;
+const MAC_LOCKED_REASON: &str =
+    "mac_locked: Mac was locked with password required; will retry once after unlock";
 fn default_new_chat() -> bool {
     true
 }
@@ -255,7 +248,7 @@ impl Schedule {
         let thread = self
             .thread
             .as_ref()
-            .and_then(|id| sessions.iter().find(|s| &s.id == id))
+            .and_then(|id| sessions.iter().find(|s| &s.id == id && !s.private))
             .ok_or("Choose an existing thread for this routine")?;
         // After a model-sequence fallback the thread legitimately sits on another entry's account.
         let account_ok = thread.account == self.account
@@ -272,15 +265,28 @@ impl Schedule {
         }
         Ok(Some(thread))
     }
-    pub fn observe_session(&mut self, session: &Session) {
+    /// Copies the thread's outcome onto its unfinished runs. Returns `(run id, account, failure class)` for every run
+    /// that turned `failed` in this call, so the caller can log it.
+    pub fn observe_session(&mut self, session: &Session) -> Vec<(String, Option<String>, String)> {
         let mode = self.notifications.as_deref();
+        let mut failed = Vec::new();
         for run in &mut self.runs {
-            if run.finished || !session.requests.contains(&run.id) {
+            // After an automatic usage-limit recovery the run's own turn carries the `:recover` request id.
+            let own = if run
+                .recovery
+                .as_deref()
+                .is_some_and(|r| r.starts_with("handed_off:"))
+            {
+                format!("{}{RECOVER_SUFFIX}", run.id)
+            } else {
+                run.id.clone()
+            };
+            if run.finished || !session.requests.contains(&own) {
                 continue;
             }
             run.session = Some(session.id.clone());
             // An old run must never inherit a later turn's status or output.
-            if session.requests.last() != Some(&run.id) {
+            if session.requests.last() != Some(&own) {
                 if !terminal(&run.state) {
                     run.state = "interrupted".into();
                     run.reason = Some(
@@ -304,16 +310,168 @@ impl Schedule {
                 .find(|m| m.role == "assistant")
                 .map(|m| m.text.as_str())
                 .unwrap_or("");
+            let turn_locked = session.messages[start..]
+                .iter()
+                .any(|m| m.role == "tool" && tool_reports_mac_locked(&m.text));
+            if run.state == "done" && reply.trim().starts_with("FAILED:") {
+                run.state = "failed".into();
+                run.reason = Some(
+                    reply
+                        .trim()
+                        .lines()
+                        .next()
+                        .unwrap_or("")
+                        .chars()
+                        .take(300)
+                        .collect(),
+                );
+            }
+            if turn_locked && run.state == "failed" && run.lock_retry.is_none() {
+                run.state = "blocked".into();
+                run.reason = Some(MAC_LOCKED_REASON.into());
+                // One retry per original run, ever: a retry that is locked again is not retried.
+                run.lock_retry = Some(
+                    if run.id.ends_with(UNLOCK_SUFFIX) {
+                        "expired"
+                    } else {
+                        "pending"
+                    }
+                    .into(),
+                );
+            }
+            if run.state == "failed" && run.failure_class.is_none() {
+                let text = session
+                    .error
+                    .clone()
+                    .filter(|e| !e.trim().is_empty())
+                    .or_else(|| run.reason.clone())
+                    .unwrap_or_default();
+                let class = crate::routing::classify_failure(&text).as_str().to_owned();
+                run.failure_class = Some(class.clone());
+                failed.push((run.id.clone(), run.account.clone(), class));
+            }
             run.queue_notice(&self.name, mode, reply);
             run.finished = terminal(&run.state);
         }
+        failed
+    }
+    /// Runs that failed on a usage limit and may still be continued on another allowed agent, as `run ids`:
+    /// not recovered before, thread idle, within two hours of the due time. At most once per run, ever.
+    pub fn plan_limit_recoveries(&self, time: u64, sessions: &[Session]) -> Vec<String> {
+        self.runs
+            .iter()
+            .filter(|r| {
+                r.state == "failed"
+                    && r.failure_class.as_deref() == Some("usage_limit")
+                    && r.recovery.is_none()
+                    && time.saturating_sub(r.due) <= LIMIT_RECOVERY_WINDOW_MS
+                    && r.session.as_ref().is_some_and(|id| {
+                        sessions.iter().any(|s| {
+                            &s.id == id
+                                && !["starting", "running", "waiting"].contains(&s.status.as_str())
+                        })
+                    })
+            })
+            .map(|r| r.id.clone())
+            .collect()
+    }
+
+    /// Runs blocked for usage that are due for another try, as occurrence ids to dispatch. The same run is reused, so it
+    /// cannot run twice. Given up when a newer run exists, the user turned the routine off, or the run is too old.
+    pub fn plan_usage_retries(&mut self, time: u64, sessions: &[Session]) -> Vec<String> {
+        let live = |state: &str| ["dispatching", "starting", "running", "waiting"].contains(&state);
+        let busy = self
+            .target_thread(sessions)
+            .ok()
+            .flatten()
+            .is_some_and(|t| live(&t.status))
+            || self.runs.iter().any(|r| live(&r.state));
+        let enabled = self.enabled;
+        let newest = self.runs.iter().map(|r| r.due).max().unwrap_or(0);
+        let mut out = Vec::new();
+        for run in &mut self.runs {
+            let Some(at) = run.usage_retry_at else {
+                continue;
+            };
+            if run.due < newest
+                || !(enabled || run.usage_retry_ended)
+                || time.saturating_sub(run.due) > USAGE_RETRY_WINDOW_MS
+            {
+                run.usage_retry_at = None;
+                continue;
+            }
+            if busy || at > time {
+                continue;
+            }
+            run.usage_retry_at = None;
+            run.usage_retry_ended = false;
+            run.state = "dispatching".into();
+            run.reason = None;
+            run.failure_class = None;
+            run.finished = false;
+            out.push(run.id.clone());
+            break;
+        }
+        out
+    }
+    /// Expire stale lock retries and record one `:unlock` retry run per still-valid pending original.
+    /// Returns the occurrence ids to dispatch. Call only while the session is known unlocked.
+    pub fn plan_unlock_retries(&mut self, time: u64, sessions: &[Session]) -> Vec<String> {
+        let mut out = Vec::new();
+        let busy = self
+            .target_thread(sessions)
+            .ok()
+            .flatten()
+            .is_some_and(|t| ["starting", "running", "waiting"].contains(&t.status.as_str()))
+            || self
+                .runs
+                .iter()
+                .any(|r| ["starting", "running", "waiting"].contains(&r.state.as_str()));
+        for index in 0..self.runs.len() {
+            if self.runs[index].lock_retry.as_deref() != Some("pending") {
+                continue;
+            }
+            let original = self.runs[index].clone();
+            let id = format!("{}{UNLOCK_SUFFIX}", original.id);
+            let superseded = self.runs.iter().any(|r| {
+                r.due > original.due
+                    && !["skipped", "missed", "blocked"].contains(&r.state.as_str())
+            });
+            if !self.enabled
+                || superseded
+                || time.saturating_sub(original.due) > UNLOCK_RETRY_WINDOW_MS
+            {
+                self.runs[index].lock_retry = Some("expired".into());
+                continue;
+            }
+            if self.runs.iter().any(|r| r.id == id) {
+                self.runs[index].lock_retry = Some("dispatched".into());
+                continue;
+            }
+            if busy {
+                continue;
+            }
+            self.runs[index].lock_retry = Some("dispatched".into());
+            self.runs.push(Run {
+                id: id.clone(),
+                due: original.due,
+                state: "dispatching".into(),
+                ..Default::default()
+            });
+            out.push(id);
+            // One retry per tick; any other pending run waits for the next one.
+            break;
+        }
+        out
     }
 
     /// Keep uncertain post-crash dispatches reserved rather than risk exceeding the cap.
+    /// `:unlock` retries do not count: the blocked original already consumed the slot.
     pub fn run_limit_reached(&self) -> bool {
         self.max_runs.is_some_and(|limit| {
             self.runs
                 .iter()
+                .filter(|r| !r.id.ends_with(UNLOCK_SUFFIX))
                 .filter(|r| r.session.is_some() || r.state == "uncertain")
                 .count()
                 >= limit as usize
@@ -353,6 +511,22 @@ impl Schedule {
         let due = next(&self.cron, &self.timezone, after)?;
         Ok((!self.run_limit_reached() && self.allows_automatic_at(due)?).then_some(due))
     }
+    /// How many automatic runs fall in `(from_ms, to_ms]`, counting at most `cap`. Stops at the end date or on an invalid rule.
+    pub fn occurrences_between(&self, from_ms: u64, to_ms: u64, cap: usize) -> usize {
+        let mut count = 0;
+        let mut at = from_ms;
+        while count < cap {
+            let Ok(due) = next(&self.cron, &self.timezone, at) else {
+                break;
+            };
+            if due > to_ms || !self.allows_automatic_at(due).unwrap_or(false) {
+                break;
+            }
+            count += 1;
+            at = due;
+        }
+        count
+    }
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Run {
@@ -368,6 +542,24 @@ pub struct Run {
     /// Why this run did not use the primary model (model-sequence fallback). Informational; never a failure reason.
     #[serde(default)]
     pub note: Option<String>,
+    /// Unlock retry after the Mac was locked mid-run: `pending` | `dispatched` | `expired`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_retry: Option<String>,
+    /// Why the run failed (`routing::FailureClass::as_str`): `usage_limit`, `auth`, `model_unavailable`, `locked`, `other`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure_class: Option<String>,
+    /// The account that executed the run (set at dispatch, updated when the run is continued on another agent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    /// Usage-limit recovery: `handed_off:<account>`, `none_available` or `skipped_uncertain_write`. Set once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery: Option<String>,
+    /// Blocked before launch because no allowed agent had verified usage: when the same run is tried again (epoch ms).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_retry_at: Option<u64>,
+    /// The routine had already ended by itself when this run was blocked (its last run), so being off does not cancel the retry.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub usage_retry_ended: bool,
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Notice {
@@ -377,6 +569,9 @@ pub struct Notice {
     pub session: Option<String>,
     #[serde(default)]
     pub delivered: bool,
+    /// Only notices queued by the routine's notification policy are eligible for phone push.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phone_attempted: Option<bool>,
 }
 impl Run {
     pub fn queue_notice(&mut self, name: &str, mode: Option<&str>, reply: &str) {
@@ -399,16 +594,23 @@ impl Run {
         if self.notices.iter().any(|n| n.id == id) {
             return;
         }
+        let limit = self.state == "failed" && self.failure_class.as_deref() == Some("usage_limit");
         let body = if self.state == "waiting" {
-            "Approval or an answer is needed."
+            "Approval or an answer is needed.".to_owned()
+        } else if limit {
+            format!(
+                "The agent hit its usage limit. {}",
+                self.reason.as_deref().unwrap_or("")
+            )
         } else if attention {
             self.reason
                 .as_deref()
                 .unwrap_or("This routine needs your attention.")
+                .to_owned()
         } else if reply.trim().is_empty() {
-            "Routine completed."
+            "Routine completed.".to_owned()
         } else {
-            reply.trim()
+            reply.trim().to_owned()
         };
         self.notices.push(Notice {
             id,
@@ -421,9 +623,10 @@ impl Run {
                     "Update"
                 }
             ),
-            body: crate::notice_text::notification_body(body, 240),
+            body: crate::notice_text::notification_body(&body, 240),
             session: self.session.clone(),
             delivered: false,
+            phone_attempted: Some(false),
         });
     }
 }
@@ -808,6 +1011,9 @@ mod tests {
                 at: None,
                 full: None,
                 quotes: vec![],
+                dispatch: None,
+                report_back: None,
+                callback: None,
             },
             crate::runtime::Message {
                 id: "a1".into(),
@@ -818,6 +1024,9 @@ mod tests {
                 at: None,
                 full: None,
                 quotes: vec![],
+                dispatch: None,
+                report_back: None,
+                callback: None,
             },
         ];
         routine.observe_session(&thread);
@@ -841,6 +1050,9 @@ mod tests {
             at: None,
             full: None,
             quotes: vec![],
+            dispatch: None,
+            report_back: None,
+            callback: None,
         });
         thread.messages.push(crate::runtime::Message {
             id: "a2".into(),
@@ -851,6 +1063,9 @@ mod tests {
             at: None,
             full: None,
             quotes: vec![],
+            dispatch: None,
+            report_back: None,
+            callback: None,
         });
         thread.status = "done".into();
         routine.observe_session(&thread);
@@ -860,12 +1075,275 @@ mod tests {
         assert!(routine.run_limit_reached());
     }
 
-    fn entry(account: &str) -> ScheduleModel {
-        ScheduleModel {
-            account: account.into(),
-            ..Default::default()
+    fn turn_message(id: &str, role: &str, text: &str) -> crate::runtime::Message {
+        crate::runtime::Message {
+            id: id.into(),
+            role: role.into(),
+            text: text.into(),
+            attachments: vec![],
+            origin: None,
+            at: None,
+            full: None,
+            quotes: vec![],
+            dispatch: None,
+            report_back: None,
+            callback: None,
         }
     }
+    fn observed(run_id: &str, messages: Vec<crate::runtime::Message>) -> Run {
+        let mut routine = ending(None, "UTC");
+        routine.notifications = Some("important".into());
+        routine.runs.push(Run {
+            id: run_id.into(),
+            state: "starting".into(),
+            ..Default::default()
+        });
+        let mut thread = routine_thread();
+        thread.requests = vec!["older".into(), run_id.into()];
+        thread.messages = messages;
+        routine.observe_session(&thread);
+        routine.runs.remove(0)
+    }
+    #[test]
+    fn schedule_failed_reply_is_recorded_failed_with_attention_notice() {
+        let run = observed(
+            "r",
+            vec![
+                turn_message("u", "user", "Go"),
+                turn_message("a", "assistant", "FAILED: no login\nmore detail"),
+            ],
+        );
+        assert_eq!(run.state, "failed");
+        assert_eq!(run.reason.as_deref(), Some("FAILED: no login"));
+        assert!(run.finished);
+        assert_eq!(run.notices[0].title, "Review · Needs attention");
+        let ok = observed(
+            "r",
+            vec![
+                turn_message("u", "user", "Go"),
+                turn_message("a", "assistant", "Did not FAILED: here"),
+            ],
+        );
+        assert_eq!(ok.state, "done");
+    }
+    #[test]
+    fn failed_runs_record_their_failure_class_and_account() {
+        let observe = |error: &str| {
+            let mut routine = ending(None, "UTC");
+            routine.notifications = Some("important".into());
+            routine.runs.push(Run {
+                id: "r".into(),
+                state: "starting".into(),
+                account: Some("acct".into()),
+                ..Default::default()
+            });
+            let mut thread = routine_thread();
+            thread.requests = vec!["r".into()];
+            thread.status = "failed".into();
+            thread.error = Some(error.into());
+            thread.messages = vec![turn_message("u", "user", "Go")];
+            let failed = routine.observe_session(&thread);
+            (routine.runs.remove(0), failed)
+        };
+        let (run, failed) = observe("Claude usage limit reached. Your limit will reset at 4pm");
+        assert_eq!(run.state, "failed");
+        assert_eq!(run.failure_class.as_deref(), Some("usage_limit"));
+        assert_eq!(run.account.as_deref(), Some("acct"));
+        assert_eq!(
+            failed,
+            vec![("r".into(), Some("acct".into()), "usage_limit".into())]
+        );
+        assert!(
+            run.notices[0]
+                .body
+                .starts_with("The agent hit its usage limit."),
+            "{}",
+            run.notices[0].body
+        );
+        let (run, _) = observe("No available model at this level on this account");
+        assert_eq!(run.failure_class.as_deref(), Some("model_unavailable"));
+        assert!(!run.notices[0].body.contains("usage limit"));
+        let (run, _) = observe("something broke");
+        assert_eq!(run.failure_class.as_deref(), Some("other"));
+    }
+    #[test]
+    fn schedule_mac_locked_turn_is_blocked_pending_and_scoped_to_its_turn() {
+        let run = observed(
+            "r",
+            vec![
+                turn_message("u", "user", "Go"),
+                turn_message("t", "tool", "{\"error\":\"mac_locked\"}"),
+                turn_message("a", "assistant", "FAILED: Mac is locked"),
+            ],
+        );
+        assert_eq!(run.state, "blocked");
+        assert_eq!(run.lock_retry.as_deref(), Some("pending"));
+        assert!(run.reason.as_deref().unwrap().starts_with("mac_locked"));
+        assert_eq!(run.notices[0].title, "Review · Needs attention");
+        // mac_locked only in an older turn of the same thread: not affected.
+        let older = observed(
+            "r",
+            vec![
+                turn_message("u1", "user", "Old"),
+                turn_message("t1", "tool", "mac_locked"),
+                turn_message("a1", "assistant", "FAILED: locked"),
+                turn_message("u2", "user", "Go"),
+                turn_message("a2", "assistant", "FAILED: other problem"),
+            ],
+        );
+        assert_eq!(older.state, "failed");
+        assert!(older.lock_retry.is_none());
+        // A real success that saw mac_locked once and recovered stays done.
+        let recovered = observed(
+            "r",
+            vec![
+                turn_message("u", "user", "Go"),
+                turn_message("t", "tool", "mac_locked"),
+                turn_message("a", "assistant", "All posted."),
+            ],
+        );
+        assert_eq!(recovered.state, "done");
+        assert!(recovered.lock_retry.is_none());
+        // A retry that is locked again is never retried.
+        let again = observed(
+            "r:unlock",
+            vec![
+                turn_message("u", "user", "Go"),
+                turn_message("t", "tool", "mac_locked"),
+                turn_message("a", "assistant", "FAILED: locked"),
+            ],
+        );
+        assert_eq!(again.lock_retry.as_deref(), Some("expired"));
+    }
+    #[test]
+    fn mac_locked_only_counts_when_the_tool_output_starts_with_it() {
+        let grep = observed(
+            "r",
+            vec![
+                turn_message("u", "user", "Go"),
+                turn_message("t", "tool", "grep found mac_locked in main.swift"),
+                turn_message("a", "assistant", "FAILED: other"),
+            ],
+        );
+        assert_eq!(grep.state, "failed");
+        assert!(grep.lock_retry.is_none());
+        let json_grep = observed(
+            "r",
+            vec![
+                turn_message("u", "user", "Go"),
+                turn_message(
+                    "t",
+                    "tool",
+                    r#"{"type":"tool_result","content":[{"type":"text","text":"main.swift:296: mac_locked: x"}]}"#,
+                ),
+                turn_message("a", "assistant", "FAILED: other"),
+            ],
+        );
+        assert!(json_grep.lock_retry.is_none());
+        for text in [
+            "mac_locked: the Mac is locked and needs the password",
+            r#"{"type":"tool_result","is_error":true,"content":[{"type":"text","text":"mac_locked: the Mac is locked"}]}"#,
+            r#"{"type":"tool_result","content":"mac_locked: the Mac is locked"}"#,
+        ] {
+            let run = observed(
+                "r",
+                vec![
+                    turn_message("u", "user", "Go"),
+                    turn_message("t", "tool", text),
+                    turn_message("a", "assistant", "FAILED: locked"),
+                ],
+            );
+            assert_eq!(run.state, "blocked", "{text}");
+        }
+    }
+    #[test]
+    fn unlock_retry_does_not_count_toward_run_limit() {
+        let mut routine = ending(None, "UTC");
+        routine.max_runs = Some(1);
+        routine.runs.push(Run {
+            id: "s:1".into(),
+            due: 1,
+            state: "blocked".into(),
+            session: Some("t".into()),
+            lock_retry: Some("pending".into()),
+            finished: true,
+            ..Default::default()
+        });
+        assert!(routine.run_limit_reached());
+        assert_eq!(routine.plan_unlock_retries(2, &[]), vec!["s:1:unlock"]);
+        routine.runs[1].session = Some("t2".into());
+        // Original counts once; the retry adds nothing.
+        assert!(routine.run_limit_reached());
+        routine.runs[0].session = None;
+        assert!(!routine.run_limit_reached());
+    }
+    #[test]
+    fn schedule_unlock_retry_plans_once_and_expires_stale_or_superseded() {
+        let hour = 3_600_000u64;
+        let now = 100 * hour;
+        let pending = |id: &str, due: u64| Run {
+            id: id.into(),
+            due,
+            state: "blocked".into(),
+            lock_retry: Some("pending".into()),
+            finished: true,
+            ..Default::default()
+        };
+        let mut routine = ending(None, "UTC");
+        routine.runs.push(pending("s:1", now - hour));
+        assert_eq!(routine.plan_unlock_retries(now, &[]), vec!["s:1:unlock"]);
+        assert_eq!(routine.runs[0].lock_retry.as_deref(), Some("dispatched"));
+        assert_eq!(routine.runs[1].state, "dispatching");
+        assert_eq!(routine.runs[1].due, now - hour);
+        assert!(routine.plan_unlock_retries(now, &[]).is_empty());
+        assert_eq!(routine.runs.len(), 2);
+        // Stale.
+        let mut stale = ending(None, "UTC");
+        stale.runs.push(pending("s:1", now - 13 * hour));
+        assert!(stale.plan_unlock_retries(now, &[]).is_empty());
+        assert_eq!(stale.runs[0].lock_retry.as_deref(), Some("expired"));
+        // Superseded by a later run that started.
+        let mut later = ending(None, "UTC");
+        later.runs.push(pending("s:1", now - 2 * hour));
+        later.runs.push(Run {
+            id: "s:2".into(),
+            due: now - hour,
+            state: "done".into(),
+            finished: true,
+            ..Default::default()
+        });
+        assert!(later.plan_unlock_retries(now, &[]).is_empty());
+        assert_eq!(later.runs[0].lock_retry.as_deref(), Some("expired"));
+        // A later run that was only skipped does not supersede.
+        let mut skipped = ending(None, "UTC");
+        skipped.runs.push(pending("s:1", now - 2 * hour));
+        skipped.runs.push(Run {
+            id: "s:2".into(),
+            due: now - hour,
+            state: "skipped".into(),
+            finished: true,
+            ..Default::default()
+        });
+        assert_eq!(skipped.plan_unlock_retries(now, &[]).len(), 1);
+        // Disabled schedule.
+        let mut off = ending(None, "UTC");
+        off.enabled = false;
+        off.runs.push(pending("s:1", now - hour));
+        assert!(off.plan_unlock_retries(now, &[]).is_empty());
+        assert_eq!(off.runs[0].lock_retry.as_deref(), Some("expired"));
+        // Busy: stays pending.
+        let mut busy = ending(None, "UTC");
+        busy.runs.push(pending("s:1", now - hour));
+        busy.runs.push(Run {
+            id: "s:0".into(),
+            due: now - 3 * hour,
+            state: "running".into(),
+            ..Default::default()
+        });
+        assert!(busy.plan_unlock_retries(now, &[]).is_empty());
+        assert_eq!(busy.runs[0].lock_retry.as_deref(), Some("pending"));
+    }
+
     fn win(label: &str, used: f64) -> UsageWindow {
         UsageWindow {
             label: label.into(),
@@ -874,77 +1352,49 @@ mod tests {
             resets_at: None,
         }
     }
-    fn pick(models: &[ScheduleModel], left: &[Result<f64, &str>]) -> ModelChoice {
-        choose_model(models, |i, _| left[i].map_err(str::to_owned)).unwrap()
-    }
     #[test]
-    fn model_choice_switches_at_the_configured_reserve() {
-        let mut primary = entry("a");
-        primary.reserve_percent = Some(35);
-        let models = [primary, entry("b")];
-        assert_eq!(pick(&models, &[Ok(35.1), Ok(80.0)]).index, 0);
-        assert_eq!(pick(&models, &[Ok(35.0), Ok(80.0)]).index, 1);
-    }
-    #[test]
-    fn model_choice_keeps_primary_when_it_has_room() {
-        let c = pick(&[entry("a"), entry("b")], &[Ok(10.0), Ok(90.0)]);
-        assert_eq!((c.index, c.skipped.len(), c.unknown.len()), (0, 0, 0));
-    }
-    #[test]
-    fn model_choice_falls_to_next_when_primary_is_low() {
-        let c = pick(
-            &[entry("a"), entry("b"), entry("c")],
-            &[Ok(6.0), Ok(40.0), Ok(90.0)],
-        );
-        assert_eq!(c.index, 1);
+    fn occurrences_between_counts_cron_runs_in_the_window_and_respects_cap_and_end_date() {
+        let at = |text: &str| {
+            chrono::DateTime::parse_from_rfc3339(text)
+                .unwrap()
+                .timestamp_millis() as u64
+        };
+        let mut daily = ending(None, "UTC");
+        daily.cron = "0 9 * * *".into();
+        let from = at("2026-11-02T00:00:00Z");
+        // Nine o'clock on the 2nd, 3rd and 4th.
         assert_eq!(
-            c.skipped,
-            vec![SkippedModel {
-                index: 0,
-                remaining: 6.0
-            }]
+            daily.occurrences_between(from, at("2026-11-04T12:00:00Z"), 50),
+            3
         );
-    }
-    #[test]
-    fn model_choice_when_all_low_takes_first_with_anything_left() {
-        let c = pick(
-            &[entry("a"), entry("b"), entry("c")],
-            &[Ok(0.0), Ok(3.0), Ok(5.0)],
-        );
-        assert_eq!(c.index, 1);
+        // The start is exclusive, the end inclusive.
         assert_eq!(
-            c.skipped,
-            vec![SkippedModel {
-                index: 0,
-                remaining: 0.0
-            }]
+            daily.occurrences_between(at("2026-11-02T09:00:00Z"), at("2026-11-03T09:00:00Z"), 50),
+            1
         );
-    }
-    #[test]
-    fn model_choice_when_everything_is_empty_keeps_primary() {
-        let c = pick(&[entry("a"), entry("b")], &[Ok(0.0), Ok(0.0)]);
-        assert_eq!((c.index, c.skipped.len()), (0, 0));
-    }
-    #[test]
-    fn model_choice_treats_unknown_usage_as_available_and_reports_why() {
-        let c = pick(&[entry("a"), entry("b")], &[Err("no reader"), Ok(90.0)]);
         assert_eq!(
-            (c.index, c.unknown),
-            (0, vec![(0, "no reader".to_string())])
+            daily.occurrences_between(from, at("2026-11-02T08:59:00Z"), 50),
+            0
         );
-        let c = pick(&[entry("a"), entry("b")], &[Ok(1.0), Err("timed out")]);
-        assert_eq!(c.index, 1);
-        assert_eq!(c.unknown, vec![(1, "timed out".to_string())]);
-    }
-    #[test]
-    fn model_choice_reads_usage_only_until_a_winner() {
-        let mut reads = 0;
-        choose_model(&[entry("a"), entry("b"), entry("c")], |_, _| {
-            reads += 1;
-            Ok(50.0)
-        })
-        .unwrap();
-        assert_eq!(reads, 1);
+        assert_eq!(
+            daily.occurrences_between(from, at("2026-11-30T00:00:00Z"), 5),
+            5
+        );
+        let mut hourly = ending(None, "UTC");
+        hourly.cron = "0 * * * *".into();
+        assert_eq!(
+            hourly.occurrences_between(from, from + 7 * 86_400_000, 50),
+            50
+        );
+        let mut ends = ending(Some("2026-11-03"), "UTC");
+        ends.cron = "0 9 * * *".into();
+        assert_eq!(
+            ends.occurrences_between(from, at("2026-11-10T00:00:00Z"), 50),
+            2
+        );
+        let mut broken = ending(None, "UTC");
+        broken.cron = "nonsense".into();
+        assert_eq!(broken.occurrences_between(from, from + 86_400_000, 50), 0);
     }
     #[test]
     fn model_scoped_windows_only_affect_the_matching_model() {

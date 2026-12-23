@@ -36,7 +36,57 @@ describe("BoardView", () => {
     rerender(<BoardView board={makeBoard({ version: 3 })} client={c} {...props} />);
     await waitFor(() => expect(frame()).toContain("second"));
     expect(c.get).toHaveBeenCalledTimes(2);
-    expect(c.get).toHaveBeenLastCalledWith("p1", undefined);
+    expect(c.get).toHaveBeenLastCalledWith("p1", undefined, { viewed: false });
+  });
+
+  describe("recording views", () => {
+    const looking = (visible: boolean, focused: boolean) => {
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue(visible ? "visible" : "hidden");
+      vi.spyOn(document, "hasFocus").mockReturnValue(focused);
+    };
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it("passes viewed false while the window is unfocused or hidden, true while focused and visible", async () => {
+      looking(true, false);
+      const a = client();
+      render(<BoardView board={makeBoard()} client={a} {...props} />);
+      await waitFor(() => expect(a.get).toHaveBeenCalledWith("p1", undefined, { viewed: false }));
+      cleanup();
+      looking(false, true);
+      const b = client();
+      render(<BoardView board={makeBoard()} client={b} {...props} />);
+      await waitFor(() => expect(b.get).toHaveBeenCalledWith("p1", undefined, { viewed: false }));
+      cleanup();
+      looking(true, true);
+      const c = client();
+      render(<BoardView board={makeBoard()} client={c} {...props} />);
+      await waitFor(() => expect(c.get).toHaveBeenCalledWith("p1", undefined, { viewed: true }));
+    });
+
+    it("an old version preview never counts as a view", async () => {
+      looking(true, true);
+      const c = client();
+      render(<BoardView board={makeBoard()} client={c} {...props} />);
+      await waitFor(() => expect(c.get).toHaveBeenCalledTimes(1));
+      await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+      await userEvent.click(await screen.findByRole("menuitem", { name: /Versions/ }));
+      await userEvent.click(await screen.findByRole("button", { name: "View" }));
+      await waitFor(() => expect(c.get).toHaveBeenLastCalledWith("p1", 1, { viewed: false }));
+    });
+
+    it("re-checks on focus at most once per 10 minutes while mounted", async () => {
+      looking(true, false);
+      const c = client();
+      render(<BoardView board={makeBoard()} client={c} {...props} />);
+      await waitFor(() => expect(c.get).toHaveBeenCalledTimes(1));
+      looking(true, true);
+      window.dispatchEvent(new Event("focus"));
+      await waitFor(() => expect(c.get).toHaveBeenLastCalledWith("p1", { viewed: true }));
+      expect(c.get).toHaveBeenCalledTimes(2);
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(c.get).toHaveBeenCalledTimes(2);
+    });
   });
 
   it("shows a non-dismissible failure banner above stale content and the out-of-date status", async () => {
@@ -78,6 +128,40 @@ describe("BoardView", () => {
     warn.mockRestore();
   });
 
+  describe("Refresh in the more menu", () => {
+    const openMenu = async () => { await userEvent.click(screen.getByRole("button", { name: "More actions" })); };
+
+    it("compact + refreshable: offers Refresh and selecting it refreshes the board", async () => {
+      const c = client();
+      render(<BoardView board={makeBoard()} client={c} {...props} />);
+      await openMenu();
+      await userEvent.click(await screen.findByRole("menuitem", { name: "Refresh" }));
+      await waitFor(() => expect(c.refresh).toHaveBeenCalledWith("p1"));
+    });
+
+    it("compact + not refreshable: no Refresh item", async () => {
+      render(<BoardView board={makeBoard({ refreshable: false })} client={client()} {...props} />);
+      await openMenu();
+      await screen.findByRole("menuitem", { name: /Versions/ });
+      expect(screen.queryByRole("menuitem", { name: /Refresh/ })).toBeNull();
+    });
+
+    it("compact + refreshing: reads Refreshing… and is disabled", async () => {
+      render(<BoardView board={makeBoard({ status: "refreshing", statusDetail: { since: Date.now() } })} client={client()} {...props} />);
+      await openMenu();
+      const item = await screen.findByRole("menuitem", { name: "Refreshing…" });
+      expect(item.getAttribute("aria-disabled")).toBe("true");
+    });
+
+    it("desktop: no Refresh item in the menu (the labelled header button only)", async () => {
+      render(<BoardView board={makeBoard()} client={client()} desktop {...props} />);
+      expect(screen.getByRole("button", { name: "Refresh" })).toBeTruthy();
+      await openMenu();
+      await screen.findByRole("menuitem", { name: /Versions/ });
+      expect(screen.queryByRole("menuitem", { name: "Refresh" })).toBeNull();
+    });
+  });
+
   it("previews an older version with a restore bar", async () => {
     const c = client();
     render(<BoardView board={makeBoard()} client={c} {...props} />);
@@ -85,7 +169,7 @@ describe("BoardView", () => {
     await userEvent.click(await screen.findByRole("menuitem", { name: /Versions/ }));
     await userEvent.click(await screen.findByRole("button", { name: "View" }));
     expect(await screen.findByText(/Viewing version 1 from/)).toBeTruthy();
-    await waitFor(() => expect(c.get).toHaveBeenLastCalledWith("p1", 1));
+    await waitFor(() => expect(c.get).toHaveBeenLastCalledWith("p1", 1, { viewed: false }));
     await userEvent.click(screen.getByRole("button", { name: "Restore this version" }));
     await waitFor(() => expect(c.action).toHaveBeenCalledWith("p1", "rollback", 1));
     await waitFor(() => expect(screen.queryByText(/Viewing version/)).toBeNull());

@@ -1,0 +1,398 @@
+{
+  "capture" : {
+    "method" : "off (--no-capture)"
+  },
+  "config" : {
+    "capture" : false,
+    "flicks" : 5,
+    "scrollers" : [
+      ".studio-chief-thread .chat-transcript",
+      ".studio-right"
+    ],
+    "size" : [
+      1440,
+      900
+    ],
+    "tickHz" : 120,
+    "url" : "http:\/\/127.0.0.1:14731\/@fs\/Users\/denisduvauchelle\/Documents\/code\/freddai\/scripts\/tests\/scroll-repro\/fixture.html?view=home&call=1&msgs=400"
+  },
+  "eventDiagnostics" : [
+    "ev window#0 (ours 68433) loc=(229.8984375, 585.09375) wantedInWindow=(229.8984375, 585.09375) precise=true dy=12.0 phase=1 mom=0",
+    "ev window#0 (ours 68433) loc=(229.8984375, 585.09375) wantedInWindow=(229.8984375, 585.09375) precise=true dy=20.0 phase=4 mom=0",
+    "hit .studio-chief-thread .chat-transcript: {\"chain\":[\"li.py-1\",\"ol.list-inside\",\"div.space-y-4\",\"div.native-message\",\"article.chat-assistant\",\"div.thread-transcript\"],\"insideScroller\":true,\"wheelSeen\":0}",
+    "hit .studio-right: {\"chain\":[\"canvas.office7-canvas\",\"div.office7-stage\",\"section.office7-mini\",\"div.studio-office-body\",\"section.studio-office\",\"div.studio-top\"],\"insideScroller\":true,\"wheelSeen\":851}"
+  ],
+  "eventsDelivered" : 2180,
+  "occlusionDetection" : "disabled",
+  "page" : {
+    "dpr" : 1,
+    "errors" : [
+
+    ],
+    "fixture" : {
+      "call" : true,
+      "errors" : [
+
+      ],
+      "msgsN" : 400,
+      "projectsN" : 60,
+      "stage" : "ready",
+      "view" : "home"
+    },
+    "hasFocus" : false,
+    "unmockedIpc" : {
+      "account_usage" : 1,
+      "boards_list" : 6,
+      "call_debug_state" : 1,
+      "call_focus_clear" : 1,
+      "call_presence_beat" : 2,
+      "call_presence_threads" : 1,
+      "companion_devices" : 10,
+      "deep_link_take" : 1,
+      "load_project_order" : 14,
+      "notifications_settings" : 1,
+      "perf_probe_enabled" : 1,
+      "perf_probe_log" : 10,
+      "plugin:window|get_all_windows" : 1,
+      "satellite_mode" : 1,
+      "save_thread_list" : 1,
+      "scout_file_read" : 1,
+      "set_drag_regions" : 3,
+      "show_and_tell_orphans" : 1,
+      "show_and_tell_settings_get" : 1,
+      "storage_start_failure" : 27,
+      "storage_upgrade_status" : 27,
+      "view_cache_identity" : 1,
+      "voice_local_status" : 3
+    },
+    "viewport" : [
+      1440,
+      900
+    ],
+    "visibility" : "visible",
+    "warnings" : [
+      {
+        "detail" : "{\"event\":\"snapshot.push_missed\",\"revision\":1,\"announced\":0}",
+        "t" : 11848
+      },
+      {
+        "detail" : "{\"event\":\"snapshot.push_missed\",\"revision\":1,\"announced\":0}",
+        "t" : 21853
+      }
+    ]
+  },
+  "probe" : {
+    "animations" : {
+      "atEnd" : 119,
+      "atStart" : 119,
+      "infiniteElements" : 56
+    },
+    "domElements" : 8762,
+    "durationMs" : 22551,
+    "frames" : {
+      "max" : 139,
+      "n" : 2901,
+      "over50" : 12,
+      "over100" : 9,
+      "p50" : 7,
+      "p95" : 12,
+      "p99" : 20
+    },
+    "ipcCounts" : {
+      "account_usage" : 1,
+      "boards_list" : 6,
+      "call_debug_state" : 1,
+      "call_focus_clear" : 1,
+      "call_focus_current" : 1,
+      "call_focus_report" : 1,
+      "call_presence_beat" : 2,
+      "call_presence_threads" : 1,
+      "commander_proposals" : 10,
+      "commander_state" : 10,
+      "companion_devices" : 10,
+      "day_summary" : 3,
+      "deep_link_take" : 1,
+      "load_project_order" : 14,
+      "notifications_settings" : 1,
+      "perf_probe_enabled" : 1,
+      "perf_probe_log" : 10,
+      "plugin:event|listen" : 33,
+      "plugin:event|unlisten" : 4,
+      "plugin:window|get_all_windows" : 1,
+      "satellite_mode" : 1,
+      "save_thread_list" : 1,
+      "scout_auto_proposals" : 6,
+      "scout_file_read" : 1,
+      "set_drag_regions" : 3,
+      "show_and_tell_orphans" : 1,
+      "show_and_tell_settings_get" : 1,
+      "snapshot_since" : 5,
+      "storage_start_failure" : 27,
+      "storage_upgrade_status" : 27,
+      "thread_history" : 2,
+      "updater_state" : 1,
+      "vanity_stats" : 1,
+      "view_cache_identity" : 1,
+      "voice_call_start" : 1,
+      "voice_local_status" : 3,
+      "voice_log" : 4,
+      "voice_status" : 1,
+      "whatsapp_control" : 6
+    },
+    "mutations" : {
+      "attrNames" : {
+
+      },
+      "byTarget" : {
+        "div.chat-transcript-viewport:childList" : 1,
+        "div.thread-transcript:childList" : 23,
+        "span.block:childList" : 1176,
+        "span.text-[var(--sdm-c,inherit)]:attributes:class" : 84,
+        "span.text-[var(--sdm-c,inherit)]:attributes:style" : 252,
+        "span.text-[var(--sdm-c,inherit)]:characterData" : 84,
+        "time.call-stage-chip:characterData" : 23
+      },
+      "total" : 1643,
+      "transcript" : 1619
+    },
+    "rafCallers" : {
+      "@rive-app_react-canvas.js:427:50" : 2902,
+      "CallRibbon.tsx:312:34" : 2902,
+      "native-drag-regions.ts:97:43" : 4,
+      "useCampus.ts:189:34" : 2002,
+      "useCampus.ts:195:34" : 1
+    },
+    "react" : {
+      "commits" : 515,
+      "commitsPerSec" : 22.84,
+      "namedPerSec" : {
+        "CallRibbon" : 20.800000000000001,
+        "CallStage" : 22.440000000000001,
+        "ConversationPane" : 1.46,
+        "DashboardCall" : 22.440000000000001,
+        "DesktopApp" : 22.699999999999999,
+        "DesktopWorkspace" : 22.699999999999999,
+        "HomeView" : 1.46,
+        "HomeViewMenu" : 0.89000000000000001,
+        "MessageAttachmentsProvider" : 23.859999999999999,
+        "MessageFrame" : 24.57,
+        "MessageMarkdown2" : 12.02,
+        "MessageSquare" : 5.1900000000000004,
+        "ProjectTile" : 53.210000000000001,
+        "StudioHome" : 1.46,
+        "ThreadCard" : 5.1900000000000004,
+        "ThreadTranscript" : 1.24,
+        "ToolActivity" : 12.68
+      },
+      "renderedFibersPerSec" : 9509.8999999999996,
+      "sanity" : {
+        "nowMs" : 5960,
+        "rootActualDuration" : 3,
+        "sampleActualStartTime" : 5956,
+        "seenComposites" : 10653
+      },
+      "topPerSec" : [
+        [
+          "MenuProvider",
+          697.09000000000003
+        ],
+        [
+          "Button",
+          421.62
+        ],
+        [
+          "Presence",
+          369.56
+        ],
+        [
+          "Popper",
+          353.86000000000001
+        ],
+        [
+          "PopperProvider",
+          353.86000000000001
+        ],
+        [
+          "PopperAnchor",
+          352.44999999999999
+        ],
+        [
+          "Menu",
+          348.54000000000002
+        ],
+        [
+          "MenuPortal",
+          348.00999999999999
+        ],
+        [
+          "MenuPortalProvider",
+          348.00999999999999
+        ],
+        [
+          "MenuAnchor",
+          347.66000000000003
+        ],
+        [
+          "ContextMenu",
+          259.86000000000001
+        ],
+        [
+          "ContextMenuProvider",
+          238.30000000000001
+        ]
+      ],
+      "walkCostMs" : {
+        "max" : 1,
+        "n" : 515,
+        "over50" : 0,
+        "over100" : 0,
+        "p50" : 0,
+        "p95" : 1,
+        "p99" : 1
+      }
+    },
+    "scrollers" : {
+      ".studio-chief-thread .chat-transcript" : {
+        "clientHeight" : 526,
+        "end" : 15125,
+        "last" : 15125,
+        "max" : 15125,
+        "min" : 204,
+        "scrollEvents" : 731,
+        "scrollHeight" : 8098,
+        "scrollHeightEnd" : 21556,
+        "sel" : ".studio-chief-thread .chat-transcript",
+        "start" : 7572,
+        "travel" : 36237
+      },
+      ".studio-right" : {
+        "clientHeight" : 806,
+        "end" : 0,
+        "last" : 0,
+        "max" : 4052,
+        "min" : -144,
+        "scrollEvents" : 334,
+        "scrollHeight" : 4713,
+        "scrollHeightEnd" : 4713,
+        "sel" : ".studio-right",
+        "start" : 0,
+        "travel" : 9378
+      }
+    },
+    "scrollEventTargets" : {
+      "div.border-collapse" : 106,
+      "div.size-full" : 732,
+      "div.studio-right" : 334
+    },
+    "scrollWrites" : {
+      "blocked" : 0,
+      "byTarget" : {
+        ".size-full.rounded-[inherit]" : 2
+      },
+      "stacks" : {
+        "use-older-messages.ts:65:9 < react-dom_client.js:20317:26 < react-dom_client.js:1135:23" : 2
+      },
+      "total" : 2
+    },
+    "stalls" : {
+      "count" : 16,
+      "list" : [
+        {
+          "at" : 6720,
+          "gap" : 149
+        },
+        {
+          "at" : 8263,
+          "gap" : 131
+        },
+        {
+          "at" : 9262,
+          "gap" : 52
+        },
+        {
+          "at" : 9811,
+          "gap" : 134
+        },
+        {
+          "at" : 10527,
+          "gap" : 124
+        },
+        {
+          "at" : 10611,
+          "gap" : 84
+        },
+        {
+          "at" : 12937,
+          "gap" : 150
+        },
+        {
+          "at" : 15635,
+          "gap" : 107
+        },
+        {
+          "at" : 16029,
+          "gap" : 134
+        },
+        {
+          "at" : 19141,
+          "gap" : 142
+        },
+        {
+          "at" : 20596,
+          "gap" : 69
+        },
+        {
+          "at" : 22224,
+          "gap" : 122
+        },
+        {
+          "at" : 22460,
+          "gap" : 41
+        },
+        {
+          "at" : 25337,
+          "gap" : 125
+        },
+        {
+          "at" : 25612,
+          "gap" : 66
+        }
+      ],
+      "max" : 150
+    },
+    "svgElements" : 525,
+    "switches" : {
+      "noAnimations" : false,
+      "noRafCanvas" : false,
+      "noScrollWrites" : false
+    },
+    "threadHistoryCalls" : 2,
+    "wheel" : {
+      "defaultPrevented" : 0,
+      "preventDefaultCalls" : {
+
+      },
+      "seen" : 1894,
+      "targets" : {
+        "div.flex < div.my-4 < div.space-y-4 < div.native-message < article.chat-assistant" : 107,
+        "div.studio-office-resize < section.studio-office < div.studio-top < div.studio-right < div.studio-split" : 107,
+        "div.user-message-preview < div.user-message-text < div.native-message < article.chat-user < div.thread-transcript" : 107,
+        "h2.mt-6 < div.space-y-4 < div.native-message < article.chat-assistant < div.thread-transcript" : 104,
+        "li.py-1 < ol.list-inside < div.space-y-4 < div.native-message < article.chat-assistant" : 90,
+        "p < div.space-y-4 < div.native-message < article.chat-assistant < div.thread-transcript" : 93,
+        "td.px-4 < tr.border-border < tbody.divide-y < table.w-full < div.border-collapse" : 268,
+        "th.whitespace-nowrap < tr.border-border < thead.bg-muted\/80 < table.w-full < div.border-collapse" : 82
+      }
+    }
+  },
+  "throttleCheck" : {
+    "hasFocus" : false,
+    "hidden" : false,
+    "rafHz" : 140.80000000000001,
+    "visibilityState" : "visible"
+  },
+  "windowOcclusionVisible" : true,
+  "worstFrameVerification" : [
+
+  ]
+}

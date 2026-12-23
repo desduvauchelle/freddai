@@ -1,0 +1,59 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Call controls · Island</title><link rel="stylesheet" href="common.css">
+<style>
+.v4{display:flex;flex-direction:column;align-items:center}
+.v4 .isl{position:relative;width:440px;max-width:100%;height:72px;border-radius:36px;background:#050507;border:1px solid #ffffff12;display:grid;grid-template-columns:44px 1fr 64px;align-items:center;column-gap:14px;padding:0 16px 0 14px;
+  box-shadow:0 14px 34px #0009,0 0 0 1px #00000080,0 0 38px rgba(var(--c1),.10),inset 0 1px 0 #ffffff14;transition:box-shadow .5s}
+.v4 .av{position:relative;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-size:18px;font-weight:650;color:#fff;background:radial-gradient(circle at 32% 26%,#8d6fe0,#4c3a99 70%);box-shadow:0 0 0 2px #050507,0 0 0 3px rgba(var(--c1),.8);transition:filter .4s,box-shadow .4s}
+.v4.call[data-state="muted"] .av{filter:saturate(.2) brightness(.65)}
+.v4 .mid{display:flex;flex-direction:column;gap:3px;min-width:0}
+.v4 .mid .lbl{font-size:12.5px;font-weight:600;letter-spacing:.01em;color:rgb(var(--c1));transition:color .4s;filter:brightness(1.25)}
+.v4 .mid canvas{width:100%;height:30px}
+.v4 .time{justify-self:end;text-align:right;font-size:14px;color:var(--muted);min-width:0;width:100%}
+.v4 .sec{margin:12px 0 14px;width:440px;max-width:100%}
+.v4 .dock{position:relative;width:100%;display:flex;justify-content:center}
+.v4 .btns{gap:12px;padding:6px;border-radius:40px;background:#ffffff08;border:1px solid #ffffff0d}
+.v4 .btns .picker{left:calc(-100% + 0px)}
+.v4 .cbtn{background:transparent;border-color:transparent;width:48px;height:48px}
+.v4 .cbtn:hover{background:#ffffff12}
+.v4 .cbtn[aria-pressed="true"]{background:var(--text)}
+.v4 .cbtn.mute[aria-pressed="true"]{background:#fff}
+.v4 .cbtn.end{background:var(--end);width:64px;border-radius:24px}
+.v4 .cbtn.end:hover{background:#e04757}
+.v4 .dockrow{position:relative;display:flex;justify-content:center;width:100%}
+.v4 .dockrow>.picker{position:absolute;left:0;top:50%;transform:translateY(-50%)}
+.v4.compact .isl{width:100%;height:68px;grid-template-columns:42px 1fr 52px;column-gap:12px}
+.v4.compact .av{width:42px;height:42px}
+.v4.compact .sec{width:100%}
+.v4.compact .btns{gap:8px}
+.v4.compact .cbtn.end{width:68px}
+</style></head><body><div id="app"></div>
+<script src="common.js"></script>
+<script>
+const {H,fit,rgba,N}=CallDemo;
+CallDemo.page({id:4,title:"Island",blurb:"A compact Dynamic-Island-style capsule floats above the controls: avatar, a mirrored wave that morphs from a breathing dotted line to speech bars to flat, and the timer. The buttons live in their own quiet dock beneath.",
+html:ctx=>`<div class="isl"><div class="av">M</div><div class="mid">${H.label()}<canvas></canvas></div>${H.time()}</div>${H.secondary().replace('class="sec"','class="sec"')}
+  <div class="dockrow">${H.picker(ctx)}<div class="btns">${H.mute()}${H.speak()}${H.listen()}${H.end()}</div></div>`,
+setup(root,ctx){
+  const cv=fit(root.querySelector(".mid canvas")); const sm=new Float32Array(48); let shape=0;
+  return f=>{
+    const {ctx:g,w,h}=cv; g.clearRect(0,0,w,h); const cy=h/2,pitch=ctx.compact?6:6,n=Math.floor(w/pitch),bw=3.2;
+    const muted=f.state==="muted", L=f.sig.level;
+    shape+=((f.state==="speaking"?1:0)-shape)*(1-Math.exp(-f.dt*5));
+    const start=(w-(n-1)*pitch)/2;
+    for(let i=0;i<n;i++){
+      const u=(i-(n-1)/2)/((n-1)/2), d=Math.abs(u);
+      const band=f.sig.bands[Math.min(N-1,Math.round(d*(N-1)*.75))];
+      const bell=Math.pow(Math.cos(d*Math.PI/2),1.4)*(.72+.28*Math.sin(f.t*3.2+d*7));
+      const raw=(1-shape)*band*(.35+.65*Math.pow(1-d,.6))+shape*L*bell*1.45;
+      const idle=f.state==="listening"?(.5+.5*Math.sin(f.t*2+d*5))*.12:0;
+      const a=muted?0:Math.min(1,raw+idle);
+      const bh=bw+a*(h-bw-2);
+      const x=start+i*pitch;
+      const edge=Math.pow(1-d,.35);
+      g.fillStyle=rgba(muted?f.col.c1:CallDemo.mix(f.col.c1,f.col.c2,d)||f.col.c1,(muted?.45:.35+.65*Math.min(1,a*1.4+.2))*edge);
+      g.beginPath(); g.roundRect(x-bw/2,cy-bh/2,bw,bh,bw/2); g.fill();
+    }
+  };
+}});
+</script></body></html>

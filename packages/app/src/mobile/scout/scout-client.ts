@@ -51,6 +51,8 @@ export interface SyncResult { syncedAt: number; sources: { sourceId: string; fet
 // ---- Feed and notes
 export const listFeed = (client: CompanionClient, args: { limit?: number; before?: string; /** Keep only the posts of this mail address; the Mac filters before paging, so `nextBefore` pages the filtered list. */ account?: string } = {}) =>
   need(client)<FeedPage>('scout_feed_list', { ...(args.limit !== undefined ? { limit: args.limit } : {}), ...(args.before ? { before: args.before } : {}), ...(args.account ? { account: args.account } : {}) });
+export const markFeedRead = (client: CompanionClient, ids: readonly string[]) =>
+  need(client)<{ marked: number }>('scout_feed_mark_read', { ids: [...ids] });
 export const listNotes = async (client: CompanionClient): Promise<Note[]> => (await need(client)<{ notes: RawNote[] }>('scout_notes_list', {})).notes.map(toNote);
 export const getNote = async (client: CompanionClient, id: string): Promise<NoteWithHistory> => toNoteWithHistory(await need(client)<RawNote>('scout_notes_get', { id }));
 export const markNoteRead = async (client: CompanionClient, id: string): Promise<Note> => toNote(await need(client)<RawNote>('scout_notes_mark_read', { id }));

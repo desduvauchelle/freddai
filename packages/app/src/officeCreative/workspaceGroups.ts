@@ -1,14 +1,13 @@
 import type { Project, Workspace } from "../desktop/types";
-import type { OfficeAgent, OfficeAgentState, OfficeCard, OfficeModel } from "../office/officeModel";
+import type { OfficeAgent, OfficeAgentState, OfficeModel } from "../office/officeModel";
 
 export type CreativeProject = {
   id: string;
   name: string;
   color: string;
   agents: OfficeAgent[];
-  cards: OfficeCard[];
   workingCount: number;
-  needsYouCount: number;
+  waitingCount: number;
   failedCount: number;
   doneCount: number;
   queuedCount: number;
@@ -21,7 +20,7 @@ export type CreativeWorkspace = {
   color: string;
   projects: CreativeProject[];
   workingCount: number;
-  needsYouCount: number;
+  waitingCount: number;
   failedCount: number;
   activeCount: number;
 };
@@ -50,7 +49,6 @@ export function agentSummary(agents: readonly OfficeAgent[]): string {
   for (const a of agents) counts[a.state] = (counts[a.state] ?? 0) + 1;
   const order: [OfficeAgentState, string][] = [
     ["working", "working"],
-    ["needs-you", "needs you"],
     ["failed", "failed"],
     ["starting", "starting"],
     ["review", "review"],
@@ -59,17 +57,16 @@ export function agentSummary(agents: readonly OfficeAgent[]): string {
   return order.filter(([s]) => counts[s]).map(([s, label]) => `${counts[s]} ${label}`).join(" · ") || "Quiet";
 }
 
-function toCreativeProject(p: Project, agentsByProject: Map<string, OfficeAgent[]>, cardsByProject: Map<string, OfficeCard[]>): CreativeProject {
+function toCreativeProject(p: Project, agentsByProject: Map<string, OfficeAgent[]>): CreativeProject {
   const agents = agentsByProject.get(p.id) ?? [];
-  const cards = cardsByProject.get(p.id) ?? [];
   let workingCount = 0;
-  let needsYouCount = 0;
+  let waitingCount = 0;
   let failedCount = 0;
   let doneCount = 0;
   let queuedCount = 0;
   for (const a of agents) {
     if (a.state === "working") workingCount++;
-    else if (a.state === "needs-you") needsYouCount++;
+    else if (a.state === "needs-you") waitingCount++;
     else if (a.state === "failed") failedCount++;
     else if (a.state === "starting") queuedCount++;
     else if (a.state === "done" || a.state === "review") doneCount++;
@@ -79,28 +76,27 @@ function toCreativeProject(p: Project, agentsByProject: Map<string, OfficeAgent[
     name: p.name,
     color: p.color || "#6366f1",
     agents,
-    cards,
     workingCount,
-    needsYouCount,
+    waitingCount,
     failedCount,
     doneCount,
     queuedCount,
-    active: workingCount > 0 || needsYouCount > 0 || failedCount > 0 || queuedCount > 0 || cards.length > 0,
+    active: workingCount > 0 || waitingCount > 0 || failedCount > 0 || queuedCount > 0,
   };
 }
 
 function summarizeWorkspace(id: string, name: string, color: string, projects: CreativeProject[]): CreativeWorkspace {
   let workingCount = 0;
-  let needsYouCount = 0;
+  let waitingCount = 0;
   let failedCount = 0;
   let activeCount = 0;
   for (const p of projects) {
     workingCount += p.workingCount;
-    needsYouCount += p.needsYouCount;
+    waitingCount += p.waitingCount;
     failedCount += p.failedCount;
     if (p.active) activeCount++;
   }
-  return { id, name, color: color || "#6366f1", projects, workingCount, needsYouCount, failedCount, activeCount };
+  return { id, name, color: color || "#6366f1", projects, workingCount, waitingCount, failedCount, activeCount };
 }
 
 /**
@@ -124,15 +120,7 @@ export function buildWorkspaceGroups(
     list.sort((a, b) => (rank[a.state] - rank[b.state]) || (b.updated - a.updated) || a.id.localeCompare(b.id));
   }
 
-  const cardsByProject = new Map<string, OfficeCard[]>();
-  for (const c of model.cards) {
-    if (!c.projectId) continue;
-    const list = cardsByProject.get(c.projectId) ?? [];
-    list.push(c);
-    cardsByProject.set(c.projectId, list);
-  }
-
-  const byId = new Map(projects.map(p => [p.id, toCreativeProject(p, agentsByProject, cardsByProject)] as const));
+  const byId = new Map(projects.map(p => [p.id, toCreativeProject(p, agentsByProject)] as const));
 
   if (!workspaces?.length) {
     const all = projects.map(p => byId.get(p.id)!).filter(Boolean);

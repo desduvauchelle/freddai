@@ -1,4 +1,4 @@
-// Offline desktop fixture: thread pane with an active call (stage + minimised strip). No microphone, account or provider.
+// ?variant=pane|screen renders the full call stage (transcript scrolls in .call-stage-chat). Offline desktop fixture: thread pane with an active call (stage + minimised strip). No microphone, account or provider.
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@freddai/ui/styles.css';
@@ -30,7 +30,10 @@ function Fixture() {
       <h1 className="pane-title" style={{ margin: 0, padding: 12 }}>Master Chief</h1>
       <div className="chat-surface" style={{ position: 'relative', display: 'flex', flexDirection: 'column' }}>
         <div style={{ flex: 1, overflow: 'auto', padding: 16 }}><ThreadTranscript messages={messages} active={params.get('busy') === '1'} /></div>
-        {inCall
+        {inCall && (params.get('variant') === 'pane' || params.get('variant') === 'screen')
+          ? <CallStage variant={params.get('variant') as 'pane' | 'screen'} call={c} snapshot={snap} agentBusy={false} onEnd={() => setInCall(false)} onMinimise={() => {}} agentName="Master Chief" avatar={null}
+              modelPicker={<button type="button" className="call-stage-button" aria-label="Model">Model</button>}><ThreadTranscript messages={messages} active={false} /></CallStage>
+          : inCall
           ? <CallStage variant="composer" call={c} snapshot={snap} agentBusy={params.get('busy') === '1'} onEnd={() => setInCall(false)} onMinimise={() => {}} agentName="Master Chief" avatar={null}
               modelPicker={<button type="button" className="call-stage-button" aria-label="Model">Model</button>} />
           : <form className="chat-composer"><textarea aria-label="Message agent" placeholder="Message your agent..." /></form>}

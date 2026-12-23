@@ -10,6 +10,7 @@
 @media(max-width:600px) { .model-configuration th,.model-configuration td { padding: 8px; } .model-configuration-scroll { overscroll-behavior-x: contain; } }
 .model-configuration .task-preferences { display: grid; gap: 12px; }
 .task-preferences-help { display: block; font-weight: 400; font-size: 12px; opacity: .7; }
+.task-route-badge { display: inline-block; vertical-align: middle; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 500; color: var(--destructive, #b45309); background: color-mix(in srgb, var(--destructive, #b45309) 14%, transparent); }
 .task-preferences-muted { opacity: .6; }
 .task-preferences-warning { color: var(--destructive, #b45309); font-size: 12px; }
 .model-configuration .task-preferences select[aria-invalid] { border-color: var(--destructive, #b45309); }

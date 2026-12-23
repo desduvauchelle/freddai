@@ -2,9 +2,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const invoke = vi.hoisted(() => vi.fn(async (command: string, _args?: unknown): Promise<unknown> => command === 'companion_snapshot' ? { projects: [], threads: [] } : { registered: true }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
-const native = vi.hoisted(() => ({ token: null as null | ((token: string, environment: 'sandbox' | 'production') => void), error: null as null | ((message: string) => void), register: vi.fn(async () => ({ granted: true })) }));
+const native = vi.hoisted(() => ({ token: null as null | ((token: string, environment: 'sandbox' | 'production') => void), error: null as null | ((message: string) => void), register: vi.fn(async () => ({ granted: true })), reconcile: vi.fn(async (_pairs: string[]): Promise<{ state: string; detail?: string }> => ({ state: 'active' })) }));
 vi.mock('./native-shell', () => ({
-  probeNativeShell: async () => true, hasNativePush: () => true, registerForPush: native.register,
+  probeNativeShell: async () => true, hasNativePush: () => true, registerForPush: native.register, reconcileCloudPush: native.reconcile,
   onPushToken: async (handler: typeof native.token) => { native.token = handler; return () => {}; },
   onPushTokenError: async (handler: typeof native.error) => { native.error = handler; return () => {}; },
 }));

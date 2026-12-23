@@ -8,7 +8,7 @@ export function UsageRing({ remaining, color, stale = false, size = 26, label, c
     role={label ? "progressbar" : undefined} aria-label={label} aria-hidden={label ? undefined : true}
     aria-valuemin={label ? 0 : undefined} aria-valuemax={label ? 100 : undefined}
     aria-valuenow={label && remaining !== null ? remaining : undefined}
-    aria-valuetext={label ? remaining === null ? "Remaining capacity unavailable" : `${Math.round(remaining)}% left` : undefined}>
+    aria-valuetext={label ? remaining === null ? "No percentage reported" : `${Math.round(remaining)}% left` : undefined}>
     <svg viewBox="0 0 36 36" aria-hidden="true">
       <circle cx="18" cy="18" r="15" className="usage-ring-track"/>
       {remaining !== null && remaining > 0 && <circle cx="18" cy="18" r="15" className="usage-ring-fill" pathLength="100"

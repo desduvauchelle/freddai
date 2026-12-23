@@ -4,19 +4,25 @@ import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { PermissionMode } from "../types";
+import { isMacOS } from "../../connectors-client";
 
 export type ShowAndTellPhase = "selecting" | "recording" | "stopped" | "transcribing" | "analyzing" | "framing" | "launching" | "done" | "cancelled" | "error";
-/** "zone": drag a region of the screen (a plain click = whole display). "app": click an app window to record just it. */
-export type ShowAndTellMode = "zone" | "app";
+/** "screen": record an entire display. "zone": drag a region of the screen (a plain click = whole display). "app": click an app window to record just it. */
+export type ShowAndTellMode = "screen" | "zone" | "app";
+/** Capture is macOS-only (the Rust module is cfg(target_os = "macos")): every Show and Tell entry point gates on this. */
+export const canShowAndTell = (native: boolean | undefined): boolean => !!native && isMacOS();
 /** What was recorded. `kind` is absent for walks made before window mode (= region). */
-export type ShowAndTellRegion = { x: number; y: number; width: number; height: number; scale: number; kind?: "region" | "window"; window_id?: number; bundle_id?: string; app_name?: string; title?: string };
+export type ShowAndTellRegion = { x: number; y: number; width: number; height: number; scale: number; kind?: "region" | "window" | "screen"; window_id?: number; bundle_id?: string; app_name?: string; title?: string };
 export type ShowAndTellOrigin = { project?: string; thread?: string };
 export type ShowAndTellSplit = "single" | "per_item";
 export type ShowAndTellSendOpts = { project: string; account: string; model?: string | null; effort?: string | null; speed?: string | null; permission_mode: PermissionMode; reply_to_thread?: string | null; /** "per_item" starts one thread per bug; ignored by Rust when replying in a thread. */ split?: ShowAndTellSplit };
 export type ShowAndTellStateEvent = {
   id: string; phase: ShowAndTellPhase; region?: ShowAndTellRegion; elapsed_s?: number; level?: number; session_id?: string; session_ids?: string[]; /** `launching` progress when starting one thread per bug. */ launched?: number; total?: number; error?: string; transcript?: string; reason?: string;
 };
+/** Rust sends `started_at` in epoch SECONDS (`now_s()`), `duration_s` in seconds. */
 export type ShowAndTellOrphan = { id: string; started_at: number; duration_s: number };
+/** Epoch milliseconds for a `Date`; Rust's `started_at` is seconds, JS dates need ms. */
+export function orphanStartedAtMs(orphan: Pick<ShowAndTellOrphan, "started_at">): number { return orphan.started_at * 1000; }
 export type ShowAndTellSettings = { shortcut: string; enabled: boolean; last_split?: ShowAndTellSplit; /** Rust saves it on every start; the hotkey reuses it. */ last_mode?: ShowAndTellMode };
 /** What `show_and_tell_settings_get` returns: `error` is set when the saved shortcut could not be registered at startup. */
 export type ShowAndTellSettingsView = ShowAndTellSettings & { error?: string };
@@ -44,13 +50,14 @@ export const PIPELINE_PHASES: ShowAndTellPhase[] = ["transcribing", "analyzing",
 export const isPipelinePhase = (phase: ShowAndTellPhase) => PIPELINE_PHASES.includes(phase);
 /** Phases that belong in `jobs`: the pipeline, plus its two outcomes. */
 export const isJobPhase = (phase: ShowAndTellPhase) => isPipelinePhase(phase) || phase === "done" || phase === "error";
-export const isShowAndTellMode = (v: unknown): v is ShowAndTellMode => v === "zone" || v === "app";
-/** "App: Safari — Inbox" or "Zone 1280×720". */
+export const isShowAndTellMode = (v: unknown): v is ShowAndTellMode => v === "screen" || v === "zone" || v === "app";
+/** "App: Safari — Inbox", "Entire screen" or "Zone 1280×720". */
 export function targetLabel(region: ShowAndTellRegion): string {
   if (region.kind === "window") {
     const app = region.app_name || "App window";
     return `App: ${region.title ? `${app} — ${region.title}` : app}`;
   }
+  if (region.kind === "screen") return "Entire screen";
   return `Zone ${Math.round(region.width)}×${Math.round(region.height)}`;
 }
 export const PHASE_LABELS: Record<string, string> = { transcribing: "Transcribing", analyzing: "Analyzing", framing: "Grabbing frames", launching: "Starting thread" };

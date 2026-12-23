@@ -40,14 +40,17 @@ async fn set_mode<R: Runtime>(
     force_light: Option<bool>,
     title: Option<String>,
     placeholder: Option<String>,
-    open_drawer: Option<bool>,
     thread_sheet: Option<bool>,
+    thread_sheet_depth: Option<usize>,
+    thread_sheet_key: Option<String>,
     back: Option<bool>,
     call: Option<serde_json::Value>,
     composer_hidden: Option<bool>,
+    draft_key: Option<String>,
+    draft_text: Option<String>,
 ) -> Result<(), String> {
     app.state::<NativeShell<R>>().0
-        .run_mobile_plugin("setMode", serde_json::json!({"mode": mode, "forceLight": force_light.unwrap_or(false), "title": title, "placeholder": placeholder, "openDrawer": open_drawer, "threadSheet": thread_sheet.unwrap_or(false), "back": back.unwrap_or(false), "call": call, "composerHidden": composer_hidden.unwrap_or(false)}))
+        .run_mobile_plugin("setMode", serde_json::json!({"mode": mode, "forceLight": force_light.unwrap_or(false), "title": title, "placeholder": placeholder, "threadSheet": thread_sheet.unwrap_or(false), "threadSheetDepth": thread_sheet_depth, "threadSheetKey": thread_sheet_key, "back": back.unwrap_or(false), "call": call, "composerHidden": composer_hidden.unwrap_or(false), "draftKey": draft_key, "draftText": draft_text}))
         .map_err(|e| e.to_string())
 }
 #[tauri::command]
@@ -55,23 +58,14 @@ async fn set_connection<R: Runtime>(
     app: AppHandle<R>,
     state: String,
     message: Option<String>,
+    detail: Option<String>,
 ) -> Result<(), String> {
     app.state::<NativeShell<R>>()
         .0
         .run_mobile_plugin(
             "setConnection",
-            serde_json::json!({"state": state, "message": message}),
+            serde_json::json!({"state": state, "message": message, "detail": detail}),
         )
-        .map_err(|e| e.to_string())
-}
-#[tauri::command]
-async fn set_threads<R: Runtime>(
-    app: AppHandle<R>,
-    model: serde_json::Value,
-) -> Result<(), String> {
-    app.state::<NativeShell<R>>()
-        .0
-        .run_mobile_plugin("setThreads", serde_json::json!({"model": model}))
         .map_err(|e| e.to_string())
 }
 #[tauri::command]
@@ -120,6 +114,14 @@ async fn call_control<R: Runtime>(
             "callControl",
             serde_json::json!({"action": action, "text": text}),
         )
+        .map_err(|e| e.to_string())
+}
+/// Light haptic tick for web interactions (approval Yes/No, card expand). `kind`: "selection" (default), "light", "success", "warning", "error".
+#[tauri::command]
+async fn haptic<R: Runtime>(app: AppHandle<R>, kind: Option<String>) -> Result<(), String> {
+    app.state::<NativeShell<R>>()
+        .0
+        .run_mobile_plugin("haptic", serde_json::json!({"kind": kind}))
         .map_err(|e| e.to_string())
 }
 /// Voice dictation UI: `enabled` shows the mic button, `state` is "idle" or "transcribing".
@@ -248,10 +250,11 @@ async fn start_show_and_tell_recording<R: Runtime>(
 #[tauri::command]
 async fn stop_show_and_tell_recording<R: Runtime>(
     app: AppHandle<R>,
+    preview: Option<String>,
 ) -> Result<serde_json::Value, String> {
     app.state::<NativeShell<R>>()
         .0
-        .run_mobile_plugin("stopShowAndTellRecording", Empty {})
+        .run_mobile_plugin("stopShowAndTellRecording", serde_json::json!({"preview": preview}))
         .map_err(|e| e.to_string())
 }
 #[tauri::command]
@@ -279,6 +282,18 @@ async fn register_for_push<R: Runtime>(app: AppHandle<R>) -> Result<serde_json::
         .run_mobile_plugin("registerForPush", Empty {})
         .map_err(|e| e.to_string())
 }
+/// Reconciles the CloudKit query subscriptions for the given pair ids (docs/cloudkit-push.md); resolves
+/// `{state, detail?, subscribed?, created?, deleted?}`. `cloudKitNotEnabled` when the build lacks the iCloud entitlement.
+#[tauri::command]
+async fn reconcile_cloud_push<R: Runtime>(
+    app: AppHandle<R>,
+    pairs: Vec<String>,
+) -> Result<serde_json::Value, String> {
+    app.state::<NativeShell<R>>()
+        .0
+        .run_mobile_plugin("reconcileCloudPush", serde_json::json!({"pairs": pairs}))
+        .map_err(|e| e.to_string())
+}
 /// Resolves `{thread}` from a notification tapped before the WebView attached its listeners, and clears it.
 #[tauri::command]
 async fn consume_pending_notification<R: Runtime>(
@@ -299,6 +314,37 @@ async fn set_web_overlay<R: Runtime>(
     app.state::<NativeShell<R>>()
         .0
         .run_mobile_plugin("setWebOverlay", serde_json::json!({"open": open}))
+        .map_err(|e| e.to_string())
+}
+/// Writes the Boards widget snapshot (a JSON string) into the App Group container and reloads the widget timelines when the
+/// content changed; resolves `{changed}`. iOS only: other platforms never call it (the Android shell answers `{changed: false}`).
+#[tauri::command]
+async fn set_widget_boards<R: Runtime>(
+    app: AppHandle<R>,
+    json: String,
+) -> Result<serde_json::Value, String> {
+    app.state::<NativeShell<R>>()
+        .0
+        .run_mobile_plugin("setWidgetBoards", serde_json::json!({"json": json}))
+        .map_err(|e| e.to_string())
+}
+/// Tells the native shell which thread a live Master Chief call is on (`None` when it ended) so iOS shows no foreground banner or sound for that thread's pushes.
+#[tauri::command]
+async fn set_call_presence<R: Runtime>(
+    app: AppHandle<R>,
+    thread_id: Option<String>,
+) -> Result<serde_json::Value, String> {
+    app.state::<NativeShell<R>>()
+        .0
+        .run_mobile_plugin("setCallPresence", serde_json::json!({"threadId": thread_id}))
+        .map_err(|e| e.to_string())
+}
+/// Removes the Boards widget snapshot (re-pair, sign-out, boards unavailable) and reloads the widget timelines.
+#[tauri::command]
+async fn clear_widget_boards<R: Runtime>(app: AppHandle<R>) -> Result<serde_json::Value, String> {
+    app.state::<NativeShell<R>>()
+        .0
+        .run_mobile_plugin("clearWidgetBoards", Empty {})
         .map_err(|e| e.to_string())
 }
 #[tauri::command]
@@ -337,7 +383,6 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             present_image,
             present_pdf,
             image_viewer_status,
-            set_threads,
             set_dashboard,
             set_thread_meta,
             set_voice,
@@ -350,8 +395,13 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             cancel_show_and_tell_recording,
             pick_show_and_tell_video,
             register_for_push,
+            reconcile_cloud_push,
             consume_pending_notification,
-            set_web_overlay
+            set_web_overlay,
+            set_widget_boards,
+            clear_widget_boards,
+            set_call_presence,
+            haptic
         ])
         .setup(|app, api| {
             #[cfg(target_os = "ios")]
@@ -401,6 +451,17 @@ pub fn preview_status<R: Runtime>(
         .map(|_| ())
         .map_err(|e| e.to_string())
 }
+/// Clears the preview banner only if it still shows exactly `message` (used for transient confirmations).
+pub fn preview_status_clear<R: Runtime>(app: &AppHandle<R>, message: &str) -> Result<(), String> {
+    app.state::<NativeShell<R>>()
+        .0
+        .run_mobile_plugin::<serde_json::Value>(
+            "previewStatus",
+            serde_json::json!({"message": "", "error": false, "onlyIfShowing": message}),
+        )
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
 /// Registers `handler` for the native `previewDismissed` event (user closed the preview).
 pub fn on_preview_dismissed<R: Runtime, F: Fn() + Send + Sync + 'static>(
     app: &AppHandle<R>,
@@ -416,6 +477,42 @@ pub fn on_preview_dismissed<R: Runtime, F: Fn() + Send + Sync + 'static>(
             "registerListener",
             RegisterListener {
                 event: "previewDismissed".into(),
+                handler,
+            },
+        )
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// Registers `handler` for the native `previewOpenExternal` event: the user tapped "Open in Mac's default browser"
+/// in the native Preview. The payload is the page's current `path?query#fragment` (untrusted; the handler rebuilds the
+/// Mac URL from the origin it requested and the Mac re-validates everything).
+pub fn on_preview_open_external<R: Runtime, F: Fn(String) + Send + Sync + 'static>(
+    app: &AppHandle<R>,
+    handler: F,
+) -> Result<(), String> {
+    let handler = Channel::<serde_json::Value>::new(move |body| {
+        let path = match body {
+            tauri::ipc::InvokeResponseBody::Json(json) => serde_json::from_str::<serde_json::Value>(&json)
+                .ok()
+                .and_then(|v| v.get("path").and_then(|p| p.as_str()).map(str::to_owned)),
+            _ => None,
+        };
+        match path {
+            Some(path) => handler(path),
+            None => eprintln!(
+                "{}",
+                serde_json::json!({"event": "preview.open_external_payload_invalid"})
+            ),
+        }
+        Ok(())
+    });
+    app.state::<NativeShell<R>>()
+        .0
+        .run_mobile_plugin::<serde_json::Value>(
+            "registerListener",
+            RegisterListener {
+                event: "previewOpenExternal".into(),
                 handler,
             },
         )

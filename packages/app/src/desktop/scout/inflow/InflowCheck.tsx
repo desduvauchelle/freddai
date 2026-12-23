@@ -11,10 +11,10 @@ import {
   waitingItems, workspaceStats, type CheckGroup, type HandledBucket,
 } from "./inflow-model";
 import { OrphanProposal, ProposalRow, ProposalToast, UndoButton } from "../proposals/ProposalParts";
-import { actionChain, orphanProposals, type ProposalView } from "../proposals/proposals-model";
+import { actionChain, isStaleError, orphanProposals, type ProposalView } from "../proposals/proposals-model";
 import type { ProposalsController } from "../proposals/useProposals";
 import { FailedActions } from "./FailedActions";
-import { approveWithoutProposal, bulkFailureText, classifyProposal, needsHostRun, watchRunningProposal, type ApproveRunApi } from "./approve-item";
+import { approveWithoutProposal, bulkFailureText, classifyProposal, needsHostRun, retryNeedsCurrentSteps, watchRunningProposal, type ApproveRunApi } from "./approve-item";
 import { MODE_ICON } from "../buckets/mode-icon";
 import { MODE_NAME } from "../buckets/mode-model";
 import { NoBucketList } from "./NoBucketList";
@@ -95,7 +95,7 @@ export function InflowCheck(props: InflowCheckProps) {
   return (
     <div className="ifc" data-testid="inflow-check">
       <InflowSummary state={state} now={now} check={check} proposals={pc?.history} proposalsError={pc?.historyError} onOpenBucket={props.onOpenBucket} />
-      <FailedActions state={state} controller={pc} isListed={id => queue.includes(id)} />
+      <FailedActions state={state} controller={pc} runApi={props.runApi} isListed={id => queue.includes(id)} />
 
       <section aria-label="By workspace">
         <h2 className="ifc-section">By workspace <span className="ifc-muted">· {c.workspaces} workspaces · {c.sources} inboxes</span></h2>
@@ -234,15 +234,23 @@ function GroupBlock({ group, state, check, queue, defaultOpen, trainingBucketIds
     let still: string | undefined;
     /** Only a row without a host proposal tracks its own running state; a row with one shows the proposal's state. */
     let track = false;
-    if (p) {
+    /** A stale proposal is refused by the host ("Bucket changed since this was proposed"): an explicit Approve on its email runs the bucket's current steps for that one email instead. */
+    // A failed/partial row whose bucket has changed since (a step was added) retries with the bucket's current steps, not the old plan.
+    const currentSteps = kind === "approve" && (p?.state === "failed" || p?.state === "partial") && await retryNeedsCurrentSteps(runApi, p?.bucket_id, p);
+    const viaProposal = !!p && !(kind === "approve" && (p.state === "stale" || currentSteps));
+    let refused = false;
+    if (p && viaProposal) {
       ok = await (kind === "approve" ? pc!.approve(p.id) : pc!.ignore(p.id));
       const res = kind === "approve" ? pc!.result?.(p.id) : undefined;
-      if (!ok) why = res?.error;
+      // The list still showed it as pending but the host answers "Bucket changed since this was proposed": the owner's click stands, so run the bucket's current steps for this email (below).
+      if (!ok && kind === "approve" && isStaleError(res?.error ?? "") && needsHostRun({ api: runApi, bucket: group.bucket, sample: state.sample })) { refused = true; ok = true; }
+      else if (!ok) why = res?.error;
       else if (res?.proposal) {
         const o = classifyProposal(res.proposal);
         if (o.kind === "failed") { ok = false; why = o.error; } else if (o.kind === "running") still = o.skill;
       }
     }
+    if (p && viaProposal && !refused) { /* the proposal's own card shows the outcome */ }
     else if (kind === "approve" && needsHostRun({ api: runApi, bucket: group.bucket, sample: state.sample })) {
       const r = await approveWithoutProposal({ api: runApi, bucket: group.bucket, item: i, sample: state.sample });
       ok = r.ok;

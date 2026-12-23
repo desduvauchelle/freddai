@@ -12,6 +12,7 @@ const workspaces: Workspace[] = [{ id: "w1", name: "Client work", projects: ["be
 describe("view parsing", () => {
   it("defaults to the project view", () => {
     expect(parseStudioView("overview")).toBe("overview");
+    expect(parseStudioView("scout")).toBe("scout");
     expect(parseStudioView("x")).toBe("project");
     expect(parseStudioView("workspace")).toBe("project");
   });

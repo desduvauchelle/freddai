@@ -8,7 +8,7 @@ const out = process.env.FREDDAI_LAYOUT_SCREENSHOTS || '/tmp/scout-shots';
 await mkdir(out, { recursive: true });
 const fixture = fileURLToPath(new URL('./fixtures/mobile-scout.html', import.meta.url));
 const base = `${process.env.FREDDAI_PREVIEW_URL || 'http://127.0.0.1:1420'}/@fs${fixture}`;
-const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' });
+const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
 const problems = [];
 const settle = page => page.waitForTimeout(450);
 async function run(theme, steps) {

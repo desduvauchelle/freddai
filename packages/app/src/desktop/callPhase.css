@@ -1,0 +1,7 @@
+/* Mute button glyphs: Mic and MicOff are stacked and crossfade. Colours and the pressed look come from the host (call stage or dashboard pill). */
+button.call-mute-toggle { display: inline-grid; place-items: center; }
+.call-mute-toggle > svg { grid-area: 1 / 1; transition: opacity 0.2s ease; }
+.call-mute-toggle .call-mute-off { opacity: 0; color: #e5484d; }
+.call-mute-toggle[aria-pressed="true"] .call-mute-on { opacity: 0; }
+.call-mute-toggle[aria-pressed="true"] .call-mute-off { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .call-mute-toggle > svg { transition: none; } }

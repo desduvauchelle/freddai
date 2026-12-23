@@ -26,23 +26,27 @@ describe("pinTranscriptToBottom", () => {
   it("stops re-pinning once the user scrolls", () => {
     const { el, grow } = transcript(500);
     const pin = pinTranscriptToBottom(el);
-    el.dispatchEvent(new Event("wheel"));
     el.scrollTop = 100;
+    el.dispatchEvent(new Event("scroll"));
     grow(2000);
     pin.onResize();
     expect(el.scrollTop).toBe(100);
+    el.scrollTop = 1900;
+    el.dispatchEvent(new Event("scroll"));
+    grow(2300);
+    pin.onResize();
+    expect(el.scrollTop).toBe(2300);
     pin.dispose();
   });
 
-  it("stops re-pinning after the content settles", () => {
+  it("follows a large reply after the assistant has been thinking", () => {
     vi.useFakeTimers();
     const { el, grow } = transcript(500);
-    const pin = pinTranscriptToBottom(el, 1000);
-    vi.advanceTimersByTime(1001);
-    el.scrollTop = 50;
-    grow(900);
+    const pin = pinTranscriptToBottom(el);
+    vi.advanceTimersByTime(10_000);
+    grow(1100);
     pin.onResize();
-    expect(el.scrollTop).toBe(50);
+    expect(el.scrollTop).toBe(1100);
     pin.dispose();
   });
 });

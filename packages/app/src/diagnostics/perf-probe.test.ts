@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
-import { MAP_CAP, bump, callerOf, delayBucket, groupAnimations, runPerfProbe, shortSelector, topN } from "./perf-probe";
+import { describe, expect, it, vi } from "vitest";
+import { MAP_CAP, bump, callerOf, delayBucket, domCensus, groupAnimations, runPerfProbe, shortSelector, startPerfProbeSchedule, topN } from "./perf-probe";
 
 describe("shortSelector", () => {
   it("uses tag, id, first 3 classes and the closest classed ancestor", () => {
@@ -66,5 +66,41 @@ describe("runPerfProbe", () => {
     const st = window.setTimeout;
     await runPerfProbe(50, { log: () => { throw new Error("boom"); } });
     expect(window.setTimeout).toBe(st);
+  });
+});
+
+describe("domCensus", () => {
+  it("counts known subtrees, message rows, inbox rows and the largest top-level subtrees", () => {
+    document.body.innerHTML = `<div id="root">
+      <main class="shell wide extra"><div class="chat-transcript"><article class="chat-user"><svg></svg></article><article class="chat-assistant"><p>a</p></article></div>
+        <div class="studio-right"><div class="studio-office-body"><span></span><span></span></div></div></main>
+      <aside class="side"><ul class="thread-list"><li></li><li></li><li></li></ul></aside>
+      <ul><li class="inb-row"></li><li class="inb-row"></li></ul></div>`;
+    const c = domCensus() as any;
+    expect(c.chatTranscripts).toEqual([{ el: 4, svg: 1, rows: 2 }]);
+    expect(c.studioRight).toEqual({ instances: 1, el: 3, svg: 0 });
+    expect(c.studioOfficeBody.el).toBe(2);
+    expect(c.scoutHost).toBeUndefined();
+    expect(c.threadList.el).toBe(3);
+    expect(c.inboxRows).toBe(2);
+    expect(c.top[0]).toEqual({ sel: "main.shell.wide", n: 9 });
+    expect(c.top.length).toBeLessThanOrEqual(6);
+    expect(c.top.every((t: { sel: string }) => t.sel.length <= 80)).toBe(true);
+  });
+  it("is included under dom in the probe summary", async () => {
+    document.body.innerHTML = `<div id="root"><div class="chat-transcript"></div></div>`;
+    const summary = await runPerfProbe(30, { log: () => {} });
+    expect((summary?.dom as any).census.chatTranscripts).toEqual([{ el: 0, svg: 0, rows: 0 }]);
+  });
+});
+
+describe("startPerfProbeSchedule", () => {
+  it("installs no scroll listener when the probe is disabled", async () => {
+    const add = vi.spyOn(document, "addEventListener");
+    const stop = startPerfProbeSchedule();
+    await new Promise(r => setTimeout(r, 50));
+    expect(add.mock.calls.filter(c => c[0] === "scroll")).toHaveLength(0);
+    stop();
+    add.mockRestore();
   });
 });

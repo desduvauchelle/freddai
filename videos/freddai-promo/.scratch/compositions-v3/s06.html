@@ -1,0 +1,155 @@
+<template>
+  <style>
+    @font-face{font-family:"Space";src:url("assets/fonts/space-grotesk-latin-wght-normal.woff2") format("woff2");font-weight:300 700;font-display:block}
+    #root{position:absolute;inset:0}
+    #root .clip{position:absolute;inset:0}
+    #root *{box-sizing:border-box}
+    #s06-bstage{background:#e2dfda;background-image:radial-gradient(#25212621 2px,transparent 2.5px);background-size:28px 28px}
+    #s06-astage{overflow:hidden}
+    #s06-push{position:absolute;inset:0;background:#adddff;overflow:hidden}
+    .s06-ring{position:absolute;left:1350px;top:530px;border:4px solid rgba(255,255,255,.35);border-radius:50%}
+    .s06-tag{position:absolute;left:110px;top:96px;font:700 28px/1 "JetBrains Mono";text-transform:uppercase;letter-spacing:.065em;border-radius:8px;padding:10px 18px;white-space:nowrap;opacity:0}
+    #s06-t1{background:#50505a;color:#fff}
+    #s06-t2{background:#ffe3dd;color:#912312}
+    #s06-t3{background:#3436d1;color:#fff}
+    .s06-line{position:absolute;left:110px;top:170px;margin:0;width:700px;font:700 76px/1 "Space";letter-spacing:-.06em;color:#191922;opacity:0}
+    #s06-name{position:absolute;left:110px;top:170px;margin:0;width:700px;font:700 96px/1 "Space";letter-spacing:-.06em;color:#3436d1;opacity:0}
+    #s06-l3,#s06-l4{top:290px}
+    .s06-card{position:absolute;left:880px;top:220px;width:920px;height:640px;background:#fffefa;border:3px solid #c8c3bb;border-radius:28px;box-shadow:0 8px 16px #2720121f}
+    .s06-hd{position:absolute;left:36px;top:34px;font:700 30px/1 "JetBrains Mono";text-transform:uppercase;letter-spacing:.065em;color:#756d62}
+    .s06-who{position:absolute;font:700 30px/1 "JetBrains Mono";letter-spacing:.065em;color:#756d62;opacity:0}
+    .s06-bub{position:absolute;padding:26px 40px;font:500 60px/1 "Space";letter-spacing:-.02em;opacity:0}
+    #s06-m1{right:44px;top:170px;background:#353443;color:#fff;border-radius:34px 34px 6px 34px}
+    #s06-m2{left:44px;top:400px;background:#fff;color:#191922;border:3px solid #c8c3bb;border-radius:34px 34px 34px 6px}
+    #s06-w1{right:48px;top:128px}
+    #s06-w2{left:48px;top:358px}
+    #s06-list{opacity:0}
+    #s06-view{position:absolute;left:0;right:0;top:92px;bottom:0;overflow:hidden;border-radius:0 0 26px 26px}
+    #s06-col{position:absolute;left:36px;right:36px;top:0}
+    .s06-lr{height:84px;margin-bottom:12px;border:3px solid #d9d4cb;border-radius:16px;background:#fff;display:flex;align-items:center;padding:0 26px;font:600 38px/1 "Space";letter-spacing:-.03em;color:#27252d}
+    .s06-lr i{display:block;width:26px;height:26px;border-radius:50%;background:#d9d4cb;margin-right:22px}
+    #s06-track{position:absolute;right:12px;top:12px;bottom:12px;width:10px;border-radius:5px;background:#ece8df}
+    #s06-thumb{position:absolute;left:0;top:0;width:10px;height:70px;border-radius:5px;background:#9d968a}
+    #s06-stamp{position:absolute;left:70px;top:290px;width:780px;padding:22px 20px;text-align:center;background:#ffe3dd;border:6px solid #b84032;border-radius:16px;color:#912312;font:700 50px/1.05 "Space";letter-spacing:-.03em;opacity:0}
+    #s06-shell{position:absolute;left:880px;top:190px;width:920px;height:700px;background:#20202b;border:3px solid #191921;border-radius:28px;box-shadow:0 10px 0 #151521}
+    #s06-label{position:absolute;left:44px;top:40px;font:700 30px/1 "JetBrains Mono";text-transform:uppercase;letter-spacing:.065em;color:#e2e1f3}
+    .s06-pr{position:absolute;left:44px;width:826px;height:100px;background:#363644;border-radius:18px;color:#fff;padding:0 36px;display:flex;align-items:center;justify-content:space-between;font:600 44px/1 "Space";letter-spacing:-.03em}
+    .s06-pr em{font:500 40px/1 "Space";font-style:normal;color:#9a99b8}
+    #s06-pr0{top:110px}
+    #s06-pr2{top:346px}
+    #s06-pr1{position:absolute;left:44px;top:228px;width:826px;height:270px}
+    #s06-bg{position:absolute;left:0;top:0;width:826px;height:270px;background:#494768;border-radius:18px;transform-origin:50% 0;transform:scaleY(.3704)}
+    #s06-pr1h{position:absolute;left:36px;right:36px;top:0;height:100px;display:flex;align-items:center;justify-content:space-between;color:#fff;font:600 44px/1 "Space";letter-spacing:-.03em}
+    #s06-chev{font:500 40px/1 "Space";color:#9a99b8}
+    #s06-pin{position:absolute;right:0;top:18px;width:176px;height:64px;border-radius:16px;background:#deff67;color:#191922;font:600 32px/64px "Space";letter-spacing:0;text-align:center;opacity:0}
+    #s06-pin span{position:absolute;inset:0}
+    #s06-un{opacity:0}
+    #s06-mark{position:absolute;right:196px;top:22px;width:56px;height:56px;border-radius:50%;background:#deff67;border:3px solid #20202b;opacity:0}
+    #s06-task{position:absolute;left:36px;right:36px;top:106px;height:70px;display:flex;align-items:center;color:#fff;font:600 42px/1 "Space";letter-spacing:-.03em;opacity:0}
+    #s06-task em{font:500 36px/1 "Space";font-style:normal;color:#deff67;margin-left:26px;display:inline-flex;align-items:center}
+    .s06-spin{display:inline-block;width:30px;height:30px;border:5px solid #deff67;border-right-color:transparent;border-radius:50%;margin-right:12px}
+    #s06-steer{position:absolute;left:36px;top:188px;width:740px;height:68px;border-radius:16px;overflow:hidden;font:600 34px/68px "Space";text-align:center;opacity:0}
+    #s06-s0{position:absolute;inset:0;background:#deff67;color:#191922}
+    #s06-s1{position:absolute;inset:0;background:#2d2d3b;color:#fff;opacity:0}
+    #s06-cur{position:absolute;left:0;top:0;width:70px;height:70px;margin:-4px 0 0 -6px}
+  </style>
+  <div id="root" data-composition-id="s06" data-width="1920" data-height="1080">
+    <div id="s06-bstage" class="clip" data-start="0" data-duration="16.4"></div>
+    <div id="s06-picb" class="clip" data-start="0" data-duration="16.4">
+      <div id="s06-list" class="s06-card">
+        <div class="s06-hd">All my conversations</div>
+        <div id="s06-view"><div id="s06-col"></div><div id="s06-track"><div id="s06-thumb"></div></div></div>
+        <div id="s06-stamp">LOST. FIXED? NO IDEA.</div>
+      </div>
+      <div id="s06-chat" class="s06-card" data-layout-ignore>
+        <div class="s06-hd">Me and my agent</div>
+        <div id="s06-w1" class="s06-who">ME</div>
+        <div id="s06-m1" class="s06-bub">Fix it.</div>
+        <div id="s06-w2" class="s06-who">AGENT</div>
+        <div id="s06-m2" class="s06-bub">OK.</div>
+      </div>
+    </div>
+    <div id="s06-astage" class="clip" data-start="0" data-duration="16.4">
+      <div id="s06-push">
+        <div class="s06-ring" style="width:620px;height:620px;margin:-310px 0 0 -310px"></div>
+        <div class="s06-ring" style="width:960px;height:960px;margin:-480px 0 0 -480px"></div>
+        <div class="s06-ring" style="width:1300px;height:1300px;margin:-650px 0 0 -650px"></div>
+        <div id="s06-shell">
+          <div id="s06-label">Overview · Projects</div>
+          <div id="s06-pr0" class="s06-pr">Mobile app<em>›</em></div>
+          <div id="s06-pr1">
+            <div id="s06-bg"></div>
+            <div id="s06-pr1h"><span>Website</span><span id="s06-chev">›</span>
+              <div id="s06-pin"><span id="s06-p0">Pin ↑</span><span id="s06-un">Unpin</span></div>
+              <div id="s06-mark"><svg viewBox="0 0 50 50" width="50" height="50" style="position:absolute;left:0;top:0"><path d="M17 11h16l-2 10 6 6v3H13v-3l6-6z M25 30v10" fill="#191922" stroke="#191922" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></svg></div>
+            </div>
+            <div id="s06-task"><span>Fix login redirect</span><em><i id="s06-sp" class="s06-spin"></i>Running</em></div>
+            <div id="s06-steer"><div id="s06-s0">Ask to test on Safari →</div><div id="s06-s1"><span style="color:#deff67">Sent ✓</span>&nbsp; Test the fix on Safari</div></div>
+          </div>
+          <div id="s06-pr2" class="s06-pr">Newsletter<em>›</em></div>
+        </div>
+      </div>
+    </div>
+    <div id="s06-text" class="clip" data-start="0" data-duration="16.4">
+      <div id="s06-t1" class="s06-tag">1 · The situation</div>
+      <div id="s06-t2" class="s06-tag">2 · What went wrong</div>
+      <div id="s06-t3" class="s06-tag">3 · With Freddai</div>
+      <h1 id="s06-l1" class="s06-line">I tell an agent: fix it.</h1>
+      <h1 id="s06-l2" class="s06-line">Later: where is that chat? Was it ever fixed?</h1>
+      <h2 id="s06-name">Overview</h2>
+      <h1 id="s06-l3" class="s06-line">Every task lives under its project.</h1>
+      <h1 id="s06-l4" class="s06-line">I pin it, and follow up right there.</h1>
+    </div>
+    <div id="s06-curlayer" class="clip" data-start="0" data-duration="16.4">
+      <svg id="s06-cur" viewBox="0 0 70 70"><path d="M6 4 L6 54 L18 43 L26 62 L36 58 L28 40 L45 40 Z" fill="#191922" stroke="#fff" stroke-width="4" stroke-linejoin="round"/></svg>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({paused:true});
+    const ease3="power3.out";
+    // build the long list of identical rows
+    const col=document.getElementById("s06-col");
+    for(let i=0;i<16;i++){const d=document.createElement("div");d.className="s06-lr";d.id="s06-lr"+i;d.innerHTML="<i></i>New conversation";col.appendChild(d);}
+    const show=(sel,t)=>tl.set(sel,{opacity:1},t), hide=(sel,t)=>tl.set(sel,{opacity:0},t);
+    // left column hard cuts
+    show("#s06-t1",0); show("#s06-l1",0);
+    hide("#s06-t1",3.8); hide("#s06-l1",3.8); show("#s06-t2",3.8); show("#s06-l2",3.8);
+    hide("#s06-t2",8.7); hide("#s06-l2",8.7); show("#s06-t3",8.7); show("#s06-name",8.7); show("#s06-l3",8.7);
+    hide("#s06-l3",12.2); show("#s06-l4",12.2);
+    // step 1: chat
+    show("#s06-w1",1.4); show("#s06-w2",2.7);
+    tl.fromTo("#s06-m1",{x:120,opacity:0,scale:.9},{x:0,opacity:1,scale:1,duration:.35,ease:ease3},1.6);
+    tl.fromTo("#s06-m2",{x:-120,opacity:0,scale:.9},{x:0,opacity:1,scale:1,duration:.35,ease:ease3},2.9);
+    // step 2: the chat shrinks into one row of a long identical list
+    tl.set("#s06-list",{opacity:1},4.2);
+    tl.fromTo("#s06-chat",{scale:1,y:0},{scale:.14,y:4,duration:.5,ease:"power2.inOut",immediateRender:false,transformOrigin:"50% 50%"},4.2);
+    tl.set("#s06-chat",{opacity:0,visibility:"hidden"},4.7);
+    tl.fromTo("#s06-lr2",{borderColor:"#d9d4cb"},{borderColor:"#3436d1",duration:.2,ease:"power2.out",immediateRender:false},4.4);
+    tl.fromTo("#s06-lr2",{borderColor:"#3436d1"},{borderColor:"#d9d4cb",duration:.3,ease:"power2.in",immediateRender:false},4.9);
+    tl.fromTo("#s06-col",{y:0},{y:-720,duration:3.4,ease:"none"},4.6);
+    tl.fromTo("#s06-thumb",{y:0},{y:300,duration:3.4,ease:"none"},4.6);
+    tl.fromTo("#s06-stamp",{opacity:0,scale:1.4,rotation:-8},{opacity:1,scale:1,rotation:-4,duration:.2,ease:"power4.out"},7.3);
+    // transition 8.5: after stage pushes up from the bottom
+    tl.fromTo("#s06-push",{y:1080},{y:0,duration:.5,ease:"power2.inOut"},8.5);
+    tl.set("#s06-picb",{opacity:0},9.0);
+    // step 3: Website row opens, shows the task
+    tl.fromTo("#s06-bg",{scaleY:.3704},{scaleY:1,duration:.35,ease:"power2.inOut"},9.9);
+    tl.fromTo("#s06-pr2",{y:0},{y:170,duration:.35,ease:"power2.inOut"},9.9);
+    tl.fromTo("#s06-chev",{opacity:1},{opacity:0,duration:.1},9.9);
+    tl.fromTo("#s06-task",{opacity:0,x:-30},{opacity:1,x:0,duration:.3,ease:ease3},10.15);
+    tl.fromTo("#s06-sp",{rotation:0},{rotation:360*8,duration:6.3,ease:"none"},10.1);
+    // pin + steer buttons appear with the follow-up step line
+    tl.fromTo("#s06-pin",{opacity:0,scale:.8},{opacity:1,scale:1,duration:.2,ease:"back.out(1.6)"},11.6);
+    tl.fromTo("#s06-steer",{opacity:0,scale:.9},{opacity:1,scale:1,duration:.2,ease:"back.out(1.6)",transformOrigin:"0% 50%"},12.2);
+    // cursor
+    tl.fromTo("#s06-cur",{x:2100,y:1180},{x:1635,y:476,duration:.6,ease:"power2.inOut"},11.9);
+    tl.fromTo("#s06-cur",{scale:1,transformOrigin:"6px 4px"},{scale:.85,duration:.06,ease:"power2.out",yoyo:true,repeat:1,immediateRender:false},12.5);
+    tl.set("#s06-un",{opacity:1},12.5); tl.set("#s06-p0",{opacity:0},12.5);
+    tl.fromTo("#s06-mark",{scale:0,opacity:0},{scale:1,opacity:1,duration:.17,ease:"back.out(1.6)"},12.55);
+    tl.fromTo("#s06-cur",{x:1635,y:476},{x:1200,y:648,duration:.7,ease:"power2.inOut",immediateRender:false},13.3);
+    tl.fromTo("#s06-cur",{scale:1,transformOrigin:"6px 4px"},{scale:.85,duration:.06,ease:"power2.out",yoyo:true,repeat:1,immediateRender:false},14.1);
+    tl.set("#s06-s1",{opacity:1},14.1); tl.set("#s06-s0",{opacity:0},14.1);
+    tl.fromTo("#s06-cur",{x:1200,y:648},{x:2100,y:1150,duration:.6,ease:"power2.in",immediateRender:false},14.5);
+    window.__timelines["s06"]=tl;
+  </script>
+</template>

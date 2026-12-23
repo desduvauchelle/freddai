@@ -4,7 +4,7 @@ import { completionThreads } from './systemNotice';
 import './CompletionCards.css';
 
 type Notice = { id: string; prompt: string };
-export const isCompletionNotice = (message: Notice) => message.id.startsWith('commander-completions-') || completionThreads(message.prompt).length > 0;
+export const isCompletionNotice = (message: Notice) => message.id.startsWith('commander-completions-') || message.id.startsWith('commander-wake-batch-') || message.id.startsWith('commander-report-check-') || completionThreads(message.prompt).length > 0;
 
 /** Completion notifications are passive; actions prepare a draft, never start an agent. */
 export function CompletionCards({ notices, disabled, onPrepare, onDismiss }: {

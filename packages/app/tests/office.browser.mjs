@@ -7,7 +7,7 @@ mkdirSync(out, { recursive: true });
 const base = process.env.FREDDAI_PREVIEW_URL || 'http://127.0.0.1:1420';
 const fixture = fileURLToPath(new URL('./fixtures/office.html', import.meta.url));
 const url = query => `${base}/@fs${fixture}${query}`;
-const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' });
+const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
 // Room and zone floors are the fixed floor plan; they must not move when threads change state.
 const rooms = page => page.evaluate(() => [...document.querySelectorAll('.office-svg .office-floor')].map(r => { const b = r.getBoundingClientRect(); return [Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)].join(','); }).join('|'));
 const chars = page => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.office-svg [role=button]')].map(el => { const b = el.getBoundingClientRect(); return [el.getAttribute('aria-label'), [Math.round(b.x), Math.round(b.y)]]; })));

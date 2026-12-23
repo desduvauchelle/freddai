@@ -1,0 +1,2 @@
+.brand-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--muted); color: var(--foreground); border: 1px solid var(--border); }
+.brand-icon-initials { color: var(--primary-foreground, #fff); border-color: transparent; font-weight: 650; }

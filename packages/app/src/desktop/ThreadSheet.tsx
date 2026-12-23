@@ -17,15 +17,16 @@ const defaultWidth = 760;
  * leaked every previous layer's Escape handler. The only extra rule is that Escape belongs to a non-Radix popup (composer autocomplete,
  * combobox) while one is open.
  */
-export function ThreadSheet({ threadId, children, onClose, kind = "thread", stepBack, returnFocus }: {
+export function ThreadSheet({ threadId, children, onClose, kind = "thread", stepBack, returnFocus, callIndicator }: {
   /** Identity of what the sheet shows (a thread id, or a board-sheet key); changing it swaps the content in place. */
   threadId: string;
-  /** `board` hosts an agent-built Board (or the Boards hub) in the same sheet: same slide-in, width and dismissal. */
-  kind?: "thread" | "board";
+  /** `project` hosts the project settings form. `board` hosts an agent-built Board (or the Boards hub) in the same sheet: same slide-in, width and dismissal. */
+  kind?: "thread" | "board" | "project";
   /** Escape first offers a step back (e.g. board to hub); return true when it was handled and the sheet must stay open. */
   stepBack?: () => boolean;
   /** The element that opened a `board` sheet; focus goes back to it on close (a modal with no Radix trigger restores nothing on its own). */
   returnFocus?: () => HTMLElement | null;
+  callIndicator?: ReactNode;
   /** The rendered conversation; its header carries the "Open as page" / "Open in new window" / close buttons. */
   children: (requestClose: () => void) => ReactNode;
   onClose: () => void;
@@ -67,17 +68,19 @@ export function ThreadSheet({ threadId, children, onClose, kind = "thread", step
     return () => window.clearTimeout(timer);
   }, [visible]);
   const requestClose = () => setVisible(false);
-  const board = kind === "board";
+  const project = kind === "project";
+  const board = kind === "board" || project; // project settings behave like a board sheet: no composer, focus returns to the opener
+  const label = project ? "Project settings" : board ? "Board" : "Thread";
   return <Sheet open={visible} onOpenChange={open => { if (!open) setVisible(false); }}>
-    <SheetContent side="right" showCloseButton={false} aria-label={board ? "Board" : "Thread"} aria-describedby={undefined} data-testid={board ? "board-sheet" : "thread-sheet"} data-thread-id={board ? undefined : threadId}
+    <SheetContent side="right" showCloseButton={false} aria-label={label} aria-describedby={undefined} data-testid={project ? "project-sheet" : board ? "board-sheet" : "thread-sheet"} data-thread-id={board ? undefined : threadId}
       className="project-sheet thread-sheet native-workspace gap-0 p-0 sm:max-w-none"
       style={{ width: actualWidth, maxWidth: "96vw" }}
       onOpenAutoFocus={e => {
-        if (board) { const lead = (e.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>(".board-view-header button"); if (lead) { e.preventDefault(); lead.focus(); } return; }
+        if (board) { const lead = (e.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>(project ? "input" : ".board-view-header button"); if (lead) { e.preventDefault(); lead.focus(); } return; }
         const composer = (e.currentTarget as HTMLElement | null)?.querySelector<HTMLTextAreaElement>(".chat-composer textarea"); if (composer) { e.preventDefault(); composer.focus(); } }}
       onCloseAutoFocus={e => { if (!board || !returnFocus) return; const opener = returnFocus(); if (opener?.isConnected) { e.preventDefault(); opener.focus({ preventScroll: true }); } }}
       onEscapeKeyDown={e => { if (innerPopupOpen(document) || stepBack?.()) e.preventDefault(); /* the open popup (or the step back) consumes this Escape */ }}>
-      <div className="thread-sheet-resizer" role="separator" aria-label={board ? "Resize board" : "Resize conversation"} aria-orientation="vertical" aria-valuemin={minimum} aria-valuemax={maximum} aria-valuenow={actualWidth} tabIndex={0}
+      <div className="thread-sheet-resizer" role="separator" aria-label={project ? "Resize settings" : board ? "Resize board" : "Resize conversation"} aria-orientation="vertical" aria-valuemin={minimum} aria-valuemax={maximum} aria-valuenow={actualWidth} tabIndex={0}
         onPointerDown={e => {
           if (e.button !== 0) return;
           e.preventDefault(); setResizing(true);
@@ -93,8 +96,9 @@ export function ThreadSheet({ threadId, children, onClose, kind = "thread", step
           const next = e.key === 'ArrowLeft' ? actualWidth + 24 : e.key === 'ArrowRight' ? actualWidth - 24 : e.key === 'Home' ? minimum : e.key === 'End' ? maximum : null;
           if (next !== null) { e.preventDefault(); changeWidth(next); }
         }} />
-      <SheetTitle className="sr-only">{board ? "Board" : "Thread"}</SheetTitle>
-      <SheetDescription className="sr-only">{board ? "Agent-built board" : "Conversation"}</SheetDescription>
+      <SheetTitle className="sr-only">{label}</SheetTitle>
+      <SheetDescription className="sr-only">{project ? "Edit this project" : board ? "Agent-built board" : "Conversation"}</SheetDescription>
+      {callIndicator && <div className="thread-sheet-call-return">{callIndicator}</div>}
       <ThreadSheetLayout.Provider value={{ setPreview, resizing }}><div key={threadId} className="thread-sheet-body flex min-h-0 flex-1 flex-col">{children(requestClose)}</div></ThreadSheetLayout.Provider>
     </SheetContent>
   </Sheet>;

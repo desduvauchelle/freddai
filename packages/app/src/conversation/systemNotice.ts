@@ -2,7 +2,7 @@
  *  They are tagged only by their first line: `<Label> (… not a user message): …`, so detection is a prefix match on that line. */
 export type SystemNotice = { kind: 'completion' | 'due' | 'heartbeat' | 'other'; summary: string };
 
-const HEADER = /^([A-Z][A-Za-z ]{0,30}?) \((?:[^()\n]*?, )?not a user message\)/;
+const HEADER = /^([A-Z][A-Za-z\- ]{0,30}?) \((?:[^()\n]*?, )?not a user message\)/;
 const clip = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -29,11 +29,12 @@ export function parseSystemNotice(text: string): SystemNotice | null {
   return { kind: 'other', summary: `${head[1]}` };
 }
 
-/** Keep stable thread identities and full titles for completion cards, including legacy queued notices. */
+/** Keep stable thread identities and full titles for completion cards, including legacy queued notices.
+ *  Accepts the legacy `- title (id) ended status` lines and the current `- title (thread id): status[ — answers…]` lines. */
 export function completionThreads(text: string): { id: string; title: string; status: string }[] {
-  if (parseSystemNotice(text)?.kind !== 'completion') return [];
+  if (!/^(Light|Delegated) notice \(/.test(text) || parseSystemNotice(text) === null) return [];
   return text.split('\n').flatMap(line => {
-    const match = /^- (.*?) \(([0-9a-f-]{8,})\) ended (\S+)$/i.exec(line);
+    const match = /^- (.*?) \(([0-9a-f-]{8,})\) ended (\S+)$/i.exec(line) ?? /^- (.*?) \(thread ([^()\s]+)\): (\S+)/.exec(line);
     return match ? [{ title: match[1], id: match[2], status: match[3] }] : [];
   });
 }

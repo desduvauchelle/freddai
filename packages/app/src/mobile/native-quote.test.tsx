@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { disconnectedClient, type CompanionClient, type CompanionSnapshot } from './companion';
+import type { CallEvent } from '../desktop/voiceCall';
+import type { setMode } from './native-shell';
 
 // A fake native mobile shell: every bridge call is recorded and every event handler captured, so the test can "tap" native UI.
 const shell = vi.hoisted(() => {
@@ -8,7 +10,7 @@ const shell = vi.hoisted(() => {
   const on = (name: string) => vi.fn(async (handler: (...args: never[]) => void) => { handlers[name] = handler; return () => {}; });
   return {
     handlers,
-    setMode: vi.fn(async () => {}), setComposerText: vi.fn(async () => {}), discardFiles: vi.fn(async () => {}), pickOption: vi.fn(async () => null as string | null),
+    setMode: vi.fn<UseNativeMode>(async () => {}), setComposerText: vi.fn(async () => {}), discardFiles: vi.fn(async () => {}), pickOption: vi.fn(async () => null as string | null),
     setDashboard: vi.fn(async (_model: unknown) => {}),
     setVoice: vi.fn(async () => {}), appendComposerText: vi.fn(async () => {}),
     consumePendingNotification: vi.fn(async () => null as string | null),
@@ -16,9 +18,10 @@ const shell = vi.hoisted(() => {
   };
 });
 const callIo = vi.hoisted(() => ({
-  handler: (_event: { type: string; text?: string }) => {},
+  handler: (_event: CallEvent) => {},
   start: vi.fn(async () => {}), stop: vi.fn(async () => {}), setListening: vi.fn(async () => {}), speak: vi.fn(async () => {}), stopSpeaking: vi.fn(async () => {}),
 }));
+type UseNativeMode = typeof setMode;
 vi.mock('./companion-call', () => ({ companionCallIo: () => ({ ...callIo, listen: async (handler: typeof callIo.handler) => { callIo.handler = handler; return () => {}; } }) }));
 vi.mock('./native-shell', () => ({
   hasNativeVoiceCall: () => false, hasNativeDashboardContent: () => true, isNativeShell: () => true, probeNativeShell: async () => true, useNativeShell: () => true,
@@ -26,11 +29,10 @@ vi.mock('./native-shell', () => ({
   setVoice: shell.setVoice, appendComposerText: shell.appendComposerText, onVoiceRecorded: shell.on('voiceRecorded'), onVoiceError: shell.on('voiceError'),
   setDashboard: shell.setDashboard, onDashboardAction: shell.on('dashboardAction'), consumePendingNotification: shell.consumePendingNotification,
   setConnection: vi.fn(async () => {}), setThreads: vi.fn(async () => {}), setThreadMeta: vi.fn(async () => {}),
-  onNavBack: shell.on('navBack'), onDiagBatch: shell.on('diagBatch'), onComposerSend: shell.on('composerSend'), onConnectionTap: shell.on('connectionTap'), onThreadAction: shell.on('threadAction'), onSelectThread: shell.on('selectThread'),
+  onNavBack: shell.on('navBack'), onDiagBatch: shell.on('diagBatch'), onComposerSend: shell.on('composerSend'), onConnectionTap: shell.on('connectionTap'), onConnectionRetry: shell.on('connectionRetry'), onComposerDraft: shell.on('composerDraft'), onThreadAction: shell.on('threadAction'), onSelectThread: shell.on('selectThread'),
   onSearch: shell.on('search'), onSetFilter: shell.on('setFilter'), onNewThread: shell.on('newThread'), onMoveProject: shell.on('moveProject'), onShowOlder: shell.on('showOlder'), onShowLess: shell.on('showLess'), onSetView: shell.on('setView'), onRecentPage: shell.on('recentPage'), onDashboard: shell.on('dashboard'),
 }));
 import { MobileApp } from './MobileApp';
-import { setThreads as sentThreads } from './native-shell';
 import { COMPANION_RECENT_PAGING } from '../recentThreads';
 
 
@@ -65,6 +67,47 @@ beforeAll(() => {
 });
 beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); });
 afterEach(cleanup);
+
+it.each([false, true])('Master Chief delegated report after a newer request: %s', async newer => {
+  const snapshot = snapshotWith(true);
+  snapshot.projects[0].kind = 'commander';
+  snapshot.threads[0].messages = [
+    { id: 'u', role: 'user', text: 'Check the brief' },
+    { id: 'ack', role: 'assistant', text: 'Started review' },
+    ...(newer ? [{ id: 'u2', role: 'user', text: 'Check dates' }] : []),
+    { id: 'wake', role: 'user', origin: 'host', text: 'Delegated notice (not a user message): finished' },
+    { id: 'report', role: 'assistant', text: 'Review complete', quotes: [{ id: 'u', author: 'user', excerpt: 'Check the brief' }] },
+  ];
+  render(<MobileApp client={clientWith(snapshot)} />);
+  await act(async () => { (shell.handlers.selectThread as (p: { id: string }) => void)({ id: 't1' }); });
+  await screen.findByText('Review complete');
+  expect(document.querySelectorAll('[data-message-id="report"] .quote-block')).toHaveLength(newer ? 1 : 0);
+});
+
+it('keeps the original thread call connected from Overview and returns to its controls', async () => {
+  const reply = vi.fn(async () => {});
+  await openThread(clientWith(snapshotWith(true), { reply, transcribe: vi.fn() }));
+  const action = (name: string) => act(async () => {
+    (shell.handlers.threadAction as (p: { action: string }) => void)({ action: name });
+  });
+  const hasCall = (inline: boolean) => shell.setMode.mock.calls.some(([, options]) => options?.call?.active && options.call.inline === inline);
+  await action('call');
+  await waitFor(() => expect(callIo.start).toHaveBeenCalledOnce());
+  await act(async () => callIo.handler({ type: 'state', state: 'listening' }));
+  await waitFor(() => expect(hasCall(true)).toBe(true));
+  await act(async () => shell.handlers.dashboard());
+  await waitFor(() => expect(hasCall(false)).toBe(true));
+  expect(callIo.stop).not.toHaveBeenCalled();
+  await act(async () => callIo.handler({ type: 'segment', text: 'Still in the call.' }));
+  await waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({ thread: 't1', prompt: expect.stringContaining('Still in the call.') })), { timeout: 5000 });
+  shell.setMode.mockClear();
+  await action('openCall');
+  expect(await screen.findByLabelText('Assistant message')).toBeTruthy();
+  await waitFor(() => expect(hasCall(true)).toBe(true));
+  expect(callIo.start).toHaveBeenCalledOnce();
+  await action('hangup');
+  await waitFor(() => expect(callIo.stop).toHaveBeenCalledOnce());
+});
 
 it('quotes via long-press, shows the chip above the native composer, and sends options.quote with the native text', async () => {
   const reply = vi.fn(async () => {});

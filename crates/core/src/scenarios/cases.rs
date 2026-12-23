@@ -8,6 +8,7 @@ use std::sync::Mutex;
 
 fn attempt(id: &str, request: &str) -> Attempt {
     Attempt {
+        request_model: None,
         id: id.into(),
         request_id: Some(request.into()),
         provider: "fixture".into(),

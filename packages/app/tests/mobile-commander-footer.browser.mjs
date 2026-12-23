@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const browser = await chromium.launch({
-  headless: true, channel: 'chrome', args: ['--use-fake-device-for-media-stream'],
+  headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined, args: ['--use-fake-device-for-media-stream'],
 });
 const url = `${process.env.FREDDAI_PREVIEW_URL || 'http://127.0.0.1:1420'}/@fs${fileURLToPath(new URL('./fixtures/commander-footer.html', import.meta.url))}`;
 
@@ -19,7 +19,7 @@ try {
       AnalyserNode.prototype.getFloatTimeDomainData = samples => samples.fill(0.05);
     });
     await page.goto(url);
-    await page.getByRole('button', { name: 'Commander', exact: true }).click();
+    await page.getByRole('button', { name: 'Master Chief', exact: true }).click();
     const status = page.locator('.companion-activity');
     const viewport = page.locator('.companion-body [data-slot="scroll-area-viewport"]');
     const delegation = status.locator('summary');
@@ -91,7 +91,7 @@ try {
   }
   const idle = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: 'dark', isMobile: true, hasTouch: true });
   await idle.goto(`${url}?idle`);
-  await idle.getByRole('button', { name: 'Commander', exact: true }).click();
+  await idle.getByRole('button', { name: 'Master Chief', exact: true }).click();
   await idle.getByText('Completed', { exact: true }).waitFor();
   assert.equal(await idle.locator('.companion-call, .message-queue, .commander-subthreads').count(), 0);
   const send = idle.getByRole('button', { name: 'Send reply' });

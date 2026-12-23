@@ -129,15 +129,46 @@ const REPLY_KINDS = new Set(["draft_reply", "send", "forward"]);
  */
 export function isUntouchedBucket(b: Bucket): boolean {
   return !b.description?.trim() && !b.whenText?.trim() && !b.doText?.trim() && !b.skillCheck && b.conditions.rules.length === 0
-    && !b.examples?.positive.length && !b.examples?.negative.length && !b.examples?.archived?.length && !b.suggestion;
+    && !b.examples?.positive?.length && !b.examples?.negative?.length && !b.examples?.archived?.length && !b.suggestion;
 }
 
 /**
  * THE source-scope rule: a bucket's rules apply ONLY to mail from an inbox listed in its `sourceIds`. One predicate for ownership
- * (`matchBucket`, `ownerFor`, `alsoFits`), the reducer guards, every bucket picker and the host-guard twin. A bucket with no `sourceIds`
- * covers nothing, and mail with no account id is covered by no bucket. Rust twin: `bucket_covers_source` in crates/core/src/scout_match.rs.
+ * (`matchBucket`, `ownerFor`, `alsoFits`), the reducer guards, every bucket picker and the host-guard twin. A bucket belongs to exactly ONE inbox: one with no
+ * `sourceIds`, or (stale data) with several, covers nothing, and mail with no account id is covered by no bucket. Rust twin: `bucket_covers_source` in crates/core/src/scout_match.rs.
  */
-export const bucketCoversSource = (bucket: Pick<Bucket, "sourceIds">, sourceId: string | undefined): boolean => !!sourceId && !!bucket.sourceIds?.includes(sourceId);
+export const bucketCoversSource = (bucket: Pick<Bucket, "sourceIds">, sourceId: string | undefined): boolean => !!sourceId && bucket.sourceIds?.length === 1 && bucket.sourceIds[0] === sourceId;
+/** The one inbox a bucket belongs to (`sourceIds[0]`), or undefined for a bucket with no inbox yet. */
+export const bucketInboxId = (bucket: Pick<Bucket, "sourceIds">): string | undefined => bucket.sourceIds?.[0];
+/**
+ * Defence in depth for the one-inbox rule: may `item` be SHOWN inside / counted for `bucket`? True only when the item's account is the bucket's single inbox.
+ * A bucket with no inbox yet (a suggestion or draft not accepted) has nothing to contradict, so it does not filter. Never use this to decide ownership: that is `bucketCoversSource`.
+ */
+export const itemBelongsToBucketInbox = (bucket: Pick<Bucket, "sourceIds">, item: Pick<Item, "sourceId">): boolean => { const id = bucketInboxId(bucket); return id === undefined || item.sourceId === id; };
+/**
+ * The ONE inbox accepting a suggested bucket puts it in: the suggestion's own account, else the selected account tab (not "all"), else the account with the
+ * most matched emails (the "All" tab), else the first active Gmail source. `undefined` when there is no source at all. Shared by the reducer and the suggestion row.
+ */
+export function suggestionTargetSourceId(s: Pick<ScoutState, "items">, bucket: Bucket, tab?: string): string | undefined {
+  const matched = s.items.items.filter(i => (bucket.suggestion?.matchedItemIds ?? []).includes(i.id));
+  const selected = tab && tab !== "all" && s.items.sources.some(x => x.id === tab) ? tab : undefined;
+  return bucket.sourceIds[0] ?? selected ?? dominantSourceId(matched) ?? defaultBucketSourceIds(s.items.sources, tab)[0];
+}
+/** Does a host proposal belong in `bucket`'s views? Its own `source_id` decides when the host sent one, else its item's account; no information at all is kept. */
+export const proposalBelongsToBucketInbox = (bucket: Pick<Bucket, "sourceIds">, p: { source_id?: string }, item?: Pick<Item, "sourceId">): boolean =>
+  p.source_id ? itemBelongsToBucketInbox(bucket, { sourceId: p.source_id }) : !item || itemBelongsToBucketInbox(bucket, item);
+/** True when writing `bucket` would put an ENABLED, non-suggested bucket on no inbox (the host rejects that). */
+export const enabledWithoutInbox = (b: Pick<Bucket, "enabled" | "suggested" | "sourceIds">): boolean => b.enabled && !b.suggested && !b.sourceIds?.length;
+/** The error text for a bucket write that names more than one inbox (same wording as the host), or undefined when fine. */
+export const multiInboxError = (sourceIds: readonly string[] | undefined): string | undefined => (sourceIds && sourceIds.length > 1 ? `a bucket belongs to exactly one inbox (got ${sourceIds.length})` : undefined);
+/** The account with the most of `items` (ties: first seen). `undefined` for no items. */
+export function dominantSourceId(items: readonly Pick<Item, "sourceId">[]): string | undefined {
+  const counts = new Map<string, number>();
+  for (const i of items) if (i.sourceId) counts.set(i.sourceId, (counts.get(i.sourceId) ?? 0) + 1);
+  let best: string | undefined, n = 0;
+  for (const [id, c] of counts) if (c > n) { best = id; n = c; }
+  return best;
+}
 /** True for a bucket with no inbox chosen: it owns nothing and cannot run. */
 export const isUnboundBucket = (bucket: Pick<Bucket, "sourceIds">): boolean => !bucket.sourceIds?.length;
 /** The buckets of one mail account: those listing `sourceId`. `undefined` or "all" = every bucket. */
@@ -181,7 +212,7 @@ export function matchBucket(bucket: Bucket, item: Item, state: Ctx & Partial<Pic
   return { matches: ok, reasons, stepsPreview, alsoFits };
 }
 /** True when the user took this email out of `bucket` (its id is in `examples.negative`). Twin of Rust `user_excluded`; durable: no rule, classifier or hint may put it back. */
-export const userExcluded = (bucket: Pick<Bucket, "examples">, itemId: string): boolean => !!bucket.examples?.negative.includes(itemId);
+export const userExcluded = (bucket: Pick<Bucket, "examples">, itemId: string): boolean => !!bucket.examples?.negative?.includes(itemId);
 /** Sort key of a bucket: a missing or non-finite `priority` counts as 0, like Rust `unwrap_or(0.0)`, so ties break identically (file order). */
 export const priorityOf = (b: Pick<Bucket, "priority">): number => (Number.isFinite(b.priority) ? b.priority : 0);
 /** First enabled, accepted bucket (by priority, then file order) that matches the item. Buckets that do not cover the item's inbox never own it. */

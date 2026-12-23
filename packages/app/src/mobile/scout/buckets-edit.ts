@@ -14,7 +14,12 @@ import { deleteBucket, readBuckets, readBucketsText, writeBucketsText } from './
 export const STALE_BUCKET_MESSAGE = 'This bucket was changed on your Mac. Reload to see it.';
 export const GONE_BUCKET_MESSAGE = 'This bucket was deleted on your Mac. Reload to see it.';
 export const NAME_REQUIRED = "Name can't be empty";
-export const INBOX_REQUIRED = 'Pick at least one inbox';
+export const INBOX_REQUIRED = 'Pick an inbox';
+export const oneInboxMessage = (n: number) => `A bucket belongs to exactly one inbox (got ${n}).`;
+/** Throws unless the bucket has at most one inbox: the host rejects more, so the phone never writes it. */
+export function assertOneInbox(b: Bucket): void { if (b.sourceIds.length > 1) throw new Error(`${b.name || b.id}: ${oneInboxMessage(b.sourceIds.length)}`); }
+/** The bucket bound to exactly this one inbox (replaces whatever it had). */
+export const setBucketInbox = (b: Bucket, sourceId: string): Bucket => ({ ...b, sourceIds: [sourceId] });
 export class StaleBucketError extends Error { constructor(message = STALE_BUCKET_MESSAGE) { super(message); this.name = 'StaleBucketError'; } }
 
 /** JSON with sorted keys: two copies of one bucket compare equal whatever order the Mac wrote their keys in. */
@@ -46,6 +51,7 @@ async function editBucketsFile(client: CompanionClient, change: (raw: RawFile, p
  * Only the fields the editor changed (base vs next) are applied to the bucket as the Mac holds it now, plus `updatedAt`.
  */
 export function saveBucketEdit(client: CompanionClient, base: Bucket, next: Bucket, now = Date.now()): Promise<BucketsFile> {
+  try { assertOneInbox(next); } catch (e) { return Promise.reject(e); }
   return editBucketsFile(client, (raw, parsed) => {
     const current = parsed.buckets.find(b => b.id === base.id);
     const target = raw.buckets.find(b => b.id === base.id);
@@ -62,6 +68,7 @@ export function saveBucketEdit(client: CompanionClient, base: Bucket, next: Buck
 
 /** Appends a new bucket; refuses when the id is already taken (someone else just made it). */
 export function createBucketEdit(client: CompanionClient, bucket: Bucket, now = Date.now()): Promise<BucketsFile> {
+  try { assertOneInbox(bucket); } catch (e) { return Promise.reject(e); }
   return editBucketsFile(client, raw => {
     if (raw.buckets.some(b => b.id === bucket.id)) throw new StaleBucketError('A bucket with this id already exists on your Mac. Reload to see it.');
     const priority = Math.max(-1, ...raw.buckets.map(b => (typeof b.priority === 'number' && Number.isFinite(b.priority) ? b.priority : 0))) + 1;
@@ -93,7 +100,7 @@ export function blankBucket(sources: readonly Source[], file: BucketsFile, selec
 }
 
 export type BucketTemplate = { key: string; bucket: Bucket };
-/** The desktop's starter buckets for the filtered (else default) inbox, minus the ones that inbox already has. */
+/** The desktop's starter buckets for the filtered (else default) inbox (one inbox each), minus the ones that inbox already has. */
 export function templateChoices(sources: readonly Source[], file: BucketsFile, selectedInbox?: string, now = Date.now()): BucketTemplate[] {
   const sourceIds = defaultBucketSourceIds(sources as Source[], selectedInbox);
   const taken = (id: string) => (sourceIds[0] ? hasStarterFor(file.buckets, id, sourceIds[0]) : file.buckets.some(b => b.id === id));

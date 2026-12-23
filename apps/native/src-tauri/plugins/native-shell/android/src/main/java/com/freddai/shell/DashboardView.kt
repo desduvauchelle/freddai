@@ -519,12 +519,12 @@ class DashboardView(private val activity: AppCompatActivity,
             androidx.core.view.ViewCompat.setAccessibilityHeading(this, true) })
         val orange = android.graphics.Color.rgb(255, 149, 0)
         card.addView(TextView(activity).apply {
-            text = "$needs needs you · $running running · $done done"; textSize = 14f; gravity = android.view.Gravity.CENTER
+            text = "$running running · $done done"; textSize = 14f; gravity = android.view.Gravity.CENTER
             setTextColor(if (needs > 0) orange else secondaryColor); setPadding(0, dp(6), 0, dp(14))
         })
         card.addView(Button(activity).apply {
             text = "Open $name"; isAllCaps = false; minimumHeight = dp(52); isEnabled = connected
-            contentDescription = "Open $name, $needs need you, $running running"
+            contentDescription = "Open $name, $running running"
             setOnClickListener { emit(action("commander")) }
         }, LinearLayout.LayoutParams(-1, dp(52)))
         if (!connected) card.addView(TextView(activity).apply { text = "Connect to your Mac to talk to $name."; textSize = 13f; setTextColor(secondaryColor); gravity = android.view.Gravity.CENTER; setPadding(0, dp(8), 0, 0) })

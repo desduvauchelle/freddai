@@ -6,7 +6,7 @@ const h = (hours: number) => NOW - hours * 3_600_000;
 const at = (day: number, hour: number, min = 0) => new Date(2026, 10, day, hour, min).getTime();
 
 export const workspace: Workspace = { id: "ws-livecase", name: "LiveCase", color: "#f97316", order: 0, collapsed: false };
-export const source: Source = { id: "src-gmail-lc", kind: "gmail", account: "denis@livecase.com", label: "Gmail · LiveCase", workspaceId: "ws-livecase", syncState: "live", paused: false };
+export const source: Source = { id: "src-gmail-lc", kind: "gmail", account: "owner@livecase.example", label: "Gmail · LiveCase", workspaceId: "ws-livecase", syncState: "live", paused: false };
 
 export const bucket: Bucket = {
   id: "b-sales", name: "Sales inquiry", code: "SI", workspaceId: "ws-livecase", enabled: true, priority: 1, trigger: "new_message", sourceIds: ["src-gmail-lc"],
@@ -22,18 +22,18 @@ export const bucket: Bucket = {
 };
 
 const steven = { name: "Steven Hyde", email: "steven@hydeparent.org", company: "Hyde Parent Association" };
-const denis = { name: "Denis Duvauchelle", email: "denis@livecase.com" };
+const denis = { name: "Denis Duvauchelle", email: "owner@livecase.example" };
 
 function base(id: string, type: ItemType, title: string, data: Item["data"], extra: Partial<Item> = {}): Item {
   return { id, sourceId: source.id, type, title, workspaceId: workspace.id, status: "needs_review", lane: "focus", receivedAt: h(2), followThrough: false, pinned: false, data, ...extra };
 }
 
 export const emailItem: Item = base("it-email", "email", "Steven Hyde wants pilot pricing", {
-  kind: "email", account: "denis@livecase.com", cc: ["billing@hydeparent.org"], openUrl: "https://mail.google.com/",
+  kind: "email", account: "owner@livecase.example", cc: ["billing@hydeparent.org"], openUrl: "https://mail.google.com/",
   thread: [
-    { id: "m1", from: steven, to: ["denis@livecase.com"], at: at(14, 7, 12), body: "Hi Denis, we met at the Parent Association conference. We would like to pilot LiveCase with two classrooms this spring. Can you send pricing for a 3 month pilot?" },
+    { id: "m1", from: steven, to: ["owner@livecase.example"], at: at(14, 7, 12), body: "Hi Denis, we met at the Parent Association conference. We would like to pilot LiveCase with two classrooms this spring. Can you send pricing for a 3 month pilot?" },
     { id: "m2", from: denis, to: ["steven@hydeparent.org"], at: at(14, 16, 40), body: "Hi Steven, great to hear. Could you tell me how many staff would use it?" },
-    { id: "m3", from: steven, to: ["denis@livecase.com"], cc: ["billing@hydeparent.org"], at: at(16, 7, 12), body: "About 14 staff across the two classrooms. Our finance lead is copied. Please send the price sheet.", attachments: [{ name: "staff-list.xlsx", size: "24 KB" }] },
+    { id: "m3", from: steven, to: ["owner@livecase.example"], cc: ["billing@hydeparent.org"], at: at(16, 7, 12), body: "About 14 staff across the two classrooms. Our finance lead is copied. Please send the price sheet.", attachments: [{ name: "staff-list.xlsx", size: "24 KB" }] },
   ],
 }, {
   from: steven, ownerBucketId: bucket.id, followThrough: true, receivedAt: at(16, 7, 12), confidence: 0.88, stoppedFor: "a quote over $1,000 needs your OK",
@@ -48,10 +48,10 @@ export const emailItem: Item = base("it-email", "email", "Steven Hyde wants pilo
     { order: 4, label: "Paused: a quote over $1,000 needs your OK", status: "paused", at: at(16, 7, 16) },
     { order: 5, label: "Send the reply", tool: "Gmail", status: "pending" },
   ] },
-  draft: { channel: "email", from: "denis@livecase.com", to: ["steven@hydeparent.org"], cc: ["billing@hydeparent.org"], subject: "Re: Pilot pricing", body: "Hi Steven,\n\nThanks for the staff count. A 3 month pilot for 14 seats is $1,260. The price sheet is attached.\n\nBest,\nDenis", attachments: [{ name: "LiveCase-price-sheet.pdf", size: "88 KB" }], status: "waiting" },
+  draft: { channel: "email", from: "owner@livecase.example", to: ["steven@hydeparent.org"], cc: ["billing@hydeparent.org"], subject: "Re: Pilot pricing", body: "Hi Steven,\n\nThanks for the staff count. A 3 month pilot for 14 seats is $1,260. The price sheet is attached.\n\nBest,\nDenis", attachments: [{ name: "LiveCase-price-sheet.pdf", size: "88 KB" }], status: "waiting" },
 });
 
-export const draftItem: Item = base("it-draft", "email_draft", "Reply to Steven: pilot pricing", { kind: "email", account: "denis@livecase.com", thread: [] }, { draft: emailItem.draft });
+export const draftItem: Item = base("it-draft", "email_draft", "Reply to Steven: pilot pricing", { kind: "email", account: "owner@livecase.example", thread: [] }, { draft: emailItem.draft });
 export const slackItem: Item = base("it-slack", "slack", "Question about the export format", {
   kind: "slack", workspace: "Recursive Solutions", channel: "#support", at: h(3), sender: { name: "Maya Chen" }, text: "Does the CSV export include time zones now?",
   replies: [{ id: "r1", from: { name: "Luc" }, at: h(2.5), body: "Not yet, it is on the list." }],
@@ -75,7 +75,7 @@ export const contactItem: Item = base("it-contact", "contact", "Priya Nair", { k
 export const notificationItem: Item = base("it-notif", "notification", "CI failed on main", { kind: "notification", app: "GitHub", url: "https://github.com/livecase/app/actions", body: "Run #4521 failed in 2 jobs." });
 
 /** Real failing case from the user's data: a failed bucket run left the item in needs_review with only a timeline entry as the reason. */
-export const failedItem: Item = base("it-failed", "email", "Tucky LinkedIn post", { kind: "email", account: "denis@livecase.com", thread: [] }, {
+export const failedItem: Item = base("it-failed", "email", "Tucky LinkedIn post", { kind: "email", account: "owner@livecase.example", thread: [] }, {
   proposalId: "c8a0643946b0e8d7",
   timeline: [{ at: 1796011753786, label: "Tucky LinkedIn post could not finish", detail: "Use a skill: Claude Code froze: no output for 1200 minutes, no CPU activity. Freddai terminated it. Diagnostics: /Users/x/logs/claude-freeze-61666-1796011750.txt. Resend your message to continue." }],
 });

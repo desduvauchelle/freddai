@@ -7,7 +7,7 @@ import { newStep } from '../../../desktop/scout/buckets/editor-model';
 import { FEED_HIGHLIGHT_HINT, NOTE_INSTRUCTIONS_HINT } from '../../../desktop/scout/buckets/editor-model';
 import type { CompanionClient } from '../../companion';
 import {
-  CONDITION_FIELDS, CONDITION_OPS, EDIT_ON_MAC, PHONE_ADDABLE_STEPS, PHONE_SNOOZE_RULES, StaleBucketError, addRule, addStep, bucketProblems, createBucketEdit, deleteBucketEdit, finishBucket, moveStep, patchRule, patchStepOf,
+  CONDITION_FIELDS, CONDITION_OPS, EDIT_ON_MAC, PHONE_ADDABLE_STEPS, PHONE_SNOOZE_RULES, StaleBucketError, addRule, addStep, bucketProblems, setBucketInbox, oneInboxMessage, createBucketEdit, deleteBucketEdit, finishBucket, moveStep, patchRule, patchStepOf,
   removeRule, removeStepOf, ruleHint, saveBucketEdit, snoozeLabel, stepEditableOnPhone, stepSummary,
 } from '../buckets-edit';
 import { readBuckets } from '../scout-client';
@@ -70,12 +70,14 @@ export function BucketEditorSheet({ client, bucket, isNew, workspaces, sources, 
     if (!latest) { onClose(); return; }
     setBase(latest); setDraft(latest);
   });
-  const toggleSource = (id: string) => setDraft({ ...draft, sourceIds: draft.sourceIds.includes(id) ? draft.sourceIds.filter(s => s !== id) : [...draft.sourceIds, id] });
-  // Same choices as the desktop's BucketInboxes: a ticked inbox always stays listed (so it can be unticked); Off and removed ones cannot be newly ticked.
-  const choices = sources.filter(s => draft.sourceIds.includes(s.id) || (!s.paused && !s.removed));
+  // A bucket belongs to exactly one inbox. A bound existing bucket shows it read-only; a new or unbound one (or a legacy one with several) gets a single-choice picker.
+  const current = draft.sourceIds[0];
+  const locked = !isNew && base.sourceIds.length === 1;
+  const choices = sources.filter(s => s.id === current || (!s.paused && !s.removed));
+  const label = (id: string) => { const s = sources.find(x => x.id === id); return s ? `${sourceDisplayName(s)}${s.removed ? ' (removed)' : s.paused ? ' (off)' : ''}` : `Unknown source (${id})`; };
   const n = draft.sourceIds.length;
 
-  return <ScoutFormSheet open onClose={onClose} busy={busy} title={isNew ? 'New bucket' : draft.name || 'Bucket'} description={isNew ? 'Name it, pick its inboxes, rules and steps.' : 'Rules and steps for the mail this bucket catches.'}
+  return <ScoutFormSheet open onClose={onClose} busy={busy} title={isNew ? 'New bucket' : draft.name || 'Bucket'} description={isNew ? 'Name it, pick its inbox, rules and steps.' : 'Rules and steps for the mail this bucket catches.'}
     footer={<>
       <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
       <Button type="button" disabled={busy || !dirty || problems.length > 0 || !!failure?.stale} onClick={() => void save()}>{busy ? 'Working…' : 'Save'}</Button>
@@ -90,13 +92,19 @@ export function BucketEditorSheet({ client, bucket, isNew, workspaces, sources, 
       </select>
     </label>
 
-    <fieldset className="companion-scout-fieldset" disabled={busy} aria-label="Inboxes" data-testid="bucket-inboxes">
-      <legend>Inboxes</legend>
-      <p className="companion-scout-note" data-testid="inboxes-summary">{n === 0 ? 'Pick the inboxes this bucket applies to.' : n === 1 ? 'Applies to mail from this inbox.' : `Applies to mail from these ${n} inboxes. Each run acts on the mail's own inbox.`}</p>
-      {n === 0 && <p className="companion-scout-warn" role="alert" data-testid="no-account-warning">No email account assigned. This bucket cannot run until you pick one.</p>}
-      {choices.map(s => <label key={s.id} className="companion-scout-check" data-testid={`source-${s.id}`}><input type="checkbox" aria-label={sourceDisplayName(s)} checked={draft.sourceIds.includes(s.id)} onChange={() => toggleSource(s.id)} /><span><span className="companion-scout-row-title">{sourceDisplayName(s)}{s.removed ? ' (removed)' : s.paused ? ' (off)' : ''}</span><span className="companion-scout-row-sub">{s.account}</span></span></label>)}
-      {draft.sourceIds.filter(id => !sources.some(s => s.id === id)).map(id => <label key={id} className="companion-scout-check" data-testid={`source-${id}`}><input type="checkbox" aria-label={`Unknown source (${id})`} checked onChange={() => toggleSource(id)} /><span><span className="companion-scout-row-title">Unknown source ({id})</span></span></label>)}
-      {!sources.some(s => !s.paused && !s.removed) && <p className="companion-scout-note" data-testid="no-active-sources">No active sources. Turn one on in Scout&apos;s Sources tab.</p>}
+    <fieldset className="companion-scout-fieldset" disabled={busy} aria-label="Inbox" data-testid="bucket-inboxes">
+      <legend>Inbox</legend>
+      {locked
+        ? <p className="companion-scout-note" data-testid="inbox-fixed">{label(current!)}<span className="companion-scout-row-sub"> Applies to mail from this inbox only.</span></p>
+        : <>
+            <p className="companion-scout-note" data-testid="inboxes-summary">{n > 1 ? `${oneInboxMessage(n)} Pick the one it keeps.` : 'Pick the one inbox this bucket applies to.'}</p>
+            {n === 0 && <p className="companion-scout-warn" role="alert" data-testid="no-account-warning">No email account assigned. This bucket cannot run until you pick one.</p>}
+            <label className="companion-scout-field">Inbox<select value={n === 1 ? current : ''} data-testid="inbox-picker" onChange={e => setDraft(e.target.value ? setBucketInbox(draft, e.target.value) : { ...draft, sourceIds: [] })}>
+              <option value="">Choose an inbox…</option>
+              {choices.map(s => <option key={s.id} value={s.id}>{label(s.id)} · {s.account}</option>)}
+            </select></label>
+            {!sources.some(s => !s.paused && !s.removed) && <p className="companion-scout-note" data-testid="no-active-sources">No active sources. Turn one on in Scout&apos;s Sources tab.</p>}
+          </>}
     </fieldset>
 
     <section className="companion-scout-section" aria-label="When">
@@ -110,6 +118,7 @@ export function BucketEditorSheet({ client, bucket, isNew, workspaces, sources, 
         <Button type="button" variant="outline" disabled={busy} aria-label={`Remove rule ${i + 1}`} onClick={() => setDraft(removeRule(draft, r.id))}><Trash2 />Remove rule</Button>
       </li>)}</ul>
       <Button type="button" variant="outline" disabled={busy} onClick={() => setDraft(addRule(draft))}><Plus />Add rule</Button>
+      <SwitchRow label="Only after marked as read" hint="Mail-changing steps and the feed wait until you've read the message. Notifications still arrive right away." checked={!!draft.onlyAfterRead} disabled={busy} onChange={onlyAfterRead => setDraft({ ...draft, onlyAfterRead })} />
     </section>
 
     <section className="companion-scout-section" aria-label="Then do">

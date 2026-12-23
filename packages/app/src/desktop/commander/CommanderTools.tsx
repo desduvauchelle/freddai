@@ -1,34 +1,33 @@
 import { SubThreads, type SubThread } from "./SubThreads";
 import { ProjectThreads, projectThreadList } from "./ProjectThreads";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowUpRight, CircleAlert, Plus, Trash2, X } from "lucide-react";
+import { ArrowUpRight, Check, CircleAlert, Plus, Trash2, X } from "lucide-react";
 import type { Project, Schedule } from "../types";
-import { commanderApi, type NoteSummary, type Proposal, type Todo } from "./api";
+import { commanderApi, type NoteSummary, type Todo } from "./api";
 import type { CommanderData } from "./useCommander";
-import { ProposalCard, WaitingCard, useWaitingContext } from "./WaitingCard";
 import type { WaitingThread } from "./describeWaiting";
 import { MemoryTab, msg, useLoad } from "./CommanderMemory";
 import { ProceduresTab } from "./CommanderProcedures";
 import { CommanderSettings } from "./CommanderSettings";
+import { TokenMaxing } from "./TokenMaxing";
 import { CommanderProfile } from "./CommanderProfile";
 import { COMMANDER_SCOPE, scopeProjectId, type ChiefScope } from "./scope";
 import { BoardTab, type BoardActions } from "../manager/BoardTab";
+import { reviewTodos } from "./reviewGroups";
 import { ActivityTab } from "../manager/ActivityTab";
 import { buildChiefBoard, type ManagerThread } from "../manager/buildManagerBoard";
 
-export type ToolsTab = "settings" | "threads" | "waiting" | "board" | "activity" | "notes" | "memory" | "procedures" | "schedules" | "connections";
-/** `commanderOnly` tabs are hidden for a project manager. "waiting" keeps its id; it is shown as "Needs you". */
+export type ToolsTab = "settings" | "threads" | "board" | "activity" | "notes" | "memory" | "procedures" | "schedules" | "connections";
+/** `commanderOnly` tabs are hidden for a project manager. "board" is the to-dos tab. */
 const TABS: { id: ToolsTab; label: string; commanderOnly?: boolean }[] = [
-  { id: "waiting", label: "Needs you" }, { id: "board", label: "Board" }, { id: "activity", label: "Activity" }, { id: "threads", label: "Threads" },
+  { id: "board", label: "Board" }, { id: "activity", label: "Activity" }, { id: "threads", label: "Threads" },
   { id: "settings", label: "Settings", commanderOnly: true },
   { id: "notes", label: "Notes" },
   { id: "memory", label: "Memory", commanderOnly: true }, { id: "procedures", label: "Procedures", commanderOnly: true },
   { id: "schedules", label: "Schedules" }, { id: "connections", label: "Connections", commanderOnly: true },
 ];
 export const toolsTabsFor = (scope: ChiefScope) => TABS.filter(t => scope.kind === "commander" || !t.commanderOnly);
-export const pendingProposals = (proposals: readonly Proposal[]) => proposals.filter(p => p.status === "pending");
 export { reviewTodos, groupReviewTodos, type ReviewGroup } from "./reviewGroups";
-import { groupReviewTodos, reviewTodos } from "./reviewGroups";
 
 /** Groups open work by project, in the order the projects are given; unknown/none go last under "No project". */
 export function groupTodos(todos: readonly Todo[], projects: readonly Project[]) {
@@ -42,25 +41,27 @@ export function groupTodos(todos: readonly Todo[], projects: readonly Project[])
   return groups;
 }
 
-export function WaitingTab({ data, projects, allThreads = [], commanderName = "Master Chief", onOpenThread, onReplyToThread, scopeProject }: {
-  data: CommanderData; projects: Project[]; allThreads?: readonly WaitingThread[]; commanderName?: string; onOpenThread: (id: string) => void;
-  /** Sends an answer into a thread; without it to-do cards show no answer controls. */
-  onReplyToThread?: (threadId: string, text: string) => Promise<void>;
-  /** A manager's id: its to-dos and proposals are answered in the manager's own store. */ scopeProject?: string;
-}) {
-  const [decided, setDecided] = useState<Record<string, Proposal>>({});
-  const pend = pendingProposals(data.proposals), review = groupReviewTodos(data.todos, data.proposals);
-  const ctx = useWaitingContext(allThreads, projects, data.todos, commanderName, data.proposals);
-  const settled = Object.values(decided).filter(d => !pend.some(p => p.id === d.id));
-  const count = pend.length + review.length;
-  if (!count && !settled.length) return <p className="commander-empty">Nothing is waiting on you.</p>;
-  return <div className="commander-stack">
-    <p className="commander-wintro">{count === 0 ? "Nothing else needs a decision from you." : `${count} ${count === 1 ? "thing needs" : "things need"} a decision from you.`}</p>
-    {pend.map(p => <ProposalCard key={p.id} proposal={p} decided={decided[p.id]} ctx={ctx} onOpenThread={onOpenThread} scopeProject={scopeProject}
-      onDecided={r => { setDecided(d => ({ ...d, [r.id]: r })); void data.refresh(); }} />)}
-    {review.map(g => <WaitingCard key={g.key} item={{ type: "todo", todo: g.primary }} merged={g.merged} ctx={ctx} onOpenThread={onOpenThread} onReplyToThread={onReplyToThread} scopeProject={scopeProject} onChanged={() => void data.refresh()} />)}
-    {settled.map(p => <ProposalCard key={p.id} proposal={p} decided={p} ctx={ctx} onDecided={() => {}} onOpenThread={onOpenThread} />)}
-  </div>;
+/** To-dos whose thread finished: plain rows at the very end of the Board, under no heading and in no count. Mark done / Dismiss / Open thread, newest first. */
+function ReviewRows({ todos, actions, onOpenThread }: { todos: readonly Todo[]; actions: BoardActions; onOpenThread: (id: string) => void }) {
+  const [busy, setBusy] = useState<string | null>(null), [error, setError] = useState("");
+  const rows = [...reviewTodos(todos)].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+  if (!rows.length) return null;
+  async function run(todo: Todo, fn: (id: string) => Promise<void>, verb: string) {
+    setBusy(todo.id); setError("");
+    try { await fn(todo.id); } catch (e) { setError(`Couldn't ${verb} "${todo.title}": ${msg(e)}`); } finally { setBusy(null); }
+  }
+  return <>
+    {error && <p className="commander-error" role="alert"><CircleAlert size={13} aria-hidden="true" />{error}</p>}
+    <ul className="commander-list chief-rows chief-review-rows">{rows.map(t => <li key={t.id}><div className="chief-row" data-busy={busy === t.id || undefined}>
+      <span className="chief-row-icon"><Check size={13} aria-hidden="true" /></span>
+      <span className="chief-row-main">
+        {t.thread ? <button type="button" className="chief-row-title chief-row-open" aria-label={`Open thread: ${t.title}`} onClick={() => onOpenThread(t.thread!)}>{t.title}</button> : <span className="chief-row-title">{t.title}</span>}
+        <span className="chief-row-meta"><span className="commander-chip" data-muted>Not reviewed</span></span>
+      </span>
+      <button type="button" className="chief-row-dismiss" aria-label="Mark done" title="Mark done" disabled={busy === t.id} onClick={() => void run(t, actions.done, "mark done")}><Check size={12} aria-hidden="true" /></button>
+      <button type="button" className="chief-row-dismiss" aria-label="Dismiss" title="Dismiss" disabled={busy === t.id} onClick={() => void run(t, actions.drop, "dismiss")}><X size={12} aria-hidden="true" /></button>
+    </div></li>)}</ul>
+  </>;
 }
 
 function NotesTab({ project }: { project?: string }) {
@@ -116,16 +117,14 @@ function SchedulesTab({ schedules, projectId, who = "Master Chief", onManage }: 
   </div>;
 }
 
-export function CommanderTools({ data, projects, schedules = [], threads = [], allThreads, commanderName, commanderId, scope = COMMANDER_SCOPE, initialTab = "waiting", docked = false, tabRequest = 0, onTabChange, onOpenThread, onReplyToThread, onManageSchedules, renderSchedules, onClose }: {
+export function CommanderTools({ data, projects, schedules = [], threads = [], allThreads, commanderName, commanderId, scope = COMMANDER_SCOPE, initialTab = "board", docked = false, tabRequest = 0, onTabChange, onOpenThread, onManageSchedules, renderSchedules, onClose }: {
   data: CommanderData; projects: Project[]; schedules?: Schedule[]; threads?: readonly SubThread[];
-  /** Every session (unfiltered); the Waiting tab looks threads up here. Defaults to `threads`. */
+  /** Every session (unfiltered); the to-do cards look threads up here. Defaults to `threads`. */
   allThreads?: readonly (WaitingThread & Partial<ManagerThread>)[]; commanderName?: string; commanderId?: string; initialTab?: ToolsTab;
   /** Master Chief (default) or one project's manager; managers hide the global-only tabs. */ scope?: ChiefScope;
   /** Docked beside the chat (non-modal) rather than overlaying it. */
   docked?: boolean; /** Bumped when the host asks for `initialTab` while the panel is already open. */ tabRequest?: number; onTabChange?: (tab: ToolsTab) => void;
   onOpenThread: (id: string) => void; onManageSchedules?: () => void;
-  /** Sends an answer into a thread from a "Needs you" card. */
-  onReplyToThread?: (threadId: string, text: string) => Promise<void>;
   /** A project manager manages its project's schedules in place (cards, edit form, New schedule) instead of jumping to Settings. */
   renderSchedules?: (projectId: string) => ReactNode; onClose: () => void;
 }) {
@@ -134,9 +133,8 @@ export function CommanderTools({ data, projects, schedules = [], threads = [], a
   useEffect(() => { if (first.current) { first.current = false; return; } setTab(initialTab); }, [tabRequest]); // eslint-disable-line react-hooks/exhaustive-deps
   const tabs = useRef<HTMLDivElement>(null);
   useEffect(() => { tabs.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ inline: "nearest", block: "nearest" }); }, [tab]);
-  const waiting = pendingProposals(data.proposals).length + groupReviewTodos(data.todos, data.proposals).length;
   const manager = scope.kind === "manager", scopeProject = scopeProjectId(scope);
-  const visibleTabs = toolsTabsFor(scope), activeTab = visibleTabs.some(t => t.id === tab) ? tab : "waiting";
+  const visibleTabs = toolsTabsFor(scope), activeTab = visibleTabs.some(t => t.id === tab) ? tab : "board";
   const boardProjects = useMemo(() => manager ? [{ id: scope.projectId, name: scope.projectName, color: scope.projectColor ?? "" }] : projects.filter(p => !p.kind), [manager, scope, projects]);
   const board = useMemo(() => buildChiefBoard({
     projects: boardProjects, now: Date.now(), tagProjects: !manager, schedules, todos: data.todos,
@@ -156,7 +154,7 @@ export function CommanderTools({ data, projects, schedules = [], threads = [], a
     <header>
       <div role="tablist" aria-label={manager ? "Manager tools" : `${commanderName || "Master Chief"} tools`} ref={tabs}>
         {visibleTabs.map(t => <button key={t.id} type="button" role="tab" id={`cmd-tab-${t.id}`} aria-selected={activeTab === t.id} aria-controls="cmd-tabpanel" onClick={() => { setTab(t.id); onTabChange?.(t.id); }}>
-          {t.label}{t.id === "waiting" && waiting > 0 && <b aria-label={`${waiting} waiting`}>{waiting}</b>}</button>)}
+          {t.label}</button>)}
       </div>
       <button type="button" className="commander-icon-btn" aria-label="Close tools" onClick={onClose}><X size={16} aria-hidden="true" /></button>
     </header>
@@ -165,9 +163,8 @@ export function CommanderTools({ data, projects, schedules = [], threads = [], a
       <CommanderProfile onSaved={() => void data.refresh()} onDirtyChange={setProfileDirty} />
     </div> : <>
     <div id="cmd-tabpanel" role="tabpanel" aria-labelledby={`cmd-tab-${activeTab}`} className="commander-tools-body">
-      {activeTab === "settings" && <CommanderSettings projects={projects} />}
-      {activeTab === "waiting" && <WaitingTab data={data} projects={projects} scopeProject={scopeProject} allThreads={allThreads ?? threads} commanderName={commanderName} onOpenThread={onOpenThread} onReplyToThread={onReplyToThread} />}
-      {activeTab === "board" && <BoardTab board={board} onOpenThread={onOpenThread} actions={boardActions} />}
+      {activeTab === "settings" && <><CommanderSettings projects={projects} /><TokenMaxing /></>}
+      {activeTab === "board" && <><BoardTab board={board} onOpenThread={onOpenThread} actions={boardActions} /><ReviewRows todos={data.todos} actions={boardActions} onOpenThread={onOpenThread} /></>}
       {activeTab === "activity" && <ActivityTab entries={data.activity} error={data.activityError} threads={allThreads ?? threads} projects={projects} todos={data.todos} />}
       {activeTab === "threads" && (manager
         ? <ProjectThreads threads={projectThreadList((allThreads ?? threads) as readonly SubThread[], threads, scope.projectId)} projectName={scope.projectName} onOpenThread={onOpenThread} />

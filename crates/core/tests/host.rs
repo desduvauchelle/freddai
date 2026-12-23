@@ -94,6 +94,53 @@ mod unix {
         host.wait().unwrap();
         std::fs::remove_dir_all(root).unwrap();
     }
+    /// A real host process with its tick loop running: Token Maxing answers over the socket, is off until saved on,
+    /// refuses bad values, keeps its settings across a restart and, while off, writes and starts nothing.
+    #[test]
+    fn token_maxing_is_reachable_over_the_host_socket_and_off_by_default() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut host = spawn(&root);
+        wait_ready(&root);
+        let chief = root.join("commander-home");
+        let first = call(&root, "commander_token_maxing_get", json!({})).unwrap();
+        assert_eq!(first["settings"]["enabled"], false);
+        assert_eq!(first["settings"]["dryRun"], true);
+        assert_eq!(first["settings"]["hoursBeforeReset"], 10.0);
+        assert_eq!(first["settings"]["reservePercent"], 5.0);
+        assert_eq!(first["plan"]["idle"], "Token Maxing is off.");
+        assert_eq!(first["running"], serde_json::Value::Null);
+        assert_eq!(first["accounts"], json!([]));
+        // Scoped to Master Chief: a project manager cannot reach it.
+        assert!(call(&root, "commander_token_maxing_get", json!({"project":"x"}))
+            .unwrap_err()
+            .contains("Master Chief only"));
+        // Longer than one tick of the host loop (2s): off means no file and no thread appears.
+        std::thread::sleep(Duration::from_millis(2500));
+        assert!(!chief.join("token_maxing.json").exists());
+        assert!(!chief.join("token_maxing_state.json").exists());
+        assert!(!chief.join("token_maxing.claim").exists());
+        let mut bad = first["settings"].clone();
+        bad["reservePercent"] = json!(2);
+        let refused = call(&root, "commander_token_maxing_save", json!({"settings":bad})).unwrap_err();
+        assert!(refused.contains("reservePercent must be between 5 and 90"), "{refused}");
+        let mut on = first["settings"].clone();
+        on["enabled"] = json!(true);
+        on["hoursBeforeReset"] = json!(6);
+        let saved = call(&root, "commander_token_maxing_save", json!({"settings":on})).unwrap();
+        assert_eq!(saved["settings"]["enabled"], true);
+        assert_eq!(saved["plan"]["idle"], "No subscription is selected.");
+        host.kill().unwrap();
+        host.wait().unwrap();
+        let mut restarted = spawn(&root);
+        wait_ready(&root);
+        let again = call(&root, "commander_token_maxing_get", json!({})).unwrap();
+        assert_eq!(again["settings"]["enabled"], true);
+        assert_eq!(again["settings"]["hoursBeforeReset"], 6.0);
+        assert_eq!(call(&root, "snapshot", json!({})).unwrap()["sessions"], json!([]));
+        call(&root, "upgrade_force", json!({})).unwrap();
+        assert!(restarted.wait().unwrap().success());
+        std::fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn host_is_single_owner_and_recovers_persisted_state() {
         let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());

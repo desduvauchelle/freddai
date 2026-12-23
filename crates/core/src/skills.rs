@@ -290,11 +290,18 @@ impl Ctx {
     fn dir_owner(&self, dir: &Path) -> Option<&'static str> {
         let d = norm(dir);
         if d == norm(&self.agents_user())
-            || self.project.as_ref().is_some_and(|p| d == norm(&p.join(".agents/skills")))
+            || self
+                .project
+                .as_ref()
+                .is_some_and(|p| d == norm(&p.join(".agents/skills")))
         {
             return Some("shared");
         }
-        if self.claude_homes.iter().any(|c| d == norm(&c.join("skills"))) {
+        if self
+            .claude_homes
+            .iter()
+            .any(|c| d == norm(&c.join("skills")))
+        {
             return Some("claude");
         }
         let h = &self.home;
@@ -1525,6 +1532,13 @@ fn install(ctx: &Ctx, source: &str, scope: &str, pick: Option<&str>, replace: bo
         io(fs::remove_dir_all(&dest), "remove", &dest)?;
     }
     io(fs::create_dir_all(&base), "create", &base)?;
+    // Reserve the folder atomically. Two clients can finish cloning at the same time.
+    if let Err(error) = fs::create_dir(&dest) {
+        if error.kind() == std::io::ErrorKind::AlreadyExists {
+            return Err(format!("skill_exists: {folder}"));
+        }
+        return Err(format!("create {}: {error}", dest.display()));
+    }
     copy_dir(&chosen.dir, &dest)?;
     let source = Source {
         kind: if url.is_some() {
@@ -1792,7 +1806,9 @@ pub fn sync_skills_dir(root: &Path, home: &Path, skills_dir: &Path) -> Res<Vec<S
             .map(|(n, _)| n)
             .collect(),
         Err(e) => {
-            notes.push(format!("skills lock unreadable, switched-off skills not honoured: {e}"));
+            notes.push(format!(
+                "skills lock unreadable, switched-off skills not honoured: {e}"
+            ));
             vec![]
         }
     };
@@ -1995,16 +2011,19 @@ fn set_all_enabled(ctx: &Ctx, id: &str, enabled: bool) -> Res<Value> {
     let mut lock = read_lock(&lock_path)?;
     let t = now();
     let hash = hash_dir(&dir);
-    let entry = lock.skills.entry(name.clone()).or_insert_with(|| LockEntry {
-        source: Source {
-            kind: "local".into(),
-            ..Default::default()
-        },
-        installed_at: t.clone(),
-        updated_at: t.clone(),
-        hash,
-        disabled: false,
-    });
+    let entry = lock
+        .skills
+        .entry(name.clone())
+        .or_insert_with(|| LockEntry {
+            source: Source {
+                kind: "local".into(),
+                ..Default::default()
+            },
+            installed_at: t.clone(),
+            updated_at: t.clone(),
+            hash,
+            disabled: false,
+        });
     entry.disabled = !enabled;
     write_lock(&lock_path, &lock)?;
     if enabled {
@@ -2611,6 +2630,22 @@ mod tests {
     }
 
     #[test]
+    fn catalog_path_installs_once_in_the_requested_project() {
+        let e = Env::new();
+        let repo = e.base.join("repo");
+        let sub = "skills/.curated/gh-fix-ci";
+        let dir = repo.join(sub);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("SKILL.md"), skill_md("gh-fix-ci", "fixture")).unwrap();
+        let request = json!({"action":"install","source":repo,"scope":"project","skill":sub,"replace":false});
+        let result = e.run(request.clone()).unwrap();
+        assert_eq!(result["id"], "project:gh-fix-ci");
+        assert_eq!(result["source"]["subdir"], sub);
+        assert!(!e.root.join("skills/gh-fix-ci").exists());
+        assert_eq!(e.run(request).unwrap_err(), "skill_exists: gh-fix-ci");
+    }
+
+    #[test]
     fn install_from_local_repo_finds_skills() {
         let e = Env::new();
         let repo = e.base.join("repo");
@@ -3056,7 +3091,10 @@ mod tests {
         assert_eq!(bl.len(), 1, "{l}");
         assert_eq!(bl[0]["kind"], "broken_link");
         assert_eq!(bl[0]["name"], "dead");
-        assert_eq!(bl[0]["target"], e.base.join("gone").to_string_lossy().as_ref());
+        assert_eq!(
+            bl[0]["target"],
+            e.base.join("gone").to_string_lossy().as_ref()
+        );
         let rm = |p: &Path| e.run_global(json!({"action":"removeBrokenLink","path":p}));
         for bad in [
             claude.join("live"),
@@ -3123,7 +3161,10 @@ mod tests {
         let lock = fs::read_to_string(e.root.join("skills/skills-lock.json")).unwrap();
         assert!(lock.contains("\"disabled\": true"), "{lock}");
         let l = run(json!({"action":"relink"})).unwrap();
-        assert!(links.iter().all(|l| !exists_any(l)), "relink must not bring them back");
+        assert!(
+            links.iter().all(|l| !exists_any(l)),
+            "relink must not bring them back"
+        );
         assert_eq!(find(&l, "global:sw")["enabled"], false);
         sync_skills_dir(&e.root, &e.home, &acct.join("skills")).unwrap();
         assert!(!exists_any(&acct.join("skills/sw")));
@@ -3168,13 +3209,21 @@ mod tests {
         assert_eq!(r["removed"].as_array().unwrap().len(), 1);
         assert!(!exists_any(&claude.join("ext")) && !exists_any(&real));
         let moved = r["moved"][0]["to"].as_str().unwrap();
-        assert!(moved.contains("trash/skills/") && moved.ends_with("-ext"), "{moved}");
+        assert!(
+            moved.contains("trash/skills/") && moved.ends_with("-ext"),
+            "{moved}"
+        );
         assert!(Path::new(moved).join("SKILL.md").is_file());
         // A link alone: the target must survive.
         mk_skill(&e.base.join("target"), "tgt");
         symlink(&e.base.join("target"), &claude.join("tgt")).unwrap();
         let l = e.run_global(json!({"action":"list"})).unwrap();
-        let id2 = l["skills"].as_array().unwrap().iter().find(|s| s["folder"] == "tgt").unwrap()["id"]
+        let id2 = l["skills"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["folder"] == "tgt")
+            .unwrap()["id"]
             .as_str()
             .unwrap()
             .to_string();

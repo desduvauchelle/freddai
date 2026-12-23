@@ -84,6 +84,13 @@ pub const PROVIDERS: &[&str] = &[
     "openrouter",
 ];
 
+/// Local or experimental providers (a small on-device model) may only run when the user explicitly picked them:
+/// an `account` argument, the task's own Task routing entry, or the project's fixed account. Never as a default
+/// (last selected, first enabled, caller's agent). Add future local/experimental providers here.
+pub fn is_local_provider(provider: &str) -> bool {
+    matches!(provider, "ollama")
+}
+
 pub fn resolve(provider: &str) -> Result<ProviderCapabilities, String> {
     let (provider, executable, launch_arguments): (
         &'static str,

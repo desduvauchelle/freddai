@@ -40,10 +40,10 @@ describe("Inflow set: everything unprocessed from an active source", () => {
 
   it("excludes items from paused or removed sources, but keeps items whose source is unknown", () => {
     const sources = testState.items.sources.map(s => (s.id === "s-github" ? { ...s, paused: true } : s.id === "s-slack" ? { ...s, removed: true } : s));
-    const state = { ...withItems([{ id: "n1", status: "new", sourceId: "s-slack" }, { id: "n2", status: "new", sourceId: "gone" }]) };
+    const state = { ...withItems([{ id: "n1", status: "new", sourceId: "s-slack" }, { id: "n2", status: "new", sourceId: "gone" }, { id: "gx", status: "new", sourceId: "s-github" }]) };
     state.items = { ...state.items, sources };
     const ids = checkGroups(state, testCheck).flatMap(g => g.items.map(i => i.id));
-    expect(ids).not.toContain("g1"); // s-github is paused
+    expect(ids).not.toContain("gx"); // s-github is paused
     expect(ids).not.toContain("n1"); // s-slack is removed
     expect(ids).toContain("n2"); // unknown source counts as active
   });
@@ -69,7 +69,9 @@ describe("owner bucket out of scope for the item's account", () => {
     const f2 = state.items.items.find(i => i.id === "f2")!;
     expect(hasBucket(state, f1)).toBe(false);
     expect(hasBucket(state, f2)).toBe(true);
-    expect(hasBucket(scoped(base, "b-news", ["s-gmail-a", "s-gmail-b"]), f1)).toBe(true);
+    // A stale bucket that still lists two inboxes owns nothing (a bucket belongs to exactly one inbox).
+    expect(hasBucket(scoped(base, "b-news", ["s-gmail-a", "s-gmail-b"]), f1)).toBe(false);
+    expect(hasBucket(scoped(base, "b-news", ["s-gmail-a", "s-gmail-b"]), f2)).toBe(false);
     expect(hasBucket(scoped(base, "b-news", []), f1)).toBe(false);
     expect(hasBucket(scoped(base, "b-news", []), f2)).toBe(false);
     expect(hasBucket(state, { ...f2, sourceId: undefined })).toBe(false);

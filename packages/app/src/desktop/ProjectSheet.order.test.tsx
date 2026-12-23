@@ -53,5 +53,6 @@ it('pins and unpins from a row without opening the thread, and shows no hover to
   fireEvent.click(within(rows[1] as HTMLElement).getByRole('button', { name: 'Pin thread' }));
   expect(onTogglePin.mock.calls).toEqual([['a', false], ['b', true]]);
   expect(onSelectThread).not.toHaveBeenCalled();
-  expect(within(rows[1] as HTMLElement).getByRole('img', { name: 'Completed' })).toBeTruthy();
+  expect(within(rows[1] as HTMLElement).queryByRole('img', { name: 'Completed' })).toBeNull();
+  expect(rows[1]!.querySelector('.state-dot.state-Done')?.getAttribute('aria-hidden')).toBe('true');
 });

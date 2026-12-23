@@ -50,10 +50,24 @@ local_commands![
     open_board_window,
     crate::desktop::open_app_window,
     crate::desktop::focus_main_window,
+    crate::dashboard_home::dashboard_home_ack,
+    crate::dashboard_home::dashboard_take_recovery,
+    crate::ui_error_log::ui_error_log,
     crate::desktop::drag_debug_log,
     crate::desktop::voice_log,
+    crate::call_focus::call_focus_report,
+    crate::call_focus::call_focus_current,
+    crate::call_focus::call_focus_clear,
     crate::perf_probe::perf_probe_enabled,
     crate::perf_probe::perf_probe_log,
+    crate::view_cache::view_cache_get,
+    crate::view_cache::view_cache_put,
+    crate::view_cache::view_cache_remove,
+    crate::view_cache::view_cache_clear_scope,
+    crate::view_cache::view_cache_clear_all,
+    crate::view_cache::view_cache_retain_scopes,
+    crate::view_cache::view_cache_stats,
+    view_cache_identity,
     crate::native_drag::set_drag_regions,
     crate::deep_link::deep_link_take,
     startup_status,
@@ -132,11 +146,13 @@ fn forward_limits(command: &str) -> Option<(Duration, u32)> {
     const QUICK: &[&str] = &[
         "snapshot_since",
         "snapshot",
+        "voice_dictionary_list",
         "terminal_poll",
         "terminal_write",
         "terminal_resize",
         "mark_read",
         "merge_read",
+        "dismiss_callbacks",
     ];
     if QUICK.contains(&command) {
         None
@@ -220,6 +236,15 @@ fn dispatch(local: &impl Fn(Invoke<tauri::Wry>) -> bool, invoke: Invoke<tauri::W
 }
 
 // ---------------------------------------------------------------- simple local commands
+
+/// Identity of the paired host for the view-cache scope: this Mac's pairing device id plus a hash of the host's CA
+/// certificate (stable across the host's restarts; the snapshot `hostId` is per boot and is not). Errors (no pairing,
+/// legacy credential without a certificate) make the frontend leave the cache off.
+#[tauri::command]
+fn view_cache_identity(c: State<'_, Companion>) -> Result<Value, String> {
+    let (device_id, host_id) = crate::mobile::pairing_identity(&c)?;
+    Ok(json!({"kind": "satellite", "deviceId": device_id, "hostId": host_id}))
+}
 
 #[tauri::command]
 fn platform() -> &'static str {
@@ -647,6 +672,24 @@ async fn terminal_close(
 
 // ---------------------------------------------------------------- runtime
 
+/// One voice dictionary per user: this Mac's transcription applies the host's rules, fetched through the same
+/// forwarding channel as every other host command (`voice_dictionary_list`) and cached briefly by `HostRules`.
+fn install_dictionary_source(app: tauri::AppHandle) {
+    crate::voice::transcribe::install_host_rules(Box::new(move |timeout| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let companion = app.state::<Companion>();
+            let _ = tx.send(forward(&companion, "voice_dictionary_list", json!({})).await);
+        });
+        let reply = rx
+            .recv_timeout(timeout)
+            .map_err(|_| "the host did not answer in time".to_string())??;
+        serde_json::from_value(reply["rules"].clone())
+            .map_err(|e| format!("the host sent an unreadable dictionary: {e}"))
+    }));
+}
+
 pub fn run(context: tauri::Context<tauri::Wry>) {
     let local = local_handler();
     tauri::Builder::default()
@@ -658,6 +701,8 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             crate::board_frame::protocol(request.method().as_str(), request.uri().path())
         })
         .plugin(tauri_plugin_dialog::init())
+        .manage(crate::call_focus::FocusState::new(true))
+        .on_window_event(|window, event| crate::call_focus::on_window_event(window, event))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_notification::init())
@@ -681,7 +726,9 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             crate::window_state::install(window, root.clone());
             app.manage(host);
             app.manage(crate::mobile::build_companion(app.handle()));
+            install_dictionary_source(app.handle().clone());
             app.manage(SatelliteTerminals::default());
+            crate::call_focus::init(app.handle());
             crate::updater::start(app.handle());
             crate::updater::install_menu(app)?;
             Ok(())
@@ -759,6 +806,20 @@ mod tests {
         assert!(LOCAL_COMMANDS
             .iter()
             .all(|n| !n.contains("::") && !n.is_empty()));
+    }
+
+    #[test]
+    fn dictionary_commands_are_forwarded_to_the_host() {
+        for c in [
+            "voice_dictionary_list",
+            "voice_dictionary_add",
+            "voice_dictionary_update",
+            "voice_dictionary_remove",
+            "voice_dictionary_preview",
+        ] {
+            assert!(!is_local(c), "{c} must be forwarded");
+        }
+        assert_eq!(forward_limits("voice_dictionary_list"), None);
     }
 
     #[test]

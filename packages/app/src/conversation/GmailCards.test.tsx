@@ -195,4 +195,29 @@ describe('draft card', () => {
     expect(op(host, 'gmail_card_draft_get')).toHaveLength(0);
     expect(within(document.body).queryByRole('button', { name: 'Send' })).toBeNull();
   });
+  it('renders a services draft from the tool input, read-only, without Save/Send or a host fetch', async () => {
+    const msgs = [
+      use('t1', 'mcp__freddai__freddai_mail_draft', { action: 'create', account: 'denis@x.com', to: ['a@b.com'], cc: ['c@d.com'], subject: 'Hello', body: 'Body text', attachments: ['/tmp/dir/report.pdf'] }),
+      res('t1', { account: 'denis@x.com', connected_account_id: 'ca_1', draft_id: 'r1', sent: false }),
+    ];
+    const host = setup({}, msgs);
+    expect((await screen.findByLabelText('Subject') as HTMLInputElement).value).toBe('Hello');
+    expect((screen.getByLabelText('To') as HTMLInputElement).value).toBe('a@b.com');
+    expect((screen.getByLabelText('Cc') as HTMLInputElement).value).toBe('c@d.com');
+    expect((screen.getByLabelText('Body') as HTMLTextAreaElement).value).toBe('Body text');
+    expect(screen.getByText(/Saved as a draft in Gmail/)).toBeTruthy();
+    expect(screen.getByText('report.pdf')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save to Gmail' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(op(host, 'gmail_card_draft_get')).toHaveLength(0);
+  });
+  it('falls back to the tool input with the error and no Save/Send when draft_get fails', async () => {
+    setup({ fail: { gmail_card_draft_get: 'Google account x is not connected.' } });
+    expect((await screen.findByRole('alert')).textContent).toContain('is not connected');
+    expect((screen.getByLabelText('Subject') as HTMLInputElement).value).toBe('Re: Q3 planning');
+    expect((screen.getByLabelText('Body') as HTMLTextAreaElement).value).toBe('Tuesday works.');
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save to Gmail' })).toBeNull();
+  });
 });

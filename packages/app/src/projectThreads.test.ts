@@ -16,3 +16,8 @@ it('uses navigation priority once per thread, with send recency within each tier
     .toEqual(['pin', 'running', 'queued', 'waiting', 'unread', 'recent', 'older']);
   expect(threads[0].id).toBe('recent');
 });
+
+it('never lists a private thread', () => {
+  const threads = [{ id: 'a', status: 'done', updated: 1 }, { id: 'p', status: 'running', updated: 9, private: true }];
+  expect(orderProjectThreads(threads, {}).map(t => t.id)).toEqual(['a']);
+});

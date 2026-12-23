@@ -1,4 +1,5 @@
 import AVFoundation
+import AVKit
 import PhotosUI
 import ReplayKit
 import UIKit
@@ -11,6 +12,7 @@ struct ShowAndTellVideoResult: Encodable {
   let mime: String
   let bytes: Int
   let durationS: Double
+  var warning: String?
 }
 
 struct ShowAndTellPickResult: Encodable {
@@ -29,7 +31,7 @@ struct StartShowAndTellArgs: Decodable { var microphone: Bool? }
 
 struct ShowAndTellError: LocalizedError {
   let message: String
-  init(_ message: String) { self.message = message }
+  init(_ message: String) { self.message = message; NSLog("showandtell.recorder_error %@", message) }
   var errorDescription: String? { message }
 }
 
@@ -46,6 +48,40 @@ final class ShowAndTellRecorder: NSObject, PHPickerViewControllerDelegate {
 
   private enum Phase { case idle, starting, recording, finishing }
   private var phase = Phase.idle
+  private var stopButton: UIButton?
+  private var narrated = false
+
+  private func installStopButton() {
+    guard let window = Self.mainWindow(presenter: presenter?()) else { return }
+    let button = UIButton(type: .system)
+    var config = UIButton.Configuration.filled()
+    config.baseBackgroundColor = .systemRed
+    config.cornerStyle = .capsule
+    config.title = "■ Stop"
+    button.configuration = config
+    button.accessibilityLabel = "Stop Show and tell"
+    button.addAction(UIAction { [weak self] _ in self?.finish(discard: false) }, for: .touchUpInside)
+    button.translatesAutoresizingMaskIntoConstraints = false
+    window.addSubview(button)
+    NSLayoutConstraint.activate([
+      button.trailingAnchor.constraint(equalTo: window.safeAreaLayoutGuide.trailingAnchor, constant: -12),
+      button.topAnchor.constraint(equalTo: window.safeAreaLayoutGuide.topAnchor, constant: 4),
+      button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
+    ])
+    stopButton = button
+  }
+
+  func preview(_ path: String) throws {
+    guard case .success(let video) = finishResult, video.path == path,
+          FileManager.default.fileExists(atPath: path),
+          let controller = TopPresenter.topMost(from: presenter?()) else {
+      throw ShowAndTellError("Cannot open the recording preview. Close any open sheet and try again.")
+    }
+    let player = AVPlayerViewController()
+    player.player = AVPlayer(url: URL(fileURLWithPath: path))
+    controller.present(player, animated: true) { player.player?.play() }
+  }
+
   private var startedAt: Date?
   private var timer: Timer?
   private var rawURL: URL?
@@ -64,6 +100,19 @@ final class ShowAndTellRecorder: NSObject, PHPickerViewControllerDelegate {
     let recorder = RPScreenRecorder.shared()
     guard recorder.isAvailable else { completion(ShowAndTellError("Screen recording isn't available on this device")); return }
     guard !recorder.isRecording else { completion(ShowAndTellError("A screen recording is already in progress")); return }
+    if microphone && AVCaptureDevice.authorizationStatus(for: .audio) != .authorized {
+      AVCaptureDevice.requestAccess(for: .audio) { granted in
+        DispatchQueue.main.async {
+          guard granted else {
+            completion(ShowAndTellError("Microphone access denied. Allow it in Settings → Freddai or turn off Record my voice."))
+            return
+          }
+          self.start(microphone: true, completion: completion)
+        }
+      }
+      return
+    }
+    narrated = microphone
     phase = .starting
     finishResult = nil
     recorder.isMicrophoneEnabled = microphone
@@ -77,6 +126,7 @@ final class ShowAndTellRecorder: NSObject, PHPickerViewControllerDelegate {
         }
         self.phase = .recording
         self.startedAt = Date()
+        self.installStopButton()
         TouchIndicatorOverlay.shared.start(in: Self.mainWindow(presenter: self.presenter?()))
         self.emit?(ShowAndTellStatePayload(state: "recording", elapsedS: 0))
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
@@ -111,6 +161,10 @@ final class ShowAndTellRecorder: NSObject, PHPickerViewControllerDelegate {
   private func tick() {
     guard phase == .recording else { return }
     let seconds = elapsed
+    if !RPScreenRecorder.shared().isRecording {
+      complete(.failure(ShowAndTellError("iOS interrupted screen recording. Please record again.")), seconds: seconds)
+      return
+    }
     if Double(seconds) >= Self.maxDurationS {
       // Hard cap: stop and export; a later stop() call gets this same result.
       finish(discard: false)
@@ -145,6 +199,8 @@ final class ShowAndTellRecorder: NSObject, PHPickerViewControllerDelegate {
   private func finish(discard: Bool) {
     guard phase == .recording else { return }
     phase = .finishing
+    stopButton?.removeFromSuperview()
+    stopButton = nil
     TouchIndicatorOverlay.shared.stop()
     timer?.invalidate()
     timer = nil
@@ -174,10 +230,24 @@ final class ShowAndTellRecorder: NSObject, PHPickerViewControllerDelegate {
 
   private func complete(_ result: Result<ShowAndTellVideoResult, ShowAndTellError>, seconds: Int, cache: Bool = true) {
     TouchIndicatorOverlay.shared.stop()  // safety net; normally stopped in finish()
+    timer?.invalidate()
+    stopButton?.removeFromSuperview()
+    stopButton = nil
     phase = .idle
     startedAt = nil
     rawURL = nil
+    let result = result.map { video -> ShowAndTellVideoResult in
+      var checked = video
+      if narrated && AVURLAsset(url: URL(fileURLWithPath: video.path)).tracks(withMediaType: .audio).isEmpty {
+        checked.warning = "No audio track was recorded. Review before sending or discard and record again."
+        NSLog("showandtell.audio_missing")
+      }
+      return checked
+    }
     finishResult = cache ? result : nil
+    if cache && finishWaiters.isEmpty {
+      emit?(ShowAndTellStatePayload(state: "review", elapsedS: seconds))
+    }
     emit?(ShowAndTellStatePayload(state: "idle", elapsedS: 0))
     let waiters = finishWaiters
     finishWaiters = []
@@ -217,7 +287,9 @@ final class ShowAndTellRecorder: NSObject, PHPickerViewControllerDelegate {
     let finish: (Result<ShowAndTellVideoResult?, ShowAndTellError>) -> Void = { [weak self] outcome in
       DispatchQueue.main.async {
         switch outcome {
-        case .success(let video): Self.pickLog(started, "done; bytes=\(video?.bytes ?? 0) durationS=\(video?.durationS ?? 0)")
+        case .success(let video):
+          if let video { self?.finishResult = .success(video) }
+          Self.pickLog(started, "done; bytes=\(video?.bytes ?? 0) durationS=\(video?.durationS ?? 0)")
         case .failure(let error): Self.pickLog(started, "FAILED: \(error.message)")
         }
         self?.emit?(ShowAndTellStatePayload(state: "idle", elapsedS: 0))

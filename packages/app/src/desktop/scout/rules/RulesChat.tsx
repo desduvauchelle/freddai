@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
+import { threadMessageFetcher } from "../../threadMessage";
 import { joinDictation } from "@freddai/shared/voice/voice";
 import { launchThread, queueMessage, respond, stop } from "@freddai/shared/agent/client";
 import { useFreddaiSnapshot } from "@freddai/shared/agent/useFreddaiSnapshot";
@@ -72,7 +73,7 @@ export function RulesChat({ bucket, onApply, sources = [], context }: ChatProps)
           ? `Ask to change ${bucket.name}. Review proposed edits before applying them.`
           : "Ask about your Scout sources, buckets, or automation settings."}</p>}
         {session && (
-          <ThreadTranscript messages={thread?.messages ?? []} active={busy} density="compact">
+          <ThreadTranscript threadId={thread?.id} fetchMessage={thread ? threadMessageFetcher(thread.id) : undefined} messages={thread?.messages ?? []} active={busy} density="compact">
             {cards.map(c => {
               const out = outcomes[c.key];
               return (

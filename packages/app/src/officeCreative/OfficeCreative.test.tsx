@@ -65,7 +65,7 @@ describe("buildWorkspaceGroups", () => {
     expect(groups.map(g => g.name)).toEqual(["AI Juicing", "LiveCase", "Other"]);
     expect(groups[0].projects.map(p => p.name)).toEqual(["Freddai", "Tally-Studio"]);
     expect(groups[0].workingCount).toBe(1);
-    expect(groups[1].needsYouCount).toBe(1);
+    expect(groups[1].waitingCount).toBe(1);
     expect(groups[2].projects.map(p => p.name)).toEqual(["Sidecar"]);
   });
 
@@ -108,6 +108,41 @@ describe("OfficeCreative views", () => {
     // Clicking Master Chief HUD shortcut opens Commander.
     fireEvent.click(screen.getByRole("button", { name: /Master Chief/i }));
     expect(onOpenCommander).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<CreativeStyle>(["towers", "transit", "orbits"])("%s: Workspace options opens its menu without going fullscreen; only Fullscreen expands", style => {
+    const onExpand = vi.fn();
+    render(<OfficeCreative style={style} variant="mini" projects={PROJECTS} workspaces={WORKSPACES} sessions={SESSIONS} now={NOW} onOpenThread={vi.fn()} onExpand={onExpand} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Workspace options" }));
+    expect(screen.getByRole("menu", { name: "Workspace options" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: /Hide idle|Show hidden/ }));
+    expect(onExpand).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog", { name: "Office" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "Fullscreen" }));
+    expect(onExpand).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("dialog", { name: "Office" })).toBeTruthy();
+  });
+
+  it.each<CreativeStyle>(["towers", "transit", "orbits"])("%s: Exit full screen button closes the overlay; Escape works from the body", style => {
+    const onClose = vi.fn();
+    render(<OfficeCreative style={style} variant="mini" projects={PROJECTS} workspaces={WORKSPACES} sessions={SESSIONS} now={NOW} onOpenThread={vi.fn()} onClose={onClose} />);
+    const open = () => { fireEvent.click(screen.getByRole("button", { name: "Workspace options" })); fireEvent.click(screen.getByRole("menuitem", { name: "Fullscreen" })); };
+    open();
+    const dialog = screen.getByRole("dialog", { name: "Office" });
+    const exit = within(dialog).getAllByRole("button", { name: "Exit full screen" });
+    expect(exit).toHaveLength(1);
+    expect(document.activeElement).toBe(exit[0]);
+    fireEvent.click(exit[0]!);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    open();
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 
   it("OfficeSwitch routes to Towers, Transit, and Orbits and supports fullscreen with version picker", () => {

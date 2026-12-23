@@ -1,0 +1,9 @@
+{
+  "id": "ssion-ok",
+  "started_ms": 1765000000000,
+  "transport": "lan",
+  "device": "Denis iPhone",
+  "thread": "thread-demo-1",
+  "app_version": "0.9.12",
+  "build": "412"
+}

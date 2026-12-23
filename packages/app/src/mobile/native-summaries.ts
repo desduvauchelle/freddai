@@ -19,12 +19,14 @@ export function useNativeSummaries(client: DaySummariesClient | undefined, enabl
     setStates({}); setErrors({}); setBusy({});
     if (!enabled || !client) return;
     const read = async () => {
-      await Promise.all(dates.map(async ({ date }) => {
-        try {
-          const state = await client.get(date);
-          if (generation.current === token) { setStates(old => ({ ...old, [date]: state })); setErrors(old => ({ ...old, [date]: '' })); }
-        } catch (error) { if (generation.current === token) setErrors(old => ({ ...old, [date]: String(error) })); }
+      // One state update for all days: each `get` is its own request, and applying them as they land pushed a native dashboard rebuild per day (Loading… -> 1 day -> 2 days -> 3 days) for no visible gain.
+      const results = await Promise.all(dates.map(async ({ date }) => {
+        try { return { date, state: await client.get(date), error: '' }; }
+        catch (error) { return { date, state: undefined, error: String(error) }; }
       }));
+      if (generation.current !== token) return;
+      setStates(old => { const next = { ...old }; for (const r of results) if (r.state) next[r.date] = r.state; return next; });
+      setErrors(old => { const next = { ...old }; for (const r of results) next[r.date] = r.error; return next; });
     };
     void read();
     tracePoll('daySummary', true);

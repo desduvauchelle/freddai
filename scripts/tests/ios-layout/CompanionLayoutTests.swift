@@ -2,6 +2,213 @@ import XCTest
 import UIKit
 
 final class CompanionLayoutTests: XCTestCase {
+  func testChatColumnTracksPanelWidth() {
+    for (width, height, expected): (CGFloat, CGFloat, CGFloat) in [
+      (1133, 744, 182.5), (813, 744, 62.5), (744, 1133, 28), (650, 744, 16), (1024, 1366, 168)
+    ] {
+      XCTAssertEqual(CompanionLayout.chatInset(size: CGSize(width: width, height: height), idiom: .pad), expected)
+    }
+    XCTAssertEqual(CompanionLayout.chatInset(size: CGSize(width: 393, height: 852), idiom: .phone), 12)
+  }
+
+  @MainActor
+  func testCallRibbonSeparatesRoomNoiseFromQuietSpeech() {
+    XCTAssertLessThanOrEqual(CallRibbonView.displayMicLevel(0.045), 0.11)
+    XCTAssertGreaterThan(CallRibbonView.displayMicLevel(0.065), 0.28)
+    XCTAssertGreaterThan(CallRibbonView.displayMicLevel(0.09), 0.5)
+    XCTAssertEqual(CallRibbonView.displayMicLevel(1), 1)
+  }
+
+  @MainActor
+  func testSpeakingOffersTapToInterruptInTheCallStatusRow() throws {
+    func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
+    let controls = CallControlsView(frame: CGRect(x: 0, y: 0, width: 393, height: 220))
+    let interrupt = try XCTUnwrap(descendants(controls).first { $0.accessibilityIdentifier == "call-interrupt" } as? UIButton)
+    XCTAssertTrue(interrupt.isHidden)
+    var action: String?
+    controls.onAction = { action = $0 }
+    controls.apply(CallState(active: true, startedAt: nil, muted: false, phase: "speaking"))
+    XCTAssertFalse(interrupt.isHidden)
+    XCTAssertEqual(interrupt.accessibilityLabel, "Interrupt reply")
+    interrupt.sendActions(for: .touchUpInside)
+    XCTAssertEqual(action, "interruptReply")
+    controls.apply(CallState(active: true, startedAt: nil, muted: false, phase: "listening"))
+    XCTAssertTrue(interrupt.isHidden)
+  }
+
+  @MainActor
+  func testCallResponseStatusFitsAndKeepsControlsStable() throws {
+    func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
+    for width: CGFloat in [320, 393, 744, 1024] {
+      let controls = CallControlsView(frame: CGRect(x: 0, y: 0, width: width, height: 220))
+      let label = try XCTUnwrap(descendants(controls).first { $0.accessibilityIdentifier == "call-phase" } as? UILabel)
+      let hangup = try XCTUnwrap(descendants(controls).first { $0.accessibilityIdentifier == "call-end" } as? UIButton)
+      let header = CallIndicatorView()
+      var endFrame: CGRect?
+      for (phase, text) in [("listening", "Listening"), ("working", "Thinking…"), ("responding", "Responding…"), ("speaking", "Speaking"), ("error", "Error"), ("listening", "Listening")] {
+        var state = CallState(active: true, startedAt: nil, muted: phase == "working", phase: phase)
+        state.label = text
+        controls.apply(state)
+        controls.setNeedsLayout()
+        controls.layoutIfNeeded()
+        XCTAssertEqual(label.text, text)
+        XCTAssertGreaterThanOrEqual(label.bounds.width, label.intrinsicContentSize.width * label.minimumScaleFactor, "\(width) pt: \(phase)")
+        let frame = hangup.convert(hangup.bounds, to: controls)
+        XCTAssertEqual(frame, endFrame ?? frame)
+        endFrame = frame
+
+        header.apply(state)
+        header.frame.size = header.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        header.layoutIfNeeded()
+        XCTAssertTrue(header.timerLabel.accessibilityLabel?.contains(text) == true)
+        if state.showsResponseStatus {
+          let visible = try XCTUnwrap(descendants(header).compactMap { $0 as? UILabel }.first { $0.text == text })
+          XCTAssertFalse(visible.isHidden)
+          XCTAssertGreaterThanOrEqual(visible.bounds.width, visible.intrinsicContentSize.width)
+          XCTAssertLessThanOrEqual(header.frame.width, 200)
+        }
+      }
+    }
+  }
+
+  @MainActor
+  func testInCallModelSelectionOnPhoneAndPad() throws {
+    func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
+    for width: CGFloat in [393, 744, 1024] {
+      let controls = CallControlsView(frame: CGRect(x: 0, y: 0, width: width, height: 220))
+      let button = try XCTUnwrap(descendants(controls).first { $0.accessibilityIdentifier == "call-model" } as? UIButton)
+      let startedAt = Date().timeIntervalSince1970 * 1000 - 65_000
+      var call = CallState(active: true, startedAt: startedAt, muted: false, phase: "speaking")
+      call.speakable = true
+      call.speak = true
+      call.modelLabel = "Sonnet · Fast"
+      controls.apply(call)
+      controls.layoutIfNeeded()
+      XCTAssertFalse(button.isHidden)
+      XCTAssertEqual(button.configuration?.title, "Sonnet · Fast")
+      var actions: [String] = []
+      controls.onAction = { actions.append($0) }
+      button.sendActions(for: .touchUpInside)
+      XCTAssertEqual(actions, ["callModel"])
+      call.modelLabel = "Fable · Smart"
+      controls.apply(call)
+      XCTAssertEqual(button.accessibilityValue, "Fable · Smart")
+      XCTAssertEqual(controls.state.startedAt, startedAt)
+      XCTAssertEqual(controls.state.phase, "speaking")
+      controls.layoutIfNeeded()
+      let image = UIGraphicsImageRenderer(bounds: controls.bounds).image { context in
+        controls.layer.render(in: context.cgContext)
+      }
+      let attachment = XCTAttachment(image: image)
+      attachment.name = "Master-Chief-call-model-\(Int(width))"
+      attachment.lifetime = .keepAlways
+      add(attachment)
+    }
+  }
+
+  /// Narrow phones with a LONG model name: the dropdown and the compact debug button share one row, the label truncates (never wraps or clips vertically),
+  /// nothing overlaps the call controls, and the phase caption sits beneath the ribbon with a height that does not change between phases.
+  @MainActor
+  func testCallModelAndDebugRowAndStatusCaptionAtNarrowWidths() throws {
+    func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
+    let longModel = "Claude Opus 5.5 (extended thinking) · High"
+    for width: CGFloat in [320, 375, 393] {
+      let controls = CallControlsView(frame: CGRect(x: 0, y: 0, width: width, height: 260))
+      let model = try XCTUnwrap(descendants(controls).first { $0.accessibilityIdentifier == "call-model" } as? UIButton)
+      let debug = try XCTUnwrap(descendants(controls).first { $0.accessibilityIdentifier == "call-debug" } as? UIButton)
+      let caption = try XCTUnwrap(descendants(controls).first { $0.accessibilityIdentifier == "call-phase" } as? UILabel)
+      let ribbon = try XCTUnwrap(descendants(controls).first { $0 is CallRibbonView })
+      let startedAt = Date().timeIntervalSince1970 * 1000 - 65_000
+      var captionHeights: Set<CGFloat> = []
+      for phase in ["listening", "working", "responding", "speaking", "error"] {
+        var call = CallState(active: true, startedAt: startedAt, muted: false, phase: phase)
+        call.speakable = true; call.speak = true; call.modelLabel = longModel; call.debugAvailable = true; call.debug = phase == "responding"
+        if phase == "error" { call.error = "Voice engine failed: microphone permission was revoked." }
+        controls.apply(call)
+        controls.frame = CGRect(x: 0, y: 0, width: width, height: controls.systemLayoutSizeFitting(CGSize(width: width, height: UIView.layoutFittingCompressedSize.height), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height)
+        controls.layoutIfNeeded()
+        let tag = "\(Int(width))pt/\(phase)"
+        let modelFrame = model.convert(model.bounds, to: controls), debugFrame = debug.convert(debug.bounds, to: controls)
+        let captionFrame = caption.convert(caption.bounds, to: controls), ribbonFrame = ribbon.convert(ribbon.bounds, to: controls)
+        // One row: both controls fully inside the card, side by side, vertically centred together; the dropdown is a single 30 pt line.
+        XCTAssertFalse(model.isHidden); XCTAssertFalse(debug.isHidden)
+        XCTAssertEqual(modelFrame.height, 30, accuracy: 0.5, "\(tag) dropdown height")
+        XCTAssertGreaterThanOrEqual(debugFrame.width, 44, tag); XCTAssertGreaterThanOrEqual(debugFrame.height, 44, "\(tag) tap target")
+        XCTAssertLessThanOrEqual(modelFrame.maxX, debugFrame.minX + 0.5, "\(tag) dropdown overlaps the debug button")
+        XCTAssertEqual(modelFrame.midY, debugFrame.midY, accuracy: 1, "\(tag) not on one row")
+        XCTAssertGreaterThanOrEqual(modelFrame.minX, 0, tag); XCTAssertLessThanOrEqual(debugFrame.maxX, width, tag)
+        // The title is one line and its glyphs fit the button's text area, or it is truncated; it is never taller than the button.
+        let button = try XCTUnwrap(model as UIButton?)
+        XCTAssertEqual(button.configuration?.titleLineBreakMode, .byTruncatingMiddle, tag)
+        // The call controls (mute / just listen / hang up) stay below the row, inside the screen.
+        for id in ["call-mute", "call-listen", "call-end"] {
+          let v = try XCTUnwrap(descendants(controls).first { $0.accessibilityIdentifier == id }, "\(tag) \(id) missing")
+          let f = v.convert(v.bounds, to: controls)
+          XCTAssertGreaterThanOrEqual(f.minY, max(modelFrame.maxY, debugFrame.maxY) - 0.5, "\(tag) \(id) overlaps the model row")
+          XCTAssertGreaterThanOrEqual(f.minX, 0, tag); XCTAssertLessThanOrEqual(f.maxX, width, "\(tag) \(id) pushed off screen")
+        }
+        // Caption: beneath the ribbon, never over it, same height in every phase.
+        XCTAssertGreaterThanOrEqual(captionFrame.minY, ribbonFrame.maxY - 0.5, "\(tag) caption overlaps the animation")
+        XCTAssertFalse(captionFrame.intersects(ribbonFrame), tag)
+        XCTAssertFalse(captionFrame.intersects(modelFrame), "\(tag) caption overlaps the dropdown")
+        XCTAssertLessThanOrEqual(captionFrame.maxX, width, tag)
+        captionHeights.insert(captionFrame.height.rounded())
+        XCTAssertEqual(caption.text, call.statusText, tag)
+        // Accessible state of the debug button.
+        XCTAssertEqual(debug.accessibilityLabel, call.debug ? "Debug recording, on" : "Debug recording, off", tag)
+        XCTAssertEqual(debug.accessibilityTraits.contains(.selected), call.debug, tag)
+      }
+      XCTAssertEqual(captionHeights.count, 1, "caption height changed between phases at \(Int(width)) pt: \(captionHeights)")
+    }
+  }
+
+  /// Dynamic Type: the phase caption is never clipped at the default size or one size larger, and still sits beneath the animation.
+  @MainActor
+  func testStatusCaptionIsNotClippedAtDefaultAndLargerTextSizes() throws {
+    guard #available(iOS 17.0, *) else { throw XCTSkip("trait overrides need iOS 17") }
+    func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
+    for category: UIContentSizeCategory in [.large, .extraLarge] {
+      let host = UIView(frame: CGRect(x: 0, y: 0, width: 375, height: 300))
+      let controls = CallControlsView(frame: host.bounds)
+      host.addSubview(controls)
+      host.traitOverrides.preferredContentSizeCategory = category
+      var call = CallState(active: true, startedAt: nil, muted: false, phase: "working")
+      call.modelLabel = "Claude Opus 5.5 (extended thinking, 1M context) · High"; call.debugAvailable = true
+      controls.apply(call)
+      controls.frame = CGRect(x: 0, y: 0, width: 375, height: controls.systemLayoutSizeFitting(CGSize(width: 375, height: UIView.layoutFittingCompressedSize.height), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height)
+      controls.layoutIfNeeded()
+      let caption = try XCTUnwrap(descendants(controls).first { $0.accessibilityIdentifier == "call-phase" } as? UILabel)
+      let ribbon = try XCTUnwrap(descendants(controls).first { $0 is CallRibbonView })
+      XCTAssertEqual(caption.text, "Thinking…")
+      XCTAssertGreaterThanOrEqual(caption.bounds.height, caption.font.lineHeight - 0.5, "caption clipped at \(category.rawValue)")
+      XCTAssertGreaterThanOrEqual(caption.convert(caption.bounds, to: controls).minY, ribbon.convert(ribbon.bounds, to: controls).maxY - 0.5)
+    }
+  }
+
+  /// The debug button reports a tap as the `callDebug` action, and its look differs by shape (ring vs filled dot), not only by colour.
+  @MainActor
+  func testDebugButtonActionAndStateShapes() throws {
+    func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
+    let controls = CallControlsView(frame: CGRect(x: 0, y: 0, width: 375, height: 260))
+    let debug = try XCTUnwrap(descendants(controls).first { $0.accessibilityIdentifier == "call-debug" } as? UIButton)
+    var call = CallState(active: true, startedAt: nil, muted: false, phase: "listening")
+    call.modelLabel = "Sonnet · Fast"; call.debugAvailable = false
+    controls.apply(call); controls.layoutIfNeeded()
+    XCTAssertTrue(debug.isHidden, "no debug button when the Mac cannot set it")
+    call.debugAvailable = true; controls.apply(call)
+    let off = debug.configuration?.image
+    var actions: [String] = []
+    controls.onAction = { actions.append($0) }
+    debug.sendActions(for: .touchUpInside)
+    XCTAssertEqual(actions, ["callDebug"])
+    call.debug = true; controls.apply(call)
+    XCTAssertNotEqual(off?.withTintColor(.black, renderingMode: .alwaysOriginal).pngData(), debug.configuration?.image?.withTintColor(.black, renderingMode: .alwaysOriginal).pngData(), "recording glyph must differ in shape (ring vs filled dot)")
+    XCTAssertEqual(debug.configuration?.baseForegroundColor, .systemRed)
+    // A debug button with no model label still shows (the model row is hidden only when it has neither).
+    call.modelLabel = nil; controls.apply(call); controls.layoutIfNeeded()
+    XCTAssertFalse(debug.isHidden)
+  }
+
   @MainActor
   func testComposerAgentAndDifficultyRemainVisibleAtPhoneAndTabletWidths() throws {
     func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
@@ -47,224 +254,7 @@ final class CompanionLayoutTests: XCTestCase {
     }
   }
 
-  @MainActor
-  func testDrawerNavigationHierarchyAtPhoneWidths() throws {
-    func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
-    for width: CGFloat in [280, 353, 430, 768, 1024] {
-      let drawer = ThreadDrawerViewController()
-      drawer.loadViewIfNeeded()
-      drawer.view.frame = CGRect(x: 0, y: 0, width: width, height: 800)
-      drawer.view.layoutIfNeeded()
-      let views = descendants(drawer.view)
-      let dashboard = try XCTUnwrap(views.first { $0.accessibilityIdentifier == "companion-dashboard" } as? UIButton)
-      let settings = try XCTUnwrap(views.first { $0.accessibilityIdentifier == "companion-settings" } as? UIButton)
-      let addProject = try XCTUnwrap(views.first { $0.accessibilityIdentifier == "companion-add-project" } as? UIButton)
-      let commander = try XCTUnwrap(views.first { $0.accessibilityIdentifier == "drawer-commander" } as? UIButton)
-      let search = try XCTUnwrap(views.compactMap { $0 as? UISearchTextField }.first)
-      XCTAssertTrue(views.compactMap { $0 as? UISegmentedControl }.isEmpty)
-      let filter = try XCTUnwrap(views.compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == "Filter threads" })
-      let title = try XCTUnwrap(views.compactMap { $0 as? UILabel }.first { $0.text == "Freddai" })
-      func rect(_ view: UIView) -> CGRect { view.convert(view.bounds, to: drawer.view) }
-      // Title row: add project then settings, trailing, same size, centred on the title.
-      XCTAssertEqual(addProject.accessibilityLabel, "Add project")
-      XCTAssertEqual(settings.accessibilityLabel, "Settings")
-      for button in [addProject, settings] {
-        XCTAssertEqual(rect(button).midY, rect(title).midY, accuracy: 1)
-        XCTAssertEqual(rect(button).width, 44, accuracy: 0.5)
-        XCTAssertGreaterThanOrEqual(rect(button).height, 44)
-        XCTAssertLessThanOrEqual(rect(button).maxX, width)
-      }
-      XCTAssertEqual(rect(addProject).height, rect(settings).height, accuracy: 0.5)
-      XCTAssertLessThan(rect(addProject).maxX, rect(settings).minX + 0.5)
-      XCTAssertGreaterThan(rect(addProject).minX, rect(title).maxX)
-      // Navigation row: Dashboard alone at full width while the model has no commander group.
-      XCTAssertTrue(commander.isHidden)
-      XCTAssertGreaterThanOrEqual(rect(dashboard).minY, rect(settings).maxY)
-      XCTAssertGreaterThanOrEqual(rect(search).minY, rect(dashboard).maxY)
-      XCTAssertEqual(rect(dashboard).minX, rect(search).minX, accuracy: 0.5)
-      XCTAssertEqual(rect(dashboard).maxX, rect(filter).maxX, accuracy: 0.5)
-      XCTAssertEqual(rect(filter).midY, rect(search).midY, accuracy: 1)
-      XCTAssertNil(views.first { ($0.accessibilityIdentifier ?? "").hasPrefix("drawer-filter-chip-") }.flatMap { $0.isHidden ? nil : $0 })
-      var opened = false
-      drawer.onDashboard = { opened = true }
-      dashboard.sendActions(for: .touchUpInside)
-      XCTAssertTrue(opened)
-      var settingsOpened = false
-      drawer.onSettings = { settingsOpened = true }
-      settings.sendActions(for: .touchUpInside)
-      XCTAssertTrue(settingsOpened)
-
-      // With a Commander group: two equal tiles, 8pt apart; Commander is not repeated in the list.
-      let json = """
-      {"groups":[{"project":"commander","label":"Commander","color":"","canStart":true,"threads":[],"olderRemaining":0,"olderLabel":"","olderExpanded":false,"kind":"commander"},
-        {"project":"freddai","label":"Freddai","color":"#777777","canStart":true,"threads":[],"olderRemaining":0,"olderLabel":"","olderExpanded":false}],
-       "canReorderProjects":false,"selectedId":"","view":"projects",
-       "recent":{"threads":[],"remaining":0,"expanded":false},"recentSection":{"threads":[],"remaining":0,"expanded":false},
-       "filters":{"workspace":"","project":"freddai","status":"working","query":""},
-       "commander":{"id":"commander","name":"Chief"},
-       "projectOptions":[{"id":"","label":"All projects"},{"id":"freddai","label":"Freddai App"}],
-       "statusOptions":[{"id":"all","label":"All"},{"id":"working","label":"Working"}]}
-      """
-      let model = try JSONDecoder().decode(ThreadsModel.self, from: Data(json.utf8))
-      let baseline = rect(search).minY
-      drawer.apply(model)
-      drawer.view.layoutIfNeeded()
-      // Decoded from the filter-independent `commander` field, even with the group filtered out of `groups`.
-      XCTAssertEqual(model.commander?.name, "Chief")
-      XCTAssertFalse(commander.isHidden)
-      XCTAssertEqual(commander.accessibilityLabel, "Chief")
-      XCTAssertEqual((commander as? NavTileButton)?.titleText.text, "Commander")
-      // Titles never truncate: at worst they shrink to the 0.85 minimum scale.
-      for tile in [dashboard, commander].compactMap({ $0 as? NavTileButton }) {
-        let label = tile.titleText
-        XCTAssertGreaterThanOrEqual(label.bounds.width + 0.5, ceil(label.intrinsicContentSize.width * 0.85), "\(label.text ?? "") truncates at width \(width)")
-      }
-      XCTAssertEqual(rect(dashboard).width, rect(commander).width, accuracy: 0.5)
-      XCTAssertEqual(rect(commander).minX - rect(dashboard).maxX, 8, accuracy: 0.5)
-      XCTAssertEqual(rect(dashboard).midY, rect(commander).midY, accuracy: 0.5)
-      XCTAssertGreaterThanOrEqual(rect(commander).height, 44)
-      XCTAssertEqual(rect(dashboard).minX, rect(search).minX, accuracy: 0.5)
-      var selected: String?
-      drawer.onSelectThread = { selected = $0 }
-      commander.sendActions(for: .touchUpInside)
-      XCTAssertEqual(selected, "commander:open")
-      // Chips: project then status, below the search row, header grows; the filter button is active.
-      let chips = descendants(drawer.view).compactMap { $0 as? FilterChipView }
-      XCTAssertEqual(chips.map(\.accessibilityIdentifier), ["drawer-filter-chip-project", "drawer-filter-chip-status"])
-      XCTAssertEqual(chips.first?.accessibilityLabel, "Remove project filter Freddai App")
-      XCTAssertGreaterThanOrEqual(rect(chips[0]).minY, rect(search).maxY)
-      XCTAssertGreaterThanOrEqual(rect(chips[0]).height, 32)
-      XCTAssertEqual(filter.accessibilityValue, "Projects, filters on")
-      var cleared: [String] = []
-      drawer.onSetFilter = { project, status, workspace in cleared = [project, status, workspace ?? "nil"] }
-      chips[0].sendActions(for: .touchUpInside)
-      XCTAssertEqual(cleared, ["", "working", "nil"])
-      chips[1].sendActions(for: .touchUpInside)
-      XCTAssertEqual(cleared, ["freddai", "all", "nil"])
-      // Filter active and the commander group absent from `groups`: tile stays visible via `commander`.
-      var filteredOut = model
-      filteredOut.groups = model.groups.filter { $0.kind != "commander" }
-      drawer.apply(filteredOut)
-      drawer.view.layoutIfNeeded()
-      XCTAssertFalse(commander.isHidden)
-      // Clearing every filter collapses the chip row and restores the header height.
-      var clean = model
-      clean.filters = ThreadFiltersModel()
-      drawer.apply(clean)
-      drawer.view.layoutIfNeeded()
-      XCTAssertTrue(descendants(drawer.view).compactMap { $0 as? FilterChipView }.allSatisfy { $0.isHidden || $0.superview?.superview?.isHidden == true })
-      XCTAssertEqual(rect(search).minY, baseline, accuracy: 1)
-      XCTAssertEqual(filter.accessibilityValue, "Projects")
-    }
-  }
-
-  @MainActor
-  func testThreadSelectionFillsRowAtPhoneAndTabletWidths() throws {
-    for width: CGFloat in [280, 353, 430, 600] {
-      let cell = ThreadCell(frame: CGRect(x: 0, y: 0, width: width, height: 48))
-      let row = try JSONDecoder().decode(ThreadRowModel.self, from: Data(#"{"id":"t","title":"Short","status":"done","unread":false,"updatedAt":1}"#.utf8))
-      cell.configure(row)
-      var state = cell.configurationState
-      state.isSelected = true
-      cell.updateConfiguration(using: state)
-      let background = try XCTUnwrap(cell.backgroundConfiguration)
-      XCTAssertNotNil(background.backgroundColor)
-      XCTAssertEqual(background.backgroundInsets, .zero)
-      XCTAssertEqual(background.cornerRadius, 0)
-      state.isSelected = false
-      state.isHighlighted = true
-      cell.updateConfiguration(using: state)
-      XCTAssertEqual(cell.backgroundConfiguration?.backgroundInsets, .zero)
-    }
-  }
-
-  @MainActor
-  func testScheduledThreadIconTrailsTitleAndClearsOnReuse() throws {
-    let cell = ThreadCell(frame: CGRect(x: 0, y: 0, width: 280, height: 56))
-    var row = try JSONDecoder().decode(ThreadRowModel.self, from: Data(#"{"id":"t","title":"A long scheduled thread title that must truncate","status":"done","unread":false,"updatedAt":1,"scheduled":true}"#.utf8))
-    cell.configure(row)
-    cell.layoutIfNeeded()
-    func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
-    let icon = try XCTUnwrap(descendants(cell.contentView).compactMap { $0 as? UIImageView }.first)
-    let title = try XCTUnwrap(descendants(cell.contentView).compactMap { $0 as? UILabel }.first { $0.text == row.title })
-    XCTAssertFalse(icon.isHidden)
-    XCTAssertGreaterThanOrEqual(icon.frame.minX, title.convert(title.bounds, to: cell.contentView).maxX)
-    XCTAssertTrue(cell.accessibilityValue?.contains("Scheduled task") == true)
-    row.scheduled = false
-    cell.configure(row)
-    cell.layoutIfNeeded()
-    XCTAssertTrue(icon.isHidden)
-    XCTAssertFalse(cell.accessibilityValue?.contains("Scheduled task") == true)
-  }
-
   // Presentation-only quota samples: no connected accounts or provider calls.
-  @MainActor
-  func testUsageFooterIsReadableAndBoundedAtPhoneWidths() throws {
-    func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
-    let cards = [
-      ProductUsageModel(id: "low", name: "Work", product: "Codex", remaining: 13, capacity: "13% left", reset: "Resets in 2d", stale: false, details: "Quota window details"),
-      ProductUsageModel(id: "high", name: "Personal", product: "Codex", remaining: 88, capacity: "88% left", reset: "Resets in 5d", stale: false, details: "Quota window details"),
-      ProductUsageModel(id: "stale", name: "Research", product: "Claude", remaining: 23, capacity: "23% left", reset: "Last known reading", stale: true, details: "Last known quota window details"),
-      ProductUsageModel(id: "unknown", name: "Other", product: "Claude", remaining: nil, capacity: "Unavailable", reset: "Check on your Mac", stale: false, details: "Unavailable quota window details"),
-    ]
-    for width: CGFloat in [280, 353, 390] {
-      for style in [UIUserInterfaceStyle.dark, .light] {
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: 220))
-        let root = UIViewController()
-        window.rootViewController = root
-        window.overrideUserInterfaceStyle = style
-        let footer = ProductUsageFooterView()
-        footer.overrideUserInterfaceStyle = style
-        root.view.addSubview(footer)
-        window.isHidden = false
-        defer { window.isHidden = true }
-        footer.traitCollection.performAsCurrent { footer.update(cards) }
-        let size = footer.systemLayoutSizeFitting(CGSize(width: width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
-        footer.frame = CGRect(origin: .zero, size: size)
-        footer.layoutIfNeeded()
-        XCTAssertEqual(size.height, 104, accuracy: 1)
-        let labels = descendants(footer).compactMap { $0 as? UILabel }
-        XCTAssertTrue(labels.contains { $0.text == "13% left" && $0.font.pointSize >= 12 })
-        XCTAssertTrue(labels.contains { $0.attributedText?.string == "Claude · Other" })
-        for label in labels where !(label.text ?? "").isEmpty {
-          let frame = label.convert(label.bounds, to: footer)
-          XCTAssertGreaterThanOrEqual(frame.minX, -1)
-          XCTAssertLessThanOrEqual(frame.maxX, width + 1)
-          XCTAssertGreaterThan(label.bounds.height, 10)
-          if label.text != nil { XCTAssertLessThanOrEqual(label.intrinsicContentSize.width, label.bounds.width + 1, label.text ?? "") }
-        }
-        let bars = descendants(footer).compactMap { $0 as? UIProgressView }
-        XCTAssertEqual(bars.count, 4)
-        XCTAssertEqual(bars[0].progress, 0.13, accuracy: 0.001)
-        XCTAssertEqual(bars[3].progress, 0)
-        var opened = false
-        footer.onDetails = { opened = true }
-        let details = try XCTUnwrap(descendants(footer).compactMap { $0 as? UIButton }.first)
-        details.sendActions(for: .touchUpInside)
-        XCTAssertTrue(opened)
-        let renderer = UIGraphicsImageRenderer(bounds: footer.bounds)
-        var image: UIImage!
-        footer.traitCollection.performAsCurrent {
-          image = renderer.image { context in
-            UIColor.systemBackground.setFill()
-            context.fill(footer.bounds)
-            footer.layer.render(in: context.cgContext)
-          }
-        }
-        let attachment = XCTAttachment(image: image)
-        attachment.name = "Usage footer \(Int(width))pt \(style == .dark ? "dark" : "light")"
-        attachment.lifetime = .keepAlways
-        add(attachment)
-        footer.update(cards + cards.map { card in ProductUsageModel(id: card.id + "-extra", name: card.name, product: card.product, remaining: card.remaining, capacity: card.capacity, reset: card.reset, stale: card.stale, details: card.details) })
-        let expandedSize = footer.systemLayoutSizeFitting(CGSize(width: width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
-        XCTAssertEqual(expandedSize.height, size.height)
-        footer.update([])
-        XCTAssertTrue(footer.isHidden)
-        XCTAssertEqual(footer.systemLayoutSizeFitting(CGSize(width: width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height, 0)
-      }
-    }
-  }
-
   @MainActor
   func testComposerPrimaryActionSwitchesWithText() throws {
     func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
@@ -391,58 +381,6 @@ final class CompanionLayoutTests: XCTestCase {
 
   func testVoiceRecordingAllowsTenMinutesOfSpeech() {
     XCTAssertEqual(VoiceRecorder.maxSeconds, 600)
-  }
-
-  @MainActor
-  func testProjectHeaderControlsRemainVisibleAcrossWidthsAndReuse() throws {
-    func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
-    for width: CGFloat in [240, 280, 353, 430, 744] {
-      let cell = ProjectHeaderCell(frame: CGRect(x: 0, y: 0, width: width, height: 46))
-      for name in [String(repeating: "Long project name ", count: 12), "tucky", "youtuber-video-recorder"] {
-        cell.configure(group: ThreadGroupModel(project: "commander", label: "Commander", threads: [], kind: "commander"), collapsed: false, onAdd: {})
-        cell.layoutIfNeeded()
-        var added = false
-        cell.configure(group: ThreadGroupModel(project: "p", label: name, threads: []), collapsed: false, onAdd: { added = true })
-        let attributes = UICollectionViewLayoutAttributes(forCellWith: IndexPath(item: 0, section: 0))
-        attributes.size = CGSize(width: width, height: 46)
-        let fitted = cell.preferredLayoutAttributesFitting(attributes)
-        XCTAssertEqual(fitted.size.width, width, accuracy: 0.5)
-        cell.frame.size = fitted.size
-        cell.layoutIfNeeded()
-        let views = descendants(cell.contentView)
-        let stack = try XCTUnwrap(views.compactMap { $0 as? UIStackView }.first)
-        let chevron = try XCTUnwrap(stack.arrangedSubviews.first as? UIImageView)
-        let add = try XCTUnwrap(views.compactMap { $0 as? UIButton }.first)
-        let title = try XCTUnwrap(views.compactMap { $0 as? UILabel }.first)
-        func rect(_ view: UIView) -> CGRect { view.convert(view.bounds, to: cell.contentView) }
-        XCTAssertFalse(chevron.isHidden)
-        XCTAssertGreaterThanOrEqual(rect(chevron).width, 10, "Chevron compressed for \(name) at \(width)")
-        XCTAssertGreaterThanOrEqual(rect(chevron).minX, 0)
-        XCTAssertFalse(add.isHidden)
-        XCTAssertEqual(rect(add).width, 40, accuracy: 0.5)
-        XCTAssertLessThanOrEqual(rect(add).maxX, cell.contentView.bounds.width)
-        XCTAssertLessThanOrEqual(rect(title).maxX, rect(add).minX)
-        add.sendActions(for: .touchUpInside)
-        XCTAssertTrue(added)
-      }
-    }
-  }
-
-  @MainActor
-  func testCommanderDrawerAvatarIsCircularAndFolderReuseResetsClipping() throws {
-    let cell = ProjectHeaderCell(frame: CGRect(x: 0, y: 0, width: 300, height: 44))
-    cell.configure(group: ThreadGroupModel(project: "commander", label: "Commander", threads: [], kind: "commander"), collapsed: false, onAdd: {})
-    cell.layoutIfNeeded()
-    func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
-    let icon = try XCTUnwrap(descendants(cell).first { $0.accessibilityIdentifier == "drawer-commander-icon" } as? UIImageView)
-    XCTAssertGreaterThan(icon.bounds.width, 0)
-    XCTAssertEqual(icon.bounds.width, icon.bounds.height, accuracy: 0.5)
-    XCTAssertTrue(icon.clipsToBounds)
-    XCTAssertEqual(icon.layer.cornerRadius, icon.bounds.width / 2, accuracy: 0.5)
-    cell.configure(group: ThreadGroupModel(project: "ordinary", label: "Project", threads: []), collapsed: false, onAdd: {})
-    cell.layoutIfNeeded()
-    XCTAssertFalse(icon.clipsToBounds)
-    XCTAssertEqual(icon.layer.cornerRadius, 0)
   }
 
   @MainActor
@@ -896,35 +834,39 @@ final class CompanionLayoutTests: XCTestCase {
 
   @MainActor
   func testDashboardSharedDefaultsAreCompactAndResponsive() throws {
-    for width: CGFloat in [393, 744, 834, 1194] {
+    for width: CGFloat in [320, 393, 744, 834, 1194] {
       let dashboard = DashboardView(frame: CGRect(x: 0, y: 0, width: width, height: 1100))
       let window = UIWindow(frame: dashboard.bounds)
       window.overrideUserInterfaceStyle = .dark
       let root = UIViewController(); root.view.backgroundColor = .systemBackground
       root.view.addSubview(dashboard); window.rootViewController = root; window.isHidden = false
       defer { window.isHidden = true }
-      let data = Data(##"{"connected":true,"busy":false,"agent":"Codex","hasControls":true,"model":"Smart","difficulty":"Smart","projects":[{"id":"sample","name":"Sample","color":"#123456","assistant":"a","activity":"","model":"Old per-project model","canStart":true}]}"##.utf8)
+      let data = Data(##"{"connected":true,"busy":false,"agent":"Codex","hasControls":true,"model":"Smart","difficulty":"Smart","scope":{"selected":"all","options":[{"id":"all","label":"All projects","kind":"all"},{"id":"ws:w","label":"Work","kind":"workspace"},{"id":"project:sample","label":"Sample","kind":"project"}]},"projects":[{"id":"sample","name":"Sample","color":"#123456","assistant":"a","activity":"","model":"Old per-project model","canStart":true}]}"##.utf8)
       dashboard.apply(try JSONDecoder().decode(DashboardModel.self, from: data)); dashboard.layoutIfNeeded()
       func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
       let views = descendants(dashboard)
-      let heading = try XCTUnwrap(views.first { ($0 as? UILabel)?.text == "Your projects" })
-      let provider = try XCTUnwrap(views.first { $0.accessibilityIdentifier == "dashboard-agent" } as? UIButton)
-      let effort = try XCTUnwrap(views.first { $0.accessibilityIdentifier == "dashboard-difficulty" } as? UIButton)
+      XCTAssertFalse(views.contains { ($0 as? UILabel)?.text == "Your projects" }, "the Your projects heading is gone")
+      let scope = try XCTUnwrap(views.first { $0.accessibilityIdentifier == "dashboard-scope" } as? UIButton)
+      XCTAssertEqual(scope.configuration?.title, "All projects")
+      XCTAssertNotNil(scope.menu, "scope is a menu")
+      let options = try XCTUnwrap(views.first { $0.accessibilityIdentifier == "dashboard-view-options" } as? UIButton)
+      let picker = try XCTUnwrap(views.first { $0.accessibilityIdentifier == "dashboard-agent" } as? UIButton)
+      XCTAssertEqual(picker.configuration?.title, "Codex · Smart")
+      XCTAssertEqual(picker.accessibilityValue, "Codex · Smart")
+      XCTAssertFalse(views.contains { $0.accessibilityIdentifier == "dashboard-difficulty" || $0.accessibilityIdentifier == "dashboard-model-sample" })
       func rect(_ view: UIView) -> CGRect { view.convert(view.bounds, to: dashboard) }
-      if width >= 620 {
-        XCTAssertGreaterThan(rect(provider).minX, rect(heading).maxX)
-        XCTAssertEqual(rect(provider).midY, rect(heading).midY, accuracy: 1)
-      } else {
-        XCTAssertGreaterThanOrEqual(rect(provider).minY, rect(heading).maxY)
+      XCTAssertLessThan(rect(scope).maxX, rect(options).minX)
+      XCTAssertLessThan(rect(options).maxX, rect(picker).minX)
+      for view in [scope, options, picker] {
+        XCTAssertEqual(rect(view).midY, rect(scope).midY, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(rect(view).height, 44)
+        XCTAssertGreaterThanOrEqual(rect(view).minX, 0)
+        XCTAssertLessThanOrEqual(rect(view).maxX, width)
+        XCTAssertLessThanOrEqual(rect(view).maxY, rect(dashboard.workspace).minY)
       }
-      XCTAssertEqual(rect(effort).midY, rect(provider).midY, accuracy: 1)
-      XCTAssertLessThanOrEqual(rect(provider).height, 48)
-      XCTAssertGreaterThan(rect(effort).minX, rect(provider).minX)
-      XCTAssertFalse(views.contains { $0.accessibilityIdentifier == "dashboard-model-sample" })
-      for view in [provider, effort] { XCTAssertGreaterThanOrEqual(rect(view).minX, 0); XCTAssertLessThanOrEqual(rect(view).maxX, width) }
       var actions: [String] = []; dashboard.onAction = { actions.append($0.action) }
-      effort.sendActions(for: .touchUpInside)
-      XCTAssertEqual(actions, ["dashboard-effort"])
+      picker.sendActions(for: .touchUpInside)
+      XCTAssertEqual(actions, ["agent"])
       let out = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("output/dashboard-screens")
       try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
       let image = UIGraphicsImageRenderer(bounds: dashboard.bounds).image { context in dashboard.layer.render(in: context.cgContext) }
@@ -959,9 +901,29 @@ final class CompanionLayoutTests: XCTestCase {
     XCTAssertFalse(views.contains { ($0 as? UIButton)?.configuration?.title == "Model default" })
     XCTAssertFalse(views.contains { $0.accessibilityIdentifier == "dashboard-model-sample" })
     let agent = try XCTUnwrap(views.first { $0.accessibilityIdentifier == "dashboard-agent" })
-    let heading = try XCTUnwrap(views.first { ($0 as? UILabel)?.text == "Your projects" })
-    XCTAssertGreaterThanOrEqual(agent.convert(agent.bounds, to: dashboard).minY, heading.convert(heading.bounds, to: dashboard).maxY)
+    XCTAssertFalse(views.contains { ($0 as? UILabel)?.text == "Your projects" })
+    XCTAssertLessThanOrEqual(agent.convert(agent.bounds, to: dashboard).maxY, dashboard.workspace.convert(dashboard.workspace.bounds, to: dashboard).minY)
 
+  }
+
+  @MainActor
+  func testDashboardScopeMenuMarksSelectionAndReportsChoice() throws {
+    let dashboard = DashboardView(frame: CGRect(x: 0, y: 0, width: 393, height: 900))
+    let data = Data(##"{"connected":true,"busy":false,"agent":"Defaults","scope":{"selected":"ws:w","options":[{"id":"all","label":"All projects","kind":"all"},{"id":"ws:w","label":"Work","kind":"workspace"},{"id":"project:a","label":"Alpha","kind":"project"}]},"projects":[{"id":"a","name":"Alpha","color":"","assistant":"","activity":"","model":"","canStart":false}]}"##.utf8)
+    var action: DashboardActionPayload?
+    dashboard.onAction = { action = $0 }
+    dashboard.apply(try JSONDecoder().decode(DashboardModel.self, from: data)); dashboard.layoutIfNeeded()
+    func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
+    let scope = try XCTUnwrap(descendants(dashboard).first { $0.accessibilityIdentifier == "dashboard-scope" } as? UIButton)
+    XCTAssertEqual(scope.configuration?.title, "Work")
+    func actions(_ element: UIMenuElement) -> [UIAction] { (element as? UIMenu)?.children.flatMap(actions) ?? (element as? UIAction).map { [$0] } ?? [] }
+    let all = (scope.menu?.children ?? []).flatMap(actions)
+    XCTAssertEqual(all.map(\.title), ["All projects", "Work", "Alpha"])
+    XCTAssertEqual(all.map(\.state), [.off, .on, .off])
+    let alpha = try XCTUnwrap(all.first { $0.title == "Alpha" })
+    alpha.performWithSender(nil, target: nil)
+    XCTAssertEqual(action?.action, "scope")
+    XCTAssertEqual(action?.scopeId, "project:a")
   }
 
   @MainActor
@@ -1051,88 +1013,22 @@ final class CompanionLayoutTests: XCTestCase {
     }
   }
 
+  /// The drawer is gone: the container just hosts the navigation controller full size and follows its own bounds.
   @MainActor
-  private func shell(size: CGSize, idiom: UIUserInterfaceIdiom = .pad) -> (UIViewController, DrawerContainerViewController) {
-    let parent = UIViewController()
-    parent.loadViewIfNeeded()
-    let container = DrawerContainerViewController(content: UIViewController(), drawer: UIViewController())
-    parent.addChild(container)
-    parent.setOverrideTraitCollection(UITraitCollection(traitsFrom: [
-      UITraitCollection(userInterfaceIdiom: idiom), UITraitCollection(horizontalSizeClass: .regular),
-    ]), forChild: container)
-    parent.view.addSubview(container.view)
-    container.didMove(toParent: parent)
-    container.view.frame = CGRect(origin: .zero, size: size)
-    container.drawerEnabled = true
-    container.view.setNeedsLayout()
-    container.view.layoutIfNeeded()
-    return (parent, container)
-  }
-
-  @MainActor
-  func testLandscapeHasTwoInteractivePanesAndSelectionKeepsListOpen() {
-    let (parent, container) = shell(size: CGSize(width: 1194, height: 834))
-    defer { _ = parent }
-    XCTAssertTrue(container.usesSidebar)
-    XCTAssertTrue(container.isOpen)
-    XCTAssertEqual(container.drawer.view.bounds.width, 320)
-    XCTAssertEqual(container.content.view.frame, CGRect(x: 320, y: 0, width: 874, height: 834))
-    XCTAssertFalse(container.content.view.accessibilityElementsHidden)
-    XCTAssertFalse(container.edgePanRecognizer.isEnabled)
-    container.dismissAfterSelection()
-    XCTAssertTrue(container.isOpen)
-    // Snapshot refreshes call setMode repeatedly; these must not reopen a manually hidden sidebar.
-    container.toggleThreadList()
-    container.drawerEnabled = true
-    container.view.setNeedsLayout()
-    container.view.layoutIfNeeded()
-    XCTAssertFalse(container.isOpen)
-    XCTAssertEqual(container.content.view.frame.minX, 0)
-    XCTAssertEqual(container.content.view.bounds.width, 1194)
-    container.toggleThreadList()
-    XCTAssertTrue(container.isOpen)
-  }
-
-  @MainActor
-  func testRotationAndWindowResizeReuseControllersAndCloseOverlay() {
-    let (parent, container) = shell(size: CGSize(width: 1194, height: 834))
-    defer { _ = parent }
-    let content = container.content, drawer = container.drawer
-    for size in [CGSize(width: 834, height: 1194), CGSize(width: 600, height: 500)] {
-      container.view.frame.size = size
+  func testShellContainerHostsContentFullSizeWithoutADrawer() {
+    let content = UIViewController()
+    let container = ShellContainerViewController(content: content)
+    container.loadViewIfNeeded()
+    for size in [CGSize(width: 430, height: 932), CGSize(width: 1194, height: 834), CGSize(width: 600, height: 500)] {
+      container.view.frame = CGRect(origin: .zero, size: size)
       container.view.setNeedsLayout()
       container.view.layoutIfNeeded()
-      XCTAssertFalse(container.usesSidebar)
-      XCTAssertFalse(container.isOpen)
-      XCTAssertEqual(container.content.view.frame, CGRect(origin: .zero, size: size))
-      XCTAssertTrue(container.edgePanRecognizer.isEnabled)
       XCTAssertTrue(container.content === content)
-      XCTAssertTrue(container.drawer === drawer)
+      XCTAssertTrue(content.parent === container)
+      XCTAssertEqual(content.view.frame, CGRect(origin: .zero, size: size))
+      XCTAssertEqual(container.view.gestureRecognizers?.count ?? 0, 0, "No edge-swipe recognizers any more")
+      XCTAssertFalse(content.view.accessibilityElementsHidden)
     }
-    container.view.frame.size = CGSize(width: 1194, height: 834)
-    container.view.setNeedsLayout()
-    container.view.layoutIfNeeded()
-    XCTAssertTrue(container.isOpen)
-    container.drawerEnabled = false // Pairing/settings must occupy the whole window.
-    XCTAssertFalse(container.usesSidebar)
-    XCTAssertFalse(container.isOpen)
-    XCTAssertEqual(container.content.view.bounds.width, 1194)
-    container.setOpen(true, animated: false)
-    XCTAssertFalse(container.isOpen)
-  }
-
-  @MainActor
-  func testPhoneKeepsRevealDrawerAndModalAccessibility() {
-    let (parent, container) = shell(size: CGSize(width: 430, height: 932), idiom: .phone)
-    defer { _ = parent }
-    XCTAssertFalse(container.usesSidebar)
-    XCTAssertFalse(container.isOpen)
-    container.setOpen(true, animated: false)
-    XCTAssertEqual(container.content.view.transform.tx, 387)
-    XCTAssertEqual(container.content.view.bounds.width, 430)
-    XCTAssertTrue(container.content.view.accessibilityElementsHidden)
-    container.setOpen(false, animated: false)
-    XCTAssertFalse(container.content.view.accessibilityElementsHidden)
   }
 
   @MainActor
@@ -1172,7 +1068,6 @@ final class CompanionLayoutTests: XCTestCase {
     window.addSubview(view); window.isHidden = false
     defer { window.isHidden = true }
     var actions: [String] = []
-    view.onMute = { actions.append("mute") }
     view.onHangup = { actions.append("hangup") }
     view.apply(CallState(active: true, startedAt: Date().timeIntervalSince1970 * 1000 - 83_000, muted: false, phase: "listening"))
     view.frame.size = view.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
@@ -1180,26 +1075,26 @@ final class CompanionLayoutTests: XCTestCase {
     XCTAssertLessThanOrEqual(view.frame.width, 200, "group must fit beside the other bar items")
     XCTAssertEqual(view.timerLabel.text, "1:23")
     XCTAssertEqual(view.hangupButton.accessibilityLabel, "End call")
-    XCTAssertEqual(view.muteButton.accessibilityLabel, "Pause listening")
-    XCTAssertGreaterThanOrEqual(view.hangupButton.bounds.width, 44)
-    XCTAssertTrue(view.accessibilityLabel?.hasPrefix("Master Chief call, listening, 1:2") ?? false)
+    XCTAssertEqual(view.hangupButton.bounds.height, CallPillView.height, "hang-up fills the 36pt pill")
+    XCTAssertTrue(view.accessibilityLabel?.hasPrefix("Active call, Listening, 1:2") ?? false)
     // No UIApplication in the unit-test host, so sendActions is a no-op: fire the wired selectors directly.
-    for (button, name) in [(view.muteButton, "muteTapped"), (view.hangupButton, "hangupTapped")] {
+    for (button, name) in [(view.hangupButton, "hangupTapped")] {
       XCTAssertTrue(button.actions(forTarget: view, forControlEvent: .touchUpInside)?.contains(name) ?? false)
       view.perform(Selector(name))
     }
-    XCTAssertEqual(actions, ["mute", "hangup"])
-    let listeningFrames = [view.muteButton.frame, view.hangupButton.frame]
+    XCTAssertEqual(actions, ["hangup"])
+    let listeningFrames = [view.hangupButton.frame]
     view.apply(CallState(active: true, startedAt: nil, muted: true, phase: "paused"))
     view.layoutIfNeeded()
-    XCTAssertEqual(view.muteButton.accessibilityLabel, "Resume listening")
-    XCTAssertEqual(view.muteButton.accessibilityValue, "Listening paused")
-    XCTAssertEqual([view.muteButton.frame, view.hangupButton.frame], listeningFrames)
-    view.compact = true
-    XCTAssertTrue(view.waveform.isHidden)
+    XCTAssertEqual([view.hangupButton.frame], listeningFrames)
     let ok = try JSONDecoder().decode(CallState.self, from: Data(#"{"active":true,"startedAt":1000,"muted":true,"phase":"hearing"}"#.utf8))
     XCTAssertEqual(ok.phase, "hearing")
     XCTAssertTrue(ok.muted)
+    XCTAssertNil(ok.unavailableReason)
+    let off = try JSONDecoder().decode(CallState.self, from: Data(#"{"active":false,"unavailableReason":"Mac offline"}"#.utf8))
+    XCTAssertEqual(off.unavailableReason, "Mac offline")
+    let nul = try JSONDecoder().decode(CallState.self, from: Data(#"{"active":false,"unavailableReason":null}"#.utf8))
+    XCTAssertNil(nul.unavailableReason)
     let bad = try JSONDecoder().decode(CallState.self, from: Data(#"{"active":"yes","phase":7}"#.utf8))
     XCTAssertFalse(bad.active)
     XCTAssertEqual(bad.phase, "idle")

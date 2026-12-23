@@ -84,7 +84,27 @@ it('keeps companion pins interactive during unrelated pending actions', () => {
 describe('manager avatar in the activity row', () => {
   const thread = { id: 't', status: 'running' } as unknown as CompanionThread;
   it('shows the supplied avatar instead of the default character', () => {
-    render(<ThreadActivity thread={thread} connection="ok" avatar={<span data-testid="chosen" />} />);
+    render(<ThreadActivity thread={thread} connection="ok" compact avatar={<span data-testid="chosen" />} />);
     expect(screen.getByTestId('chosen')).toBeTruthy();
   });
+});
+
+it.each(['done', 'idle'])('renders nothing at all for a %s thread (no avatar, no status text, no empty row)', status => {
+  const { container } = render(<ThreadActivity thread={{ status } as CompanionThread} connection="ok" />);
+  expect(container.firstChild).toBeNull();
+  expect(screen.queryByText('Completed')).toBeNull();
+  expect(screen.queryByText('Ready')).toBeNull();
+});
+
+it('keeps pin control and children for a done thread but drops its status text', () => {
+  const { container } = render(<ThreadActivity thread={{ status: 'done', pinned: false } as CompanionThread} connection="ok" onTogglePin={() => {}}><i data-testid="extra" /></ThreadActivity>);
+  expect(container.querySelector('.companion-activity')).not.toBeNull();
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Pin thread' })).toBeTruthy();
+  expect(screen.getByTestId('extra')).toBeTruthy();
+});
+
+it.each([['running', 'Working…'], ['waiting', 'Waiting for you'], ['failed', 'Failed · Needs attention'], ['interrupted', 'Interrupted']])('still announces %s', (status, label) => {
+  render(<ThreadActivity thread={{ status } as CompanionThread} connection="ok" />);
+  expect(screen.getByRole('status').textContent).toBe(label);
 });

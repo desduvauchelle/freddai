@@ -71,7 +71,7 @@ export function TransitScene({
             const movingAgents = ws.projects.flatMap(p => p.agents.filter(a => a.state === "working" || a.state === "starting"));
             const lineState =
               ws.failedCount > 0 ? "failed" :
-              ws.needsYouCount > 0 ? "needs-you" :
+              ws.waitingCount > 0 ? "needs-you" :
               ws.workingCount > 0 ? "working" : "idle";
 
             return (
@@ -118,7 +118,7 @@ export function TransitScene({
                     {ws.projects.map(proj => {
                       const stationState =
                         proj.failedCount > 0 ? "failed" :
-                        proj.needsYouCount > 0 ? "needs-you" :
+                        proj.waitingCount > 0 ? "needs-you" :
                         proj.workingCount > 0 ? "working" :
                         proj.queuedCount > 0 ? "starting" :
                         proj.doneCount > 0 ? "done" : "idle";

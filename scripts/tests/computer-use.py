@@ -29,6 +29,23 @@ try:
         busy = rpc('tools/call', {'name':'computer_open_url','arguments':{'bundle_id':'com.apple.Safari','url':'https://example.com'}})['result']
         assert busy.get('isError') and 'Another Freddai agent' in busy['content'][0]['text'], busy
     for t in catalog: assert t['inputSchema']['additionalProperties'] is False
+    tools = {t['name']: t for t in catalog}
+    assert init['serverInfo']['version'] == '0.8.0'
+    action_schema = tools['computer_action']['inputSchema']
+    assert action_schema['required'] == ['observation']
+    assert action_schema['properties']['actions']['maxItems'] == 6 and action_schema['properties']['actions']['items']['required'] == ['action']
+    assert set(tools['computer_observe']['inputSchema']['properties']['region']['required']) == {'x', 'y', 'width', 'height'}
+    step = {'action': 'press', 'element': 0}
+    for label, args, needle in [
+        ('7 steps', {'observation': 'x', 'actions': [step] * 7}, 'at most 6'),
+        ('empty', {'observation': 'x', 'actions': []}, 'empty'),
+        ('both forms', {'observation': 'x', 'action': 'press', 'element': 0, 'actions': [step]}, 'not both'),
+        ('unknown kind', {'observation': 'x', 'actions': [{'action': 'teleport'}]}, 'unknown action'),
+    ]:
+        bad = rpc('tools/call', {'name': 'computer_action', 'arguments': args})['result']
+        assert bad.get('isError') and needle in bad['content'][0]['text'], (label, bad)
+    badregion = rpc('tools/call', {'name': 'computer_observe', 'arguments': {'window_id': 1, 'region': {'x': 0, 'y': 0, 'width': 8, 'height': 8}}})['result']
+    assert badregion.get('isError') and '16' in badregion['content'][0]['text'], badregion
     assert rpc('unknown')['error']['code'] == -32601
     assert rpc('tools/call', {'name':'unknown'})['result']['isError']
     assert rpc('tools/call', {'name':'computer_observe','arguments':{}})['result']['isError']

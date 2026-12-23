@@ -41,13 +41,7 @@ final class IPadScreenTourUITests: XCTestCase {
     return app
   }
   private func dashboard(_ app: XCUIApplication) {
-    let tile = app.buttons["companion-dashboard"]
-    if !tile.waitForExistence(timeout: 6) {
-      let menu = app.buttons["Threads"]
-      if menu.waitForExistence(timeout: 10) { menu.tap() }
-      _ = tile.waitForExistence(timeout: 5)
-    }
-    if tile.exists { tile.tap() } else { note("dashboard tile not found") }
+    if !app.showOverview(timeout: 10) { note("Overview tab not found") }
     _ = app.scrollViews["dashboard-scroll"].waitForExistence(timeout: 10)
   }
   private func scrollTo(_ el: XCUIElement, _ app: XCUIApplication) {
@@ -92,18 +86,17 @@ final class IPadScreenTourUITests: XCTestCase {
 
   private func tour(landscape: Bool) {
     let n = landscape ? "L" : "P"
-    // 1 dashboard + 8 drawer
+    // 1 dashboard + 8 master chief tab
     var app = fresh(landscape)
     shoot("00-launch")
     dashboard(app)
     shoot("01-dashboard")
     let sw = app.scrollViews["dashboard-scroll"]
     if sw.exists { sw.swipeUp(velocity: .slow); shoot("01b-dashboard-scrolled"); sw.swipeUp(velocity: .slow); shoot("01c-dashboard-scrolled2") }
-    do { // drawer
+    do { // Master Chief tab (the drawer is gone)
       app = fresh(landscape)
-      let menu = app.buttons["Threads"]
-      if menu.waitForExistence(timeout: 10) && !app.collectionViews["thread-drawer-list"].exists { menu.tap() }
-      if app.collectionViews["thread-drawer-list"].waitForExistence(timeout: 5) { shoot("08-drawer") } else { note("drawer list not found"); shoot("08-drawer-notfound") }
+      let seg = app.segmentedControls["dashboard-page-control"].buttons["Master Chief"]
+      if seg.waitForExistence(timeout: 10) { seg.tap(); sleep(2); shoot("08-master-chief-tab") } else { note("Master Chief segment not found"); shoot("08-notfound") }
     }
     // 2 thread sheet
     do {
@@ -153,11 +146,9 @@ final class IPadScreenTourUITests: XCTestCase {
         }
       }
     }
-    // 6 settings, add project, connected accounts
+    // 6 settings, connected accounts (Add project now lives in Settings)
     do {
       app = fresh(landscape)
-      let menu = app.buttons["Threads"]
-      if !app.buttons["companion-settings"].waitForExistence(timeout: 4) && menu.waitForExistence(timeout: 8) { menu.tap() }
       if app.buttons["companion-settings"].waitForExistence(timeout: 5) {
         app.buttons["companion-settings"].tap(); sleep(2); shoot("06-settings-sheet")
         let section = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] %@", "Connected accounts")).firstMatch
@@ -166,9 +157,6 @@ final class IPadScreenTourUITests: XCTestCase {
         if section.exists { section.tap(); sleep(1); for _ in 0..<4 where !(acc.exists && acc.isHittable) { app.swipeUp(velocity: .slow) } } else { note("no Connected accounts section in settings") }
         if acc.exists && acc.isHittable { shoot("06a-settings-sheet-scrolled"); acc.tap(); sleep(2); shoot("06c-connected-accounts") } else { note("no 'Manage connected accounts' button reachable in settings"); shoot("06c-settings-scrolled") }
       } else { note("no companion-settings button") }
-      app = fresh(landscape)
-      if !app.buttons["companion-add-project"].waitForExistence(timeout: 4) && menu.waitForExistence(timeout: 8) { menu.tap() }
-      if app.buttons["companion-add-project"].waitForExistence(timeout: 5) { app.buttons["companion-add-project"].tap(); sleep(2); shoot("06b-add-project-sheet") } else { note("no companion-add-project button") }
     }
     // 7 project sheet, commander, manager, show and tell
     do {
@@ -182,8 +170,8 @@ final class IPadScreenTourUITests: XCTestCase {
       let mgr = app.buttons["dashboard-manager-freddai"]
       if mgr.waitForExistence(timeout: 10) { scrollTo(mgr, app); mgr.tap(); sleep(3); shoot("07c-manager-chat") } else { note("no dashboard-manager-freddai") }
       app = fresh(landscape); dashboard(app)
-      let av = app.buttons["dashboard-commander-avatar"]
-      if av.waitForExistence(timeout: 10) { scrollTo(av, app); av.tap(); sleep(3); shoot("07d-commander-chat") } else { note("no commander avatar") }
+      let mc = app.segmentedControls["dashboard-page-control"].buttons["Master Chief"]
+      if mc.waitForExistence(timeout: 10) { mc.tap(); sleep(3); shoot("07d-commander-chat") } else { note("no Master Chief segment") }
       app = fresh(landscape); dashboard(app)
       if dashButton(app, "Show and tell") { sleep(2); shoot("07e-show-and-tell") }
     }

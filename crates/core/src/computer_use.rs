@@ -28,6 +28,31 @@ pub(crate) fn fingerprint() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The agent cursor's embedded avatar must be the asset the app's Master Chief mascot (Dormouse.tsx `staticUrl`) shows.
+    #[test]
+    fn pointer_avatar_matches_the_apps_dormouse_asset() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let tsx = std::fs::read_to_string(root.join("packages/app/src/desktop/Dormouse.tsx")).expect("read Dormouse.tsx");
+        let imported = tsx
+            .lines()
+            .find(|l| l.starts_with("import staticUrl from "))
+            .and_then(|l| l.split('"').nth(1))
+            .and_then(|p| p.strip_suffix("?url"))
+            .expect("Dormouse.tsx must import staticUrl from \"...?url\"");
+        let svg = std::fs::read(root.join("packages/app/src/desktop").join(imported)).expect("read the svg Dormouse.tsx imports");
+        let actual = format!("{:x}", Sha256::digest(&svg));
+        let swift = include_str!("../../../apps/native/computer-use/main.swift");
+        let embedded = swift
+            .lines()
+            .find_map(|l| l.strip_prefix("private let agentCursorAvatarSourceSHA256 = \""))
+            .and_then(|l| l.strip_suffix('"'))
+            .expect("agentCursorAvatarSourceSHA256 constant missing from computer-use/main.swift");
+        assert_eq!(
+            embedded, actual,
+            "the agent cursor avatar in apps/native/computer-use/main.swift is stale: {imported} changed (or Dormouse.tsx now imports another file). Run `swift scripts/generate-pointer-avatar.swift` from the repo root and rebuild the helper."
+        );
+        assert!(swift.contains("private let agentCursorAvatarPNG = \"iVBOR"), "embedded avatar PNG missing");
+    }
     #[test]
     fn bundle_location_tracks_cached_hosts_and_installed_app() {
         for base in ["/Applications/Freddai.app", "/tmp/host-binaries/hash.app"] {

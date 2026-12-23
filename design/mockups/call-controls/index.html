@@ -1,0 +1,23 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Call controls · 5 directions</title><link rel="stylesheet" href="common.css">
+<style>
+.wrap{max-width:860px;margin:0 auto}
+h1{font-size:22px;letter-spacing:-.02em;margin:0 0 6px}
+.lead{color:var(--muted);font-size:14px;line-height:1.55;max-width:640px;margin:0 0 26px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.card{display:block;text-decoration:none;color:inherit;border:1px solid var(--border);border-radius:14px;padding:18px 20px;background:#16171a;transition:background .2s,transform .2s var(--ease)}
+.card:hover{background:#1c1d21;transform:translateY(-2px)}
+.card b{display:block;font-size:16px;margin-bottom:6px}.card span{font-size:13px;color:var(--muted);line-height:1.5}
+.card em{font-style:normal;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#6c6b77;display:block;margin-bottom:8px}
+.all{margin-top:14px}
+</style></head><body><div class="wrap">
+<h1>Voice-call controls: five directions</h1>
+<p class="lead">Redesigns of the call bar that replaces the composer (CallStage.tsx). Each page shows the macOS thread (720px column) and an iPhone (390px), with a state switcher (Listening, Hearing you, Speaking, Muted, Error) and a Mute button that silences the mic without hanging up. Click Mute in any page to try it.</p>
+<div class="grid">
+<a class="card" href="v1.html"><em>1</em><b>Orb</b><span>Glowing audio-reactive blob in the centre, label left, timer mirrored right.</span></a>
+<a class="card" href="v2.html"><em>2</em><b>Ribbon</b><span>Four twisting translucent strands across the bar, label dead centre, speaker and timer mirrored.</span></a>
+<a class="card" href="v3.html"><em>3</em><b>Radial halo</b><span>Avatar flanked by two buttons each side, with a ring of mirrored spectrum bars in the user or agent colour.</span></a>
+<a class="card" href="v4.html"><em>4</em><b>Island</b><span>Compact black capsule with avatar, morphing mirrored wave and time; controls in a quiet dock below.</span></a>
+<a class="card" href="v5.html"><em>5</em><b>Dot matrix</b><span>Glowing LED grid mirrored from the centre with a mono hardware-style readout.</span></a>
+<a class="card" href="overview.html"><em>All</em><b>Overview</b><span>All five desktop variants stacked in the Hearing you state, for side-by-side comparison.</span></a>
+</div></div></body></html>

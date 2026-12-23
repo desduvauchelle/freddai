@@ -23,7 +23,7 @@ export function approvalRequests(sessions: Session[], providerFor: (session: Ses
 
 type Props = {
   requests: ApprovalRequest[];
-  /** The Home view lists these itself under "Needs you". */
+  /** The Home view lists these threads itself, marked "Waiting for answer". */
   hidden?: boolean;
   /** Session whose details modal is open; its toast is hidden meanwhile. */
   detailsSessionId?: string | null;
@@ -97,8 +97,8 @@ export function ApprovalToasts({ requests, hidden, detailsSessionId, onReply, on
     setLeaving(current => current.filter(c => !visible.some(v => v.id === c.request.id)));
     if (!gone.length) return;
     setLeaving(current => [...current, ...gone.filter(g => !current.some(c => c.request.id === g.request.id))]);
-    const timer = window.setTimeout(() => setLeaving(current => current.filter(c => !gone.some(g => g.request.id === c.request.id))), EXIT_MS);
-    return () => window.clearTimeout(timer);
+    // Not cancelled on cleanup: if the list changes again within EXIT_MS the next run only sees its own diff, so a cancelled timer would leave these rows stuck (invisible, but still making the stack scrollable).
+    window.setTimeout(() => setLeaving(current => current.filter(c => !gone.some(g => g.request.id === c.request.id))), EXIT_MS);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible.map(v => v.id).join("|"), hidden]);
   const rows = visible.map(request => ({ request, leaving: false }));
@@ -114,10 +114,10 @@ export function ApprovalToasts({ requests, hidden, detailsSessionId, onReply, on
     return observeHeightAsCssVar(el, "--approval-stack-height", h => h + 8);
   }, [empty]);
   if (empty) return null;
-  return <section ref={section} className="approval-toasts" role="region" aria-label="Requests needing you">
+  return <section ref={section} className="approval-toasts" role="region" aria-label="Requests waiting for an answer">
     <div className="approval-toasts-list" aria-live="assertive" aria-relevant="additions">
       {rows.map(r => <Toast key={r.request.id} request={r.request} leaving={r.leaving} onReply={onReply} onDetails={onDetails} onOpenThread={onOpenThread} projectName={projectName} />)}
-      {more > 0 && <button type="button" className="approval-toast-more" onClick={onShowAll}>+{more} more need you</button>}
+      {more > 0 && <button type="button" className="approval-toast-more" onClick={onShowAll}>See all waiting threads</button>}
     </div>
   </section>;
 }

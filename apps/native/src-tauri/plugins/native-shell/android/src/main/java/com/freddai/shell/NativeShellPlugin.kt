@@ -877,14 +877,14 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
                 fun str(key: String): String? = if (product.isNull(key)) null else product.optString(key).takeIf { it.isNotEmpty() && it != "null" }
                 val session = str("session"); val weekly = str("weekly"); val status = str("status")
                 val legacy = session == null && weekly == null && status == null
-                val suffix = if (product.optBoolean("stale")) " · last known" else ""
+                val staleNote = if (product.optBoolean("stale")) ", last known reading" else ""
                 if (!legacy) card.contentDescription = listOfNotNull(
                     product.optString("product"), product.optString("name"), status,
                     session?.let { "5 hour, $it" }, weekly?.let { "Week, $it" }
-                ).joinToString(", ")
+                ).joinToString(", ") + staleNote
                 val summary = str("summary")
                 if (summary != null) {
-                    card.contentDescription = product.optString("product") + ", " + product.optString("name") + ", " + summary
+                    card.contentDescription = product.optString("product") + ", " + product.optString("name") + ", " + summary + staleNote
                     val line = LinearLayout(host).apply { gravity = Gravity.CENTER_VERTICAL }
                     line.addView(object : View(host) {
                         override fun onDraw(canvas: android.graphics.Canvas) {
@@ -912,7 +912,7 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
                     })
                     if (status != null) {
                         card.addView(TextView(host).apply {
-                            text = status + suffix; textSize = 12f; setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.END
+                            text = status; textSize = 12f; setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.END
                             setTextColor(if (status.contains("sign-in expired", ignoreCase = true)) android.graphics.Color.rgb(222, 150, 36) else secondary)
                         })
                     } else {
@@ -922,7 +922,7 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
                             val line = LinearLayout(host).apply { gravity = Gravity.CENTER_VERTICAL }
                             line.addView(TextView(host).apply { text = caption; textSize = 12f; setTextColor(secondary); setTypeface(null, android.graphics.Typeface.BOLD) })
                             line.addView(TextView(host).apply {
-                                text = value + suffix; textSize = 12f; gravity = Gravity.END
+                                text = value; textSize = 12f; gravity = Gravity.END
                                 setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.END
                             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
                             card.addView(line)
@@ -944,7 +944,7 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
                         if (product.isNull("remaining")) setTextColor(secondary)
                     })
                     top.addView(TextView(host).apply {
-                        text = if (product.isNull("remaining")) "" else if (product.optBoolean("stale")) "Last known" else product.optString("reset").replace("Resets in ", "Reset ")
+                        text = if (product.isNull("remaining")) "" else product.optString("reset").replace("Resets in ", "Reset ")
                         textSize = 12f; setTextColor(secondary); gravity = Gravity.END
                     }, LinearLayout.LayoutParams(0, -2, 1f))
                     card.addView(top)
@@ -1144,6 +1144,17 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
             if (path.parentFile == attachments.canonicalFile && path.isFile) files.add(file)
         }; renderChips() }
     }
+    @Command fun haptic(invoke: Invoke) = ui(invoke) {
+        val kind = invoke.getArgs().optString("kind", "selection")
+        val api30 = android.os.Build.VERSION.SDK_INT >= 30
+        val constant = when (kind) {
+            "light" -> android.view.HapticFeedbackConstants.VIRTUAL_KEY
+            "error", "warning" -> if (api30) android.view.HapticFeedbackConstants.REJECT else android.view.HapticFeedbackConstants.LONG_PRESS
+            "success" -> if (api30) android.view.HapticFeedbackConstants.CONFIRM else android.view.HapticFeedbackConstants.CONTEXT_CLICK
+            else -> android.view.HapticFeedbackConstants.CLOCK_TICK
+        }
+        (host as? android.app.Activity)?.window?.decorView?.performHapticFeedback(constant)
+    }
     @Command fun setVoice(invoke: Invoke) = ui(invoke) {
         val args = invoke.getArgs(); voiceEnabled = args.optBoolean("enabled")
         if (!args.isNull("state")) voiceBusy = args.optString("state") == "transcribing"
@@ -1165,6 +1176,10 @@ class NativeShellPlugin(private var host: Activity) : Plugin(host) {
     @Command fun pickShowAndTellVideo(invoke: Invoke) { invoke.reject("Screen recording for show and tells isn't supported on Android") }
     // Android dialogs and bottom sheets are separate windows above the activity, so there is nothing to lift: no-op.
     @Command fun setWebOverlay(invoke: Invoke) { invoke.resolve(JSObject()) }
+    // The Boards widget snapshot is an iOS App Group feature: nothing to write on Android.
+    @Command fun setWidgetBoards(invoke: Invoke) { invoke.resolve(JSObject().put("changed", false)) }
+    @Command fun clearWidgetBoards(invoke: Invoke) { invoke.resolve(JSObject().put("changed", false)) }
+    @Command fun setCallPresence(invoke: Invoke) { invoke.resolve() }
     @Command fun pickOption(invoke: Invoke) {
         host.runOnUiThread {
             val args = invoke.getArgs()

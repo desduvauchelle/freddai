@@ -33,7 +33,7 @@ try {
         return { text: args.offset ? 'Second output page' : 'First output page', offset: args.offset, nextOffset: args.offset ? null : 65536, totalBytes: 100000, hash: args.hash };
       }
       if (command === 'merge_read') return [];
-      if (['save_thread_list', 'mark_read'].includes(command)) return null;
+      if (['save_thread_list', 'mark_read', 'dismiss_callbacks'].includes(command)) return null;
       if (command === 'provider_installations') return [];
       throw new Error(`Offline memory fixture blocks ${command}`);
     } };

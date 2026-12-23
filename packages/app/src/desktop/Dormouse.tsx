@@ -1,12 +1,14 @@
 import "./dormouse.css";
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { Pause, Play } from "lucide-react";
-import { Alignment, Fit, Layout, RuntimeLoader, useRive, useViewModelInstanceNumber, useViewModelInstanceTrigger } from "@rive-app/react-canvas";
+import { Alignment, Fit, Layout, RuntimeLoader, useRive, type RiveFile, useViewModelInstanceNumber, useViewModelInstanceTrigger } from "@rive-app/react-canvas";
 import wasmUrl from "@rive-app/canvas/rive.wasm?url";
 import fallbackWasmUrl from "@rive-app/canvas/rive_fallback.wasm?url";
 import mascotUrl from "../../../../assets/brand/dormouse/freddai-dormouse.riv?url";
 import staticUrl from "../../../../assets/brand/dormouse/dormouse-v3.svg?url";
 import { playAntic, useAntic } from "./mascot-antics";
+import { loadMascotFile, loadedMascotFile } from "./mascot-file";
+import { applyRendering, useMascotActive } from "./mascot-visibility";
 import { readPaused, subscribePaused, togglePaused } from "./mascot-pause";
 
 // Every asset is bundled locally, including both WASM variants. No CDN requests.
@@ -68,9 +70,25 @@ function unbindGaze() {
   document.removeEventListener("mouseout", onGazeOut);
 }
 
-function AnimatedDormouse({ mood, label, onError, onPoke }: { mood: number; label: string; onError: () => void; onPoke?: () => void }) {
+type MascotProps = { mood: number; label: string; onError: () => void; onPoke?: () => void };
+
+/** Shows the static art until the shared .riv is decoded (instant after the first mount), then hands over to Rive. */
+function AnimatedDormouse(props: MascotProps) {
+  const [riveFile, setRiveFile] = useState<RiveFile | null>(loadedMascotFile);
+  const { onError } = props;
+  useEffect(() => {
+    if (riveFile) return;
+    let live = true;
+    void loadMascotFile(mascotUrl).then(file => { if (!live) return; if (file) setRiveFile(file); else onError(); });
+    return () => { live = false; };
+  }, [riveFile, onError]);
+  if (!riveFile) return <div className="dormouse-circle" aria-hidden="true"><img className="dormouse-static" src={staticUrl} alt="" /></div>;
+  return <RiveMascot {...props} riveFile={riveFile} />;
+}
+
+function RiveMascot({ mood, label, onError, onPoke, riveFile }: MascotProps & { riveFile: RiveFile }) {
   const { rive, RiveComponent } = useRive({
-    src: mascotUrl,
+    riveFile,
     artboard: "Freddai",
     stateMachine: "Main",
     autoBind: true,
@@ -84,6 +102,9 @@ function AnimatedDormouse({ mood, label, onError, onPoke }: { mood: number; labe
   const { setValue: setLookY } = useViewModelInstanceNumber("lookY", instance);
   const { trigger: poke } = useViewModelInstanceTrigger("poke", instance);
   const root = useRef<HTMLButtonElement>(null);
+  // Stop the render loop while the mascot is offscreen, under a hidden/covered transcript, or the page is hidden.
+  const active = useMascotActive(root);
+  useEffect(() => { applyRendering(rive, active); }, [rive, active]);
   useEffect(() => { setMood?.(mood); }, [mood, setMood]);
   useEffect(() => {
     if (rive && !instance) onError();

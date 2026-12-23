@@ -175,8 +175,19 @@ describe("Create bucket", () => {
   it("bucketFromItems prefills examples, the sources and the name", () => {
     const b = bucketFromItems(state, picked, 5);
     expect(b).toMatchObject({ id: "bkt-5", name: "Ann Lee", examples: { positive: ["u1", "u2", "u3"], negative: [] } });
-    expect(b.sourceIds.sort()).toEqual(["s-gmail-lc", "s-slack"]);
+    // A bucket belongs to exactly one inbox: the account of most of the picked emails.
+    expect(b.sourceIds).toEqual(["s-gmail-lc"]);
     expect(isUntouchedBucket(b)).toBe(false);
+  });
+  it("create_bucket_from_items refuses emails from two inboxes (state unchanged, named error), and builds a one-inbox bucket for one", () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const before = state.buckets.buckets.length;
+    expect(reduce(state, { type: "create_bucket_from_items", itemIds: ["u1", "u3"], at: 8 })).toBe(state);
+    expect(err).toHaveBeenCalledWith("scout.bucket.create_refused", expect.objectContaining({ reason: "selection spans several inboxes" }));
+    err.mockRestore();
+    const ok = reduce(state, { type: "create_bucket_from_items", itemIds: ["u1", "u2"], at: 9 });
+    expect(ok.buckets.buckets).toHaveLength(before + 1);
+    expect(ok.buckets.buckets.find(b => b.id === "bkt-9")!.sourceIds).toEqual(["s-gmail-lc"]);
   });
   it("conditions: shared sender address, else shared domain, plus a common subject phrase", () => {
     const gh = (id: string, email: string, title: string) => mail(id, "GitHub", { from: { name: "GitHub", email }, title });
@@ -219,7 +230,10 @@ describe("Create bucket", () => {
     const drawer = screen.getByTestId("create-bucket-drawer");
     expect(within(drawer).getByTestId("rules-editor")).toBeTruthy();
     expect((within(drawer).getByLabelText("Bucket name") as HTMLInputElement).value).toBe("Ann Lee");
-    expect(within(drawer).getByTestId("source-s-gmail-lc")).toBeTruthy();
+    // One read-only inbox line, no checkbox list.
+    expect(within(drawer).getByTestId("bucket-inbox-line").textContent).toBe("Inbox: Gmail · LiveCase");
+    expect(within(within(drawer).getByTestId("bucket-inboxes")).queryAllByRole("checkbox")).toHaveLength(0);
+    expect(within(within(drawer).getByTestId("bucket-inboxes")).queryAllByRole("radio")).toHaveLength(0);
     expect(within(drawer).getByText("2 positive · 0 negative")).toBeTruthy();
     fireEvent.click(within(drawer).getByRole("button", { name: "Open bucket page" }));
     expect(onOpen).toHaveBeenCalledWith("bkt-7");
@@ -265,13 +279,33 @@ describe("Create bucket", () => {
       expect(screen.getByTestId("close-confirm")).toBeTruthy();
       expect(onClose).not.toHaveBeenCalled();
     });
-    it("ticking an inbox inside the drawer saves it and does not close it", async () => {
+    it("a bucket with no inbox yet gets a single-choice picker; choosing one saves exactly one inbox and does not close the drawer", async () => {
       const onChange = vi.fn();
-      const { onClose, drawer } = open(onChange);
+      const created = reduce(state, { type: "create_bucket_from_items", itemIds: ["u1", "u2"], at: 7 });
+      const unbound = { ...created, buckets: { ...created.buckets, buckets: created.buckets.buckets.map(b => (b.id === "bkt-7" ? { ...b, sourceIds: [] } : b)) } };
+      const onClose = vi.fn();
+      render(<CreateBucketDrawer state={unbound} bucketId="bkt-7" onChange={onChange as never} onClose={onClose} onOpenBucketPage={vi.fn()} />);
+      const drawer = screen.getByTestId("create-bucket-drawer");
+      expect(within(drawer).queryAllByRole("checkbox", { name: /Gmail|Slack/ })).toHaveLength(0);
       const user = userEvent.setup();
-      await user.click(within(within(drawer).getByRole("group", { name: "Inboxes this bucket applies to" })).getAllByRole("checkbox")[0]!);
-      expect(onChange).toHaveBeenCalled();
+      await user.click(within(within(drawer).getByRole("radiogroup", { name: "Inbox for this bucket" })).getAllByRole("radio")[0]!);
+      expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ sourceIds: [expect.any(String)] }));
+      expect(onChange.mock.calls[0]![0].sourceIds).toHaveLength(1);
       expect(onClose).not.toHaveBeenCalled();
+    });
+    it("Examples and Activity are two tabs under the editor, Examples first and selected, and Activity switches the panel", async () => {
+      const { drawer } = open();
+      const tabs = within(drawer).getByTestId("bucket-tabs");
+      const [ex, act] = within(tabs).getAllByRole("tab");
+      expect(ex!.textContent).toBe("Examples"); expect(act!.textContent).toBe("Activity");
+      expect(ex!.getAttribute("aria-selected")).toBe("true");
+      expect(within(tabs).getByTestId("examples-panel")).toBeTruthy();
+      expect(within(tabs).queryByTestId("run-log")).toBeNull();
+      const user = userEvent.setup();
+      await user.click(act!);
+      expect(act!.getAttribute("aria-selected")).toBe("true");
+      expect(within(tabs).getByTestId("examples-panel").hasAttribute("hidden")).toBe(true);
+      expect(await within(tabs).findByTestId("run-log")).toBeTruthy();
     });
     it("Escape with a menu open closes only the menu, not the drawer", async () => {
       const { onClose, drawer } = open();

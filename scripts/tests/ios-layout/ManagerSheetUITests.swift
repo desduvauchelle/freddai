@@ -1,7 +1,7 @@
 import XCTest
 
 /// Drives the project manager flow in the offline fixture app and saves screenshots. Never use this against a paired device.
-/// Dashboard -> project -> Manager tab (entry card) -> Open chat -> avatar sheet (Needs you, Board, Activity), then a project without a manager (first run).
+/// Dashboard -> project -> Manager tab (entry card) -> Open chat -> avatar sheet (Board, Activity; no Needs you tab: approvals are asked inline in the chat), then a project without a manager (first run).
 /// Output directory comes from FREDDAI_MANAGER_SHOTS (default /tmp/freddai-chief); file prefix from FREDDAI_MANAGER_PREFIX (default sim).
 /// Files: <prefix>-entry, -chat, -needs, -board, -activity, -firstrun (.png).
 final class ManagerSheetUITests: XCTestCase {
@@ -29,12 +29,7 @@ final class ManagerSheetUITests: XCTestCase {
   /// Launches the app and opens a project's sheet from the native dashboard, then switches to its Manager tab.
   private func openManagerTab(_ app: XCUIApplication, project: String) {
     app.launch()
-    let dashboard = app.buttons["companion-dashboard"]
-    if !dashboard.waitForExistence(timeout: 8) {
-      let menu = app.buttons["Threads"]
-      XCTAssertTrue(menu.waitForExistence(timeout: 15)); menu.tap()
-      XCTAssertTrue(dashboard.waitForExistence(timeout: 5)); dashboard.tap()
-    } else { dashboard.tap() }
+    XCTAssertTrue(app.showOverview(), "Overview did not appear")
     let card = app.buttons["dashboard-project-\(project)"]
     XCTAssertTrue(card.waitForExistence(timeout: 15))
     card.tap()
@@ -46,12 +41,7 @@ final class ManagerSheetUITests: XCTestCase {
   /// Launches the app on the native dashboard (offline fixture).
   private func openDashboard(_ app: XCUIApplication) {
     app.launch()
-    let dashboard = app.buttons["companion-dashboard"]
-    if !dashboard.waitForExistence(timeout: 8) {
-      let menu = app.buttons["Threads"]
-      XCTAssertTrue(menu.waitForExistence(timeout: 15)); menu.tap()
-      XCTAssertTrue(dashboard.waitForExistence(timeout: 5)); dashboard.tap()
-    } else { dashboard.tap() }
+    XCTAssertTrue(app.showOverview(), "Overview did not appear")
     XCTAssertTrue(app.buttons["dashboard-project-freddai"].waitForExistence(timeout: 15))
   }
 
@@ -75,7 +65,7 @@ final class ManagerSheetUITests: XCTestCase {
     sleep(1); save("dash-cards")
 
     freddai.tap()
-    XCTAssertTrue(element(app, labelPrefix: "Freddai manager: open Needs you").waitForExistence(timeout: 15), "manager chat did not open")
+    XCTAssertTrue(element(app, labelPrefix: "Freddai manager: open Board").waitForExistence(timeout: 15), "manager chat did not open")
     sleep(2); save("dash-manager")
     // Back returns to the dashboard, not the project list.
     let back = app.buttons["Back"].exists ? app.buttons["Back"] : app.navigationBars.buttons.firstMatch
@@ -136,17 +126,17 @@ final class ManagerSheetUITests: XCTestCase {
     app.terminate()
     openManagerTab(app, project: "freddai")
     XCTAssertTrue(element(app, label: "Open chat").waitForExistence(timeout: 10))
-    XCTAssertTrue(element(app, labelContains: "2 need you").waitForExistence(timeout: 10))
+    XCTAssertTrue(element(app, labelContains: "1 running").waitForExistence(timeout: 10))
     sleep(1); save("entry")
 
     element(app, label: "Open chat").tap()
-    let avatar = element(app, labelPrefix: "Freddai manager: open Needs you")
+    let avatar = element(app, labelPrefix: "Freddai manager: open Board")
     XCTAssertTrue(avatar.waitForExistence(timeout: 15))
     sleep(2); save("chat")
 
     avatar.tap()
-    let needsTab = element(app, labelPrefix: "Needs you")
-    XCTAssertTrue(needsTab.waitForExistence(timeout: 10))
+    XCTAssertTrue(element(app, label: "Board").waitForExistence(timeout: 10))
+    XCTAssertFalse(element(app, label: "Needs you").waitForExistence(timeout: 3), "the avatar sheet has no Needs you tab")
     sleep(2); save("needs")
 
     let board = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Board")).firstMatch

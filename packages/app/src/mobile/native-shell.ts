@@ -2,7 +2,6 @@ import { isAlwaysLight } from "../desktop/themes";
 import { useEffect, useState } from 'react';
 import { addPluginListener } from '@tauri-apps/api/core';
 import { jsTrace, tracedInvoke as invoke } from './js-trace';
-import type { NativeThreadsModel } from './native-threads';
 import { setNativePlatform } from './native-platform';
 
 /**
@@ -59,31 +58,34 @@ export function useNativeShell(): boolean {
 
 export type NativeMode = 'conversation' | 'commander' | 'new' | 'dashboard' | 'project' | 'callReview' | 'board' | 'other';
 /** Dashboard Commander call state. Sent with every `set_mode` so the native header can draw the indicator. `phase` is `callPhase()` or 'idle'. */
-export type NativeCallState = { active: boolean; startedAt: number | null; muted: boolean; phase: string;
+export type NativeCallState = { listenTap?: number; micRetry?: boolean; modelLabel?: string; active: boolean; startedAt: number | null; muted: boolean; phase: string;
+  /** Why a tap on the bottom call pill would be refused right now (null: a start would be attempted, or a call is live). Sent with every set_mode. */ unavailableReason?: string | null;
   /** The controls belong to the open thread and replace its composer (instead of the header indicator). */ inline?: boolean;
   label?: string; error?: string | null; speakable?: boolean; speak?: boolean; canRetry?: boolean;
-  /** "Just listen": speech is captured but not sent; the preview is the one-line tail of what was captured. */ listenOnly?: boolean; listenWords?: number; listenPreview?: string };
+  /** "Just listen": speech is captured but not sent; the preview is the one-line tail of what was captured. */ listenOnly?: boolean; listenWords?: number; listenPreview?: string; /** Send was pressed but the last speech is still landing: the control shows a disabled "Sending…". */ listenSending?: boolean;
+  /** Call debug recording: `debugAvailable` shows the compact button beside the model dropdown; `debug` is whether this call is being recorded now. */ debugAvailable?: boolean; debug?: boolean;
+  /** Standby Mode (phone call, on-device "Hey Freddy"): `standby` is absent when the call has no Standby Mode (the button is hidden), otherwise whether it is on; `standbyState` is the native wake-word state while on. */ standby?: boolean; standbyState?: 'waiting' | 'awake' | 'suspended'; /** Awake, but the command could not be captured safely: say it again. */ standbyRepeat?: boolean;
+  /** Voice barge-in is armed for this call: speaking over a reply interrupts it (the caption says "Speaking" instead of "Tap to interrupt"). */ voiceInterrupt?: boolean;
+  /** Master Chief "this one" chip (call focus), already worded by the web layer; all absent = no chip. `focusState` is thread | project | none | unavailable. */ focusLabel?: string; focusState?: string; focusLocked?: boolean;
+  /** Shows the compact "+" (add attachment) button beside the model dropdown. */ attachAvailable?: boolean;
+  /** Files picked during the call that go with the next turn: shown as chips with their upload state. */ attachments?: NativeCallAttachment[] };
+export type NativeCallAttachment = { path: string; name: string; mime: string; bytes: number; state: 'uploading' | 'ready' | 'failed'; progress?: number; error?: string };
 export const NO_NATIVE_CALL: NativeCallState = { active: false, startedAt: null, muted: false, phase: 'idle' };
-/** 'conversation', 'commander' and 'new' show the native bar and drawer ('commander' is a conversation whose web header draws under a transparent bar); 'other' (pairing, loading) shows neither; 'callReview' presents the web view (the Commander review card) in the native page sheet. */
-export function setMode(mode: NativeMode, options: { title?: string; placeholder?: string; openDrawer?: boolean; threadSheet?: boolean; back?: boolean; call?: NativeCallState; /** Hides the native composer (the call stage is covering the thread). */ composerHidden?: boolean } = {}): Promise<void> {
+/** 'conversation', 'commander' and 'new' show the native bar ('commander' is a conversation whose web header draws under a transparent bar, or under the unified Master Chief | Overview bar when full screen without `threadSheet`/`back`); 'other' (pairing, loading) shows no bar; 'callReview' presents the web view (the Commander review card) in the native page sheet. */
+let modeSequence = Date.now() * 1000;
+export function setMode(mode: NativeMode, options: { title?: string; placeholder?: string; threadSheet?: boolean; threadSheetDepth?: number; threadSheetKey?: string; back?: boolean; call?: NativeCallState; /** Hides the native composer (the call stage is covering the thread). */ composerHidden?: boolean; /** The persisted draft for `draftKey`; the native composer starts from it when it has no in-memory draft for that key (cold launch). */ draftText?: string; /** The draft key (thread id, or 'new') the native composer text belongs to. Native text is forwarded as `composerDraft` under this key; omit while the composer is not tied to a thread. */ draftKey?: string } = {}): Promise<void> {
   if (!available) return Promise.resolve();
-  return invoke<void>(`plugin:${PLUGIN}|set_mode`, { mode, forceLight: isAlwaysLight(document.documentElement.dataset.freddaiTheme), title: options.title ?? null, placeholder: options.placeholder ?? null, openDrawer: options.openDrawer ?? null, threadSheet: options.threadSheet ?? false, back: options.back ?? false, call: options.call ?? NO_NATIVE_CALL, composerHidden: options.composerHidden ?? false });
-}
-
-/** Pushes the thread list model to the native drawer. Callers should wrap this in `createChangeSender`. */
-export function setThreads(model: NativeThreadsModel): Promise<void> {
-  if (!available) return Promise.resolve();
-  return invoke<void>(`plugin:${PLUGIN}|set_threads`, { model });
+  return invoke<void>(`plugin:${PLUGIN}|set_mode`, { mode, forceLight: isAlwaysLight(document.documentElement.dataset.freddaiTheme), title: options.title ?? null, placeholder: options.placeholder ?? null, threadSheet: options.threadSheet ?? false, threadSheetDepth: options.threadSheetDepth, threadSheetKey: options.threadSheetKey, back: options.back ?? false, call: { ...(options.call ?? NO_NATIVE_CALL), sequence: ++modeSequence }, composerHidden: options.composerHidden ?? false, draftKey: options.draftKey ?? null, draftText: options.draftText ?? null });
 }
 
 /** Pushes the Mac connection state to the native conversation bar's computer icon (green/red/gray). */
-export function setConnection(state: 'ok' | 'down' | 'connecting', message?: string): Promise<void> {
+export function setConnection(state: 'ok' | 'down' | 'connecting', message?: string, detail?: string): Promise<void> {
   if (!available) return Promise.resolve();
-  return invoke<void>(`plugin:${PLUGIN}|set_connection`, { state, message: message ?? null });
+  return invoke<void>(`plugin:${PLUGIN}|set_connection`, { state, message: message ?? null, detail: detail ?? null });
 }
 
 /** Header metadata for the native bar's second line and thread actions menu. All keys are always sent. */
-export type NativeThreadMeta = { agent?: string | null; model?: string | null; access?: string | null; controlsDisabled?: boolean; project: string; projectColor?: string; attention?: string; runState: 'running' | 'waiting' | 'failed' | ''; canClearStatus?: boolean; canPin?: boolean; pinned?: boolean; canStop: boolean; stopping?: boolean; canReview: boolean; canArchive: boolean; canDelete: boolean };
+export type NativeThreadMeta = { agent?: string | null; /** The thread's connection was removed and no replacement is chosen: the agent pill shows as a warning and stays tappable without a model. */ agentMissing?: boolean; model?: string | null; access?: string | null; controlsDisabled?: boolean; project: string; projectColor?: string; attention?: string; runState: 'running' | 'waiting' | 'failed' | ''; canClearStatus?: boolean; canPin?: boolean; pinned?: boolean; canStop: boolean; stopping?: boolean; canReview: boolean; canArchive: boolean; canDelete: boolean; canRename?: boolean; /** Private (incognito) thread: the shell hides Pin, Rename and Archive, relabels Delete as Discard and adds "Private" to the subtitle. */ isPrivate?: boolean };
 export function setThreadMeta(meta: NativeThreadMeta): Promise<void> {
   if (!available) return Promise.resolve();
   return invoke<void>(`plugin:${PLUGIN}|set_thread_meta`, { meta });
@@ -102,6 +104,13 @@ export function setComposerText(text: string, files?: NativeFile[]): Promise<voi
 export function setVoice(enabled: boolean, state?: 'idle' | 'transcribing'): Promise<void> {
   if (!available) return Promise.resolve();
   return invoke<void>(`plugin:${PLUGIN}|set_voice`, { enabled, state: state ?? null });
+}
+
+/** Light haptic tick from the web layer: "selection" (default; approvals, toggles, card expand), "light" (tap confirm), or "success" | "warning" | "error". No-op outside the native shell. Fire and forget. */
+export type NativeHapticKind = 'selection' | 'light' | 'success' | 'warning' | 'error';
+export function haptic(kind: NativeHapticKind = 'selection'): void {
+  if (!available) return;
+  void invoke<void>(`plugin:${PLUGIN}|haptic`, { kind }).catch(() => undefined);
 }
 
 /** Appends dictated text to whatever is currently typed in the native composer (single-space separated). With `submit`, the native composer then sends it like the Send button (typed text + transcript + attachments). */
@@ -161,11 +170,14 @@ export const onImageViewerAction = (handler: (id: string) => void) => listen<{ i
 });
 /** Subscribes to native composer sends (text plus attachment file paths). Resolves to an unsubscribe function. */
 export const onComposerSend = (handler: (text: string, files: NativeFile[], steer: boolean) => void) => listen<{ text: string; files?: NativeFile[]; steer?: boolean }>('composerSend', payload => handler(payload.text, Array.isArray(payload.files) ? payload.files : [], !!payload.steer));
-/** Subscribes to finished dictation recordings (a tmp file path and its length). */
-export type RecordedDraft = { text: string; files: NativeFile[] };
-export const onVoiceRecorded = (handler: (path: string, durationMs: number, draft?: RecordedDraft) => void) => listen<{ path: string; durationMs?: number; text?: string; files?: NativeFile[] }>('voiceRecorded', payload => {
+/** Subscribes to finished dictation recordings (a tmp file path and its length).
+ *  `send` is true only when the release was an explicit send (armed up-arrow cue, tapping Send in tap mode, VoiceOver "Send recording"); undefined means an older native bundle that never reports intent.
+ *  `id` is the native recording id: the same id must never produce two sends. */
+export type RecordedDraft = { text: string; files: NativeFile[]; send?: boolean; id?: string };
+export const onVoiceRecorded = (handler: (path: string, durationMs: number, draft?: RecordedDraft) => void) => listen<{ path: string; durationMs?: number; text?: string; files?: NativeFile[]; send?: boolean; id?: string }>('voiceRecorded', payload => {
   if (typeof payload?.path === 'string') handler(payload.path, Number(payload.durationMs) || 0,
-    typeof payload.text === 'string' ? { text: payload.text, files: Array.isArray(payload.files) ? payload.files : [] } : undefined);
+    typeof payload.text === 'string' ? { text: payload.text, files: Array.isArray(payload.files) ? payload.files : [],
+      ...(typeof payload.send === 'boolean' ? { send: payload.send } : {}), ...(typeof payload.id === 'string' && payload.id ? { id: payload.id } : {}) } : undefined);
 });
 /** Subscribes to native dictation errors such as denied microphone access. */
 export const onVoiceError = (handler: (message: string) => void) => listen<{ message?: string }>('voiceError', payload => handler(typeof payload?.message === 'string' && payload.message ? payload.message : 'Dictation failed.'));
@@ -181,20 +193,21 @@ export const onDiagBatch = (handler: (lines: string[]) => void) => listen<{ line
 });
 /** Subscribes to taps on the native connection icon. Resolves to an unsubscribe function. */
 export const onConnectionTap = (handler: () => void) => listen<unknown>('connectionTap', () => handler());
+/** "Try again" on the native dashboard's offline state (same retry as the web connection banner). */
+export const onConnectionRetry = (handler: () => void) => listen<unknown>('connectionRetry', () => handler());
+/** Native composer text, attributed to the draft key (thread id or 'new') it was typed under. Debounced on the native side and flushed on switch/dismiss/background. */
+export type ComposerDraftEvent = { thread: string; text: string };
+export function parseComposerDraft(payload: { thread?: unknown; text?: unknown } | undefined): ComposerDraftEvent | null {
+  return typeof payload?.thread === 'string' && payload.thread && typeof payload.text === 'string' ? { thread: payload.thread, text: payload.text } : null;
+}
+export const onComposerDraft = (handler: (draft: ComposerDraftEvent) => void) => listen<{ thread?: unknown; text?: unknown }>('composerDraft', payload => { const draft = parseComposerDraft(payload); if (draft) handler(draft); });
 
 /** Subscribes to the native thread actions menu. */
-export const onThreadAction = (handler: (payload: { action?: unknown; thread?: unknown }) => void) => listen<{ action?: unknown; thread?: unknown }>('threadAction', handler);
+export const onThreadAction = (handler: (payload: { action?: unknown; thread?: unknown; title?: unknown; path?: unknown; files?: unknown }) => void) => listen<{ action?: unknown; thread?: unknown; title?: unknown; path?: unknown; files?: unknown }>('threadAction', handler);
 
-/** Drawer events. Each resolves to an unsubscribe function. */
+/** Native shell events (thread selection from push notifications and the Master Chief tab, new thread). Each resolves to an unsubscribe function. */
 export const onSelectThread = (handler: (payload: { id?: unknown }) => void) => listen<{ id?: unknown }>('selectThread', handler);
-export const onSearch = (handler: (payload: { query?: unknown }) => void) => listen<{ query?: unknown }>('search', handler);
-export const onSetFilter = (handler: (payload: { workspace?: unknown; project?: unknown; status?: unknown }) => void) => listen<{ project?: unknown; status?: unknown }>('setFilter', handler);
 export const onNewThread = (handler: (payload: { project?: unknown }) => void) => listen<{ project?: unknown }>('newThread', handler);
-export const onMoveProject = (handler: (payload: { project?: unknown; target?: unknown; after?: unknown }) => void) => listen<{ project?: unknown; target?: unknown; after?: unknown }>('moveProject', handler);
-export const onShowOlder = (handler: (payload: { project?: unknown }) => void) => listen<{ project?: unknown }>('showOlder', handler);
-export const onShowLess = (handler: (payload: { project?: unknown }) => void) => listen<{ project?: unknown }>('showLess', handler);
-export const onSetView = (handler: (payload: { view?: unknown }) => void) => listen<{ view?: unknown }>('setView', handler);
-export const onRecentPage = (handler: (payload: { action?: unknown; section?: unknown }) => void) => listen<{ action?: unknown; section?: unknown }>('recentPage', handler);
 
 export const onDashboard = (handler: () => void) => listen<unknown>('dashboard', handler);
 
@@ -204,6 +217,21 @@ export async function registerForPush(): Promise<{ granted: boolean }> {
   if (!(await probeNativeShell()) || !nativePush) throw new Error('Push notifications are not available in this build');
   const result = await invoke<{ granted?: boolean }>(`plugin:${PLUGIN}|register_for_push`);
   return { granted: result?.granted === true };
+}
+export type CloudPushState = 'active' | 'permissionDenied' | 'iCloudUnavailable' | 'cloudKitNotEnabled' | 'failed';
+export type CloudPushResult = { state: CloudPushState; detail?: string; subscribed?: number; created?: number; deleted?: number; probe?: string };
+const CLOUD_PUSH_STATES: readonly string[] = ['active', 'permissionDenied', 'iCloudUnavailable', 'cloudKitNotEnabled', 'failed'];
+/** Reconciles the CloudKit notification subscriptions for these pair ids (`[]` removes them all). Never throws for an unentitled build: that resolves `cloudKitNotEnabled`. */
+export async function reconcileCloudPush(pairs: string[]): Promise<CloudPushResult> {
+  if (!(await probeNativeShell()) || !nativePush) throw new Error('CloudKit notifications are not available in this build');
+  const result = await invoke<Partial<CloudPushResult> | null>(`plugin:${PLUGIN}|reconcile_cloud_push`, { pairs });
+  if (!result || typeof result.state !== 'string' || !CLOUD_PUSH_STATES.includes(result.state)) throw new Error(`Unexpected reconcile_cloud_push result: ${JSON.stringify(result)}`);
+  return result as CloudPushResult;
+}
+/** Tells iOS which thread a live Master Chief call is on (`null` when it ended): the phone shows no foreground banner or sound for that thread's pushes meanwhile. Inert off iOS push builds. */
+export async function setCallPresence(threadId: string | null): Promise<void> {
+  if (!available || !nativePush) return;
+  await invoke<void>(`plugin:${PLUGIN}|set_call_presence`, { threadId });
 }
 /** Returns and clears the thread of a notification tapped before the WebView attached its listeners. */
 export async function consumePendingNotification(): Promise<string | null> {
@@ -218,15 +246,54 @@ export const onPushToken = (handler: (token: string, environment: PushEnvironmen
 /** APNs registration failures (e.g. no network, missing entitlement). */
 export const onPushTokenError = (handler: (message: string) => void) => listen<{ message?: unknown }>('pushTokenError', payload => handler(typeof payload?.message === 'string' && payload.message ? payload.message : 'Push registration failed.'));
 
+/** What the native dashboard last accepted (serialized), and the one send in flight. */
+const dashboardSend: { sent: string | null; inFlight: Promise<void> | null; queued: { model: import('./native-dashboard').NativeDashboardModel; json: string } | null } = { sent: null, inFlight: null, queued: null };
+/** Forget what the native side holds (tests, or after the native view was rebuilt): the next model is sent even when identical. */
+export function resetDashboardSend(): void { dashboardSend.sent = null; dashboardSend.inFlight = null; dashboardSend.queued = null; }
+/**
+ * Sends the dashboard model to the native shell. A model identical to the last one the shell accepted is not sent again, and while a send is in flight only the newest
+ * model behind it is kept (latest wins), so a burst of renders is one IPC payload instead of several. A failed send is not remembered: the same model is sent again next time and the error rejects to the caller.
+ */
 export function setDashboard(model: import('./native-dashboard').NativeDashboardModel): Promise<void> {
   if (!available) return Promise.resolve();
-  return invoke<void>(`plugin:${PLUGIN}|set_dashboard`, { model });
+  const json = JSON.stringify(model);
+  if (dashboardSend.inFlight) {
+    if (dashboardSend.queued?.json === json || (!dashboardSend.queued && dashboardSend.sent === json)) return dashboardSend.inFlight;
+    dashboardSend.queued = { model, json };
+    return dashboardSend.inFlight;
+  }
+  if (dashboardSend.sent === json) return Promise.resolve();
+  const drain = async (first: { model: import('./native-dashboard').NativeDashboardModel; json: string }): Promise<void> => {
+    type Send = { model: import('./native-dashboard').NativeDashboardModel; json: string };
+    let current: Send | null = first;
+    while (current) {
+      const m: Send['model'] = current.model, j: string = current.json;
+      dashboardSend.queued = null;
+      try { await invoke<void>(`plugin:${PLUGIN}|set_dashboard`, { model: m }); dashboardSend.sent = j; }
+      catch (e) { dashboardSend.sent = null; dashboardSend.queued = null; throw e; }
+      const queued = dashboardSend.queued as Send | null;
+      current = queued && queued.json !== j ? queued : null;
+    }
+  };
+  const run = drain({ model, json }).finally(() => { if (dashboardSend.inFlight === run) dashboardSend.inFlight = null; });
+  dashboardSend.inFlight = run;
+  return run;
+}
+/** Writes the Boards widget snapshot (JSON string) into the App Group container; `changed` is whether board content differs from what the widget had. Rejects loudly (App Group missing, invalid JSON); callers log the named event. */
+export async function setWidgetBoards(json: string): Promise<{ changed: boolean }> {
+  if (!available) return { changed: false };
+  try { return { changed: (await invoke<{ changed?: boolean }>(`plugin:${PLUGIN}|set_widget_boards`, { json }))?.changed === true }; } catch (e) { throw toError(e, 'Could not write the widget boards snapshot'); }
+}
+/** Removes the Boards widget snapshot (re-pair, sign-out, boards unavailable). */
+export async function clearWidgetBoards(): Promise<void> {
+  if (!available) return;
+  try { await invoke<unknown>(`plugin:${PLUGIN}|clear_widget_boards`); } catch (e) { throw toError(e, 'Could not clear the widget boards snapshot'); }
 }
 export const onDashboardAction = (handler: (payload: import('./native-dashboard').DashboardAction) => void) => listen<import('./native-dashboard').DashboardAction>('dashboardAction', handler);
 
 /** A compressed show-and-tell video in the app cache dir. JS only sees its path; Rust reads and uploads it. */
-export type ShowAndTellVideo = { path: string; name: string; mime: string; bytes: number; durationS: number };
-export type ShowAndTellRecordingState = { state: 'idle' | 'recording' | 'processing'; elapsedS: number };
+export type ShowAndTellVideo = { path: string; name: string; mime: string; bytes: number; durationS: number; warning?: string };
+export type ShowAndTellRecordingState = { state: 'idle' | 'recording' | 'processing' | 'review'; elapsedS: number };
 
 function toError(error: unknown, fallback: string): Error {
   if (error instanceof Error) return error;
@@ -240,13 +307,13 @@ async function showAndTellInvoke<T>(command: string, args: Record<string, unknow
 function toShowAndTellVideo(value: unknown): ShowAndTellVideo {
   const v = value as Partial<ShowAndTellVideo> | null;
   if (!v || typeof v.path !== 'string' || !v.path) throw new Error('The recording could not be saved');
-  return { path: v.path, name: typeof v.name === 'string' ? v.name : 'show-and-tell.mp4', mime: typeof v.mime === 'string' ? v.mime : 'video/mp4', bytes: Number(v.bytes) || 0, durationS: Number(v.durationS) || 0 };
+  return { path: v.path, ...(v.warning ? { warning: v.warning } : {}), name: typeof v.name === 'string' ? v.name : 'show-and-tell.mp4', mime: typeof v.mime === 'string' ? v.mime : 'video/mp4', bytes: Number(v.bytes) || 0, durationS: Number(v.durationS) || 0 };
 }
 
 /** False off-device (non-iOS) or when ReplayKit reports screen recording as unavailable. */
 export async function showAndTellRecordingAvailable(): Promise<boolean> {
   if (!(await probeNativeShell())) return false;
-  try { return (await invoke<{ available?: boolean }>(`plugin:${PLUGIN}|show_and_tell_recording_available`))?.available === true; } catch { return false; }
+  try { return (await invoke<{ available?: boolean }>(`plugin:${PLUGIN}|show_and_tell_recording_available`))?.available === true; } catch (e) { throw toError(e, 'Cannot check screen recording availability'); }
 }
 /** Starts recording the Freddai companion itself (iOS only captures this app). */
 export async function startShowAndTellRecording(opts: { microphone: boolean }): Promise<void> {
@@ -255,6 +322,9 @@ export async function startShowAndTellRecording(opts: { microphone: boolean }): 
 /** Stops recording and resolves once the video has been compressed. */
 export async function stopShowAndTellRecording(): Promise<ShowAndTellVideo> {
   return toShowAndTellVideo(await showAndTellInvoke<unknown>('stop_show_and_tell_recording', undefined, 'Could not finish screen recording'));
+}
+export async function previewShowAndTellRecording(preview: string): Promise<void> {
+  await showAndTellInvoke<void>('stop_show_and_tell_recording', { preview }, 'Could not preview recording');
 }
 export async function cancelShowAndTellRecording(): Promise<void> {
   if (!(await probeNativeShell())) return;
@@ -266,12 +336,15 @@ export async function pickShowAndTellVideo(): Promise<ShowAndTellVideo | null> {
   return result?.picked && result.video ? toShowAndTellVideo(result.video) : null;
 }
 /** Subscribes to recording state ticks. Returns an unsubscribe function immediately (safe to call before the listener is registered). */
-export function onShowAndTellRecordingState(cb: (s: ShowAndTellRecordingState) => void): () => void {
+export function onShowAndTellRecordingState(cb: (s: ShowAndTellRecordingState) => void, onError?: (error: unknown) => void): () => void {
   let off: (() => void) | null = null;
   let cancelled = false;
   void probeNativeShell().then(() => cancelled ? () => {} : listen<{ state?: unknown; elapsedS?: unknown }>('show-and-tell-recording-state', payload => {
-    const state = payload?.state === 'recording' || payload?.state === 'processing' ? payload.state : 'idle';
+    const state = payload?.state === 'review' || payload?.state === 'recording' || payload?.state === 'processing' ? payload.state : 'idle';
     cb({ state, elapsedS: Number(payload?.elapsedS) || 0 });
-  })).then(unlisten => { if (cancelled) unlisten(); else off = unlisten; }, () => {});
+  })).then(unlisten => { if (cancelled) unlisten(); else off = unlisten; }, error => {
+    console.error('showandtell.listener_failed', error);
+    if (!cancelled) onError?.(error);
+  });
   return () => { cancelled = true; off?.(); off = null; };
 }

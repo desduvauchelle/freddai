@@ -22,3 +22,20 @@ export function delegatedThreadsOf<T extends ChiefThread>(sessions: readonly T[]
   if (!chiefProjectId) return [];
   return sessions.filter(t => t.project === chiefProjectId || delegatedOwner(t, sessions, projects) === chiefProjectId);
 }
+
+/** Name (case-insensitive) of the catch-all project that holds Master Chief's one-off threads. Change it here to point History elsewhere. */
+export const HISTORY_PROJECT_NAME = "PERSONAL AGENT HOME";
+
+type ProjectNamed = ChiefProjectLike & { name: string };
+
+export function findHistoryProject<P extends ProjectNamed>(projects: readonly P[]): P | undefined {
+  const wanted = HISTORY_PROJECT_NAME.toLowerCase();
+  return projects.find(p => p.name.trim().toLowerCase() === wanted);
+}
+
+/** Master Chief's History: threads it launched (origin commander) into the catch-all project. Its own conversations and threads delegated into real projects are excluded. Unsorted. */
+export function historyThreadsOf<T extends ChiefThread>(sessions: readonly T[], projects: readonly ProjectNamed[], chiefProjectId: string | undefined): T[] {
+  const home = findHistoryProject(projects);
+  if (!home || home.id === chiefProjectId) return [];
+  return delegatedThreadsOf(sessions, projects, chiefProjectId).filter(t => t.project === home.id && t.origin?.kind === "commander");
+}

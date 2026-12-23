@@ -33,8 +33,8 @@ const noteBucket = (): Bucket => {
   return { ...b, sourceIds: [], steps: [{ id: "n1", kind: "update_note", label: "Keep a note updated", detail: "" }] };
 };
 
-/** The first inbox checkbox of the Inboxes card. */
-const firstInbox = () => within(screen.getByRole("group", { name: "Inboxes this bucket applies to" })).getAllByRole("checkbox")[0]!;
+/** The first inbox choice of the Inbox card (shown only while the bucket has no inbox yet: the picker is a radio group). */
+const firstInbox = () => within(screen.getByRole("radiogroup", { name: "Inbox for this bucket" })).getAllByRole("radio")[0]!;
 
 describe("one click works right after editing a field", () => {
   it("saves the instructions on blur and the next Add source click lands once, keeping both edits", async () => {
@@ -91,28 +91,32 @@ describe("compact add menus", () => {
     render(<RulesBucketEditor state={state} bucket={bucket} onChange={onChange} onApprove={vi.fn()} onDismiss={vi.fn()} />);
     return { onChange, state, bucket };
   };
-  it("Inboxes is a multi-select of the active sources with the origin; ticking one adds it, unticking removes it", async () => {
-    const user = userEvent.setup();
-    const { onChange, state, bucket } = setup();
+  it("an existing bucket shows its one inbox read-only with the origin: no checkboxes, no radios", () => {
+    const { bucket, state } = setup();
     expect(screen.queryByRole("button", { name: "Add source" })).toBeNull();
-    const active = state.items.sources.filter(s => !s.paused && !s.removed);
-    const boxes = within(screen.getByRole("group", { name: "Inboxes this bucket applies to" })).getAllByRole("checkbox");
-    expect(boxes).toHaveLength(active.length);
-    expect(screen.getByTestId(`source-${active[0]!.id}`).textContent).toMatch(/via /);
-    const free = active.find(s => !bucket.sourceIds.includes(s.id))!;
-    await user.click(screen.getByRole("checkbox", { name: new RegExp(free.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }));
-    expect(onChange.mock.calls.at(-1)![0]!.sourceIds).toEqual([...bucket.sourceIds, free.id]);
+    const card = screen.getByTestId("bucket-inboxes");
+    expect(within(card).queryAllByRole("checkbox")).toHaveLength(0);
+    expect(within(card).queryAllByRole("radio")).toHaveLength(0);
     const held = state.items.sources.find(s => s.id === bucket.sourceIds[0])!;
-    await user.click(screen.getByRole("checkbox", { name: new RegExp(held.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }));
-    expect(onChange.mock.calls.at(-1)![0]!.sourceIds).not.toContain(held.id);
+    expect(screen.getByTestId("bucket-inbox-line").textContent).toBe(`Inbox: ${held.nickname ?? held.label}`);
+    expect(screen.getByTestId("bucket-inbox-origin").textContent).toMatch(/^via /);
   });
-  it("a bucket on every source shows every inbox ticked and says how many", () => {
+  it("a bucket with no inbox yet offers every active inbox as a single choice, with the origin; picking one saves exactly that one", async () => {
+    const user = userEvent.setup();
+    const { onChange, state } = setup({ ...fixtureState().buckets.buckets.find(b => b.id === "b-support")!, sourceIds: [] });
+    const active = state.items.sources.filter(s => !s.paused && !s.removed);
+    const radios = within(screen.getByRole("radiogroup", { name: "Inbox for this bucket" })).getAllByRole("radio");
+    expect(radios).toHaveLength(active.length);
+    expect(screen.getByTestId(`source-${active[0]!.id}`).textContent).toMatch(/via /);
+    await user.click(radios[1]!);
+    expect(onChange.mock.calls.at(-1)![0]!.sourceIds).toEqual([active[1]!.id]);
+  });
+  it("a stale bucket that still lists several inboxes shows only the first, still read-only", () => {
     const state = fixtureState();
     const b = state.buckets.buckets.find(x => x.id === "b-support")!;
     setup({ ...b, sourceIds: state.items.sources.map(s => s.id) });
-    const boxes = within(screen.getByRole("group", { name: "Inboxes this bucket applies to" })).getAllByRole("checkbox");
-    expect(boxes.every(x => x.getAttribute("aria-checked") === "true")).toBe(true);
-    expect(screen.getByTestId("inboxes-summary").textContent).toContain(`these ${state.items.sources.length} inboxes`);
+    expect(within(screen.getByTestId("bucket-inboxes")).queryAllByRole("checkbox")).toHaveLength(0);
+    expect(screen.getByTestId("bucket-header-inboxes").querySelectorAll(".ibf-chip")).toHaveLength(1);
   });
   it("Add step lists every supported step by label, works from the keyboard, and Escape closes the menu", async () => {
     const user = userEvent.setup();
@@ -161,7 +165,7 @@ describe("unassigned bucket", () => {
     render(<Harness initial={noteBucket()} saved={[]} />);
     expect(screen.getByTestId("no-account-warning").textContent).toBe("No email account assigned. This bucket cannot run until you pick one.");
     expect(screen.queryByText(/Any source/)).toBeNull();
-    expect(screen.getByRole("group", { name: "Inboxes this bucket applies to" })).toBeTruthy();
+    expect(screen.getByRole("radiogroup", { name: "Inbox for this bucket" })).toBeTruthy();
     expect((screen.getByRole("radio", { name: /Baby monitor/ }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("radio", { name: /Automatic/ }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -315,19 +319,48 @@ describe("snooze, send and forward step rows", () => {
 });
 
 
-describe("the header lists every inbox of the bucket", () => {
+describe("the header names the bucket's one inbox", () => {
   const withIds = (ids: string[]): Bucket => ({ ...noteBucket(), sourceIds: ids });
-  it("shows a Slack inbox, a Gmail inbox and one removed id, in the bucket's own order, and the When line agrees", () => {
-    render(<Harness initial={withIds(["src-slack-rs", "src-gmail-rs", "src-gone"])} saved={[]} />);
-    const header = screen.getByTestId("bucket-header-inboxes");
-    const chips = [...header.querySelectorAll(".ibf-chip")].map(c => c.textContent);
-    expect(chips).toEqual(["Slack · Recursive", "denis@recursive.example", "1 removed inbox"]);
-    expect(screen.getByTestId("when-summary").textContent).toBe("A new item arrives in Slack · Recursive, Gmail · Recursive, 1 removed inbox.");
+  it("shows one chip for a Slack inbox, and the When line agrees", () => {
+    render(<Harness initial={withIds(["src-slack-rs"])} saved={[]} />);
+    const chips = [...screen.getByTestId("bucket-header-inboxes").querySelectorAll(".ibf-chip")].map(c => c.textContent);
+    expect(chips).toEqual(["Slack · Recursive"]);
+    expect(screen.getByTestId("when-summary").textContent).toBe("A new item arrives in Slack · Recursive.");
   });
-  it("collapses past four inboxes into '+N more'", () => {
-    render(<Harness initial={withIds(["src-gmail-lc", "src-gmail-rs", "src-gmail-personal", "src-gmail-pa", "src-gmail-dev", "src-slack-rs"])} saved={[]} />);
-    const header = screen.getByTestId("bucket-header-inboxes");
-    expect(header.querySelectorAll(".ibf-chip")).toHaveLength(5);
-    expect(screen.getByTestId("header-inboxes-more").textContent).toBe("+2 more");
+  it("says so when the one inbox was removed", () => {
+    render(<Harness initial={withIds(["src-gone"])} saved={[]} />);
+    expect(screen.getByTestId("header-inboxes-removed").textContent).toBe("1 removed inbox");
+  });
+  it("shows no inbox chosen for a bucket that has none", () => {
+    render(<Harness initial={withIds([])} saved={[]} />);
+    expect(screen.getByTestId("bucket-header-inboxes").textContent).toBe("No inbox chosen");
+  });
+});
+
+describe("Only after marked as read", () => {
+  const bucket = () => ({ ...fixtureState().buckets.buckets.find(x => x.id === "b-support")!, onlyAfterRead: undefined } as Bucket);
+  it("renders off for a bucket without the flag, with an accessible name and the helper line", () => {
+    render(<Harness initial={bucket()} saved={[]} />);
+    const sw = screen.getByRole("switch", { name: "Only after marked as read" });
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    expect(sw).toBe(screen.getByTestId("only-after-read"));
+    expect(screen.getByText("Mail-changing steps and the feed wait until you've read the message. Notifications still arrive right away.")).toBeTruthy();
+  });
+  it("clicking toggles on with only that field changed, clicking the label text toggles it off", async () => {
+    const user = userEvent.setup();
+    const saved: Bucket[] = [];
+    const initial = bucket();
+    render(<Harness initial={initial} saved={saved} />);
+    await user.click(screen.getByTestId("only-after-read"));
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toEqual({ ...initial, onlyAfterRead: true });
+    expect(screen.getByTestId("only-after-read").getAttribute("aria-checked")).toBe("true");
+    await user.click(screen.getByText("Only after marked as read"));
+    expect(saved).toHaveLength(2);
+    expect(saved[1]).toEqual({ ...initial, onlyAfterRead: false });
+  });
+  it("renders checked when the bucket has it on", () => {
+    render(<Harness initial={{ ...bucket(), onlyAfterRead: true }} saved={[]} />);
+    expect(screen.getByTestId("only-after-read").getAttribute("aria-checked")).toBe("true");
   });
 });

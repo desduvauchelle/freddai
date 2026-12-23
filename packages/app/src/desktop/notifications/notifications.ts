@@ -170,8 +170,8 @@ export function showNativeNotification(title: string, body: string): Promise<voi
 
 export type PushReport = { sent: number; skipped: number; failures: { device: string; error: string }[] };
 /** Asks the Mac side to push a notification of this kind to paired phones. */
-export const pushPhoneNotification = (kind: "threadDone" | "threadFailed" | "needsApproval", threadId: string) =>
-  invoke<PushReport>("companion_push_notify", { kind, threadId });
+export const pushPhoneNotification = (kind: "threadDone" | "threadFailed" | "needsApproval", threadId: string, eventId?: string) =>
+  invoke<PushReport>("companion_push_notify", eventId ? { kind, threadId, eventId } : { kind, threadId });
 
 export type PushFailure = { error: string; at: number; /** Push is paused for this session until settings change. */ disabled: boolean };
 let lastPushFailure: PushFailure | null = null;

@@ -1,4 +1,4 @@
-// Offline fixture: Home (studio, or ?layout=classic) with Boards pinned as live widgets. ?theme=dark.
+// Offline fixture: Home (Studio) with Boards pinned as live widgets. ?theme=dark.
 // (Based on studio-home.tsx.) ?theme=dark | ?view=project|overview|workspace | ?office=closed
 import { createRoot } from 'react-dom/client';
 import { HomeView } from '../../src/desktop/HomeView';
@@ -19,7 +19,6 @@ const dark = q.get('theme') === 'dark';
 document.documentElement.classList.toggle('dark', dark);
 document.documentElement.dataset.freddaiAppearance = dark ? 'dark' : 'light';
 document.documentElement.dataset.freddaiTheme = 'neutral';
-localStorage.setItem('freddai.home.layout', q.get('layout') === 'classic' ? 'classic' : 'studio');
 localStorage.setItem('freddai.home.studio.view', q.get('view') ?? 'project');
 localStorage.setItem('freddai.home.studio.office', q.get('office') === 'closed' ? 'closed' : 'open');
 localStorage.removeItem('freddai.home.recentThreads');

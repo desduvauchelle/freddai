@@ -30,7 +30,7 @@ const base: Database = {
 const managerState = { project: { id: 'mgr-p', name: 'Unit project manager', path: '/unit', objective: null, account: null, model: null }, thread_id: null, manages: 'p', status: { needs_you: 0, running: 0 } };
 
 function setup(managerExists: boolean) {
-  localStorage.clear(); localStorage.setItem('freddai.home.layout', 'classic'); resetDrafts();
+  localStorage.clear(); localStorage.setItem('freddai.office.version.v1', 'v1'); resetDrafts();
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   let ensured = managerExists;
@@ -43,12 +43,17 @@ function setup(managerExists: boolean) {
     return null;
   });
 }
+/** Studio cards have no Manager button: it is reached from a project's room in the Virtual Office (classic SVG office here, the default campus is a canvas). */
+async function clickManager() {
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Give an order to Unit project' }))[0]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Manager for Unit project' }));
+}
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 it('manager projects and their conversation threads never appear as ordinary projects or threads', async () => {
   setup(true);
   render(<DesktopApp />);
-  await screen.findByRole('button', { name: 'New task in Unit project' });
+  await screen.findByRole('article', { name: 'Project Unit project', hidden: true });
   expect(await screen.findAllByText('Ordinary thread')).not.toHaveLength(0);
   expect(screen.queryByText('Unit project manager')).toBeNull();
   expect(screen.queryByText('Manager conversation')).toBeNull();
@@ -59,7 +64,7 @@ it('manager projects and their conversation threads never appear as ordinary pro
 it('the Manager button opens the project manager without creating it', async () => {
   setup(false);
   render(<DesktopApp />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Manager for Unit project' }));
+  await clickManager();
   await screen.findByRole('region', { name: 'Unit project manager' });
   expect(await screen.findByLabelText("Message Unit project's manager")).toBeTruthy();
   expect(bridge.invoke.mock.calls.some(c => c[0] === 'manager_ensure')).toBe(false);
@@ -69,7 +74,7 @@ it('the Manager button opens the project manager without creating it', async () 
 it('the first message creates the manager, then launches a normal thread in the manager project', async () => {
   setup(false);
   render(<DesktopApp />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Manager for Unit project' }));
+  await clickManager();
   const box = await screen.findByLabelText("Message Unit project's manager");
   fireEvent.change(box, { target: { value: 'Keep an eye on releases' } });
   fireEvent.click(within(box.closest('form')!).getByRole('button', { name: 'Start thread' }));
@@ -86,7 +91,7 @@ it('a failing manager_ensure is shown to the user and never launches', async () 
   const impl = bridge.invoke.getMockImplementation()!;
   bridge.invoke.mockImplementation(async (command: string, args?: unknown) => { if (command === 'manager_ensure') throw new Error('boom: no manager'); return impl(command, args as never); });
   render(<DesktopApp />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Manager for Unit project' }));
+  await clickManager();
   const box = await screen.findByLabelText("Message Unit project's manager");
   fireEvent.change(box, { target: { value: 'Hello' } });
   fireEvent.click(within(box.closest('form')!).getByRole('button', { name: 'Start thread' }));
@@ -97,7 +102,7 @@ it('a failing manager_ensure is shown to the user and never launches', async () 
 it('clicking a thread in the Manager view opens the side panel and keeps the manager view mounted', async () => {
   setup(true);
   render(<DesktopApp />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Manager for Unit project' }));
+  await clickManager();
   const manager = await screen.findByRole('region', { name: 'Unit project manager' });
   const tools = within(manager).queryByRole('tab', { name: 'Threads' }) ?? (await within(manager).findByRole('button', { name: /tools/i }));
   fireEvent.click(tools);

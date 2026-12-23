@@ -43,15 +43,16 @@ it("manager first run: identity header, one line, three starter prompts, and the
   expect(api.state).toHaveBeenCalledWith("alpha");
 });
 
-it("manager panel: Needs you, Board, Activity, Threads first; global-only tabs and footer are hidden", async () => {
+it("manager panel: Board, Activity, Threads first; global-only tabs and footer are hidden", async () => {
   view();
   expect(screen.queryByRole("dialog", { name: "Manager tools" })).toBeNull(); // first run: the form is not covered
   fireEvent.click(await screen.findByRole("button", { name: "Tools" }));
   const panel = await screen.findByRole("dialog", { name: "Manager tools" });
   const labels = within(panel).getAllByRole("tab").map(t => (t.textContent ?? "").replace(/\d+$/, ""));
-  expect(labels).toEqual(["Needs you", "Board", "Activity", "Threads", "Notes", "Schedules"]);
+  expect(labels).toEqual(["Board", "Activity", "Threads", "Notes", "Schedules"]);
   expect(within(panel).queryByText("Personality & memory")).toBeNull();
-  expect(screen.getByRole("tab", { name: /Needs you/ }).getAttribute("aria-selected")).toBe("true");
+  expect(within(panel).queryByRole("tab", { name: /Needs you/ })).toBeNull();
+  expect(screen.getByRole("tab", { name: "Board" }).getAttribute("aria-selected")).toBe("true");
 });
 
 it("the Activity tab polls the log, lists entries and shows the empty state", async () => {
@@ -63,11 +64,11 @@ it("the Activity tab polls the log, lists entries and shows the empty state", as
   await waitFor(() => expect(api.activity).toHaveBeenCalledWith({ project: "alpha", limit: 200 }));
 });
 
-it("a stored global-only tab falls back to Needs you for a manager", async () => {
+it("a stored global-only tab falls back to Board for a manager", async () => {
   localStorage.setItem("freddai.commander.tools.manager", JSON.stringify({ open: true, tab: "memory" }));
   view();
   await screen.findByRole("dialog", { name: "Manager tools" });
-  expect(screen.getByRole("tab", { name: /Needs you/ }).getAttribute("aria-selected")).toBe("true");
+  expect(screen.getByRole("tab", { name: "Board" }).getAttribute("aria-selected")).toBe("true");
 });
 
 it("first message: shows Starting…, blocks a second launch, then refreshes", async () => {

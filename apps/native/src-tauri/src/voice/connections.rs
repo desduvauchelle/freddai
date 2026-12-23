@@ -34,6 +34,9 @@ pub fn load(root: &Path) -> Result<Connections, String> {
     }
 }
 fn key(provider: &str) -> Result<Vec<u8>, String> {
+    if let Some(reason) = freddai_core::google::store::real_keychain_block_reason() {
+        return Err(format!("Keychain access blocked: {reason}"));
+    }
     security_framework::passwords::get_generic_password(SERVICE, provider)
         .map_err(|_| format!("Add your {provider} API key in Master Chief Settings"))
 }
@@ -67,6 +70,11 @@ pub fn call(root: &Path, operation: &str, input: &Value) -> Result<Value, String
                     }
                     let value = value.as_str().ok_or("API key must be text")?.trim();
                     if !value.is_empty() {
+                        if let Some(reason) =
+                            freddai_core::google::store::real_keychain_block_reason()
+                        {
+                            return Err(format!("Keychain access blocked: {reason}"));
+                        }
                         security_framework::passwords::set_generic_password(
                             SERVICE,
                             provider,
@@ -186,11 +194,15 @@ pub fn transcribe(root: &Path, samples: &[f32]) -> Result<super::Transcript, Str
         .ok_or("Transcription response has no text")?
         .trim()
         .to_owned();
+    let text_chars = text.chars().count();
     Ok(super::Transcript {
         text,
         duration_ms: samples.len() as u64 * 1000 / 16000,
         model: c.transcription_model,
         segments: vec![],
+        clip: super::transcribe::ClipStats::of(samples, text_chars),
+        raw: None,
+        dictionary_notice: None,
     })
 }
 fn wav(samples: &[f32]) -> Vec<u8> {

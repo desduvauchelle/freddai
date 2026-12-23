@@ -35,12 +35,6 @@ final class SheetHostViewController: UIViewController {
     super.viewDidLoad()
     view.backgroundColor = ComposerView.threadBackground
 
-    addChild(content)
-    previousAdditionalInsets = content.additionalSafeAreaInsets
-    content.additionalSafeAreaInsets.top = previousAdditionalInsets.top + Self.handleHeight
-    content.view.translatesAutoresizingMaskIntoConstraints = false
-    view.addSubview(content.view)
-
     handle.translatesAutoresizingMaskIntoConstraints = false
     handle.backgroundColor = .clear
     handle.isUserInteractionEnabled = true
@@ -69,15 +63,30 @@ final class SheetHostViewController: UIViewController {
     }
 
     NSLayoutConstraint.activate([
-      content.view.topAnchor.constraint(equalTo: view.topAnchor),
-      content.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      content.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      content.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
       handle.topAnchor.constraint(equalTo: view.topAnchor),
       handle.leadingAnchor.constraint(equalTo: view.leadingAnchor),
       handle.trailingAnchor.constraint(equalTo: view.trailingAnchor),
       handle.heightAnchor.constraint(equalToConstant: Self.handleHeight),
     ])
+    HitchProbe.span("host.attachContent") { attachContent() }
+  }
+
+  private var contentConstraints: [NSLayoutConstraint] = []
+
+  func attachContent() {
+    guard content.parent == nil else { return }
+    addChild(content)
+    previousAdditionalInsets = content.additionalSafeAreaInsets
+    content.additionalSafeAreaInsets.top = previousAdditionalInsets.top + Self.handleHeight
+    content.view.translatesAutoresizingMaskIntoConstraints = false
+    view.insertSubview(content.view, belowSubview: handle)
+    contentConstraints = [
+      content.view.topAnchor.constraint(equalTo: view.topAnchor),
+      content.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      content.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      content.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+    ]
+    NSLayoutConstraint.activate(contentConstraints)
     content.didMove(toParent: self)
   }
 
@@ -91,8 +100,8 @@ final class SheetHostViewController: UIViewController {
   }
 
   override func viewDidLayoutSubviews() {
-    super.viewDidLayoutSubviews()
-    if let screen = presentingViewController?.view.bounds.size { fitToPresentingScreen(screen) }
+    HitchProbe.span("host.didLayout.super") { super.viewDidLayoutSubviews() }
+    if let screen = view.window?.bounds.size ?? presentingViewController?.view.bounds.size { fitToPresentingScreen(screen) }
   }
 
   @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
@@ -110,6 +119,9 @@ final class SheetHostViewController: UIViewController {
 
   /// Releases the content so the plugin can re-attach it to the root view controller.
   func detachContent() {
+    guard content.parent === self else { return }
+    NSLayoutConstraint.deactivate(contentConstraints)
+    contentConstraints.removeAll()
     content.willMove(toParent: nil)
     content.view.removeFromSuperview()
     content.removeFromParent()

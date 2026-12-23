@@ -27,6 +27,17 @@ it('defaults to Overview: no Master Chief cluster, projects visible', async () =
   expect(screen.getByRole('article', { name: 'Project Freddai' })).toBeTruthy();
 });
 
+it('puts the filter bar under the switch and above the Office and cards, with no "Your projects" heading', async () => {
+  const { ui } = await setup();
+  render(ui);
+  const bar = screen.getByRole('toolbar', { name: 'Dashboard filters' });
+  expect(screen.queryByRole('heading', { name: 'Your projects' })).toBeNull();
+  expect(screen.getByRole('tablist', { name: 'Dashboard view' }).compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(bar.compareDocumentPosition(screen.getByRole('article', { name: 'Project Freddai' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(tab('Master Chief'));
+  expect(screen.queryByRole('toolbar', { name: 'Dashboard filters' })).toBeNull();
+});
+
 it('switching shows the Master Chief cluster and hides the overview, and back again', async () => {
   const { ui, onOpenCommander } = await setup();
   render(ui);

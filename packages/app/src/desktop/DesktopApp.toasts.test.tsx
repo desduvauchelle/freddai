@@ -2,6 +2,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { empty } from "./types";
+import { openThreadFromHome } from './home-test-helpers';
 import { DesktopApp } from "./DesktopApp";
 import { RESTART_NOW_LABEL } from "./host-update";
 
@@ -23,7 +24,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(async () => null) }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ onDragDropEvent: vi.fn(async () => () => {}) }) }));
 vi.mock("./Dormouse", () => ({ Dormouse: () => null }));
 beforeEach(() => {
-  localStorage.clear(); localStorage.setItem('freddai.home.layout', 'classic'); fixture.calls = []; fixture.hostUpdatePending = false; fixture.stopFails = false; fixture.running = 1;
+  localStorage.clear(); fixture.calls = []; fixture.hostUpdatePending = false; fixture.stopFails = false; fixture.running = 1;
   HTMLElement.prototype.scrollIntoView = vi.fn();
   HTMLElement.prototype.hasPointerCapture = () => false;
   HTMLElement.prototype.setPointerCapture = () => {};
@@ -51,7 +52,7 @@ it("the host update toast names what is happening and does not re-show when the 
   fixture.running = 2;
   push.changed();
   await waitFor(() => expect(polls()).toBeGreaterThan(before), { timeout: 6000 });
-  await waitFor(() => expect(screen.getAllByLabelText("Thread list").length).toBeGreaterThan(0));
+  await waitFor(() => expect(screen.getAllByRole("region", { name: "Home", hidden: true }).length).toBeGreaterThan(0));
   await new Promise(r => setTimeout(r, 300));
   expect(screen.queryByText(/the 2 running threads finish/)).toBeNull();
   expect(screen.getAllByText(/New Freddai build installed/)).toHaveLength(1);
@@ -60,7 +61,7 @@ it("the host update toast names what is happening and does not re-show when the 
 it("an error toast stays until dismissed, and Dismiss clears the error", async () => {
   fixture.stopFails = true;
   render(<DesktopApp />);
-  await userEvent.click(await within(screen.getByLabelText("Thread list")).findByText("Toast thread"));
+  await openThreadFromHome("Toast thread");
   await userEvent.click((await screen.findAllByRole("button", { name: "Stop current turn and pause queue" }))[0]);
   const message = await screen.findByText(/Stop exploded/);
   expect(message.closest("[data-sonner-toaster]")).not.toBeNull();

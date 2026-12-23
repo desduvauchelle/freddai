@@ -26,15 +26,23 @@ it('preserves soft Return on companion while allowing modified Enter', () => {
 it('uses desktop Enter on a companion with a hardware pointer', () => {
   const { send, input } = setup('adaptive'); fireEvent.keyDown(input, { key: 'Enter' }); expect(send).toHaveBeenCalledWith(false);
 });
-it('shows a drop hint only while dropActive', () => {
+it('keeps the drop cue mounted and toggles it with dropActive; no marching ants', () => {
   const props = { input: { 'aria-label': 'Message', value: '', onValueChange: vi.fn() }, onSend: vi.fn(), tools: null };
   const { rerender, container } = render(<MessageComposer {...props} />);
-  expect(screen.queryByText('Drop to attach')).toBeNull();
-  expect(container.querySelector('form')!.hasAttribute('data-drop-active')).toBe(false);
+  const form = () => container.querySelector('form')!;
+  // Owners without file drops (the phone composer) get no cue at all.
+  expect(container.querySelector('.composer-drop-cue')).toBeNull();
+  rerender(<MessageComposer {...props} dropActive={false} />);
+  expect(form().hasAttribute('data-drop-active')).toBe(false);
+  expect(container.querySelector('.composer-drop-cue')!.textContent).toBe('Drop to attach');
+  expect(container.querySelector('.composer-drop-cue')!.getAttribute('aria-hidden')).toBe('true');
   rerender(<MessageComposer {...props} dropActive />);
-  expect(screen.getByText('Drop to attach')).toBeTruthy();
-  expect(container.querySelector('form')!.getAttribute('data-drop-active')).toBe('true');
-  expect(container.querySelector('form > svg.composer-ants rect')).toBeTruthy();
+  expect(form().getAttribute('data-drop-active')).toBe('true');
+  expect(container.querySelector('.composer-drop-cue')!.textContent).toBe('Drop to attach');
+  rerender(<MessageComposer {...props} dropActive dropCount={3} />);
+  expect(container.querySelector('.composer-drop-cue')!.textContent).toBe('Drop 3 files to attach');
+  expect(container.querySelector('svg.composer-ants')).toBeNull();
+  expect(container.querySelector('.composer-drop-hint')).toBeNull();
 });
 
 function clipboard(files: File[], text = '') {

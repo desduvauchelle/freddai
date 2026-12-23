@@ -45,6 +45,15 @@ describe("deriveThreadNotifications", () => {
   it("new session appearing as done emits nothing", () => {
     expect(deriveThreadNotifications([], [session({ status: "done" })], S, 1)).toEqual([]);
   });
+  it("leaves scheduled turns to the routine's notification policy, including on reused threads", () => {
+    const ordinary = session();
+    const quiet = session({ status: "done", options: { scheduled: true, routine_turn: true } });
+    expect(deriveThreadEvents([ordinary], [quiet], 1)).toEqual([]);
+    const interactive = session({ schedule_id: "routine", status: "done" });
+    expect(deriveThreadEvents([ordinary], [interactive], 1)).toHaveLength(1);
+    const triggered = session({ status: "done", options: { scheduled: true } });
+    expect(deriveThreadEvents([ordinary], [triggered], 1)).toHaveLength(1);
+  });
 });
 
 describe("deriveCompanionNotifications", () => {
@@ -82,5 +91,15 @@ describe("phone vs desktop settings", () => {
   it("migration: absent phone kinds default to the desktop value, stored ones win", () => {
     const r = resolveNotificationSettings({ threadDone: false, threadFailed: true, phoneThreadFailed: false, phoneNeedsApproval: null });
     expect(r).toMatchObject({ phoneThreadDone: false, phoneThreadFailed: false, phoneNeedsApproval: true });
+  });
+});
+
+describe("private threads", () => {
+  it("never produce a thread event", () => {
+    const prev = [session({ private: true })];
+    expect(deriveThreadEvents(prev, [session({ private: true, status: "done" })], 1)).toEqual([]);
+    expect(deriveThreadEvents(prev, [session({ private: true, status: "failed", error: "boom" })], 1)).toEqual([]);
+    const pending = { id: "r", method: "can_use_tool", request_id: "r", request: { subtype: "can_use_tool", tool_name: "Bash", input: {} } } as unknown as Session["pending"];
+    expect(deriveThreadEvents(prev, [session({ private: true, status: "waiting", pending })], 1)).toEqual([]);
   });
 });

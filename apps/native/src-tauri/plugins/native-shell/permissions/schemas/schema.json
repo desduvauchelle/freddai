@@ -331,6 +331,18 @@
           "markdownDescription": "Denies the cancel_show_and_tell_recording command without any pre-configured scope."
         },
         {
+          "description": "Enables the clear_widget_boards command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-clear-widget-boards",
+          "markdownDescription": "Enables the clear_widget_boards command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the clear_widget_boards command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-clear-widget-boards",
+          "markdownDescription": "Denies the clear_widget_boards command without any pre-configured scope."
+        },
+        {
           "description": "Enables the consume_pending_notification command without any pre-configured scope.",
           "type": "string",
           "const": "allow-consume-pending-notification",
@@ -353,6 +365,18 @@
           "type": "string",
           "const": "deny-discard-files",
           "markdownDescription": "Denies the discard_files command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the haptic command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-haptic",
+          "markdownDescription": "Enables the haptic command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the haptic command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-haptic",
+          "markdownDescription": "Denies the haptic command without any pre-configured scope."
         },
         {
           "description": "Enables the image_viewer_status command without any pre-configured scope.",
@@ -427,6 +451,18 @@
           "markdownDescription": "Denies the present_pdf command without any pre-configured scope."
         },
         {
+          "description": "Enables the reconcile_cloud_push command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-reconcile-cloud-push",
+          "markdownDescription": "Enables the reconcile_cloud_push command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the reconcile_cloud_push command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-reconcile-cloud-push",
+          "markdownDescription": "Denies the reconcile_cloud_push command without any pre-configured scope."
+        },
+        {
           "description": "Enables the register_for_push command without any pre-configured scope.",
           "type": "string",
           "const": "allow-register-for-push",
@@ -461,6 +497,18 @@
           "type": "string",
           "const": "deny-remove-listener",
           "markdownDescription": "Denies the remove_listener command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_call_presence command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-call-presence",
+          "markdownDescription": "Enables the set_call_presence command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_call_presence command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-call-presence",
+          "markdownDescription": "Denies the set_call_presence command without any pre-configured scope."
         },
         {
           "description": "Enables the set_composer_text command without any pre-configured scope.",
@@ -523,18 +571,6 @@
           "markdownDescription": "Denies the set_thread_meta command without any pre-configured scope."
         },
         {
-          "description": "Enables the set_threads command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-set-threads",
-          "markdownDescription": "Enables the set_threads command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the set_threads command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-set-threads",
-          "markdownDescription": "Denies the set_threads command without any pre-configured scope."
-        },
-        {
           "description": "Enables the set_voice command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-voice",
@@ -557,6 +593,18 @@
           "type": "string",
           "const": "deny-set-web-overlay",
           "markdownDescription": "Denies the set_web_overlay command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_widget_boards command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-widget-boards",
+          "markdownDescription": "Enables the set_widget_boards command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_widget_boards command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-widget-boards",
+          "markdownDescription": "Denies the set_widget_boards command without any pre-configured scope."
         },
         {
           "description": "Enables the show_and_tell_recording_available command without any pre-configured scope.",
@@ -595,10 +643,10 @@
           "markdownDescription": "Denies the stop_show_and_tell_recording command without any pre-configured scope."
         },
         {
-          "description": "Allows the Freddai webview to drive the native iPhone shell.\n#### This default permission set includes:\n\n- `allow-call-control`\n- `allow-ping`\n- `allow-set-mode`\n- `allow-set-connection`\n- `allow-set-composer-text`\n- `allow-discard-files`\n- `allow-pick-option`\n- `allow-present-image`\n- `allow-present-pdf`\n- `allow-image-viewer-status`\n- `allow-set-threads`\n- `allow-set-dashboard`\n- `allow-set-thread-meta`\n- `allow-set-voice`\n- `allow-append-composer-text`\n- `allow-register-listener`\n- `allow-remove-listener`\n- `allow-show-and-tell-recording-available`\n- `allow-start-show-and-tell-recording`\n- `allow-stop-show-and-tell-recording`\n- `allow-cancel-show-and-tell-recording`\n- `allow-pick-show-and-tell-video`\n- `allow-register-for-push`\n- `allow-consume-pending-notification`\n- `allow-set-web-overlay`",
+          "description": "Allows the Freddai webview to drive the native iPhone shell.\n#### This default permission set includes:\n\n- `allow-call-control`\n- `allow-ping`\n- `allow-set-mode`\n- `allow-set-connection`\n- `allow-set-composer-text`\n- `allow-discard-files`\n- `allow-pick-option`\n- `allow-present-image`\n- `allow-present-pdf`\n- `allow-image-viewer-status`\n- `allow-set-dashboard`\n- `allow-set-thread-meta`\n- `allow-set-voice`\n- `allow-append-composer-text`\n- `allow-register-listener`\n- `allow-remove-listener`\n- `allow-show-and-tell-recording-available`\n- `allow-start-show-and-tell-recording`\n- `allow-stop-show-and-tell-recording`\n- `allow-cancel-show-and-tell-recording`\n- `allow-pick-show-and-tell-video`\n- `allow-register-for-push`\n- `allow-reconcile-cloud-push`\n- `allow-consume-pending-notification`\n- `allow-set-web-overlay`\n- `allow-set-widget-boards`\n- `allow-clear-widget-boards`\n- `allow-set-call-presence`\n- `allow-haptic`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Allows the Freddai webview to drive the native iPhone shell.\n#### This default permission set includes:\n\n- `allow-call-control`\n- `allow-ping`\n- `allow-set-mode`\n- `allow-set-connection`\n- `allow-set-composer-text`\n- `allow-discard-files`\n- `allow-pick-option`\n- `allow-present-image`\n- `allow-present-pdf`\n- `allow-image-viewer-status`\n- `allow-set-threads`\n- `allow-set-dashboard`\n- `allow-set-thread-meta`\n- `allow-set-voice`\n- `allow-append-composer-text`\n- `allow-register-listener`\n- `allow-remove-listener`\n- `allow-show-and-tell-recording-available`\n- `allow-start-show-and-tell-recording`\n- `allow-stop-show-and-tell-recording`\n- `allow-cancel-show-and-tell-recording`\n- `allow-pick-show-and-tell-video`\n- `allow-register-for-push`\n- `allow-consume-pending-notification`\n- `allow-set-web-overlay`"
+          "markdownDescription": "Allows the Freddai webview to drive the native iPhone shell.\n#### This default permission set includes:\n\n- `allow-call-control`\n- `allow-ping`\n- `allow-set-mode`\n- `allow-set-connection`\n- `allow-set-composer-text`\n- `allow-discard-files`\n- `allow-pick-option`\n- `allow-present-image`\n- `allow-present-pdf`\n- `allow-image-viewer-status`\n- `allow-set-dashboard`\n- `allow-set-thread-meta`\n- `allow-set-voice`\n- `allow-append-composer-text`\n- `allow-register-listener`\n- `allow-remove-listener`\n- `allow-show-and-tell-recording-available`\n- `allow-start-show-and-tell-recording`\n- `allow-stop-show-and-tell-recording`\n- `allow-cancel-show-and-tell-recording`\n- `allow-pick-show-and-tell-video`\n- `allow-register-for-push`\n- `allow-reconcile-cloud-push`\n- `allow-consume-pending-notification`\n- `allow-set-web-overlay`\n- `allow-set-widget-boards`\n- `allow-clear-widget-boards`\n- `allow-set-call-presence`\n- `allow-haptic`"
         }
       ]
     }

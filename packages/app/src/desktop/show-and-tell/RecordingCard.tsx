@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { Square } from "lucide-react";
-import { Button } from "@freddai/ui/components/button";
-import { showAndTell, elapsedSeconds, formatClock, targetLabel, type ShowAndTell, type ShowAndTellStore } from "./showAndTell";
+import { CircleAlert, Square, X } from "lucide-react";
+import { showAndTell, elapsedSeconds, formatClock, targetLabel, useShowAndTell, type ShowAndTell, type ShowAndTellStore } from "./showAndTell";
 import "./show-and-tell.css";
 
-/** Always-visible recording controls in the main window's dock, independent of the floating pill window. */
+const selectingHint = (walk: ShowAndTell) => walk.mode === "app" ? "Click a window to record… (Esc to cancel)" : walk.mode === "screen" ? "Click a screen to record… (Esc to cancel)" : "Drag a region on screen… (Esc to cancel)";
+
+/** Compact recording indicator for the app header: dot, clock, mic meter, Stop and Cancel. The target label lives in the tooltip; errors stay visible on the pill. */
 export function RecordingCard({ walk, store = showAndTell }: { walk: ShowAndTell; store?: ShowAndTellStore }) {
   const [now, setNow] = useState(Date.now());
   const [confirming, setConfirming] = useState(false);
@@ -16,24 +17,29 @@ export function RecordingCard({ walk, store = showAndTell }: { walk: ShowAndTell
     return () => clearInterval(t);
   }, [recording]);
   if (!recording) {
-    return <section className="show-and-tell-card" data-state="selecting" role="status" aria-label="Show and tell region selection">
-      <header><strong>{walk.mode === "app" ? "Click a window to record… (Esc to cancel)" : "Drag a region on screen… (Esc to cancel)"}</strong></header>
-    </section>;
+    return <div className="show-and-tell-header-pill" data-state="selecting" role="status" aria-label="Show and tell region selection" title={selectingHint(walk)}>
+      <span className="show-and-tell-header-hint">{selectingHint(walk)}</span>
+    </div>;
   }
   const level = Math.min(1, Math.max(0, walk.level));
-  return <section className="show-and-tell-card" data-state="recording" role="status" aria-label="Show and tell recording">
-    <header><span className="show-and-tell-dot" aria-hidden="true" /><strong>Recording show and tell</strong></header>
-    {walk.region && <p className="show-and-tell-target" title={targetLabel(walk.region)}>{targetLabel(walk.region)}</p>}
-    {walk.error && <p className="show-and-tell-error" role="alert">{walk.error}</p>}
-    <div className="show-and-tell-rec-row">
-      <time className="show-and-tell-clock">{formatClock(elapsedSeconds(walk, now))}</time>
-      <span className="show-and-tell-meter" role="meter" aria-label="Microphone level" aria-valuemin={0} aria-valuemax={1} aria-valuenow={level}><span style={{ transform: `scaleX(${level})` }} /></span>
-      <button type="button" className="show-and-tell-stop show-and-tell-stop-lg" disabled={walk.stopping} aria-busy={walk.stopping} onClick={() => void store.stop()}><Square size={12} aria-hidden="true" />{walk.stopping ? "Stopping…" : "Stop"}</button>
-    </div>
+  const target = walk.region ? targetLabel(walk.region) : "";
+  return <div className="show-and-tell-header-pill" data-state={walk.error ? "error" : "recording"} role="status" aria-label="Show and tell recording" title={walk.error ?? (target ? `Recording show and tell — ${target}` : "Recording show and tell")}>
+    <span className="show-and-tell-dot" aria-hidden="true" />
+    <time className="show-and-tell-clock">{formatClock(elapsedSeconds(walk, now))}</time>
+    {walk.error && <span className="show-and-tell-header-error" role="alert"><CircleAlert size={13} aria-hidden="true" /><span>{walk.error}</span></span>}
+    <span className="show-and-tell-meter" role="meter" aria-label="Microphone level" aria-valuemin={0} aria-valuemax={1} aria-valuenow={level}><span style={{ transform: `scaleX(${level})` }} /></span>
+    <button type="button" className="show-and-tell-stop" disabled={walk.stopping} aria-busy={walk.stopping} onClick={() => void store.stop()}><Square size={10} aria-hidden="true" />{walk.stopping ? "Stopping…" : "Stop"}</button>
     {confirming
-      ? <div className="show-and-tell-confirm" role="group" aria-label="Discard recording"><span>Discard recording?</span>
-        <Button type="button" variant="ghost" size="sm" onClick={() => setConfirming(false)}>No</Button>
-        <Button type="button" size="sm" onClick={() => void store.cancel()}>Yes</Button></div>
-      : <div className="show-and-tell-actions"><Button type="button" variant="ghost" size="sm" disabled={walk.stopping} onClick={() => setConfirming(true)}>Cancel</Button></div>}
-  </section>;
+      ? <span className="show-and-tell-header-confirm" role="group" aria-label="Discard recording"><span>Discard recording?</span>
+        <button type="button" className="show-and-tell-header-link" onClick={() => setConfirming(false)}>No</button>
+        <button type="button" className="show-and-tell-header-link" data-danger="true" onClick={() => void store.cancel()}>Yes</button></span>
+      : <button type="button" className="show-and-tell-close" aria-label="Cancel recording" title="Cancel recording" disabled={walk.stopping} onClick={() => setConfirming(true)}><X size={13} aria-hidden="true" /></button>}
+  </div>;
+}
+
+/** Mounted in the app header: shows the recording pill while a show and tell is selecting or recording. Hidden when show and tell is not enabled. */
+export function TitlebarRecording({ enabled, store = showAndTell }: { enabled: boolean; store?: ShowAndTellStore }) {
+  const { walk } = useShowAndTell(store);
+  if (!enabled || !walk || (walk.phase !== "recording" && walk.phase !== "selecting")) return null;
+  return <RecordingCard walk={walk} store={store} />;
 }

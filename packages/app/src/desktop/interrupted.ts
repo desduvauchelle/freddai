@@ -1,13 +1,14 @@
 import { isCarriedOver, type Session } from "./types";
 
-/** Sidebar dot class for a thread status. Interrupted is red: the turn was cut off and needs the user. */
+/** Dot class for a thread status. Only attention/working states show a dot: working = grey pulse, unread = blue, waiting = orange, failed/interrupted = red; Done/Quiet are invisible spacers. */
 export function dotClass(status: string): string {
-  if (status === "failed") return "Failed";
+  if (status === "failed" || status === "error" || status === "blocked" || status === "stalled") return "Failed";
   if (status === "interrupted") return "Interrupted";
-  if (status === "done") return "Done";
-  if (status === "running" || status === "starting") return "In-progress";
-  if (status === "unread" || status === "waiting") return "Needs-you";
-  return "Next";
+  if (status === "running" || status === "starting" || status === "sending" || status === "queued") return "In-progress";
+  if (status === "unread") return "Unread";
+  if (status === "waiting") return "Needs-you";
+  // Finished and unknown/backlog threads render no dot (an invisible spacer keeps titles aligned).
+  return status === "done" ? "Done" : "Quiet";
 }
 
 /** Interrupted threads that can still be resumed from the global banner. */

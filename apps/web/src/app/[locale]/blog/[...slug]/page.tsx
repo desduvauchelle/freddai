@@ -11,6 +11,8 @@ import {
   getBlogTopicsForPost,
 } from "@growth-engine/sdk-server";
 import { postDate } from "@/components/PostRow";
+import { BlogCta } from "@/components/BlogCta";
+import { getDictionary } from "@/i18n";
 import { getDb } from "@/lib/db";
 import { localePrefix, localizedPath } from "@/lib/i18n-utils";
 
@@ -54,6 +56,7 @@ export default async function Article(props: Props) {
     getRelatedPosts(db, post),
     getBlogTopicsForPost(db, post),
   ]);
+  const dict = await getDictionary(locale);
   const html = sanitizeHtml(await marked.parse(post.content), {
     allowedTags: [...sanitizeHtml.defaults.allowedTags, "img"],
     allowedSchemes: ["https", "http", "mailto"],
@@ -95,6 +98,7 @@ export default async function Article(props: Props) {
             __html: JSON.stringify(ld).replace(/</g, "\\u003c"),
           }}
         />
+        <BlogCta locale={locale} dict={dict} />
         <TopicChips
           topics={topics}
           label="Filed under"

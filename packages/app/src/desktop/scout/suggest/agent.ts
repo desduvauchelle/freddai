@@ -18,7 +18,7 @@ export function buildSuggestionsPrompt({ state, emails }: SuggestionsPromptInput
   const sample = [...emails].sort((a, b) => b.receivedAt - a.receivedAt).slice(0, MAX_SUGGEST_EMAILS);
   const known = state.buckets.buckets;
   const already = known.filter(b => b.suggested || b.suggestion).map(b => `${b.name}${b.suggestion ? ` (${b.suggestion.status})` : ""}`);
-  const live = known.filter(b => !b.suggested).map(b => ({ name: b.name, enabled: b.enabled, description: b.description ?? b.catches?.summary ?? null, conditions: b.conditions.rules.map(r => `${r.field} ${r.op} ${r.value}`) }));
+  const live = known.filter(b => !b.suggested).map(b => ({ name: b.name, enabled: b.enabled, description: b.description ?? b.catches?.summary ?? null, conditions: [...b.conditions.rules.map(r => `${r.field} ${r.op} ${r.value}`), ...(b.onlyAfterRead ? ["only after the mail is marked as read"] : [])] }));
   return [
     `You are Scout. SUGGESTIONS ONLY: look for patterns in the emails below, none of which belongs to any bucket, and propose new suggested buckets. Do not read mail, do not call any connector, do not route, label, archive, draft or file proposals, and do not call \`freddai_scout_write_inbox\`: nothing about the inbox changes in this run.`,
     ``,

@@ -4,8 +4,9 @@
  * while the email still sits in Gmail. Shared by InflowCheck and InflowInbox.
  */
 import type { ActionPreview, Proposal, ScoutAutoApi } from "../auto-api";
-import { skillOf } from "../proposals/proposals-model";
+import { outcomeSummary, skillOf } from "../proposals/proposals-model";
 import type { Bucket, Item } from "../types";
+import { waitingForRead } from "../rules/run-log-model";
 import { enabledSteps, hostRevision, msg, NO_MAIL_ACTION } from "../rules/run-bucket";
 
 export type ApproveRunApi = Pick<ScoutAutoApi, "state" | "runItem"> & Partial<Pick<ScoutAutoApi, "runStatus">>;
@@ -14,7 +15,7 @@ export interface RunningSkill { skill: string; proposalId: string }
 export type ApproveResult = { ok: true; running?: RunningSkill } | { ok: false; error: string };
 
 /** What a proposal's state means for the owner right after an approve. */
-export type ProposalOutcome = { kind: "done" } | { kind: "running"; skill: string } | { kind: "failed"; error: string };
+export type ProposalOutcome = { kind: "done" } | { kind: "running"; skill: string } | { kind: "waiting_read" } | { kind: "failed"; error: string };
 
 /** The skill name of a still-running `use_skill` step ("a skill" when the host gave no name), or undefined when no skill step is running. */
 export function runningSkillOf(p: Pick<Proposal, "results"> & { actions?: Pick<ActionPreview, "step_id" | "kind" | "args">[] }): string | undefined {
@@ -26,18 +27,35 @@ export function runningSkillOf(p: Pick<Proposal, "results"> & { actions?: Pick<A
   return undefined;
 }
 /** The text of the first step error, else a generic line for the state. */
-export function failureReason(p: Pick<Proposal, "state" | "results" | "stop_reason" | "held_reason">): string {
+export function failureReason(p: Pick<Proposal, "state" | "results" | "stop_reason" | "held_reason"> & { actions?: Pick<ActionPreview, "step_id" | "kind">[] }): string {
   // `executed` (and `undone`) are never failures: do not word them as "did not finish".
   if (p.state === "executed") return "Done: nothing failed.";
   if (p.state === "undone") return "Undone.";
+  // A partial run says what did happen and what did not: "Archived · Unsubscribe failed: <exact reason>".
+  if (p.state === "partial" && p.actions?.length) { const t = outcomeSummary({ actions: p.actions as ActionPreview[], results: p.results }); if (t) return t; }
   const failed = p.results.find(s => s.state === "failed" && s.error) ?? p.results.find(s => s.error);
   return failed?.error ?? (p.state === "failed" ? p.stop_reason ?? p.held_reason ?? "The bucket's steps failed." : p.state === "partial" ? "Some of the bucket's steps failed." : `The bucket's steps did not finish (state: ${p.state}).`);
 }
-/** executed = done; executing with a running skill step = running; everything else (failed, partial, executing with no skill running, ...) = failed. */
+/** executed = done; executing with steps parked until read = waiting_read; executing with a running skill step = running; everything else (failed, partial, executing with no skill running, ...) = failed. */
 export function classifyProposal(p: Pick<Proposal, "state" | "results" | "stop_reason" | "held_reason"> & { actions?: Pick<ActionPreview, "step_id" | "kind" | "args">[] }): ProposalOutcome {
   if (p.state === "executed") return { kind: "done" };
+  // Parked until the mail is read ("Only after marked as read"): the other steps ran, the rest waits. Neither a failure nor a running skill.
+  if (waitingForRead(p)) return { kind: "waiting_read" };
   if (p.state === "executing") { const skill = runningSkillOf(p); if (skill) return { kind: "running", skill }; }
   return { kind: "failed", error: failureReason(p) };
+}
+
+/**
+ * True when Retry on this failed/partial proposal must run the bucket's CURRENT steps instead of replaying the old plan: its bucket
+ * revision is no longer the host's current one (a step was added or changed since). The host refuses to replay such a proposal
+ * ("Bucket changed since this was proposed"), so the UI goes straight to `approveWithoutProposal`, which files a fresh proposal at the
+ * current revision and runs it. This works against hosts that predate the refusal text too. A host that cannot answer is logged and the
+ * normal retry path (and its stale-error fallback) applies.
+ */
+export async function retryNeedsCurrentSteps(api: Pick<ScoutAutoApi, "state"> | undefined, bucketId: string | undefined, p: Pick<Proposal, "state" | "bucket_revision"> | undefined): Promise<boolean> {
+  if (!api || !bucketId || !p || (p.state !== "failed" && p.state !== "partial")) return false;
+  try { return (await hostRevision(api, bucketId)) !== p.bucket_revision; }
+  catch (e) { console.error("scout.retry_revision_check_failed", { bucketId, error: msg(e) }); return false; }
 }
 
 /** Polls `runStatus` with backoff until the proposal settles; calls `onSettled` once ("timeout" when it is still running after the last poll). Returns a cancel function. */
@@ -109,6 +127,7 @@ async function run(api: ApproveRunApi, bucket: Bucket, item: Item, request_id: s
     const o = classifyProposal(r.proposal);
     if (o.kind === "done") return { ok: true };
     if (o.kind === "running") return { ok: true, running: { skill: o.skill, proposalId: r.proposal.id } };
+    if (o.kind === "waiting_read") return { ok: true }; // approved: the steps that can run ran, the rest waits for the mail to be read
     return fail(o.error);
   } catch (e) {
     return fail(msg(e));

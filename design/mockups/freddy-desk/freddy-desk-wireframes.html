@@ -1,0 +1,647 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><link rel="icon" href="data:,"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Freddy Desk — wireframes</title>
+<style>
+:root{--bg:#fafafa;--fg:#24242a;--card:#fff;--surface:#f0f0f3;--muted:#62626d;--primary:#393947;--border:#d8d8e0;
+--attn:#a85a00;--ok:#1f7a46;--run:#3558b8;--bad:#b42318;--attn-bg:#fff3e0;--ok-bg:#e8f5ee;--run-bg:#e8eefb;--bad-bg:#fdecea;
+--page:#e9e9ec;--r:8px;--font:system-ui,-apple-system,"Segoe UI",sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font:14px/1.45 var(--font);color:var(--fg);background:var(--page);overflow-x:hidden}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0;text-align:inherit}
+a{color:var(--run)}
+code,kbd{font:11px var(--mono);background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:0 4px}
+h1,h2,h3{margin:0}
+.wrap{max-width:1500px;margin:0 auto;padding:16px}
+.top{position:sticky;top:0;z-index:50;background:var(--card);border-bottom:1px solid var(--border);padding:8px 12px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.top h1{font-size:15px}
+.top nav{display:flex;gap:4px;flex-wrap:wrap}
+.top nav a{padding:5px 10px;border:1px solid var(--border);border-radius:var(--r);text-decoration:none;color:var(--fg);font-size:13px;background:var(--card)}
+.top nav a.on{background:var(--primary);color:#fff;border-color:var(--primary)}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:var(--r);overflow:hidden;background:var(--card);flex-wrap:wrap}
+.seg button{padding:6px 11px;font-size:13px;border-right:1px solid var(--border)}
+.seg button:last-child{border-right:0}
+.seg button.on{background:var(--primary);color:#fff}
+.tabs2{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.tabs2 button{padding:7px 12px;border:1px solid var(--border);border-radius:var(--r);background:var(--card);font-size:13px}
+.tabs2 button.on{background:var(--primary);color:#fff;border-color:var(--primary)}
+/* device fit */
+.fit{position:relative;overflow:hidden;flex:none}
+.fit>.dev{position:absolute;left:0;top:0;transform-origin:0 0}
+.devrow{display:flex;gap:18px;align-items:flex-start}
+.devcol{min-width:0}
+.devcol>h3{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:0 0 6px}
+@media(max-width:1000px){.devrow{flex-direction:column;align-items:stretch}.devcol{flex:none!important;width:100%!important}}
+.cap{margin:8px 0 0;font-size:13px;color:var(--muted);min-height:20px}
+.cap b{color:var(--fg)}
+/* chips, badges, buttons */
+.chip{display:inline-block;font:700 10px/1 var(--font);letter-spacing:.06em;text-transform:uppercase;padding:4px 7px;border-radius:5px;border:1px solid var(--border);background:var(--surface);color:var(--muted);white-space:nowrap}
+.chip.attn{color:var(--attn);background:var(--attn-bg);border-color:#f0c98a}.chip.ok{color:var(--ok);background:var(--ok-bg);border-color:#a9d9bc}
+.chip.run{color:var(--run);background:var(--run-bg);border-color:#b5c5ee}.chip.bad{color:var(--bad);background:var(--bad-bg);border-color:#f0b4ad}
+.sb{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;line-height:1;padding:3px 6px 3px 5px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--muted);white-space:nowrap}
+.sb i{width:7px;height:7px;border-radius:2px;background:#888;flex:none}
+.sb-lc i{background:#3558b8}.sb-rc i{background:#1f7a8a}.sb-cal i{background:#c0392b}.sb-drive i{background:#d49a00}.sb-mail i{background:#a33}.sb-me i{background:#777;border-radius:50%}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:30px;padding:0 11px;border:1px solid var(--border);border-radius:var(--r);background:var(--card);font-size:13px;white-space:nowrap}
+.btn.p{background:var(--primary);color:#fff;border-color:var(--primary)}
+.btn.d{color:var(--bad)}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.btn.sm{min-height:26px;padding:0 8px;font-size:12px}
+.hot{outline:2px dashed var(--run);outline-offset:2px}
+.nohot .hot{outline:0}
+.btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.x{width:22px;height:22px;border-radius:6px;color:var(--muted);text-align:center;line-height:20px;font-size:16px}
+.mut{color:var(--muted)}
+/* cards */
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin:8px 0;font-size:13px}
+.card.attn{border-color:#f0c98a;background:linear-gradient(var(--attn-bg),var(--attn-bg)),var(--card)}
+.card .ch{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.card .ch .t{margin-left:auto;font-size:11px;color:var(--muted)}
+.card .ln{display:flex;gap:8px;margin:3px 0}
+.card .ln b{flex:none;width:52px;font-size:10px;letter-spacing:.06em;color:var(--muted);padding-top:2px}
+.card .ln span{min-width:0}
+.card.q{border-style:dashed}
+.draft{border:1px solid var(--border);border-radius:8px;background:var(--card);margin-top:6px;font-size:12px}
+.draft div{padding:4px 8px;border-bottom:1px solid var(--border)}.draft div:last-child{border:0;white-space:pre-line}
+.draft b{display:inline-block;width:52px;color:var(--muted);font-weight:600}
+.auto{font-size:12px;color:var(--muted);margin:8px 0;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.auto .btn{min-height:22px;padding:0 7px;font-size:11px}
+.bg{border:1px dashed var(--muted);border-radius:10px;padding:8px 10px;margin:10px 0;font-size:12px;color:var(--muted);background:repeating-linear-gradient(135deg,transparent 0 8px,rgba(0,0,0,.025) 8px 16px)}
+.bg b{color:var(--fg)}
+/* chat */
+.msg{margin:6px 0;max-width:86%;font-size:inherit}
+.msg.u{margin-left:auto;background:var(--surface);border-radius:14px 14px 4px 14px;padding:7px 11px}
+.msg.a{padding:2px 2px}
+.qline{margin:8px 0;padding:6px 10px;border:1px solid var(--border);border-radius:10px;background:var(--card);font-size:12.5px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.qline .btn{margin-left:auto}
+.composer{border:1px solid var(--border);border-radius:12px;background:var(--card);padding:8px 12px;color:var(--muted);display:flex;justify-content:space-between;font-size:13px}
+/* desk */
+.desk{font-size:13px}
+.dh{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dh h2{font-size:17px}
+.dsub{font-size:11.5px;color:var(--muted);margin:2px 0 8px}
+.chips{display:flex;gap:5px;flex-wrap:wrap;margin:6px 0}
+.chips button{padding:4px 10px;border:1px solid var(--border);border-radius:14px;font-size:12px;background:var(--card)}
+.chips button.on{background:var(--primary);color:#fff;border-color:var(--primary)}
+.dtabs{display:flex;gap:2px;border-bottom:1px solid var(--border);margin:6px 0 8px}
+.dtabs button{padding:6px 10px;font-size:12.5px;border-bottom:2px solid transparent;color:var(--muted)}
+.dtabs button.on{color:var(--fg);border-color:var(--primary);font-weight:600}
+.dsec{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:12px 0 6px;display:flex;gap:6px;align-items:center}
+.it{display:flex;gap:9px;padding:8px 9px;border:1px solid var(--border);border-radius:10px;background:var(--card);margin:5px 0;width:100%;align-items:flex-start}
+button.it{text-align:left}
+.it.pend{border-color:#f0c98a;background:var(--attn-bg)}
+.it.fail{border-color:#f0b4ad;background:var(--bad-bg)}
+.it.undone{opacity:.8;background:var(--surface)}
+.it .ic{flex:none;width:20px;height:20px;border-radius:50%;text-align:center;line-height:20px;font-size:11px;font-weight:700;border:1px solid var(--border);color:var(--muted);background:var(--card)}
+.ic.ok{color:#fff;background:var(--ok);border-color:var(--ok)}.ic.attn{color:#fff;background:var(--attn);border-color:var(--attn)}.ic.bad{color:#fff;background:var(--bad);border-color:var(--bad)}
+.it .mid{flex:1;min-width:0}.it .tx{font-size:13px}
+.it .mt{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px;font-size:11px;color:var(--muted)}
+.it .rt{flex:none;font-size:11px;color:var(--muted);white-space:nowrap}
+.note{font-size:12px;color:var(--muted);padding:6px 9px;border-left:3px solid var(--border);margin:6px 0;background:var(--surface);border-radius:0 8px 8px 0}
+.empty{padding:16px;text-align:center;border:1px dashed var(--border);border-radius:10px;color:var(--muted)}
+.empty b{display:block;color:var(--fg);font-size:14px}
+.diff{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:12.5px;margin:6px 0}
+.diff s{color:var(--bad)}.diff ins{color:var(--ok);text-decoration:none;font-weight:600}
+.fld{border:1px solid var(--border);border-radius:6px;background:var(--card);padding:5px 8px;font-size:13px;min-width:110px;display:inline-block}
+.fld.ed{border-color:var(--run);box-shadow:0 0 0 2px var(--run-bg)}
+.quote{font-size:12.5px;border-left:3px solid var(--run);padding:2px 9px;margin:6px 0;color:var(--muted)}
+.mx{width:100%;border-collapse:separate;border-spacing:0 3px;font-size:12px}
+.mx th{font-size:10px;font-weight:700;color:var(--muted);text-align:center;letter-spacing:.03em;padding:0 1px}
+.mx td{padding:2px 2px;text-align:center}
+.mx td:first-child{text-align:left;padding-right:4px}
+.mx button.cell{display:block;width:100%;padding:5px 1px;border:1px solid var(--border);border-radius:6px;background:var(--card);font-size:11.5px}
+.cell.Auto{background:var(--ok-bg);color:var(--ok);border-color:#a9d9bc}.cell.Ask{background:var(--attn-bg);color:var(--attn);border-color:#f0c98a}.cell.Never{background:var(--bad-bg);color:var(--bad);border-color:#f0b4ad}
+.cell.lk{cursor:default}
+.legend{font-size:11px;color:var(--muted);margin:6px 0}
+/* ---------- Mac frame ---------- */
+.mac{width:1100px;height:700px;background:var(--bg);border:1px solid #b9b9c4;border-radius:12px;overflow:hidden;position:relative;display:flex;flex-direction:column;font-size:13px;box-shadow:0 12px 40px rgba(0,0,0,.18)}
+.mac .tbar{height:52px;flex:none;display:flex;align-items:center;gap:6px;padding:0 12px;border-bottom:1px solid var(--border);background:var(--card)}
+.mac .tbar .sp{flex:1}
+.mac .dots{display:flex;gap:6px;margin-right:6px}.mac .dots i{width:11px;height:11px;border-radius:50%;background:#d0d0d8}
+.mac .tb{display:inline-flex;gap:5px;align-items:center;height:30px;padding:0 9px;border-radius:var(--r);border:1px solid transparent;font-size:12.5px;color:var(--fg)}
+.mac .tb:hover{background:var(--surface)}
+.mac .brand{font-weight:700;font-size:14px;margin-left:4px}
+.mac .tb.dsk{border:1px dashed var(--primary)}
+.mac .tb.dsk.on{background:var(--primary);color:#fff}
+.cnt{display:inline-block;min-width:17px;height:17px;border-radius:9px;background:var(--attn);color:#fff;font:700 10.5px/17px var(--font);text-align:center;padding:0 4px}
+.mac .tb.newt{background:var(--primary);color:#fff}
+.mac .body{flex:1;display:flex;min-height:0;position:relative}
+.side{width:200px;flex:none;border-right:1px solid var(--border);background:var(--bg);padding:8px;font-size:12.5px;overflow:hidden}
+.side .r{padding:6px 8px;border-radius:var(--r)}.side .r.on{background:var(--surface);font-weight:600}
+.side .tg{display:flex;margin:10px 0 6px;border:1px solid var(--border);border-radius:var(--r);overflow:hidden}.side .tg span{flex:1;text-align:center;padding:4px;font-size:11.5px}.side .tg .on{background:var(--primary);color:#fff}
+.side .srch{border:1px solid var(--border);border-radius:var(--r);padding:5px 8px;color:var(--muted);margin-bottom:6px;background:var(--card)}
+.side .th{padding:5px 8px;border-radius:var(--r);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.side .th.on{background:var(--surface);color:var(--fg)}
+.side .th small{display:block;font-size:10px}
+.mmain{flex:1;min-width:0;display:flex;flex-direction:column}
+.thead{padding:10px 16px;border-bottom:1px solid var(--border);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.thead b{font-size:14px}
+.tscr{flex:1;overflow-y:auto;overflow-x:hidden;padding:12px 18px;min-height:0}
+.mmain .composer{margin:0 16px 14px}
+.msheet{position:absolute;top:0;right:0;bottom:0;background:var(--bg);border-left:1px solid #b9b9c4;box-shadow:-10px 0 30px rgba(0,0,0,.14);display:flex;flex-direction:column;z-index:5}
+.msheet .grip{position:absolute;left:-3px;top:50%;width:5px;height:44px;border-radius:3px;background:var(--border)}
+.sh-h{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--border);background:var(--card)}
+.sh-h b{font-size:14px}.sh-h .x{margin-left:auto}
+.sh-b{flex:1;overflow-y:auto;overflow-x:hidden;padding:10px 14px;min-height:0}
+.dgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:14px;overflow:hidden}
+.pc{border:1px solid var(--border);border-radius:12px;background:var(--card);padding:10px 12px;font-size:12.5px}.pc b{display:block;margin-bottom:6px}.pc div{color:var(--muted);padding:2px 0}
+.switch{display:inline-flex;border:1px solid var(--border);border-radius:var(--r);overflow:hidden;background:var(--card);font-size:12.5px}.switch span{padding:5px 11px;border-right:1px solid var(--border)}.switch span:last-child{border:0}.switch .on{background:var(--primary);color:#fff}.switch .new{font-weight:700}
+.tools{display:flex;gap:2px;border-bottom:1px solid var(--border);overflow:hidden;padding:4px 6px;background:var(--bg)}.tools span{padding:5px 8px;font-size:12px;border-radius:var(--r);white-space:nowrap;color:var(--muted)}.tools .on{background:var(--primary);color:#fff}.tools .new{border:1px dashed var(--primary)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+/* ---------- iPhone ---------- */
+.phone{width:390px;height:844px;background:var(--bg);border:9px solid #1d1d22;border-radius:50px;overflow:hidden;position:relative;font-size:15px;box-sizing:content-box;box-shadow:0 16px 40px rgba(0,0,0,.22)}
+.phone .sb0{height:47px;display:flex;justify-content:space-between;align-items:flex-end;padding:0 30px 6px;font-weight:600;font-size:14px}
+.phone .hb{padding:2px 16px 8px;display:flex;justify-content:center;align-items:center;gap:8px;position:relative;z-index:10;background:var(--bg)}
+.phone .hb .switch{flex:1;min-width:0;font-size:13px}.phone .hb .switch span{flex:1;text-align:center;padding:7px 4px}
+.phone .pbody{position:absolute;top:100px;bottom:0;left:0;right:0;overflow:hidden;padding:4px 16px}
+.phone .pbody.nopad{padding:0}
+.phone .pcomp{position:absolute;left:12px;right:12px;bottom:26px}
+.cap-n{position:absolute;left:50%;transform:translateX(-50%);bottom:84px;z-index:4;display:inline-flex;gap:6px;align-items:center;height:34px;padding:0 14px;border-radius:17px;background:var(--primary);color:#fff;font-size:13px;font-weight:600;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.cap-n.quiet{background:var(--card);color:var(--muted);border:1px solid var(--border);box-shadow:none;font-weight:500}
+.cap-n .cnt{background:#fff;color:var(--attn)}
+.cap-n.top{bottom:auto;top:108px}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.22);z-index:6}
+.pg{position:absolute;left:0;right:0;bottom:0;background:var(--bg);border-radius:24px 24px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.18);display:flex;flex-direction:column;z-index:7;overflow:hidden}
+.pg .gr{width:36px;height:5px;border-radius:3px;background:#c4c4cc;margin:7px auto 3px;flex:none}
+.pg .ph{display:flex;align-items:center;gap:8px;padding:4px 16px 8px;border-bottom:1px solid var(--border);flex:none}.pg .ph b{font-size:15px}.pg .ph small{display:block;color:var(--muted);font-size:11px}
+.pg .ph .btn{margin-left:auto;min-height:28px}
+.pg .pb{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:8px 14px}
+.pg.l2{z-index:9;box-shadow:0 -6px 30px rgba(0,0,0,.3)}
+.scrim.l2{z-index:8}
+.pg .composer{margin:0 0 20px}
+/* ---------- iPad ---------- */
+.ipad{width:1024px;height:720px;background:var(--bg);border:12px solid #1d1d22;border-radius:30px;overflow:hidden;position:relative;font-size:13px;box-sizing:content-box;box-shadow:0 16px 40px rgba(0,0,0,.22)}
+.ipad .ibar{height:48px;display:flex;align-items:center;gap:10px;padding:0 18px;border-bottom:1px solid var(--border);background:var(--card)}.ipad .ibar .sp{flex:1}
+.ipad .form{position:absolute;left:60px;right:60px;top:40px;bottom:0;background:var(--bg);border-radius:20px 20px 0 0;box-shadow:0 -6px 30px rgba(0,0,0,.22);display:flex;flex-direction:column;overflow:hidden;z-index:6}
+.ipad .form .thead{display:flex;align-items:center;gap:8px}
+.ipad .rsheet{position:absolute;top:0;right:0;bottom:0;width:420px;background:var(--bg);border-left:1px solid #b9b9c4;box-shadow:-10px 0 30px rgba(0,0,0,.2);z-index:9;display:flex;flex-direction:column}
+.ipad .scrim{z-index:8}
+/* landing */
+.hero{max-width:860px;margin:0 auto;padding:18px 16px 40px}
+.hero h1{font-size:26px;line-height:1.15;margin:8px 0 10px}
+.rec{border:2px solid var(--primary);border-radius:12px;background:var(--card);padding:12px 14px;margin:16px 0}
+.rec h2{font-size:14px;text-transform:uppercase;letter-spacing:.06em}
+.links{display:grid;gap:8px;margin:14px 0}
+.links a{display:block;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--card);text-decoration:none;color:var(--fg)}
+.links a b{display:block}.links a span{color:var(--muted);font-size:13px}
+.proscons{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
+@media(max-width:700px){.proscons{grid-template-columns:1fr}}
+.proscons div{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:10px 14px}
+.proscons h4{margin:0 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+.proscons ul{margin:0;padding-left:18px;font-size:13px}
+.proscons .pro h4{color:var(--ok)}.proscons .con h4{color:var(--bad)}
+.stepper{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+.dots2{display:flex;gap:5px}.dots2 i{width:9px;height:9px;border-radius:50%;background:var(--border)}.dots2 i.on{background:var(--primary)}
+.mac .tb kbd{background:transparent;border-color:currentColor;color:inherit;opacity:.7}
+
+/* ---- Desk revision: neutral entry, unread, went-with ---- */
+.dotn{display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin-left:2px;vertical-align:middle;flex:none}
+.unr{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--run);margin-left:6px;vertical-align:middle}
+.tray{display:inline-block;width:14px;height:11px;border:1.5px solid currentColor;border-bottom-width:4px;border-radius:2px;flex:none}
+.deskbtn,.ipdesk{display:inline-flex;gap:6px;align-items:center;height:32px;padding:0 11px;border:1px solid var(--border);border-radius:var(--r);background:var(--card);font-size:13px;font-weight:600;flex:none;white-space:nowrap}
+.deskbtn.on,.ipdesk.on{background:var(--primary);color:#fff;border-color:var(--primary)}
+.side .flt{width:100%;font:12px var(--font);padding:4px 6px;margin:0 0 6px;border:1px solid var(--border);border-radius:var(--r);background:var(--card);color:var(--fg)}
+.side .th.unrd{color:var(--fg);font-weight:600}
+.went{font-size:11px;color:var(--muted);margin-top:3px}
+.mwrap{position:relative;margin-left:auto}
+.dots3{font-size:20px;line-height:20px;width:30px;height:28px}
+.menu{position:absolute;right:0;top:30px;z-index:20;width:170px;background:var(--card);border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.2);padding:4px;font-size:13px}
+.menu .mi{padding:7px 9px;border-radius:6px;display:flex;gap:7px;align-items:center}
+.pg .ph{position:relative;z-index:2}
+.pg .ph .mwrap .x{margin:0}
+.chips button.hot,.dtabs button.hot{outline-offset:1px}
+
+
+.fl{display:block;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--card);color:var(--fg)}
+.fl b{display:block}.fl span{color:var(--muted);font-size:13px}
+[hidden]{display:none!important}
+.ftr{text-align:center;color:var(--muted);font-size:11px;padding:10px 12px 18px}
+</style></head>
+<body>
+<div class="top"><h1>Freddy Desk</h1><nav id="mainnav"><a data-r="overview" href="#overview">Overview</a><a data-r="placements" href="#placements">Placements</a><a data-r="scenarios" href="#scenarios">Scenarios</a></nav><span id="scnctl" hidden><span class="seg" id="devsw"><button data-d="mac">Mac</button><button data-d="phone">iPhone</button><button data-d="ipad">iPad</button></span>
+<button class="btn sm" id="hotbtn">Hotspots: on</button></span></div>
+<main class="hero" id="v-overview">
+<h1>Freddy Desk — wireframes</h1>
+<p>Desk is Freddy’s desk: a lens over the places your work already lives, plus a ledger of what Freddy did. Freddy works in the background and chat only hears about real decisions, deadlines and failures. Everything else lands in the Desk ledger, where each item carries a badge for its source of truth (<span class="sb sb-lc"><i></i>Lucy · LiveCase</span> <span class="sb sb-rc"><i></i>Lucy · Recursive</span> <span class="sb sb-cal"><i></i>Google Calendar</span> <span class="sb sb-drive"><i></i>Drive</span> <span class="sb sb-mail"><i></i>Gmail</span> <span class="sb sb-me"><i></i>Personal</span>) and can be inspected, edited and undone. Desk is not a new data store.</p>
+<div class="rec"><h2>Recommendation</h2>
+<p style="margin:6px 0 0">Go with B: an on-demand Desk drawer, opened from a neutral Desk button: a titlebar “Desk ⌘J” on Mac (no count), a Desk button in the home bar next to Master Chief | Overview plus a Desk item in a thread’s ⋯ menu on iPhone, and the same button in the top bar on iPad. Desk always opens on Done today (then Decisions, then Rules): a ledger of what Freddy did, each item with a source badge, inspect, edit and undo, and a quiet “Went with X · change” where Freddy chose a default. Desk stores no records of its own: Lucy stays the source of truth for LiveCase and Recursive, Google for calendar, mail and files, and Freddai’s local stores hold personal items only.</p>
+<p style="margin:8px 0 0"><b>When Freddy asks:</b> only when the next step is outward and irreversible with no standing rule (send, publish, pay, delete, invite, production), when only you can physically do it, or for a real taste or strategy choice with no defensible default. Everything else Freddy decides, finishes and reports.</p></div>
+<div class="links">
+<a href="#placements"><b>Placements</b><span>A Tools tab, B on-demand drawer (recommended), C dashboard view, each on Mac, iPhone and iPad.</span></a>
+<div class="fl"><b>Audit findings</b><span>What exists, what is missing, source-of-truth map and build order (see FINDINGS.md alongside this file).</span></div>
+<a href="#scenarios"><b>Scenarios</b><span>Five clickable flows on placement B: idle chat, meeting follow-up, inspect/edit/undo, permission rules, personal vs project scope.</span></a>
+</div>
+<p class="mut" style="font-size:13px"><b>Device switch:</b> on the Scenarios page use the Mac / iPhone / iPad switch at the top. Phones default to iPhone; desktops default to Mac. Dashed blue outlines mark the buttons that move a flow forward; use “Next ›” and “‹ Back” to step. Low fidelity on purpose: all people and companies are fictional.</p>
+</main>
+<section id="v-placements" hidden><div class="wrap">
+<h2 style="font-size:18px">Three places Desk could live</h2>
+<div class="tabs2" id="tabs"></div>
+<div class="devrow" id="row"></div>
+<p class="cap" id="cap"></p>
+<div class="proscons"><div class="pro"><h4>Pros</h4><ul id="pros"></ul></div><div class="con"><h4>Cons</h4><ul id="cons"></ul></div></div>
+</div></section>
+<section id="v-scenarios" hidden><div class="wrap">
+<div class="tabs2" id="scn"></div>
+<p class="mut" id="sdesc" style="margin:0 0 6px;font-size:13px"></p>
+<div class="stepper"><button class="btn" id="back">‹ Back</button><span id="stlab" class="mut"></span><span class="dots2" id="dots"></span><button class="btn p" id="next">Next ›</button></div>
+<div id="stage"></div>
+<p class="cap" id="cap"></p>
+</div></section>
+<div class="ftr">Freddy Desk wireframes · self-contained build · 2026-12-20</div>
+<script>
+
+(function(){
+  var cur='overview';
+  function parse(){var h=(location.hash||'').replace(/^#\/?/,'');var q=h.indexOf('?');var name=q<0?h:h.slice(0,q);var qs=q<0?'':h.slice(q+1);if(['overview','placements','scenarios'].indexOf(name)<0)name='overview';return {name:name,q:new URLSearchParams(qs)};}
+  window.__Q=function(){return parse().name===cur||true?parse().q:new URLSearchParams()};
+  var started={};
+  function show(name,q){
+    cur=name;
+    ['overview','placements','scenarios'].forEach(function(n){document.getElementById('v-'+n).hidden=n!==name;});
+    document.querySelectorAll('#mainnav a').forEach(function(a){a.classList.toggle('on',a.dataset.r===name)});
+    document.getElementById('scnctl').hidden=name!=='scenarios';
+    if(name==='placements'&&window.__plc)window.__plc.set(q.get('p')||'B');
+    if(name==='scenarios'&&window.__scn){var d=q.get('d'),s=+q.get('s')||1,n=+q.get('n')||1;window.__scn.set(d||window.__scn.dev(),s,n);}
+    try{if(!started[name]||true)window.scrollTo(0,0)}catch(e){}
+    if(window.K&&K.fit)K.fit();
+  }
+  var syncing=false;
+  window.__sync=function(name,qs){
+    if(name!==cur)return; var h='#'+name+'?'+qs;
+    if(location.hash===h)return; syncing=true;
+    try{history.replaceState(null,'',h)}catch(e){}
+    setTimeout(function(){syncing=false},0);
+  };
+  function route(){var p=parse();show(p.name,p.q);}
+  window.addEventListener('hashchange',function(){if(!syncing)route()});
+  document.addEventListener('click',function(e){
+    var a=e.target.closest&&e.target.closest('a[href^="#"]');if(!a)return;
+    var h=a.getAttribute('href');if(h==='#'||h.length<2)return;
+    e.preventDefault();var name=h.slice(1);
+    try{history.replaceState(null,'',h)}catch(x){}
+    var p=parse();show(p.name===name?p.name:name,p.name===name?p.q:new URLSearchParams());
+  },true);
+  window.__route=route;
+})();
+
+</script>
+<script>
+/* Freddy Desk wireframe kit: builders return HTML strings. No deps, works offline. */
+const K = {};
+K.src = {lc:'Lucy · LiveCase', rc:'Lucy · Recursive', cal:'Google Calendar', drive:'Drive', mail:'Gmail', me:'Personal'};
+K.badge = k => `<span class="sb sb-${k}"><i></i>${K.src[k]}</span>`;
+K.chip = (t, tone='') => `<span class="chip ${tone}">${t}</span>`;
+K.btn = (t, a='', c='') => `<button class="btn ${c}" ${a}>${t}</button>`;
+K.u = t => `<div class="msg u">${t}</div>`;
+K.a = t => `<div class="msg a">${t}</div>`;
+K.dev = {mac:[1100,700], phone:[408,862], ipad:[1048,744]};
+
+/* ----- chat cards (existing Freddai card types) ----- */
+K.callback = ({status,tone,result,decide,btns,time='10:31'}) => `<div class="card ${tone==='attn'?'attn':''}">
+ <div class="ch">${K.chip(status,tone)}<span class="t">${time}</span><button class="x" aria-label="Dismiss">×</button></div>
+ <div class="ln"><b>RESULT</b><span>${result}</span></div>${decide?`<div class="ln"><b>DECIDE</b><span>${decide}</span></div>`:''}
+ <div class="btns">${btns}</div></div>`;
+K.perm = ({title,body,rule,btns}) => `<div class="card attn"><div class="ch">${K.chip('Approval needed','attn')}<span class="t">10:58</span></div>
+ <div style="font-weight:600;margin-bottom:3px">${title}</div><div>${body}</div><div class="mut" style="margin-top:4px;font-size:12px">Rule: ${rule}</div><div class="btns">${btns}</div></div>`;
+K.proposal = ({q,body,btns}) => `<div class="card attn q"><div class="ch">${K.chip('Question','attn')}</div>
+ <div style="font-weight:600">${q}</div><div style="margin-top:3px">${body}</div><div class="btns">${btns}</div></div>`;
+K.gmailDraft = (to,subj,body) => `<div class="draft"><div><b>From</b>denis@livecase.com</div><div><b>To</b>${to}</div><div><b>Subject</b>${subj}</div><div>${body}</div></div>`;
+K.schedule = (t,w) => `<div class="card" style="margin:6px 0"><div class="ch">${K.chip('Schedule','run')}<span class="t">${w}</span></div><div>${t}</div></div>`;
+K.autoRan = (t,undo='') => `<div class="auto">${K.chip('auto-ran','ok')} ${t} ${undo}</div>`;
+K.bgNote = t => `<div class="bg"><b>Behind the scenes</b> (not shown in chat) &mdash; ${t}</div>`;
+
+/* ----- desk pieces ----- */
+K.unr = '<i class="unr" title="Unread"></i>';
+K.tray = '<i class="tray"></i>';
+K.chips = (scope, opts=['All','Personal','LiveCase','Recursive'], go={}) => `<div class="chips">${opts.map(o=>go[o]!=null?`<button class="${o===scope?'on':''} hot" data-go="${go[o]}">${o}</button>`:`<button class="${o===scope?'on':''}" data-scope="${o}">${o}</button>`).join('')}</div>`;
+/* Tabs: Done today (default) · Decisions (count only when > 0) · Rules */
+K.dtabs = (tab, n=0, go={}) => `<div class="dtabs">${[['done','Done today'],['decisions',`Decisions${n>0?` (${n})`:''}`],['rules','Rules']].map(([k,l])=>go[k]!=null?`<button class="${k===tab?'on':''} hot" data-go="${go[k]}">${l}</button>`:`<button class="${k===tab?'on':''}" data-tab="${k}">${l}</button>`).join('')}</div>`;
+/* One header only: the sheet bar carries the title "Desk". Body starts with scope chips, subtitle, tabs. */
+K.deskHead = ({scope='All',tab='done',n=0,filtered='',tabGo={},scopeGo={}}) => `${K.chips(scope,undefined,scopeGo)}<div class="dsub">A lens over Lucy, Google and Personal. Desk keeps no records of its own.</div>${filtered}${K.dtabs(tab,n,tabGo)}`;
+K.went = x => `<div class="went">Went with ${x} · <a href="#">change</a></div>`;
+K.it = ({ic='ok',sym='✓',tx,src,who='',time='',cls='',go='',hot=false,extra='',went='',tag='div'}) =>
+ `<${tag} class="it ${cls} ${hot?'hot':''}" ${go} ${go?'role="button" tabindex="0"':''}><span class="ic ${ic}">${sym}</span><div class="mid"><div class="tx">${tx}</div><div class="mt">${src?K.badge(src):''}${who?`<span>${who}</span>`:''}</div>${went?K.went(went):''}${extra}</div><div class="rt">${time}</div></${tag}>`;
+K.empty = (a,b) => `<div class="empty"><b>${a}</b>${b}</div>`;
+K.emptyDec = () => K.empty('Nothing needs you.','Freddy decides the rest and lists it in Done today.');
+/* generic desk body used in placements: opens on Done today */
+K.deskGeneric = (cols=false) => {
+  const done = K.it({tx:'Archived 14 newsletters',src:'mail',who:'by Freddy (background)',time:'09:12'}) +
+               K.it({tx:'Filed note under LiveCase',src:'lc',who:'by Freddy (background)',time:'10:41',went:'sender’s company'}) +
+               K.it({tx:'Personal to-do: renew passport',src:'me',who:'by you',time:'10:02'});
+  const dec = K.it({ic:'attn',sym:'?',tx:'Send recap to Priya Shah and hold Thu 8 Jan 14:00',src:'mail',who:'decision · send + invite',cls:'pend',time:'10:31'});
+  const left = `${K.deskHead({n:1})}<div class="dsec">Done today (6)</div>${done}`;
+  const right = `<div class="dsec">Decisions (1)</div>${dec}<div class="dsec">Rules</div><div class="note">Reads and new notes: Auto. Send, invite, share: Ask.</div>`;
+  return `<div class="desk">${cols?`<div class="cols"><div>${left}</div><div style="padding-top:2px">${right}</div></div>`:left+`<div class="mut" style="font-size:12px;padding:4px 2px">+ 3 more · Decisions (1)</div>`}</div>`;
+};
+
+/* ----- device frames ----- */
+K.sidebar = (cur='Blog post: Lucy agents') => `<div class="side"><div class="r">Dashboard</div><div class="r ${cur==='Master Chief'?'on':''}">Master Chief</div><div class="r">Scout</div>
+ <div class="tg"><span class="on">Projects</span><span>Recent</span></div><div class="srch">Search threads</div>
+ <select class="flt" aria-label="Status filter"><option>Needs attention</option><option>Unread</option><option>Running</option><option>All threads</option></select>
+ <div class="th" style="font-weight:600;color:var(--fg)">Recursive</div>
+ <div class="th ${cur.startsWith('Blog')?'on':''}">Blog post: Lucy agents<small>Claude · running</small></div><div class="th unrd">Pricing page copy${K.unr}<small>Claude · finished, unread</small></div>
+ <div class="th" style="font-weight:600;color:var(--fg);margin-top:6px">LiveCase</div><div class="th">Acme renewal prep</div><div class="th unrd">Onboarding emails${K.unr}</div>
+ <div class="th" style="font-weight:600;color:var(--fg);margin-top:6px">Personal</div><div class="th">Trip planning</div></div>`;
+K.macThread = (head, body) => `<div class="mmain"><div class="thead">${head}</div><div class="tscr">${body}</div><div class="composer"><span>Message…</span><span>↵</span></div></div>`;
+/* desk: {on,hot,dot,attr}: neutral "Desk ⌘J" button, no count; dot only when a real Decision exists */
+K.mac = ({desk=null, main, sheet=null, sheetW=480, close='', closeHot=false, side='Blog post: Lucy agents', right=''}) => {
+  const d = desk ? `<button class="tb dsk ${desk.on?'on':''} ${desk.hot?'hot':''}" ${desk.attr||''}>Desk${desk.dot?'<i class="dotn" title="A decision is waiting"></i>':''}<kbd>⌘J</kbd></button>` : '';
+  return `<div class="mac"><div class="tbar"><div class="dots"><i></i><i></i><i></i></div><span class="tb">▤</span><span class="brand">freddai</span><span class="sp"></span>
+  <span class="tb">Intake</span><span class="tb">Search ⌘K</span><span class="tb">Call</span><span class="tb">Rec</span>${d}<span class="tb newt">+ New thread</span><span class="tb">Settings</span></div>
+  <div class="body">${K.sidebar(side)}${sheet?main.replace('<div class="mmain"',`<div class="mmain" style="padding-right:${sheetW}px"`):main}${right}${sheet?`<aside class="msheet" style="width:${sheetW}px"><i class="grip"></i><div class="sh-h"><b class="dtitle">Desk</b><span class="mut">⌘J</span><button class="x ${closeHot?'hot':''}" ${close} aria-label="Close">×</button></div><div class="sh-b">${sheet}</div></aside>`:''}</div></div>`;
+};
+K.statusbar = `<div class="sb0"><span>9:41</span><span>5G ▮</span></div>`;
+K.dots = (open=false, tog='', deskAttr='', dot=false) => `<span class="mwrap"><button class="x dots3" ${tog} aria-label="More">⋯</button>${open?`<div class="menu"><div class="mi" ${deskAttr} role="button">${K.tray} Desk${dot?'<i class="dotn"></i>':''}</div><div class="mi">Mark unread</div><div class="mi">Pin thread</div><div class="mi">Rename</div></div>`:''}</span>`;
+/* desk: {on,hot,dot,attr}: neutral Desk button in the home bar */
+K.phone = ({seg='Master Chief', segs=['Master Chief','Overview'], body, desk=null, pages=[], composer=true, nopad=false, closeHot=false}) => {
+  const bar = `<div class="hb"><div class="switch">${segs.map(s=>`<span class="${s===seg?'on':''}">${s}</span>`).join('')}</div>${desk?`<button class="deskbtn ${desk.on?'on':''} ${desk.hot?'hot':''}" ${desk.attr||''} aria-label="Desk">${K.tray}Desk${desk.dot?'<i class="dotn"></i>':''}</button>`:''}</div>`;
+  const pg = pages.map((p,i)=>`<div class="scrim ${i?'l2':''}"></div><div class="pg ${i?'l2':''}" style="top:${p.top}px"><div class="gr"></div><div class="ph"><div>${p.title==='Desk'?`<b class="dtitle">Desk</b>`:`<b>${p.title}</b>`}${p.sub?`<small>${p.sub}</small>`:''}</div>${p.right||''}</div><div class="pb">${p.html}</div></div>`).join('');
+  return `<div class="phone">${K.statusbar}${bar}<div class="pbody ${nopad?'nopad':''}">${body}</div>${composer&&!pages.length?`<div class="pcomp"><div class="composer"><span>Message…</span><span>↵</span></div></div>`:''}${pg}</div>`;
+};
+K.phoneOverview = () => `<div style="font-size:26px;font-weight:700;margin:6px 0">Overview</div><div class="mut" style="font-size:13px;margin-bottom:10px">3 running · 2 scheduled</div>
+ <div class="dsec">Running</div><div class="it"><span class="ic">▶</span><div class="mid"><div class="tx">Blog post: Lucy agents</div><div class="mt">Recursive · Claude</div></div></div>
+ <div class="it"><span class="ic">▶</span><div class="mid"><div class="tx">Acme renewal prep</div><div class="mt">LiveCase · Claude</div></div></div>
+ <div class="dsec">Pinned</div><div class="it"><span class="ic">•</span><div class="mid"><div class="tx">Onboarding emails${K.unr}</div><div class="mt">LiveCase · unread</div></div></div>`;
+K.ipadGrid = () => `<div class="dgrid"><div class="pc"><b>Recursive</b><div>Blog post: Lucy agents</div><div>Pricing page copy${K.unr}</div><div>Podcast outline</div></div>
+ <div class="pc"><b>LiveCase</b><div>Acme renewal prep</div><div>Onboarding emails${K.unr}</div><div>Case library cleanup</div></div><div class="pc"><b>Personal</b><div>Trip planning</div><div>Dentist</div></div>
+ <div class="pc"><b>Running</b><div>2 threads</div></div><div class="pc"><b>Scheduled</b><div>Mon 07:30 inbox digest</div></div><div class="pc"><b>Pinned</b><div>Onboarding emails${K.unr}</div></div></div>`;
+K.ipad = ({segs=['By project','Overview','Scout'], seg='By project', desk=null, base, form=null, rsheet=null, close='', closeHot=false}) => {
+  const dk = desk ? `<button class="ipdesk ${desk.on?'on':''} ${desk.hot?'hot':''}" ${desk.attr||''} aria-label="Desk">${K.tray}Desk${desk.dot?'<i class="dotn"></i>':''}</button>` : '';
+  const fm = form ? `<div class="form" style="${rsheet?'right:420px':''}"><div class="thead">${form.head}<span class="sp" style="flex:1"></span><span class="x">×</span></div><div class="tscr">${form.body}</div><div class="composer" style="margin:0 16px 14px"><span>Message…</span><span>↵</span></div></div>` : '';
+  const rs = rsheet ? `<div class="scrim"></div><aside class="rsheet"><div class="sh-h"><b class="dtitle">Desk</b><button class="x ${closeHot?'hot':''}" ${close} aria-label="Close">×</button></div><div class="sh-b">${rsheet}</div></aside>` : '';
+  return `<div class="ipad"><div class="ibar"><b>freddai</b><div class="switch">${segs.map(s=>`<span class="${s===seg?'on':''} ${s==='Desk'?'new':''}">${s}</span>`).join('')}</div><span class="sp"></span>${dk}<span class="btn sm">+ New</span></div>${base}${fm}${rs}</div>`;
+};
+document.addEventListener('click', e => { if (e.target.closest('a[href="#"]')) e.preventDefault(); });
+
+/* ----- fit frames into available width ----- */
+K.frame = (dev, html, extra='') => { const [w,h] = K.dev[dev]; return `<div class="fit" data-w="${w}" data-h="${h}" ${extra}><div class="dev">${html}</div></div>`; };
+K.fit = () => document.querySelectorAll('.fit').forEach(f => {
+  const w = +f.dataset.w, h = +f.dataset.h, avail = (f.parentElement.clientWidth || w);
+  const s = Math.min(1, avail / w);
+  f.style.width = Math.round(w*s) + 'px'; f.style.height = Math.round(h*s) + 'px';
+  f.firstElementChild.style.transform = `scale(${s})`;
+  f.style.margin = '0 auto';
+});
+window.addEventListener('resize', () => K.fit());
+
+</script>
+<script>
+(function(){
+
+const chatS = K.u('Draft the intro for the blog post')+K.a('Here is a first pass. I kept it under 120 words.')+K.u('Make it less formal');
+const mcChat = K.a('Morning. Nothing needs a decision right now.');
+const P = {
+A:{label:'A · Master Chief Tools tab',
+ cap:'Desk is one more tab in Master Chief’s Tools panel. Mac: right panel. iPhone: Master Chief → Tools → Desk. iPad: same inside the Master Chief sheet.',
+ pros:['Zero new navigation; Master Chief already owns to-dos, notes, memory, schedules.'],
+ cons:['Buried two levels deep; Tools is Chief-only so project threads can’t reach it.','On iPhone it is 3 taps away.','Mixes config tabs with daily work.'],
+ mac:()=>K.mac({side:'Master Chief',main:K.macThread('<b>Master Chief</b>',mcChat),
+   right:`<div style="width:520px;flex:none;border-left:1px solid var(--border);display:flex;flex-direction:column"><div class="tools" style="font-size:11px;flex-wrap:wrap">${['Board','Activity','Threads','Settings','Notes','Memory','Procedures','Schedules','Connections'].map(t=>`<span>${t}</span>`).join('')}<span class="on new">Desk</span></div><div class="sh-b">${K.deskGeneric()}</div></div>`}),
+ phone:()=>K.phone({seg:'Master Chief',body:K.a('Morning. Nothing needs a decision right now.'),pages:[{top:96,title:'Tools',sub:'Master Chief',html:`<div class="tools" style="margin:-8px -14px 8px;font-size:11px">${['Board','Activity','Threads','Notes','Memory'].map(t=>`<span>${t}</span>`).join('')}<span class="on new">Desk</span></div><div class="note">Path: Master Chief → Tools → scroll tabs → Desk (3 taps)</div>${K.deskGeneric()}`}]}),
+ ipad:()=>K.ipad({base:K.ipadGrid(),form:{head:'<b>Master Chief</b> › Tools',body:`<div class="tools" style="margin:-12px -18px 10px;font-size:12px">${['Board','Activity','Threads','Settings','Notes','Memory','Procedures','Schedules','Connections'].map(t=>`<span>${t}</span>`).join('')}<span class="on new">Desk</span></div>${K.deskGeneric(true)}`}})},
+B:{label:'B · On-demand Desk drawer (recommended)',
+ cap:'A neutral “Desk ⌘J” button in the Mac titlebar (no count; a small neutral dot only when a Decision exists) opens a 480px right sheet over any thread. iPhone: a Desk button in the home bar next to Master Chief | Overview, plus a Desk item in a thread’s ⋯ menu, opens a page sheet stacked over the thread. iPad: the same neutral Desk button in the top bar opens a 420pt right sheet. Desk always opens on Done today. When Freddy asks: only for outward, irreversible steps with no standing rule, things only you can physically do, or a real taste call with no default.',
+ pros:['One keystroke/tap from anywhere; chat stays visible and uncluttered.','The entry is neutral and independent of any “attention” state: no count, no capsule, unread threads and Done-today items never light it up.','Reuses ThreadSheet (Mac) and page sheets (iPhone/iPad): no new navigation pattern.','Can open pre-filtered to the current project.'],
+ cons:['One more button in the titlebar, home bar and iPad top bar.','Sheets over sheets on iPhone need care.','Not glanceable when closed: only a neutral dot when a Decision exists (by design).'],
+ mac:()=>K.mac({desk:{dot:true,on:true},main:K.macThread('Recursive / Claude / <b>Blog post: Lucy agents</b>',chatS),sheet:K.deskGeneric(),sheetW:480}),
+ phone:()=>K.phone({seg:'Overview',body:K.phoneOverview(),desk:{dot:true},pages:[{top:100,title:'Blog post: Lucy agents',sub:'Recursive · Claude',right:K.dots(false),html:chatS},{top:190,title:'Desk',right:'<span class="x" style="margin-left:auto">×</span>',html:K.deskGeneric()}]}),
+ ipad:()=>K.ipad({desk:{on:true,dot:true},base:K.ipadGrid(),rsheet:K.deskGeneric()})},
+C:{label:'C · Dashboard view',
+ cap:'Desk becomes a fourth view in the dashboard switcher (Mac) and a third home segment (iPhone, iPad). Full page, leaves the conversation.',
+ pros:['Big canvas for a full week view.','Glanceable from home.'],
+ cons:['Leaves the conversation.','Dashboard is already dense.','A third home segment on iPhone competes with Master Chief.','Duplicates Overview’s “Pinned / Running / Scheduled” cards.'],
+ mac:()=>K.mac({side:'Dashboard',main:`<div class="mmain"><div class="thead"><span class="switch"><span>By project</span><span>Overview</span><span>Scout</span><span class="on new">Desk</span></span></div><div class="tscr">${K.deskGeneric(true)}</div></div>`}),
+ phone:()=>K.phone({seg:'Desk',segs:['Master Chief','Overview','Desk'],body:K.deskGeneric(),composer:false}),
+ ipad:()=>K.ipad({segs:['By project','Overview','Desk'],seg:'Desk',base:`<div style="padding:16px 24px">${K.deskGeneric(true)}</div>`})}
+};
+let cur=(window.__Q().get('p')||'B');
+function render(){
+  const p=P[cur];
+  document.getElementById('tabs').innerHTML=Object.keys(P).map(k=>`<button data-k="${k}" class="${k===cur?'on':''}">${P[k].label}</button>`).join('');
+  const sizes={mac:1100,phone:408,ipad:1048};
+  document.getElementById('row').innerHTML=['mac','phone','ipad'].map(d=>`<div class="devcol" style="flex:${sizes[d]} 1 0"><h3>${{mac:'Mac',phone:'iPhone',ipad:'iPad'}[d]}</h3>${K.frame(d,p[d]())}</div>`).join('');
+  document.getElementById('cap').textContent=p.cap;
+  document.getElementById('pros').innerHTML=p.pros.map(x=>`<li>${x}</li>`).join('');
+  document.getElementById('cons').innerHTML=p.cons.map(x=>`<li>${x}</li>`).join('');
+  K.fit();
+}
+document.getElementById('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(b){cur=b.dataset.k;render();window.__sync('placements','p='+cur)}});
+window.__plc={set:function(p){if(P[p])cur=p;render()}};
+
+})();
+</script>
+<script>
+(function(){
+/* Scenario state machines. All scenarios use placement B (on-demand Desk drawer). */
+const $ = s => document.querySelector(s);
+const Q = window.__Q();
+let dev = Q.get('d') || (innerWidth < 700 ? 'phone' : 'mac');
+let si = (+Q.get('s') || 1) - 1, st = (+Q.get('n') || 1) - 1;
+let ui = {}, hotOn = true;
+const ROWS = ['lc','rc','cal','mail','drive','me'], COLS = ['Read','Add','Change','Send','Delete'];
+let rules = [['Auto','Auto','Ask','Ask','Never'],['Auto','Auto','Ask','Ask','Never'],['Auto','Auto','Ask','Ask','Never'],['Auto','Auto','Ask','Ask','Never'],['Auto','Auto','Ask','Ask','Never'],['Auto','Auto','Auto','Ask','Ask']];
+const go = (n, a='') => `data-go="${n}" ${a}`;
+const bar = (...b) => `<div class="btns">${b.join('')}</div>`;
+const sec = t => `<div class="dsec">${t}</div>`;
+
+/* ---------- shared chat ---------- */
+const projChat = () => K.u('Can you tighten the intro of the Lucy agents post?') + K.a('Done: cut it from 180 to 120 words and kept the example. Want a punchier headline too?') + K.u('Yes, give me three options') + K.a('1. Lucy runs your back office<br>2. What an AI ops teammate actually does<br>3. Stop copying data between tools');
+const chiefChat = () => K.a('Morning. Today: Acme Learning renewal call at 09:45, standup at 11:00.');
+const PROJ = {kind:'proj', proj:'Recursive', title:'Blog post: Lucy agents'}, CHIEF = {kind:'chief'};
+
+/* ---------- ledgers ---------- */
+const DONE6 = [
+ ['09:12','Archived 14 newsletters','mail','by Freddy (background)',''],['09:30','Added blog outline note to Recursive project','rc','by Freddy (background)',''],
+ ['09:41','Task created: review Pricing page copy','rc','by Freddy (background)',''],['10:02','Personal to-do: renew passport','me','by you',''],
+ ['10:15','Linked podcast outline doc (referenced, not copied)','drive','by Freddy (background)','a link, not a copy'],['10:20','Blocked 25 min focus time on my own calendar','cal','by Freddy (background)','the first free 25 min slot']];
+const doneRows = (rows) => rows.map(r => K.it({tx:r[1],src:r[2],who:r[3],time:r[0],went:r[4]})).join('');
+const defaultDone = () => sec('Done today (6)') + doneRows(DONE6);
+
+const R = {
+ err:{t:'11:05',ic:'bad',sym:'✕',cls:'fail',tx:'Couldn’t add note to Recursive deal: Lucy returned 403 (no access to ‘Recursive’)',src:'rc',who:'by Freddy (background)'},
+ mail:{t:'10:52',tx:'Email sent to Priya Shah — can’t be unsent',src:'mail',who:'by you (approved)'},
+ hold:{t:'10:50',tx:'Hold Thu 8 Jan 14:00–14:30 sent to Priya',src:'cal',who:'by you (approved)'},
+ due:{t:'10:42',tx:'Task due date changed: “Send revised pricing”',src:'lc',who:'by Freddy (background)'},
+ note:{t:'10:41',tx:'Note added to deal ‘Acme Learning — renewal 2027’',src:'lc',who:'by Freddy (background)',went:'attaching it to the renewal deal'},
+ task:{t:'10:41',tx:'Task created: send revised pricing by Fri 9 Jan',src:'lc',who:'by Freddy (background)'},
+ todo:{t:'10:40',tx:'Personal to-do: check Acme’s SSO question with dev',src:'me',who:'by Freddy (background)'},
+ link:{t:'10:39',tx:'Contact Priya Shah linked, not copied',src:'lc',who:'by Freddy (background)'}};
+const INS = {
+ err:{what:[['Result','—','Nothing written. Lucy returned 403: no access to ‘Recursive’']],why:'Freddy tried to add the call summary to the Recursive deal ‘Podcast sponsors 2027’.',undo:null},
+ mail:{what:[['Sent','—','To Priya Shah, “Acme renewal: recap and next steps”']],why:'You approved the draft at 10:52 (a send is always your call).',undo:'Sent mail can’t be recalled. You can send a correction instead.'},
+ due:{what:[['Due','Fri 9 Jan','Mon 12 Jan']],why:'From Acme call transcript at 10:22: “can you get it to us Monday”.',undo:'ok'}};
+const dueTx = T => T.edited ? 'Task due date changed to Tue 13 Jan (edited by you)' : R.due.tx;
+const ledgerRow = (k, T, ui) => {
+  const r = R[k], rowGo = {due:1,mail:6,err:7}[k];
+  if (k === 'due' && T.undone) return K.it({ic:'',sym:'↶',cls:'undone',tx:r.tx,src:r.src,who:r.who,time:r.t,extra:`<div style="margin-top:5px;font-size:12px"><b>Undone · restored Fri 9 Jan</b> ${K.btn('Redo',go(5),'sm hot')}</div>`});
+  if (k === 'err') return K.it({ic:r.ic,sym:r.sym,cls:r.cls,tx:ui.retried?'Retry failed again: Lucy still returns 403 (no access to ‘Recursive’)':r.tx,src:r.src,who:r.who,time:r.t,go:go(7),extra:`<div class="btns" style="margin-top:6px">${K.btn('Retry','data-tog="retried"','sm')}</div>`});
+  const hotRow = (k==='due' && T.ledgerHot==='due') || (k==='mail' && T.ledgerHot==='mail');
+  return K.it({ic:r.ic||'ok',sym:r.sym||'✓',cls:r.cls||'',tx:k==='due'?dueTx(T):r.tx,src:r.src,who:r.who,time:r.t,went:r.went||'',go:rowGo?go(rowGo):'',hot:hotRow});
+};
+const inspector = (ui, T) => {
+  const k = T.sel || 'due', r = R[k], d = INS[k] || {what:[['Result','—','Done']],why:'Done by Freddy.',undo:'ok'}, ed = !!T.edited;
+  const what = d.what.map(w => `<span class="mut">${w[0]}</span><span>${w[1]!=='—'?`<s>${w[1]}</s> → `:''}<ins>${ed&&w[0]==='Due'?'Tue 13 Jan':w[2]}</ins></span>`).join('');
+  let act;
+  if (k === 'err') act = bar(K.btn('Retry','data-tog="retried"','p sm'),K.btn('Open in Lucy ↗','','sm'),K.btn('Dismiss','','sm')) + (ui.retried?'<div class="note"><b>Retry failed again.</b> Lucy still returns 403. Nothing was written; this stays red until it is fixed.</div>':'');
+  else if (T.edit) act = `<div class="dsec">Edit due date</div><span class="fld ed">Tue 13 Jan ▾</span>` + bar(K.btn('Save',go(3),'p sm hot'),K.btn('Cancel',go(1),'sm'));
+  else if (d.undo === 'ok') act = bar(K.btn('Edit',go(2),'sm'+(T.hotEdit?' hot':'')),K.btn('Undo',go(4),'sm'+(T.hotUndo?' hot':'')));
+  else act = bar(K.btn('Edit','','sm" disabled="disabled'),K.btn('Undo','','sm" disabled="disabled')) + `<div class="note"><b>Why Undo is off:</b> ${d.undo}</div>`;
+  const row = K.it({ic:r.ic||'ok',sym:r.sym||'✓',cls:r.cls||'',tx:k==='due'?dueTx(T):r.tx,src:r.src,who:r.who,time:r.t});
+  const related = T.related ? sec('Also in today’s ledger') + K.it({ic:R.err.ic,sym:R.err.sym,cls:R.err.cls,tx:R.err.tx,src:R.err.src,who:R.err.who,time:R.err.t,go:go(7),hot:true}) : '';
+  return `${K.btn('‹ Done today',go(0),'sm')}${row}${sec(k==='err'?'What went wrong':'What changed')}<div class="diff">${what}</div>${sec('Why')}<div class="quote">${d.why}</div>${ed?`<div class="note">Edited by you at 11:08. Freddy’s value was Mon 12 Jan; written to Lucy.</div>`:''}${k==='err'?'<div class="note">Loud on purpose: this also appears in chat and stays here until fixed.</div>':''}${sec('Source of truth')}${K.badge(r.src)} <a href="#">Open in ${r.src==='mail'?'Gmail':r.src==='cal'?'Calendar':'Lucy'} ↗</a>${act}${related}`;
+};
+const ledger8 = (T,ui) => ['err','mail','hold','due','note','task','todo','link'].map(k => k==='hold' ? K.it({tx:R.hold.tx,src:'cal',who:R.hold.who,time:R.hold.t}) : ledgerRow(k, T, ui)).join('');
+const ledgerView = (ui,T) => sec('Done today (8)')+ledger8(T,ui);
+
+/* ---------- S2 bundle ---------- */
+const acmeDone = (sent) => sec(sent?'Done today · Acme follow-up (5 of 5)':'Done today · Acme follow-up (3 of 5)') +
+  K.it({tx:'Meeting notes added to deal ‘Acme Learning — renewal 2027’',src:'lc',who:'by Freddy (background)',time:'10:41'}) +
+  K.it({tx:'Task: send revised pricing by Fri 9 Jan, owner Denis',src:'lc',who:'by Freddy (background)',time:'10:41',went:'Fri 9 Jan, two days after the call'}) +
+  K.it({tx:'Personal to-do: check Acme’s SSO question with dev',src:'me',who:'by Freddy (background)',time:'10:40'}) +
+  (sent ? K.it({tx:'Recap email sent to Priya Shah',src:'mail',who:'by you (approved)',time:'10:52'}) + K.it({tx:'Hold Thu 8 Jan 14:00–14:30 sent to Priya',src:'cal',who:'by you (approved)',time:'10:52'}) : '') +
+  K.it({tx:'Contact Priya Shah linked, not copied',src:'lc',who:'by Freddy (background)',time:'10:39'}) + sec('Earlier today') + doneRows(DONE6.slice(0,3));
+const bundleDec = ui => {
+  const draft = ui.draft ? K.gmailDraft('Priya Shah &lt;priya@acmelearning.example&gt;','Acme renewal: recap and next steps','Hi Priya,\nThanks for today. Recap:\n- Revised pricing by Fri 9 Jan\n- SSO question: we are checking with our dev\n- Next call: Thu 8 Jan, 14:00\nDenis') : '';
+  return `<div class="note"><b>Decision: Acme renewal follow-up.</b> Freddy did the notes, task and personal to-do (see Done today). These two go outside, so they wait for you.</div>
+  ${K.it({ic:'attn',sym:'?',cls:'pend',tx:'Send recap email to Priya Shah',src:'mail',who:'a send is always your call · '+K.btn(ui.draft?'Hide draft':'Show draft','data-tog="draft"','sm'),extra:draft})}
+  ${K.it({ic:'attn',sym:'?',cls:'pend',tx:'Hold Thu 8 Jan 14:00–14:30 with Priya',src:'cal',who:'inviting someone is always your call'})}
+  ${bar(K.btn('Yes, do both',go(3),'p hot'),K.btn('Edit draft','','sm'),K.btn('Not now',go(1),'sm'))}`;
+};
+const acmeCard = btns => K.callback({status:'Decision',tone:'attn',result:'Acme call follow-up: notes, task and personal to-do are done.',decide:'Send the recap email to Priya Shah and hold Thu 8 Jan 14:00 with her?',btns});
+
+/* ---------- S4 rules ---------- */
+const rulesView = ui => `${sec('Permission rules')}<table class="mx"><tr><th></th>${COLS.map(c=>`<th>${c}</th>`).join('')}</tr>${ROWS.map((r,ri)=>`<tr><td>${K.badge(r)}</td>${COLS.map((c,ci)=>{const v=rules[ri][ci],fx=ci>=3;const jump=ri===0&&ci===2;return `<td><button class="cell ${v} ${fx?'lk':''} ${jump?'hot':''}" ${jump?'data-go="2"':fx?'':`data-cyc="${ri},${ci}"`} aria-label="${r} ${c}: ${v}">${v}</button></td>`}).join('')}</tr>`).join('')}</table>
+ <div class="legend">Tap a cell to cycle Auto / Ask / Never. Add = notes, tasks, drafts, new files (Auto always has undo). Change = change existing. Send = invite, send, share, publish (always Ask, fixed). Delete = Never, Personal asks. Try Lucy · LiveCase › Change: it is Ask, so a held approval appears in chat.</div>
+ ${ui.choice==='always'?sec('Exceptions')+K.it({tx:'Deal stage · Lucy · LiveCase → Auto',src:'lc',who:'saved just now · edit or remove',ic:'ok',sym:'+'}):''}`;
+
+/* ---------- S5 groups ---------- */
+const groups = (ui, T) => {
+  const scope = ui.scope || T.scope || 'All', marc = T.marc;
+  const G = {
+   LiveCase:[['Note added to deal ‘Acme Learning — renewal 2027’','lc','10:41',''],['Task: send revised pricing by Fri 9 Jan','lc','10:41',''],['Contact Priya Shah linked, not copied','lc','10:39','']],
+   Personal:[['To-do: book dentist — mentioned at end of call','me','10:44','Personal (no project mentioned)']].concat(marc&&ui.choice==='Personal'?[['To-do: follow up with Marc about the podcast','me','11:02','your answer, saved as a rule']]:[]),
+   Recursive:(T.recBase?[['Note added to blog post brief','rc','09:30',''],['Linked podcast outline doc (Drive)','drive','10:15','a link, not a copy']]:[]).concat(marc&&ui.choice!=='Personal'?[['Task: follow up with Marc about the podcast','rc','11:02','your answer, saved as a rule']]:[])};
+  return ['LiveCase','Personal','Recursive'].filter(g => scope==='All'||scope===g).map(g => G[g].length ? sec(`Filed to ${g} · ${G[g].length}`)+G[g].map(r=>K.it({tx:r[0],src:r[1],who:'by Freddy (background)',time:r[2],went:r[3]})).join('') : sec(`Filed to ${g}`)+K.empty('Nothing filed here today','')).join('');
+};
+
+/* ---------- scenarios ---------- */
+const SCN = [
+{ name:'S1 · Idle chat', desc:'A normal Recursive thread. Chat stays clean; Desk is one click away and always opens on Done today.', base:PROJ, states:[
+ {cap:'<b>Idle.</b> A normal thread, no cards. The Desk button is neutral: no count, no capsule, nothing asking for attention.', chat:projChat, hotOpen:true, open:false, openGo:1},
+ {cap:'<b>Desk opens on Done today (6).</b> Each item has its source badge, time and who did it; where Freddy chose a default there is a quiet “Went with X · change”.', chat:projChat, open:true, tabGo:{decisions:2}, done:defaultDone},
+ {cap:'<b>Decisions is empty.</b> That is the normal state: Freddy decides the rest and lists it in Done today.', chat:projChat, open:true, tab:'decisions', done:defaultDone}
+]},
+{ name:'S2 · Meeting follow-up', desc:'A call ends. Freddy does the safe parts itself and asks once, for the outward bits only (send + invite).', base:CHIEF, states:[
+ {cap:'<b>Call just ended (10:30).</b> Freddy reads the Zoom transcript in the background. Chat is silent; the grey panel is only a wireframe annotation.', open:false,
+  chat:()=>chiefChat()+K.bgNote(`Google Calendar event ${K.badge('cal')} “Acme Learning × LiveCase renewal” ended 10:30. Zoom transcript fetched (42 min). Extracting follow-ups…`)+bar(K.btn('Freddy finishes ▸',go(1),'sm hot'))},
+ {cap:'<b>One chat card.</b> Notes, task and personal to-do are already done, so they are not mentioned. Only the outward bits are asked: a send and an invite. The Desk button shows a small neutral dot.', open:false, dot:true, openGo:2, openSet:'tab:done',
+  chat:()=>chiefChat()+acmeCard(K.btn('Yes, do both',go(3))+K.btn('Review in Desk',go(2),'hot')+K.btn('Not now',go(0)))},
+ {cap:'<b>Review in Desk.</b> The one time Desk opens on Decisions: you came from a decision card. It shows this bundle only. Done today is one tab away.', open:true, tab:'decisions', n:1, dot:true,
+  chat:()=>chiefChat()+acmeCard(K.btn('Review in Desk','','sm')),
+  dec:bundleDec, done:()=>acmeDone(false)},
+ {cap:'<b>Approved.</b> Items are ticked in Done today and the chat card collapses to one quiet line. Decisions is empty again.', open:true, n:0,
+  chat:()=>chiefChat()+`<div class="qline">${K.chip('done','ok')} Acme follow-up done · 5 steps, recap sent and hold invited</div>`,
+  done:()=>acmeDone(true)}
+]},
+{ name:'S3 · Inspect / edit / undo', desc:'Everything Freddy did is visible, editable and (where possible) undoable. Failures stay loud.', base:CHIEF, states:[
+ {cap:'<b>Done today.</b> Eight rows with times, source badges and who did it. The red row is a failure, shown loudly with Retry rather than hidden.', open:true, ledgerHot:'due', chat:chiefChat, done:ledgerView},
+ {cap:'<b>Inspector.</b> Tap a row: what changed (before and after), why Freddy did it, and a link to the source of truth.', open:true, sel:'due', hotEdit:true, chat:chiefChat, done:inspector},
+ {cap:'<b>Edit inline.</b> Change the value and save. The edit is written to Lucy, not to a Freddai copy.', open:true, sel:'due', edit:true, chat:chiefChat, done:inspector},
+ {cap:'<b>Saved.</b> Before and after are updated and the edit is recorded as yours. Undo is available.', open:true, sel:'due', edited:true, hotUndo:true, chat:chiefChat, done:inspector},
+ {cap:'<b>Undone.</b> The row shows what was restored, with Redo. The ledger keeps the history.', open:true, undone:true, chat:chiefChat, done:ledgerView},
+ {cap:'<b>Redone.</b> Your edit is back. Next, the sent email row.', open:true, edited:true, ledgerHot:'mail', chat:chiefChat, done:ledgerView},
+ {cap:'<b>Undo unavailable.</b> A sent email cannot be unsent, so Undo is disabled and says why. The failure row is one tap away.', open:true, sel:'mail', related:true, edited:true, chat:chiefChat, done:inspector},
+ {cap:'<b>Failure stays.</b> A failed write is red, named, and also raised in chat. Retry runs it again; if it fails again it stays red. Nothing is swallowed.', open:true, sel:'err', edited:true,
+  chat:()=>chiefChat()+K.callback({status:'Failed',tone:'bad',result:'Couldn’t add note to Recursive deal: Lucy returned 403 (no access to ‘Recursive’)',btns:K.btn('Open in Desk','','sm')+K.btn('Retry','data-tog="retried"','sm')}), done:inspector}
+]},
+{ name:'S4 · Permission rules', desc:'Rules per source and action decide what is Auto, Ask or Never. Defaults Freddy picked are listed with a way to change them.', base:CHIEF, states:[
+ {cap:'<b>Desk opens on Done today.</b> One row shows a default Freddy chose: “Filed note under LiveCase · Went with sender’s company · change”. The Rules tab holds the permission matrix.', open:true, tabGo:{rules:1}, chat:chiefChat,
+  done:()=>sec('Done today (7)')+K.it({tx:'Filed note under LiveCase',src:'lc',who:'by Freddy (background)',time:'11:12',went:'sender’s company'})+doneRows(DONE6)},
+ {cap:'<b>Rules matrix.</b> Per source and action: Auto, Ask or Never. Reads and adding notes/tasks are Auto; send, invite, share and publish always Ask; delete is Never. Tap Lucy · LiveCase › Change.', open:true, tab:'rules', chat:chiefChat},
+ {cap:'<b>Held approval.</b> Changing a deal stage is Ask, so a card appears in chat with an optional standing rule. The Desk button shows a small neutral dot.', open:false, dot:true, openGo:4, openSet:'tab:done',
+  chat:()=>chiefChat()+K.perm({title:'Freddy wants to change deal stage in Lucy · LiveCase',body:'Deal ‘Acme Learning — renewal 2027’ → stage ‘Verbal yes’.',rule:'Change existing = Ask',btns:K.btn('Allow once',go(3,'data-set="once"'),'hot')+K.btn('Always allow for deal stage',go(3,'data-set="always"'),'p')+K.btn('Decline',go(3,'data-set="declined"'),'d')})},
+ {cap:'<b>Result.</b> Allowed: it ran with Undo, and “always” saves a narrow rule. Declined: nothing changes. Either way it is in Done today.', open:false, hotOpen:true, openGo:4,
+  chat:ui=>chiefChat()+(ui.choice==='declined'?`<div class="qline">${K.chip('declined')} You declined the deal stage change. Nothing was changed.</div>`:K.autoRan('Changed deal stage of ‘Acme Learning — renewal 2027’ to ‘Verbal yes’ '+K.badge('lc'),K.btn('Undo','','sm'))+(ui.choice==='always'?`<div class="auto">${K.chip('rule','run')} Saved: Deal stage in Lucy · LiveCase = Auto</div>`:''))},
+ {cap:'<b>Went with default.</b> Where Freddy chose for you it says so, quietly, with a way to change it. A Decision is waiting in the next tab.', open:true, n:1, dot:true, tabGo:{decisions:5}, chat:chiefChat,
+  done:ui=>sec('Done today (8)')+K.it({tx:'Filed note under LiveCase',src:'lc',who:'by Freddy (background)',time:'11:12',went:'sender’s company'})+(ui.choice==='declined'?'':K.it({tx:'Changed deal stage of ‘Acme Learning — renewal 2027’ to ‘Verbal yes’',src:'lc',who:'by you (allowed '+(ui.choice==='always'?'always':'once')+')',time:'11:10'}))+doneRows(DONE6.slice(2))},
+ {cap:'<b>Blocked, loudly.</b> A Never action is stopped and logged, not silently skipped, and offers a way to change the rule.', open:true, tab:'decisions', n:1, dot:true, chat:chiefChat,
+  dec:()=>K.it({ic:'bad',sym:'✕',cls:'fail',tx:'Blocked: delete contact ‘Old Acme lead’ — rule Never',src:'lc',who:'Lucy · LiveCase › Delete = Never',time:'11:20',extra:bar(K.btn('Change rule','data-tab="rules"','sm'),K.btn('Dismiss','','sm'))})}
+]},
+{ name:'S5 · Personal vs project', desc:'Scope is where an item is filed. Ambiguous items ask once and remember.', base:CHIEF, states:[
+ {cap:'<b>One meeting, split by scope.</b> Work items went to Lucy · LiveCase, the dentist reminder to Personal. Scope chips filter Done today. Try Personal.', open:true, scope:'All', scopeGo:{Personal:1}, chat:chiefChat, done:groups},
+ {cap:'<b>Scope chip: Personal.</b> Only Personal items remain. Close Desk to continue.', open:true, scope:'Personal', closeGo:2, chat:chiefChat, done:groups},
+ {cap:'<b>Ambiguous item.</b> Freddy asks once, inline in chat: Personal or Recursive. Answering also saves a routing rule.', open:false, dot:true, openGo:3, openSet:'tab:done',
+  chat:()=>chiefChat()+K.proposal({q:'Where should this go?',body:'“Follow up with Marc about the podcast” <div class="mut" style="font-size:12px;margin-top:4px">Remembered as a rule: Podcast → your answer</div>',btns:K.btn('Personal',go(3,'data-set="choice:Personal"'))+K.btn('Recursive',go(3,'data-set="choice:Recursive"'),'p hot')})},
+ {cap:'<b>Filed and remembered.</b> The item landed where you chose, and the rule “Podcast → Recursive” is visible and editable in Rules. Close Desk to continue.', open:true, scope:'All', marc:true, closeGo:4, chat:chiefChat,
+  done:(ui,T)=>`<div class="note">Rule saved: Podcast → ${ui.choice||'Recursive'} · <a href="#">edit in Rules</a></div>`+groups(ui,T)},
+ {cap:'<b>Later, in a Recursive thread.</b> Desk is one tap away from here too.', base:PROJ, open:false, hotOpen:true, openGo:5, chat:projChat},
+ {cap:'<b>Opened from a Recursive thread.</b> Desk is pre-filtered to Recursive; the filter is explicit and one tap to clear. It still opens on Done today.', base:PROJ, open:true, scope:'Recursive', marc:true, recBase:true, chat:projChat,
+  filtered:ui=>`<div class="note">Filtered to Recursive (this thread’s project). ${K.btn('Show all','data-scope="All"','sm')}</div>`, done:groups}
+]}
+];
+
+/* ---------- render ---------- */
+function deskHtml(T) {
+  const tab = ui.tab || T.tab || 'done', scope = ui.scope || T.scope || 'All';
+  const fn = tab==='rules' ? () => rulesView(ui) : tab==='done' ? (T.done||defaultDone) : (T.dec||K.emptyDec);
+  const sc = T.scopeGo || {};
+  return `<div class="desk">${K.deskHead({scope,tab,n:T.n||0,filtered:T.filtered?T.filtered(ui):'',tabGo:T.tabGo||{},scopeGo:Object.fromEntries(Object.entries(sc).filter(([k])=>k!==scope))})}${fn(ui,T)}</div>`;
+}
+function render() {
+  const S = SCN[si]; st = Math.max(0, Math.min(S.states.length-1, st)); const T = S.states[st];
+  const B = T.base || S.base, open = !!T.open && !ui.closed;
+  const openAttr = `data-go="${T.openGo!=null?T.openGo:st}" ${T.openSet?`data-set="${T.openSet}"`:''}`;
+  const attr = open ? (T.closeGo!=null ? `data-go="${T.closeGo}"` : 'data-close') : T.open ? 'data-reopen' : openAttr;
+  const hot = !open && !!T.hotOpen, closeHot = open && T.closeGo!=null;
+  const chat = (T.chat||chiefChat)(ui), desk = open ? deskHtml(T) : '';
+  const dk = {on:open, hot, dot:!!T.dot, attr};
+  let html;
+  const proj = B.kind === 'proj';
+  const closeBtn = `<button class="x ${closeHot?'hot':''}" ${attr} style="margin-left:auto" aria-label="Close">×</button>`;
+  if (dev === 'mac') {
+    const main = K.macThread(proj ? `${B.proj} / Claude / <b>${B.title}</b>` : '<b>Master Chief</b>', chat);
+    html = K.mac({desk:dk, main, sheet: open?desk:null, close:attr, closeHot, side: proj?B.title:'Master Chief'});
+  } else if (dev === 'phone') {
+    const dots = K.dots(!!ui.menu, 'data-tog="menu"', open ? 'data-close' : openAttr, !!T.dot);
+    if (proj) html = K.phone({seg:'Overview', body:K.phoneOverview(), desk:dk, pages:[{top:100,title:B.title,sub:`${B.proj} · Claude`,right:dots,html:chat}].concat(open?[{top:200,title:'Desk',right:closeBtn,html:desk}]:[])});
+    else html = K.phone({seg:'Master Chief', body:chat, desk:dk, pages: open?[{top:170,title:'Desk',right:closeBtn,html:desk}]:[]});
+  } else {
+    html = K.ipad({desk:dk, base:K.ipadGrid(), form:{head: proj?`${B.proj} / Claude / <b>${B.title}</b>`:'<b>Master Chief</b>', body:chat}, rsheet: open?desk:null, close:attr, closeHot});
+  }
+  $('#stage').innerHTML = `<div class="devcol" style="max-width:${dev==='phone'?420:dev==='ipad'?1048:1100}px;margin:0 auto">${K.frame(dev, html)}</div>`;
+  $('#cap').innerHTML = T.cap; $('#cap').style.textAlign = 'center';
+  $('#stlab').textContent = `State ${st+1} of ${S.states.length}`;
+  $('#dots').innerHTML = S.states.map((_,i)=>`<i class="${i===st?'on':''}"></i>`).join('');
+  $('#back').disabled = st === 0; $('#next').disabled = st === S.states.length-1;
+  $('#scn').innerHTML = SCN.map((s,i)=>`<button data-s="${i}" class="${i===si?'on':''}">${s.name}</button>`).join('');
+  $('#sdesc').textContent = S.desc;
+  document.querySelectorAll('#devsw button').forEach(b => b.classList.toggle('on', b.dataset.d === dev));
+  document.body.classList.toggle('nohot', !hotOn); $('#hotbtn').textContent = 'Hotspots: ' + (hotOn?'on':'off');
+  K.fit();
+  window.__sync&&window.__sync('scenarios','d='+dev+'&s='+(si+1)+'&n='+(st+1));
+}
+function goTo(n, sel, set) {
+  st = n;
+  if (n === 0) ui = {};
+  delete ui.tab; delete ui.scope; delete ui.menu; ui.closed = false;
+  if (set) { if (set.startsWith('choice:')) ui.choice = set.slice(7); else if (set.startsWith('tab:')) ui.tab = set.slice(4); else if (['once','always','declined'].includes(set)) ui.choice = set; }
+  render();
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-go],[data-tog],[data-scope],[data-tab],[data-close],[data-reopen],[data-cyc],[data-s],[data-d]'); if (!t) return;
+  const d = t.dataset;
+  if (d.go !== undefined) goTo(+d.go, d.sel, d.set);
+  else if (d.tog) { ui[d.tog] = !ui[d.tog]; render(); }
+  else if (d.scope) { ui.scope = d.scope; render(); }
+  else if (d.tab) { ui.tab = d.tab; render(); }
+  else if (d.close !== undefined) { ui.closed = true; delete ui.menu; render(); }
+  else if (d.reopen !== undefined) { ui.closed = false; render(); }
+  else if (d.cyc) { const [r,c] = d.cyc.split(',').map(Number); const o = ['Auto','Ask','Never']; rules[r][c] = o[(o.indexOf(rules[r][c])+1)%3]; render(); }
+  else if (d.s !== undefined) { si = +d.s; st = 0; ui = {}; goTo(0); }
+  else if (d.d) { dev = d.d; render(); }
+});
+$('#next').onclick = () => goTo(st+1); $('#back').onclick = () => goTo(st-1);
+$('#hotbtn').onclick = () => { hotOn = !hotOn; render(); };
+window.__scn={set:function(d,s,n){if(d)dev=d;if(s)si=s-1;if(n)st=n-1;render()},dev:function(){return dev}};
+
+})();
+</script>
+<script>window.__route();</script>
+</body></html>

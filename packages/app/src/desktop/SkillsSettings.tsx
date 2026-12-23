@@ -5,6 +5,9 @@ import { Button } from "@freddai/ui/components/button";
 import { Input } from "@freddai/ui/components/input";
 import { Switch } from "@freddai/ui/components/switch";
 import { Textarea } from "@freddai/ui/components/textarea";
+import { SkillCatalog, type CatalogClient } from "../skills/SkillCatalog";
+import { desktopCatalog } from "../skills/desktop-catalog";
+import { classifyLocation, matchesLocFilter, cellVia, visibleToAgent, type LocFilter, type SkillLocation } from "./skillLocation";
 import type { Project } from "./types";
 
 type Status = "native" | "linked" | "hidden" | "conflict" | "unsupported";
@@ -28,24 +31,21 @@ const SHORT: Record<string, string> = { claude: "Claude", codex: "Codex", gemini
 const PAGE = 100;
 const RANK: Record<Status, number> = { native: 4, linked: 3, conflict: 2, hidden: 1, unsupported: 0 };
 type Cell = Skill["harnesses"][string];
-type Group = { key: string; name: string; description: string; scope: Skill["scope"]; items: Skill[]; kinds: Skill["source"]["kind"][]; cells: Record<string, { id: string; cell: Cell }>; lint: string[]; differs: boolean; problem: boolean; managed: boolean };
-type Filter = "all" | "managed" | "found" | "problems";
-const FILTERS: { id: Filter; label: string; test: (g: Group) => boolean }[] = [
-  { id: "all", label: "All", test: () => true }, { id: "managed", label: "In Freddy", test: g => g.managed }, { id: "found", label: "On agent", test: g => g.kinds.includes("external") },
-  { id: "problems", label: "Problems", test: g => g.problem },
-];
+type Group = { key: string; name: string; description: string; scope: Skill["scope"]; items: Skill[]; kinds: Skill["source"]["kind"][]; cells: Record<string, { id: string; cell: Cell }>; lint: string[]; differs: boolean; problem: boolean; managed: boolean; loc: SkillLocation };
+const filtersFor = (name: string): { id: LocFilter; label: string }[] => [{ id: "all", label: "All" }, { id: "freddy", label: `${name} library` }, { id: "shared", label: "Shared folder" }, { id: "agent", label: "Single agent" }, { id: "problems", label: "Problems" }];
+const viaFor = (name: string): Record<"freddy" | "shared" | "own", { text: string; title: string }> => ({ freddy: { text: `via ${name}`, title: `Linked from ${name}'s library` }, shared: { text: "via shared", title: "Read from the shared agents folder" }, own: { text: "own copy", title: "Installed in this agent's own folder" } });
 /** One group per (scope, name): cells are the union of every copy, best status wins. */
-export function groupSkills(skills: Skill[]): Group[] {
+export function groupSkills(skills: Skill[], agentLabel: (id: string) => string = id => SHORT[id] ?? id, assistantName = "Master Chief"): Group[] {
   const map = new Map<string, Group>();
   for (const s of skills) {
     const key = `${s.scope}\u0000${s.name}`; let g = map.get(key);
-    if (!g) { g = { key, name: s.name, description: s.description, scope: s.scope, items: [], kinds: [], cells: {}, lint: [], differs: false, problem: false, managed: false }; map.set(key, g); }
+    if (!g) { g = { key, name: s.name, description: s.description, scope: s.scope, items: [], kinds: [], cells: {}, lint: [], differs: false, problem: false, managed: false, loc: undefined as unknown as SkillLocation }; map.set(key, g); }
     g.items.push(s); if (!g.kinds.includes(s.source.kind)) g.kinds.push(s.source.kind);
     if (s.managed) { g.managed = true; g.description = s.description; }
     for (const l of s.lint) if (!g.lint.includes(l)) g.lint.push(l);
     for (const [h, c] of Object.entries(s.harnesses)) { if (c.status === "conflict") g.differs = true; if (c.enabled === false) g.problem = true; const cur = g.cells[h]; if (!cur || RANK[c.status] > RANK[cur.cell.status]) g.cells[h] = { id: s.id, cell: c }; }
   }
-  const out = [...map.values()]; for (const g of out) if (g.differs || g.lint.length) g.problem = true;
+  const out = [...map.values()]; for (const g of out) { if (g.differs || g.lint.length) g.problem = true; g.loc = classifyLocation(g.items, agentLabel, assistantName); }
   return out.sort((a, b) => Number(b.managed) - Number(a.managed) || a.name.localeCompare(b.name));
 }
 const fail = (e: unknown) => String(e instanceof Error ? e.message : e);
@@ -56,7 +56,10 @@ const ScopeRadio = ({ scope, setScope, hasProject }: { scope: string; setScope: 
   <label className="flex items-center gap-1"><input type="radio" name="skill-scope" checked={scope === "global"} onChange={() => setScope("global")} />Global</label>
   <label className="flex items-center gap-1"><input type="radio" name="skill-scope" disabled={!hasProject} checked={scope === "project"} onChange={() => setScope("project")} />This project{!hasProject && " (select a project first)"}</label></fieldset>;
 
-export function SkillsSettings({ native, projects }: { native: boolean; projects: Project[] }) {
+export function SkillsSettings({ native, projects, assistantName = "Master Chief" }: { native: boolean; projects: Project[]; assistantName?: string }) {
+  const FILTERS = useMemo(() => filtersFor(assistantName), [assistantName]); const VIA = useMemo(() => viaFor(assistantName), [assistantName]);
+  const [browsing, setBrowsing] = useState(false);
+  const catalogClient = useCallback<CatalogClient>(req => desktopCatalog(projects, req), [projects]);
   const [projectId, setProjectId] = useState("");
   const [data, setData] = useState<SkillList | null>(null);
   const [error, setError] = useState("");
@@ -73,9 +76,10 @@ export function SkillsSettings({ native, projects }: { native: boolean; projects
     setBusy(true); setError("");
     try { const r = await call<unknown>(fields); if (fields.action === "relink") setData(r as SkillList); else await refresh(); after?.(); return r; } catch (e) { setError(fail(e)); } finally { setBusy(false); }
   };
-  const groups = useMemo(() => groupSkills((data?.skills ?? []).filter(s => s.source.kind !== "plugin")), [data]); // plugin skills live in Agent config → Plugins
-  const [query, setQuery] = useState(""); const [filter, setFilter] = useState<Filter>("all"); const [limit, setLimit] = useState(PAGE); const [open, setOpen] = useState<Set<string>>(new Set());
-  const shown = useMemo(() => { const q = query.trim().toLowerCase(); return groups.filter(g => FILTERS.find(f => f.id === filter)!.test(g) && (!q || g.items.some(i => i.name.toLowerCase().includes(q) || i.description.toLowerCase().includes(q)))); }, [groups, query, filter]);
+  const agentLabel = useCallback((id: string) => SHORT[id] ?? data?.harnesses.find(h => h.id === id)?.label ?? id, [data]);
+  const groups = useMemo(() => groupSkills((data?.skills ?? []).filter(s => s.source.kind !== "plugin"), agentLabel, assistantName), [data, agentLabel, assistantName]); // plugin skills live in Agent config → Plugins
+  const [query, setQuery] = useState(""); const [filter, setFilter] = useState<LocFilter>("all"); const [agentFilter, setAgentFilter] = useState(""); const [limit, setLimit] = useState(PAGE); const [open, setOpen] = useState<Set<string>>(new Set());
+  const shown = useMemo(() => { const q = query.trim().toLowerCase(); return groups.filter(g => matchesLocFilter(filter, g.loc, g.problem) && (!agentFilter || visibleToAgent(g.cells[agentFilter]?.cell.status)) && (!q || g.items.some(i => i.name.toLowerCase().includes(q) || i.description.toLowerCase().includes(q)))); }, [groups, query, filter, agentFilter]);
   const toggleOpen = (k: string) => setOpen(o => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const trashPath = data?.trashPath ?? `${(data?.storePath ?? "").replace(/\/skills\/?$/, "")}/trash/skills`;
   const locsOf = (s: Skill) => s.locations?.length ? s.locations : [s.path];
@@ -86,7 +90,7 @@ export function SkillsSettings({ native, projects }: { native: boolean; projects
   };
   const deleteItems = (name: string, items: Skill[]) => {
     const paths = items.flatMap(locsOf);
-    if (!window.confirm(`Delete "${name}" from the agent folders?\n\n${paths.join("\n")}\n\nFolders are moved to Freddy's trash folder and can be restored from there: ${trashPath}`)) return;
+    if (!window.confirm(`Delete "${name}" from the agent folders?\n\n${paths.join("\n")}\n\nFolders are moved to ${assistantName}'s trash folder and can be restored from there: ${trashPath}`)) return;
     void (async () => {
       setBusy(true); setError("");
       try { for (const i of items) await call({ action: "deleteExternal", id: i.id, paths: locsOf(i) }); } catch (e) { setError(fail(e)); } finally { await refresh(); setBusy(false); }
@@ -96,30 +100,36 @@ export function SkillsSettings({ native, projects }: { native: boolean; projects
     const m = g.items.find(i => i.managed);
     if (m) { void run({ action: "setAllEnabled", id: m.id, enabled: on }); return; }
     if (on) return;
-    if (!window.confirm(`To switch ${g.name} off for every agent, Freddy first moves it into its library (the files are kept, the agent folders get links). Move to Freddy and turn off?`)) return;
+    if (!window.confirm(`To switch ${g.name} off for every agent, ${assistantName} first moves it into its library (the files are kept, the agent folders get links). Move to ${assistantName} and turn off?`)) return;
     setBusy(true); setError("");
     try { const moved = await call<Skill>({ action: "adopt", id: g.items[0].id }); await call({ action: "setAllEnabled", id: moved.id, enabled: false }); } catch (e) { setError(fail(e)); } finally { await refresh(); setBusy(false); }
   };
-  const moveBlocked = (g: Group, s: Skill) => g.managed ? `"${g.name}" already exists in Freddy's library. Delete this copy or remove the library one first.`
+  const moveBlocked = (g: Group, s: Skill) => g.managed ? `"${g.name}" already exists in ${assistantName}'s library. Delete this copy or remove the library one first.`
     : g.differs ? "Copies of this skill in different folders differ. Delete the extra copies first, then move it." : s.folder && !NAME_RE.test(s.folder) ? "The folder name must be lowercase letters, digits and hyphens. Rename the folder first." : "";
   const Actions = ({ s, g }: { s: Skill; g: Group }) => { const ext = s.source.kind === "external"; const why = ext ? moveBlocked(g, s) : ""; return <span className="flex w-full justify-end gap-1">
     {(s.managed || ext) && <Button variant="outline" size="sm" className="h-6 px-2 text-xs" disabled={busy} onClick={() => setMode({ edit: s })}>Edit</Button>}
     {s.source.kind === "git" && <Button variant="outline" size="sm" className="h-6 px-2 text-xs" disabled={busy} onClick={() => void run({ action: "update", id: s.id })}>Update</Button>}
-    {ext && <Button variant="outline" size="sm" className="h-6 px-2 text-xs" aria-label="Move to Freddy" title={why || "Move into Freddy's library and link it into every agent"} disabled={busy || !!why} onClick={() => void run({ action: "adopt", id: s.id })}>Move to Freddy</Button>}
+    {ext && <Button variant="outline" size="sm" className="h-6 px-2 text-xs" aria-label={`Move to ${assistantName}`} title={why || `Move into ${assistantName}'s library and link it into every agent`} disabled={busy || !!why} onClick={() => void run({ action: "adopt", id: s.id })}>Move to {assistantName}</Button>}
     {ext && <Button variant="outline" size="sm" className="h-6 px-2 text-destructive" aria-label="Delete from agent folders" title="Delete from agent folders" disabled={busy} onClick={() => deleteItems(s.name, [s])}><Trash2 size={13} /></Button>}
-    {s.managed && <Button variant="outline" size="sm" className="h-6 px-2 text-destructive" aria-label="Remove from Freddy's library" title="Remove from Freddy's library" disabled={busy} onClick={() => { if (window.confirm(`Remove skill "${s.name}" from every agent?`)) void run({ action: "remove", id: s.id }); }}><Trash2 size={13} /></Button>}
+    {s.managed && <Button variant="outline" size="sm" className="h-6 px-2 text-destructive" aria-label={`Remove from ${assistantName}'s library`} title={`Remove from ${assistantName}'s library`} disabled={busy} onClick={() => { if (window.confirm(`Remove skill "${s.name}" from every agent?`)) void run({ action: "remove", id: s.id }); }}><Trash2 size={13} /></Button>}
   </span>; };
-  const agentNames = (g: Group) => { const ids: string[] = []; let shared = false; for (const i of g.items) if (!i.managed) { for (const a of i.foundOn?.agents ?? []) if (!ids.includes(a)) ids.push(a); if (i.foundOn?.shared) shared = true; }
-    const label = (id: string) => SHORT[id] ?? data?.harnesses.find(h => h.id === id)?.label ?? id; return [...ids.map(label), ...(shared ? ["Shared agents folder"] : [])]; };
   const cols = (data?.harnesses ?? []).filter(h => h.supported !== false); const unsupported = (data?.harnesses ?? []).filter(h => h.supported === false);
-  if (!native) return <p>Skills need the Mac app.</p>;
+  if (!native) return <><p>Skills need the Mac app.</p><SkillCatalog projects={projects} /></>;
+  if (browsing) return <SkillCatalog projects={projects} client={catalogClient} initialProject={projectId} onBack={id => {
+    setBrowsing(false);
+    setData(null);
+    setError("");
+    if (id === projectId) void refresh();
+    else setProjectId(id);
+  }} />;
   return <section className="space-y-4">
-    <p className="capture-help">Skills in Freddy's library are linked into every agent and can be switched on or off for all of them here. Skills installed directly on an agent stay on that agent until you move them into Freddy's library or delete them. Changes apply to new agent sessions.</p>
+    <p className="capture-help">{`Each skill lives in one of three places. ${assistantName} library skills are stored by ${assistantName} and linked into every agent. Shared folder skills sit in the shared agents folder, which every agent that supports it reads, so they are not installed separately per agent. "Claude only" style skills sit in a single agent's own folder until you move them into ${assistantName}'s library or delete them. Changes apply to new agent sessions.`}</p>
     <div className="flex flex-wrap items-end gap-3">
       <label className="grid gap-1 text-sm">Project
         <select aria-label="Skills project" className="rounded-md border bg-background px-2 py-1" value={projectId} onChange={e => { setProjectId(e.target.value); setMode(null); }}>
           <option value="">Global only</option>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select></label>
+      <Button disabled={busy || mode !== null} onClick={() => setBrowsing(true)}>Browse skills</Button>
       <Button variant="outline" disabled={busy} onClick={() => setMode("create")}>Create skill</Button>
       <Button variant="outline" disabled={busy} onClick={() => setMode("install")}>Install from GitHub</Button>
       <Button variant="outline" disabled={busy} onClick={() => void run({ action: "relink" })}>Relink</Button>
@@ -135,6 +145,7 @@ export function SkillsSettings({ native, projects }: { native: boolean; projects
     {data && (groups.length === 0 ? <p className="capture-help">No skills yet. Create one or install one from GitHub.</p> : <>
       <div className="flex flex-wrap items-center gap-2">
         <Input aria-label="Search skills" type="search" className="h-8 w-56" placeholder="Search name or description" value={query} onChange={e => { setQuery(e.target.value); setLimit(PAGE); }} />
+        <select aria-label="Filter by agent" className="h-8 rounded-md border bg-background px-2 text-xs" value={agentFilter} onChange={e => { setAgentFilter(e.target.value); setLimit(PAGE); }}><option value="">Any agent</option>{cols.map(h => <option key={h.id} value={h.id}>{SHORT[h.id] ?? h.label}</option>)}</select>
         {FILTERS.map(f => <button key={f.id} type="button" aria-pressed={filter === f.id} className={`rounded-full border px-2.5 py-0.5 text-xs ${filter === f.id ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted"}`} onClick={() => { setFilter(f.id); setLimit(PAGE); }}>{f.label}</button>)}
         <span className="ml-auto text-xs text-muted-foreground" aria-live="polite">Showing {fmt(shown.length)} of {fmt(groups.length)}</span>
       </div>
@@ -142,21 +153,20 @@ export function SkillsSettings({ native, projects }: { native: boolean; projects
       <div className="overflow-x-auto"><table className="w-full text-sm">
         <thead><tr className="text-left text-xs text-muted-foreground"><th className="sticky left-0 z-10 bg-background p-1">On</th><th className="sticky left-10 z-10 bg-background p-1">Skill</th>{cols.map(h => <th key={h.id} className="p-1 font-medium" title={h.label}>{SHORT[h.id] ?? h.label}</th>)}<th className="p-1" /><th className="p-1">Actions</th></tr></thead>
         <tbody>{shown.length === 0 && <tr><td colSpan={cols.length + 4} className="p-3 text-center text-muted-foreground">No skills match.</td></tr>}
-          {shown.slice(0, limit).map(g => { const multi = g.items.length > 1; const isOpen = open.has(g.key); const lead = g.items.find(i => i.managed) ?? g.items[0]; const rowOn = lead.managed ? lead.enabled !== false : true; const managedItem = g.items.find(i => i.managed); const names = agentNames(g); const onlyExternal = g.items.every(i => i.source.kind === "external");
+          {shown.slice(0, limit).map(g => { const multi = g.items.length > 1; const isOpen = open.has(g.key); const lead = g.items.find(i => i.managed) ?? g.items[0]; const rowOn = lead.managed ? lead.enabled !== false : true; const managedItem = g.items.find(i => i.managed); const onlyExternal = g.items.every(i => i.source.kind === "external");
             return <Fragment key={g.key}><tr className="group/row border-t align-middle">
               <td className="sticky left-0 z-10 w-10 min-w-10 bg-background p-1"><Switch size="sm" aria-label={`Turn ${g.name} on/off for all agents`} checked={rowOn} disabled={busy} onCheckedChange={v => void masterToggle(g, v)} /></td>
               <td className="sticky left-10 z-10 w-full min-w-[200px] max-w-0 bg-background p-1" title={g.description}><span className="flex items-center gap-1.5"><strong className={`truncate${rowOn ? "" : " font-medium text-muted-foreground line-through decoration-muted-foreground/40"}`}>{g.name}</strong>
                 {g.scope === "project" && <span className="shrink-0 rounded border px-1 text-xs">project</span>}
-                {managedItem && <span className="shrink-0 rounded border px-1 text-xs" title={FREDDY_HOW(managedItem)}>Freddy</span>}
-                {g.kinds.includes("external") && <span className="shrink-0 whitespace-nowrap rounded border px-1 text-xs" title="Installed directly on the agent, not through Freddy">On agent{names.length > 0 && ` · ${names.join(", ")}`}</span>}
+                <span className="shrink-0 whitespace-nowrap rounded border px-1 text-xs" data-testid="installed-in" title={[g.loc.detail, managedItem ? FREDDY_HOW(managedItem) : ""].filter(Boolean).join("\n")}>{g.loc.label}</span>
                 {g.differs && <span className="shrink-0 rounded border border-red-600 bg-red-600/10 px-1 text-xs text-red-600" title="Copies of this skill in different folders differ">differs</span>}</span></td>
-              {cols.map(h => { const c = g.cells[h.id]; const m = CELL[c?.cell.status ?? "unsupported"]; const rowOff = !rowOn; const off = c?.cell.enabled === false; const toggle = !rowOff && h.supportsToggle && c?.cell.enabled != null; const noToggle = !h.supportsToggle && !rowOff;
-                return <td key={h.id} className={`whitespace-nowrap p-1 text-xs ${rowOff ? "text-muted-foreground" : m.cls} ${off || rowOff ? "opacity-50" : ""}`} title={rowOff ? "Turned off for all agents" : off ? `Disabled for ${h.label}` : c?.cell.detail ?? c?.cell.path ?? ""} data-status={c?.cell.status ?? "unsupported"}>
-                  <span className="flex items-center gap-1" title={noToggle ? NO_TOGGLE(h.label) : undefined}>{rowOff ? "off" : m.text}{toggle && <Switch size="sm" aria-label={`${g.name} enabled for ${h.label}`} checked={c.cell.enabled === true} disabled={busy} onCheckedChange={v => void run({ action: "setEnabled", id: c.id, harness: h.id, enabled: v })} />}</span></td>; })}
+              {cols.map(h => { const c = g.cells[h.id]; const m = CELL[c?.cell.status ?? "unsupported"]; const via = c ? cellVia(g.loc, h.id, c.cell.status) : null; const rowOff = !rowOn; const off = c?.cell.enabled === false; const toggle = !rowOff && h.supportsToggle && c?.cell.enabled != null; const noToggle = !h.supportsToggle && !rowOff;
+                return <td key={h.id} className={`whitespace-nowrap p-1 text-xs ${rowOff || (via && via !== "own") ? "text-muted-foreground" : m.cls} ${off || rowOff ? "opacity-50" : ""}`} title={rowOff ? "Turned off for all agents" : off ? `Disabled for ${h.label}` : via ? `${VIA[via].title}${c?.cell.path ? `\n${c.cell.path}` : ""}` : c?.cell.detail ?? c?.cell.path ?? ""} data-status={c?.cell.status ?? "unsupported"}>
+                  <span className="flex items-center gap-1" title={noToggle ? NO_TOGGLE(h.label) : undefined}>{rowOff ? "off" : via ? VIA[via].text : m.text}{toggle && <Switch size="sm" aria-label={`${g.name} enabled for ${h.label}`} checked={c.cell.enabled === true} disabled={busy} onCheckedChange={v => void run({ action: "setEnabled", id: c.id, harness: h.id, enabled: v })} />}</span></td>; })}
               <td className="p-1">{g.lint.length > 0 && <span title={g.lint.join("\n")} aria-label={`Lint warnings: ${g.lint.join("; ")}`} className="text-amber-500"><TriangleAlert size={14} /></span>}</td>
               <td className="whitespace-nowrap p-1">{multi ? <span className="flex w-full justify-end gap-1"><Button variant="outline" size="sm" className="h-6 px-2 text-xs" aria-expanded={isOpen} aria-label={`${g.name} locations`} onClick={() => toggleOpen(g.key)}>{isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}{g.items.length} locations</Button>
                 {onlyExternal && <Button variant="outline" size="sm" className="h-6 px-2 text-destructive" aria-label="Delete all locations" title="Delete from agent folders" disabled={busy} onClick={() => deleteItems(g.name, g.items)}><Trash2 size={13} /></Button>}</span> : <Actions s={lead} g={g} />}</td></tr>
-              {multi && isOpen && <tr className="bg-muted/30"><td colSpan={cols.length + 4} className="p-2"><p className="mb-1 text-xs text-muted-foreground">{g.description}</p><ul className="space-y-1" aria-label={`${g.name} locations`}>{g.items.map(i => <li key={i.id} className="flex items-center gap-2 text-xs"><span className="shrink-0 rounded border px-1">{i.managed ? "Freddy" : "On agent"}</span><span className="min-w-0 flex-1 truncate font-mono" title={i.source.path}>{i.source.path}</span><Actions s={i} g={g} /></li>)}</ul></td></tr>}
+              {multi && isOpen && <tr className="bg-muted/30"><td colSpan={cols.length + 4} className="p-2"><p className="mb-1 text-xs text-muted-foreground">{g.description}</p><ul className="space-y-1" aria-label={`${g.name} locations`}>{g.items.map(i => <li key={i.id} className="flex items-center gap-2 text-xs"><span className="shrink-0 rounded border px-1">{classifyLocation([i], agentLabel, assistantName).label}</span><span className="min-w-0 flex-1 truncate font-mono" title={i.source.path}>{i.source.path}</span><Actions s={i} g={g} /></li>)}</ul></td></tr>}
             </Fragment>; })}</tbody></table></div>
       {shown.length > limit && <Button variant="outline" size="sm" onClick={() => setLimit(l => l + PAGE)}>Show more ({fmt(shown.length - limit)} remaining)</Button>}
       {unsupported.length > 0 && <p className="text-xs text-muted-foreground">{unsupported.map(h => h.label).join(" and ")} {unsupported.length > 1 ? "have" : "has"} no skills directory yet.</p>}

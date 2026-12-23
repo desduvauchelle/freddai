@@ -3,6 +3,7 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@freddai/ui/components/button";
 import type { Bucket, Item, Source } from "../types";
 import { scoutAutoApi, type Proposal, type ScoutAutoApi } from "../auto-api";
+import { waitingForRead } from "./run-log-model";
 import { explainRunScope, mailAccountOf, msg, NO_MAIL_ACTION, senderOf, stepKind, VERB, isTrainingBucket, type NoteLine, type Row, runBucketOnItems } from "./run-bucket";
 
 type NoteProgress = { step: number; of: number; title: string; emails: number };
@@ -93,6 +94,8 @@ export function RunNow({ bucket, items, sources, auto, disabledReason, api = sco
     if (noUnsub) parts.push(`${noUnsub} unsubscribe not possible`);
     const waiting = rows.filter(r => r.awaiting).length;
     if (waiting) parts.push(`${waiting} waiting for your approval`);
+    const waitingRead = rows.filter(r => r.proposal && waitingForRead(r.proposal)).length;
+    if (waitingRead) parts.push(`${waitingRead} waiting until read`);
     const needs = count(l => l.startsWith("Needs you"));
     if (needs) parts.push(`${needs} need you`);
     const failed = rows.filter(r => r.kind === "error").length;
@@ -111,12 +114,15 @@ export function RunNow({ bucket, items, sources, auto, disabledReason, api = sco
   })();
   // Examples that left the inbox were dealt with by hand: a normal state, so one neutral line instead of one row each.
   const goneCount = skipped.filter(s => s.code === "gone").length;
-  const skippedRows = skipped.filter(s => s.code !== "gone");
+  // Already-handled emails are a normal state too: one neutral summary line, never a row of "Not run" each. Any other skip stays listed.
+  const handledCount = skipped.filter(s => s.code === "handled").length;
+  const skippedRows = skipped.filter(s => s.code !== "gone" && s.code !== "handled");
   const reasons = (
     (skipped.length > 0 || (stepsNote && (n === 0 || !hasMailSteps))) && (
       <ul className="rn-list" aria-label="Why emails were not run" data-testid="run-now-skipped">
         {stepsNote && <li className="rn-item rn-warn" data-testid="run-now-steps-note"><span>{stepsNote}</span></li>}
         {goneCount > 0 && <li className="rn-item rn-neutral" data-testid="run-now-gone"><span className="rn-muted">{goneCount === 1 ? "1 example is no longer in your inbox — nothing to do." : `${goneCount} examples are no longer in your inbox — nothing to do.`}</span></li>}
+        {handledCount > 0 && <li className="rn-item rn-neutral" data-testid="run-now-handled"><span className="rn-muted">{handledCount} already handled</span></li>}
         {skippedRows.map(s => <li key={s.itemId} className="rn-item rn-neutral" data-testid={`run-skip-${s.itemId}`}><span className="rn-who">{s.sender}</span> <span className="rn-muted">{s.subject}</span><div className="rn-lines"><span>Not run: {s.reason}</span></div></li>)}
       </ul>
     )
@@ -135,7 +141,7 @@ export function RunNow({ bucket, items, sources, auto, disabledReason, api = sco
       {phase.name === "idle" && !reason && reasons}
       {phase.name === "confirm" && (
         <div className="rn-confirm" role="group" aria-label="Confirm run">
-          <p data-testid="run-now-confirm">{training ? `${hasMailSteps ? `Propose actions for ${n} emails? Mail actions do not run: each proposal waits for your approval in the to-check list.` : `Propose a note update from ${n} emails?`}${noteSteps.length ? ` A note pass does run: an agent reads the emails and drafts the update in one pass, but the note itself only changes when you approve the proposed update.` : ""}` : `Run on ${n} emails${bucket.sourceIds.length > 1 && accounts.length ? ` from ${accounts.join(", ")}` : ""}? Archives can be undone.${noteSteps.length ? ` The note is updated from all ${n} emails in one pass.` : ""}${irreversible ? " Unsubscribes can't be undone." : ""}`}</p>
+          <p data-testid="run-now-confirm">{training ? `${hasMailSteps ? `Propose actions for ${n} emails? Mail actions do not run: each proposal waits for your approval in the to-check list.` : `Propose a note update from ${n} emails?`}${noteSteps.length ? ` A note pass does run: an agent reads the emails and drafts the update in one pass, but the note itself only changes when you approve the proposed update.` : ""}` : `Run on ${n} emails? Archives can be undone.${noteSteps.length ? ` The note is updated from all ${n} emails in one pass.` : ""}${irreversible ? " Unsubscribes can't be undone." : ""}`}</p>
           <div className="rn-row">
             <Button size="sm" onClick={() => void run()}>{training ? (hasMailSteps ? "Propose actions" : "Propose update") : "Run now"}</Button>
             <Button size="sm" variant="ghost" onClick={() => { setPhase({ name: "idle" }); setError(undefined); }}>Cancel</Button>

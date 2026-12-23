@@ -21,7 +21,7 @@ const base: Database = {
   sessions: [],
 };
 function setup(preferences: Partial<Database['preferences']>) {
-  localStorage.clear(); localStorage.setItem('freddai.home.layout', 'classic'); resetDrafts();
+  localStorage.clear(); resetDrafts();
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   bridge.invoke.mockReset().mockImplementation(async (command: string) => {
@@ -35,7 +35,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 async function launchedAccount() {
   render(<DesktopApp />);
   await screen.findAllByText('Unit project');
-  fireEvent.click(screen.getByRole('button', { name: 'New task in Unit project' }));
+  fireEvent.click(screen.getByRole('button', { name: 'New thread in Unit project' }));
   fireEvent.change(await screen.findByRole('textbox', { name: 'Task prompt' }), { target: { value: 'Hello' } });
   fireEvent.click(screen.getByRole('button', { name: 'Start thread' }));
   await waitFor(() => expect(bridge.invoke).toHaveBeenCalledWith('launch', expect.anything()));

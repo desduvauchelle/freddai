@@ -89,6 +89,11 @@ pub(crate) fn file_write(root: &Path, name: &str, content: &str) -> Result<Value
     if name == "scout-inbox.json" {
         return freddai_core::scout_auto::write_inbox_from_ui(root, content);
     }
+    // A bucket belongs to exactly one inbox: refuse (loudly, with the field path) a buckets file that says otherwise, whichever
+    // surface (desktop, phone, satellite) wrote it.
+    if name == "scout-buckets.json" {
+        freddai_core::scout_auto::one_inbox::validate_buckets_write(root, content)?;
+    }
     write_json_file(root, name, content)
 }
 
@@ -119,6 +124,21 @@ mod tests {
             0o600
         );
         assert_eq!(std::fs::read_dir(data_dir(&root)).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_buckets_file_with_a_multi_inbox_bucket_is_rejected_with_the_field_path_and_not_written() {
+        let root = tmp_root("one-inbox");
+        let b = |ids: Value| json!({"id": "b", "name": "B", "enabled": true, "sourceIds": ids});
+        let bad = json!({"version": 2, "buckets": [b(json!(["a"])), b(json!(["a"])), b(json!(["a"])), b(json!(["a", "b", "c"]))]});
+        let e = file_write(&root, "scout-buckets.json", &bad.to_string()).unwrap_err();
+        assert_eq!(
+            e,
+            "buckets[3].sourceIds: a bucket belongs to exactly one inbox (got 3)"
+        );
+        assert!(!data_dir(&root).join("scout-buckets.json").exists());
+        let ok = json!({"version": 2, "buckets": [b(json!(["a"]))]});
+        file_write(&root, "scout-buckets.json", &ok.to_string()).unwrap();
     }
 
     #[test]

@@ -1,13 +1,17 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { empty, type Database } from './types';
+import { openThreadFromHome } from './home-test-helpers';
 import { DesktopApp } from './DesktopApp';
 import { resetDrafts } from './drafts';
 
-const bridge = vi.hoisted(() => ({ invoke: vi.fn() }));
+const bridge = vi.hoisted(() => ({ invoke: vi.fn(), listeners: new Map<string, (event: { payload: unknown }) => void>() }));
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true, invoke: bridge.invoke }));
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ onDragDropEvent: async () => () => {} }) }));
-vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => {} }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: async (name: string, handler: (event: { payload: unknown }) => void) => {
+  bridge.listeners.set(name, handler);
+  return () => { bridge.listeners.delete(name); };
+} }));
 vi.mock('./Dormouse', () => ({ Dormouse: () => null }));
 vi.mock('./VoiceControls', () => ({ MicButton: () => null, VoiceNotice: () => null, useHoldToTalk: () => {} }));
 vi.mock('./use-app-update', () => ({ useAppUpdate: () => ({ state: { state: 'idle' } }) }));
@@ -23,7 +27,7 @@ const base: Database = {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 it('starting a call from the phone button in thread X replaces only X\'s composer with the call controls; other threads keep their composer; End call restores it', async () => {
-  localStorage.clear(); localStorage.setItem('freddai.home.layout', 'classic'); resetDrafts();
+  localStorage.clear(); resetDrafts();
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   bridge.invoke.mockReset().mockImplementation(async (command: string) => {
@@ -33,15 +37,14 @@ it('starting a call from the phone button in thread X replaces only X\'s compose
     return null;
   });
   render(<DesktopApp />);
-  const list = await screen.findByLabelText('Thread list');
-  fireEvent.click(await within(list).findByText('Thread X'));
+  await openThreadFromHome('Thread X');
   const composerX = await screen.findByRole('textbox', { name: 'Message agent' });
   expect(composerX).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Start voice call' }));
 
   const controls = await screen.findByRole('region', { name: /^Call with / });
   expect(within(controls).getByRole('button', { name: 'End call' })).toBeTruthy();
-  expect(within(controls).getByRole('button', { name: 'Pause listening' })).toBeTruthy();
+  expect(within(controls).getByRole('button', { name: 'Mute' })).toBeTruthy();
   expect(within(controls).getByRole('button', { name: /^(Speak|Stop speaking) replies$/ })).toBeTruthy();
   expect(screen.queryByRole('textbox', { name: 'Message agent' })).toBeNull();
   expect(screen.getByText('Reply in X')).toBeTruthy();
@@ -51,8 +54,8 @@ it('starting a call from the phone button in thread X replaces only X\'s compose
   expect(await screen.findByRole('textbox', { name: 'Message agent' })).toBeTruthy();
 });
 
-it('a thread that does not own the call shows its normal composer (leaving the owning thread ends the call)', async () => {
-  localStorage.clear(); localStorage.setItem('freddai.home.layout', 'classic'); resetDrafts();
+it('keeps calling thread X while another conversation is open and returns to X', async () => {
+  localStorage.clear(); resetDrafts();
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   bridge.invoke.mockReset().mockImplementation(async (command: string) => {
@@ -62,12 +65,33 @@ it('a thread that does not own the call shows its normal composer (leaving the o
     return null;
   });
   render(<DesktopApp />);
-  fireEvent.click(await within(await screen.findByLabelText('Thread list')).findByText('Thread X'));
+  await openThreadFromHome('Thread X');
   await screen.findByRole('textbox', { name: 'Message agent' });
   fireEvent.click(screen.getByRole('button', { name: 'Start voice call' }));
   await screen.findByRole('region', { name: /^Call with / });
-  fireEvent.click(within(screen.getByLabelText('Thread list')).getByText('Thread Y'));
+  await waitFor(() => expect(bridge.invoke.mock.calls.filter(([command]) => command === 'voice_call_start')).toHaveLength(1));
+  await openThreadFromHome('Thread Y');
   expect(await screen.findByRole('textbox', { name: 'Message agent' })).toBeTruthy();
   expect(screen.getByText('Reply in Y')).toBeTruthy();
   expect(screen.queryByRole('region', { name: /^Call with / })).toBeNull();
+  expect(bridge.invoke).not.toHaveBeenCalledWith('voice_call_stop');
+  bridge.listeners.get('voice-call://state')?.({ payload: { state: 'listening' } });
+  await waitFor(() => expect(screen.getByRole('complementary', { name: 'Active voice call' }).textContent).toContain('Listening'));
+  // Switching away from the app must not stop the capture or change the destination.
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  fireEvent(document, new Event('visibilitychange'));
+  try {
+    expect(document.documentElement.dataset.hidden).toBe('true');
+    bridge.listeners.get('voice-call://segment')?.({ payload: { id: 's1', text: 'Keep calling.', durationMs: 1000, turnComplete: 1 } });
+    await waitFor(() => expect(bridge.invoke.mock.calls.some(([command, args]) => ['launch', 'queue_message'].includes(command)
+      && args?.session === 'tx' && args?.prompt === 'Keep calling.')).toBe(true), { timeout: 5000 });
+  } finally {
+    hidden.mockRestore();
+    fireEvent(document, new Event('visibilitychange'));
+  }
+  fireEvent.click(await screen.findByRole('button', { name: /return to call/i }));
+  const controls = await screen.findByRole('region', { name: /^Call with / });
+  expect(screen.getByText('Reply in X')).toBeTruthy();
+  fireEvent.click(within(controls).getByRole('button', { name: 'End call' }));
+  await waitFor(() => expect(bridge.invoke.mock.calls.filter(([command]) => command === 'voice_call_stop')).toHaveLength(1));
 });

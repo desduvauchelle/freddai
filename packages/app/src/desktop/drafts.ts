@@ -10,11 +10,21 @@ function readDrafts(): Record<string, string> {
   } catch { return {}; }
 }
 let drafts: Record<string, string> = readDrafts();
-export function newThreadDraftKey(project: string): string { return `new-thread:${project}`; }
+/** `priv` is the private (incognito) new-thread composer: its text is never written to disk. */
+export function newThreadDraftKey(project: string, priv = false): string { return priv ? `${PRIVATE_DRAFT_PREFIX}${project}` : `new-thread:${project}`; }
+const PRIVATE_DRAFT_PREFIX = "new-thread-private:";
+/** Ids (private threads) whose composer text stays in memory only: never saved to storage or the restart snapshot. */
+const ephemeral = new Set<string>();
+export function markEphemeralDraft(id: string) { ephemeral.add(id); }
+export function isEphemeralDraft(id: string): boolean { return ephemeral.has(id) || id.startsWith(PRIVATE_DRAFT_PREFIX); }
+function withoutEphemeral(all: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(all).filter(([id]) => !isEphemeralDraft(id)));
+}
 function persistDrafts(id?: string) {
+  if (id !== undefined && isEphemeralDraft(id)) return;
   try {
     // Detached thread windows share storage. Preserve contexts edited by another window.
-    const saved = id === undefined ? drafts : { ...readDrafts() };
+    const saved = id === undefined ? withoutEphemeral(drafts) : { ...readDrafts() };
     if (id !== undefined) {
       if (drafts[id]) saved[id] = drafts[id]; else delete saved[id];
     }
@@ -57,7 +67,7 @@ function readRestartDrafts(): Record<string, string> {
 }
 /** Persists thread drafts plus the new-thread draft ahead of a restart. Throws if storage fails, so the caller can stop. */
 export function saveDraftsForRestart(newThreadDraft: string) {
-  const all = { ...restored, ...drafts, ...(newThreadDraft ? { [NEW_THREAD_DRAFT]: newThreadDraft } : {}) };
+  const all = { ...restored, ...withoutEphemeral(drafts), ...(newThreadDraft ? { [NEW_THREAD_DRAFT]: newThreadDraft } : {}) };
   if (Object.keys(all).length) localStorage.setItem(RESTART_KEY, JSON.stringify(all)); else localStorage.removeItem(RESTART_KEY);
 }
 /** Re-applies saved drafts for threads that are open now (each only once); returns the new-thread draft if one was saved. */

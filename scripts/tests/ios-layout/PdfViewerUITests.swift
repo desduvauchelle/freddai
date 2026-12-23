@@ -29,19 +29,14 @@ final class PdfViewerUITests: XCTestCase {
     let app = XCUIApplication(bundleIdentifier: appID)
     app.terminate(); app.launch()
     sleep(3)
-    let tile = app.buttons["companion-dashboard"]
-    if !tile.waitForExistence(timeout: 6) {
-      let menu = app.buttons["Threads"]
-      if menu.waitForExistence(timeout: 10) { menu.tap() }
-      _ = tile.waitForExistence(timeout: 5)
-    }
-    if tile.exists { tile.tap() }
+    app.showOverview(timeout: 10)
     XCTAssertTrue(app.scrollViews["dashboard-scroll"].waitForExistence(timeout: 10), "dashboard did not appear")
     let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR identifier CONTAINS %@", "PDF viewer samples", "PDF viewer samples")).firstMatch
     XCTAssertTrue(row.waitForExistence(timeout: 8), "no PDF viewer samples row")
     for _ in 0..<6 where !row.isHittable { app.scrollViews["dashboard-scroll"].swipeUp(velocity: .slow) }
     row.tap()
-    XCTAssertTrue(app.buttons["Close conversation"].waitForExistence(timeout: 10), "thread did not open")
+    // The close X only shows at full page now; the thread is open once its web content (the sample links) shows.
+    XCTAssertTrue(link(app, "Quarterly report").waitForExistence(timeout: 10), "thread did not open")
     sleep(2)
     return app
   }

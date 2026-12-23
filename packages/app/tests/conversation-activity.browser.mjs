@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
 const fixture = fileURLToPath(new URL('./fixtures/conversation-activity.html', import.meta.url));
 const base = process.env.FREDDAI_PREVIEW_URL || 'http://127.0.0.1:1420';
 try {

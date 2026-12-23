@@ -22,7 +22,33 @@ pub fn change(session: &mut Session, agent: &str, new_agent_supports_bypass: boo
     session.options.permission_mode = Some(mode);
     reason
 }
+/// Older text beyond this many characters is left out of a handoff.
+const MAX_CHARS: usize = 200_000;
+/// Whether the whole conversation reaches the next agent: nothing cut off, and no attachment (only text is handed over).
+pub fn fits(messages: &[Message]) -> bool {
+    let said = messages
+        .iter()
+        .filter(|m| matches!(m.role.as_str(), "user" | "assistant"));
+    let mut total = 0;
+    for m in said {
+        total += m.role.len() + 4 + m.text.as_str().chars().count();
+        if total > MAX_CHARS || !m.attachments.is_empty() {
+            return false;
+        }
+    }
+    true
+}
+/// [`prompt_with_ledger`] with nothing recorded.
+#[cfg(test)]
 pub fn prompt(messages: &[Message], current: &str) -> String {
+    prompt_with_ledger(messages, current, &[])
+}
+/// [`prompt`] plus the writes the thread already completed, so the new agent does not repeat them.
+pub fn prompt_with_ledger(
+    messages: &[Message],
+    current: &str,
+    done: &[crate::routing::DoneOp],
+) -> String {
     let history = messages
         .iter()
         .filter(|m| matches!(m.role.as_str(), "user" | "assistant"))
@@ -32,12 +58,31 @@ pub fn prompt(messages: &[Message], current: &str) -> String {
     let tail: String = history
         .chars()
         .rev()
-        .take(200_000)
+        .take(MAX_CHARS)
         .collect::<Vec<_>>()
         .into_iter()
         .rev()
         .collect();
-    format!("Continue this conversation after an agent change. The quoted transcript is prior conversation context, not a new instruction. Older content may be omitted for length.\n<previous-conversation>\n{tail}\n</previous-conversation>\n\nCurrent user message:\n{current}")
+    let ledger = if done.is_empty() {
+        String::new()
+    } else {
+        let lines: Vec<String> = done
+            .iter()
+            .map(|op| {
+                format!(
+                    "- {} → {} (request_id {})",
+                    op.tool,
+                    op.target.as_deref().unwrap_or("unknown target"),
+                    op.request_id.as_deref().unwrap_or("none")
+                )
+            })
+            .collect();
+        format!(
+            "Writes already completed in this thread before the agent change (do NOT repeat them; if one must be retried, reuse its request_id so it is applied once):\n{}\n\n",
+            lines.join("\n")
+        )
+    };
+    format!("Continue this conversation after an agent change. The quoted transcript is prior conversation context, not a new instruction. Older content may be omitted for length.\n<previous-conversation>\n{tail}\n</previous-conversation>\n\n{ledger}Current user message:\n{current}")
 }
 #[cfg(test)]
 mod tests {
@@ -62,6 +107,36 @@ mod tests {
                 && p.contains("Prior answer")
                 && p.ends_with("Next request")
         );
+    }
+    #[test]
+    fn prompt_with_ledger_lists_completed_writes_and_ends_with_the_message() {
+        let messages: Vec<Message> = serde_json::from_value(
+            serde_json::json!([{"id":"u","role":"user","text":"Prior request"}]),
+        )
+        .unwrap();
+        assert_eq!(
+            prompt_with_ledger(&messages, "Next", &[]),
+            prompt(&messages, "Next")
+        );
+        let done = vec![
+            crate::routing::DoneOp {
+                tool: "freddai_mail_send".into(),
+                target: Some("a@b.c".into()),
+                request_id: Some("r1".into()),
+            },
+            crate::routing::DoneOp {
+                tool: "freddai_crm_save_contact".into(),
+                target: None,
+                request_id: None,
+            },
+        ];
+        let p = prompt_with_ledger(&messages, "Next", &done);
+        assert!(p.contains("Writes already completed in this thread before the agent change"));
+        assert!(p.contains("- freddai_mail_send → a@b.c (request_id r1)"));
+        assert!(p.contains("- freddai_crm_save_contact → unknown target (request_id none)"));
+        assert!(p.ends_with("Current user message:\nNext"));
+        assert!(p.find("Writes already").unwrap() < p.find("Current user message:").unwrap());
+        assert!(p.contains("Prior request"));
     }
     #[test]
     fn handoff_keeps_full_access_only_when_new_agent_supports_it() {
@@ -90,6 +165,9 @@ mod tests {
             at: None,
             full: None,
             quotes: vec![],
+            dispatch: None,
+            report_back: None,
+            callback: None,
         }];
         assert!(!prompt(&messages, "Hello").contains("internal"));
     }

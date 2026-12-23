@@ -1,3 +1,4 @@
+import { describeTurnError } from "../conversation/turnError";
 import { useEffect, useState } from "react";
 import { Button } from "@freddai/ui/components/button";
 import { isAuthError, canReconnect } from "./reconnect";
@@ -23,7 +24,7 @@ export function ThreadError({ error, onOpenAccounts, onContinue, continueDisable
     ? `${agentDisplayName(account)} sign-in expired.`
     : error === "Sign-in check timed out"
     ? "The agent CLI did not respond to the sign-in check within 10 seconds. Your sign-in status is unknown. Open Accounts and check the connection, then try your message again."
-    : error;
+    : describeTurnError(error).text;
   return <div role="alert" className="inline-error">
     <p>{message}</p>
     {expired && <ReconnectButton account={account.id} provider={account.provider} variant="default" onReconnected={() => setReconnected(true)} />}

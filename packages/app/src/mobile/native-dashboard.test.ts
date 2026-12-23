@@ -1,5 +1,6 @@
 import { beforeEach, expect, it } from 'vitest';
-import { buildDashboardModel, dashboardAssistantFor, RECENT_THREADS_LIMIT } from './native-dashboard';
+import { buildDashboardModel, dashboardAssistantFor, RECENT_THREADS_LIMIT, withCommanderState } from './native-dashboard';
+import { createFixtureClient } from './fixture-client';
 import { saveLastAssistant, saveControls, savedControls } from './native-home';
 import type { Outgoing } from './outbox';
 import type { CompanionSnapshot } from './companion';
@@ -11,8 +12,8 @@ it('native iOS and Android display and launch the resolved saved integration', (
   const model = buildDashboardModel(snapshot, true, '', controls, false);
   expect(model.agent).toBe('Codex · RS');
   expect(model.projects[0].assistant).toBe('rs');
-  expect(model.model).toBe('custom-model · Default');
-  expect(model.difficulty).toBe('custom-model · High');
+  expect(model.model).toBe('Default');
+  expect(model.difficulty).toBe('High');
   snapshot.projects[0].resolvedAssistant = 'other';
   expect(buildDashboardModel(snapshot, true, '', controls, false).agent).toBe('Claude · Other');
   expect(buildDashboardModel(snapshot, true, 'rs', controls, false).agent).toBe('Codex · RS');
@@ -26,13 +27,14 @@ it('keeps recent-card statuses identical to drawer rows through running, approva
   thread.status = 'done';
   expect(recent()).toMatchObject({ status: 'done', unread: true });
   expect(recent({ t: 123 })).toMatchObject({ status: 'done', unread: false });
+  // The retired "ignore unread" preference is ignored: unread dots always stay.
   snapshot.threadList = { ignoreUnread: true };
-  expect(recent().unread).toBe(false);
+  expect(recent().unread).toBe(true);
 });
 
-it('carries managerWaiting per project and 0 when there is none', () => {
+it('sends managerWaiting 0 for every project: no aggregate manager dot even when a manager is waiting', () => {
   const snapshot: CompanionSnapshot = { projects: [{ id: 'p', name: 'Project', color: '#777', canStart: true }, { id: 'q', name: 'Other', color: '#777', canStart: true }], threads: [], managerWaiting: { p: 2 } };
-  expect(buildDashboardModel(snapshot, true, '', {}, false).projects.map(p => [p.id, p.managerWaiting])).toEqual([['p', 2], ['q', 0]]);
+  expect(buildDashboardModel(snapshot, true, '', {}, false).projects.map(p => [p.id, p.managerWaiting])).toEqual([['p', 0], ['q', 0]]);
   expect(buildDashboardModel({ ...snapshot, managerWaiting: undefined }, true, '', {}, false).projects.map(p => p.managerWaiting)).toEqual([0, 0]);
 });
 
@@ -47,7 +49,7 @@ it('merges pending outbox items into the project recent list as sending or queue
   const recent = model.projects[0].recent;
   expect(model.projects[0]).not.toHaveProperty('sending');
   expect(recent.map(r => r.id)).toEqual(['outbox:o2', 'outbox:o1', 't']);
-  expect(recent[0]).toMatchObject({ status: 'queued', unread: false, updatedAt: 1000 });
+  expect(recent[0]).toMatchObject({ status: 'queued', unread: false });
   expect(recent[0].title).toHaveLength(60);
   expect(recent[1]).toMatchObject({ title: 'Fix the login bug', status: 'sending' });
   expect(model.projects[1].recent.map(r => r.id)).toEqual(['outbox:o3']);
@@ -86,16 +88,17 @@ it('uppercases dashboard project names only when the Mac setting is on', () => {
   expect(buildDashboardModel(data, true, '', {}, false).projects.map(p => p.name)).toEqual(['PROJECT', 'OTHER']);
 });
 
-it('lists waiting threads across non-commander projects in needsYou, empty when none', () => {
+it('never sends a needs-you list; waiting threads ride in recentThreads with their own waiting status, newest first', () => {
   const t = (id: string, project: string, status: string, updated: number) => ({ id, title: id, project, status, updated, messages: [], canReply: false, queued: 0, error: null });
   const snapshot: CompanionSnapshot = {
     projects: [{ id: 'p', name: 'Project', color: '#777', canStart: true }, { id: 'c', name: 'Cmd', color: '#777', canStart: true, kind: 'commander' }],
     threads: [t('a', 'p', 'waiting', 1), t('b', 'p', 'done', 5), t('c1', 'c', 'waiting', 9), t('d', 'p', 'waiting', 3)],
   };
   const model = buildDashboardModel(snapshot, true, '', {}, false);
-  expect(model.needsYou.map(n => n.id)).toEqual(['d', 'a']);
-  expect(model.needsYou[0]).toMatchObject({ status: 'waiting', project: 'p', projectName: 'Project' });
-  expect(buildDashboardModel({ ...snapshot, threads: [t('b', 'p', 'done', 5)] }, true, '', {}, false).needsYou).toEqual([]);
+  expect(model.needsYou).toEqual([]);
+  expect(model.recentThreads.filter(n => n.status === 'waiting').map(n => n.id)).toEqual(['d', 'a']);
+  expect(model.recentThreads.find(n => n.id === 'd')).toMatchObject({ status: 'waiting', project: 'p', projectName: 'Project' });
+  expect(buildDashboardModel({ ...snapshot, threads: [t('b', 'p', 'done', 5)] }, true, '', {}, false).recentThreads.filter(n => n.status === 'waiting')).toEqual([]);
 });
 
  it('shares manual visibility across native cards and groups, with temporary reveal only', () => {
@@ -109,16 +112,19 @@ it('lists waiting threads across non-commander projects in needsYou, empty when 
    expect(buildDashboardModel(snapshot, true, '', {}, false).projects.map(p => p.id)).toEqual(['q']);
  });
 
-it('recentThreads: recency-ordered, capped, no needs-you/archived/deleted/commander, with project names', () => {
+it('recentThreads: recency-ordered, capped, waiting always listed, no archived/deleted/commander, with project names', () => {
   const t = (id: string, updated: number, over: Record<string, unknown> = {}) => ({ ...base, id, title: id, updated, ...over });
   const projects = [{ id: 'p', name: 'Project', color: '#777', canStart: true }, { id: 'c', name: 'Commander', kind: 'commander', color: '#777', canStart: true }];
   const threads = [...[1, 2, 3, 4, 5, 6, 7].map(n => t(`t${n}`, n)), t('wait', 100, { status: 'waiting' }), t('arch', 50, { status: 'archived' }), t('del', 51, { status: 'deleted' }), t('cmd', 52, { project: 'c' })];
   const model = buildDashboardModel({ projects, threads } as CompanionSnapshot, true, '', {}, false);
-  expect(model.needsYou.map(x => x.id)).toEqual(['wait']);
-  expect(model.recentThreads.map(x => x.id)).toEqual(['t7', 't6', 't5', 't4', 't3', 't2']);
-  expect(model.recentThreads).toHaveLength(RECENT_THREADS_LIMIT);
-  expect(model.recentThreads[0]).toMatchObject({ id: 't7', title: 't7', project: 'p', projectName: 'Project', status: 'done' });
-  expect(Object.keys(model.recentThreads[0]).sort()).toEqual(Object.keys(buildDashboardModel({ projects, threads: [t('w', 1, { status: 'waiting' })] } as CompanionSnapshot, true, '', {}, false).needsYou[0]).sort());
+  expect(model.needsYou).toEqual([]);
+  expect(model.recentThreads.map(x => x.id)).toEqual(['wait', 't7', 't6', 't5', 't4', 't3', 't2']);
+  const active = buildDashboardModel({ projects, threads: [...threads, t('active', 0, { pinned: true, status: 'running' }), t('saved', 101, { pinned: true })] } as CompanionSnapshot, true, '', {}, false);
+  expect(active.recentThreads.slice(0, 2).map(x => x.id)).toEqual(['wait', 'active']);
+  expect(active.pinnedThreads.map(x => x.id)).toEqual(['saved', 'active']);
+  expect(model.recentThreads).toHaveLength(RECENT_THREADS_LIMIT + 1); // the waiting thread is listed in addition to the newest six
+  expect(model.recentThreads[1]).toMatchObject({ id: 't7', title: 't7', project: 'p', projectName: 'Project', status: 'done' });
+  expect(Object.keys(model.recentThreads[1]).sort()).toEqual(Object.keys(model.recentThreads[0]).sort());
   expect(buildDashboardModel({ projects, threads: [t('arch', 1, { status: 'archived' })] } as CompanionSnapshot, true, '', {}, false).recentThreads).toEqual([]);
 });
 
@@ -149,4 +155,49 @@ it('slices each project\'s recent threads to threadsPerProject and reports viewO
   expect(build(99).projects[0].recent).toHaveLength(3);
   expect(build(5, true).viewOptions).toEqual({ threadsPerProject: 5, showHidden: true });
   expect(build().viewOptions).toEqual({ threadsPerProject: 3, showHidden: false });
+});
+
+it('the Master Chief cluster sent to native always has needsYou 0, even when the Mac still reports its own agenda count (fixture: 2) and a thread waits', async () => {
+  const client = createFixtureClient();
+  const snapshot = await client.snapshot(new AbortController().signal);
+  const state = await client.commander!.state();
+  const model = buildDashboardModel(snapshot, true, '', {}, false);
+  // The fixture host mirrors the real one: the key stays, the value is 0. Even a nonzero host value never reaches native.
+  expect(state.status.needs_you).toBe(0);
+  expect(model.needsYou).toEqual([]);
+  expect(model.recentThreads.map(n => n.id)).toContain('t3');
+  expect(model.commander!.needsYou).toBe(0);
+  expect(withCommanderState(model, { ...state.status, needs_you: 7 } as never)).toMatchObject({ needsYou: 0, running: state.status.running, doneToday: state.status.done_today });
+});
+
+it('scopes the whole native payload to the chosen workspace or project, keeps the picker global and reports the options', async () => {
+  const { buildDashboardModel } = await import('./native-dashboard');
+  const base = { updated: 1, messages: [], canReply: true, queued: 0, error: null, status: 'done' };
+  const snapshot = { projects: ['a', 'b', 'c'].map(id => ({ id, name: id.toUpperCase(), color: '#777', canStart: true })),
+    threads: ['a', 'b', 'c'].map(project => ({ ...base, id: `t-${project}`, project, title: `Thread ${project}` })),
+    workspaces: [{ id: 'w1', name: 'Work', color: '#777', projects: ['a', 'b'] }, { id: 'w2', name: 'Home', color: '#777', projects: ['c'] }] } as never;
+  const all = buildDashboardModel(snapshot, true, '', {}, false);
+  expect(all.scope).toEqual({ selected: 'all', options: expect.arrayContaining([{ id: 'all', label: 'All projects', kind: 'all' }, { id: 'ws:w1', label: 'Work', kind: 'workspace' }, { id: 'project:c', label: 'C', kind: 'project' }]) });
+  expect(all.projects.map(p => p.id)).toEqual(['a', 'b', 'c']);
+  const ws = buildDashboardModel(snapshot, true, '', {}, false, Date.now(), false, {}, [], false, [], 3, { kind: 'workspace', id: 'w1' });
+  expect(ws.scope.selected).toBe('ws:w1');
+  expect(ws.projects.map(p => p.id)).toEqual(['a', 'b']);
+  expect(ws.projectGroups.map(g => g.id)).toEqual(['w1']);
+  expect(ws.recentThreads.map(t => t.id)).toEqual(expect.not.arrayContaining(['t-c']));
+  expect(ws.workspaces.map(w => w.id)).toEqual(['w1', 'w2']);
+  const gone = buildDashboardModel(snapshot, true, '', {}, false, Date.now(), false, {}, [], false, [], 3, { kind: 'project', id: 'nope' });
+  expect(gone.scope.selected).toBe('all');
+  expect(gone.projects).toHaveLength(3);
+});
+
+it('pending rows carry no wall-clock value: two builds at different times with the same outbox are identical (no spurious native rebuilds)', () => {
+  const outbox = [outgoing({}), outgoing({ id: 'o2', blocked: true })];
+  const at = (now: number) => JSON.stringify(buildDashboardModel(snap(), true, '', {}, false, now, false, {}, outbox));
+  expect(at(1000)).toBe(at(61_000));
+});
+
+it('native thread lists never carry a statusLine (the status dot carries it)', () => {
+  const thread = { id: 't', title: 'Ship it', project: 'p', status: 'running', updated: 123, messages: [], canReply: true, queued: 0, error: null };
+  const snapshot: CompanionSnapshot = { projects: [{ id: 'p', name: 'Project', color: '#777', canStart: true }], threads: [thread] };
+  expect(JSON.stringify(buildDashboardModel(snapshot, true, '', {}, false, 1000, false, {}))).not.toContain('statusLine');
 });

@@ -21,20 +21,49 @@ targets:
       - target: PasteHost
     sources:
       - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/CompanionLayoutTests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/CallControlsRenderTests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/StandbyControlsLayoutTests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/CallAttachLayoutTests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/CallFocusChipTests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/CallPillLayoutTests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/CompactCallBarTests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/CallTransitionTests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/NativeStatesTests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/RecordingSwipeTests.swift
       - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/DashboardView.swift
+      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/DashboardState.swift
+      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/ComposerDraftTracker.swift
+      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/ComposerDraftForwarder.swift
       - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/ComposerView.swift
       - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/CompanionEffects.swift
       - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/MarkdownText.swift
       - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/DebugLogShim.swift
       - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/VoiceRecorder.swift
+      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/CompanionVoiceCall.swift
+      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/CallStandby.swift
+      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/StandbyRecognizer.swift
+      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/CallEndpointer.swift
+      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/ChimeSynth.swift
+      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/BargeInDetector.swift
+      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/CallAudioEngine.swift
+      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/CallInputGate.swift
+      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/CallBackgroundPolicy.swift
+      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/CallBackgroundKeepAlive.swift
+      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/CallLockScreen.swift
+      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/FreddaiCallActivityAttributes.swift
       - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/ComposerAttachments.swift
       - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/CompanionLayout.swift
       - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/CallIndicatorView.swift
+      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/CallPillView.swift
+      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/CallTransition.swift
+      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/ShellViewController.swift
+      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/CallRibbonView.swift
+      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/StatusIndicatorView.swift
+      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/CallControlsView.swift
       - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/MascotImage.swift
       - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/ProjectPillView.swift
       - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/TopPresenter.swift
-      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/ThreadDrawerViewController.swift
-      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/DrawerContainerViewController.swift
+      - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/ShellContainerViewController.swift
       - path: ${FREDDAI_REPO_ROOT}/apps/native/src-tauri/plugins/native-shell/ios/Sources/PreviewViewController.swift
     settings:
       base:
@@ -49,11 +78,26 @@ targets:
     sources:
       - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/CompanionLayoutUITests.swift
       - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/IPadScreenTourUITests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/ChatColumnUITests.swift
       - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/ThreadSheetExpandUITests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/ThreadSheetCloseXUITests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/DraftPersistenceUITests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/ThreadSheetStackUITests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/RootThreadSheetDismissUITests.swift
       - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/ScreenshotUpright.swift
-      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/CommanderSheetUITests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/UnifiedHeaderUITests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/HeaderNav.swift
       - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/ShowAndTellUITests.swift
       - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/CallInPlaceUITests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/CallPillTourUITests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/CallTransitionUITests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/DashboardColumnsUITests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/ComposerDictationUITests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/ComposerMicClearanceUITests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/QuoteReplyUITests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/ChiefHiddenBurstUITests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/ChiefConnectorOutageUITests.swift
+      - path: ${FREDDAI_REPO_ROOT}/scripts/tests/ios-layout/ChiefUsageReserveUITests.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.freddai.layout-ui-tests

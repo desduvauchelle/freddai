@@ -2,15 +2,27 @@
 import { normalizeForSpeech } from "./speechNormalize";
 
 export const VOICE_CALL_SUFFIX =
-  "\n\n<voice-call>Live voice call. Use Freddy for any spoken self-reference by name, pronounced FRED-ee. Start your reply with <spoken>one or two short plain-language sentences to be read aloud — no markdown, no code, no lists</spoken>, then put any detail, code, links or images after it as usual.</voice-call>";
+  "\n\n<voice-call>Live voice call. Never repeat, quote or paraphrase what the user just said or asked, in any form, including openings like “You asked”, “Understood, so” or “Got it, you want”. Your first sentence is the result, the blocker or the decision needed. In voice calls this is critical. Use Freddy for any spoken self-reference by name, pronounced FRED-ee. Answer directly when ready. Skip canned acknowledgements, including “On it”, even after corrections. Start your final answer with <spoken>one or two short plain-language sentences to be read aloud — no markdown, no code, no lists</spoken>, then put any detail, code, links or images after it as usual. A progress update is rare, only when long work has new information (a finding, blocker or decision needed): one short <spoken> sentence with that new information, never an announcement of what you are about to do.</voice-call>";
 export const SPOKEN_CAP = 300;
 
+const VOICE_OPEN = "<voice-call>";
 const VOICE_BLOCK = /\s*<voice-call>[\s\S]*?(?:<\/voice-call>|$)/g;
 
-/** Removes the `<voice-call>` instruction block from a user message and reports whether it was present. */
+/**
+ * Removes every `<voice-call>` instruction block from a user message and reports whether one was present. Handles a terminated block,
+ * several blocks, a block that never closes (runs to the end of the text) and a tag cut part-way at the very end of a truncated
+ * excerpt (`<voice-ca`, optionally followed by the excerpt's `…`).
+ */
 export function stripVoiceCall(text: string): { text: string; voice: boolean } {
-  if (!text.includes("<voice-call>")) return { text, voice: false };
-  return { text: text.replace(VOICE_BLOCK, "").trimEnd(), voice: true };
+  if (!text.includes("<v")) return { text, voice: false };
+  let voice = false;
+  let out = text.replace(VOICE_BLOCK, () => { voice = true; return ""; });
+  const lt = out.lastIndexOf("<");
+  if (lt >= 0) {
+    const tail = out.slice(lt).replace(/…$/, "");
+    if (tail.length >= 2 && VOICE_OPEN.startsWith(tail)) { out = out.slice(0, lt); voice = true; }
+  }
+  return voice ? { text: out.trimEnd(), voice } : { text, voice: false };
 }
 
 /** True when the text, minus any voice-call suffix, contains a letter or digit (not just punctuation/whitespace). */
@@ -59,11 +71,12 @@ export function capSpoken(text: string, cap = SPOKEN_CAP): string {
 /** Text to read aloud for one reply: the `<spoken>` block, else the first two sentences of the markdown-stripped reply. Empty when there is nothing speakable. */
 export function extractSpoken(reply: string): string {
   const tagged = reply.match(/<spoken>([\s\S]*?)<\/spoken>/);
-  if (tagged && stripMarkdown(tagged[1])) return capSpoken(stripMarkdown(tagged[1]));
+  if (tagged && stripMarkdown(tagged[1])) return capSpoken(stripMarkdown(tagged[1]).replace(CANNED_OPENING, ""));
   const plain = stripMarkdown(reply.replace(/<\/?spoken>/g, " "));
-  return capSpoken(sentences(plain).slice(0, 2).join(" "));
+  return capSpoken(sentences(plain.replace(CANNED_OPENING, "")).slice(0, 2).join(" "));
 }
 
+const CANNED_OPENING = /^\s*on it(?:[.!]+(?=\s|$)|$)\s*/i;
 const OPEN_TAG = "<spoken>";
 const CLOSE_TAG = "</spoken>";
 export const ABBREVIATIONS = new Set(["mr", "mrs", "ms", "dr", "prof", "sr", "jr", "vs", "st", "approx", "inc", "ltd", "no"]);
@@ -74,6 +87,8 @@ export type SpokenChunk = { text: string; join: SpokenJoin; /** Epoch ms of the 
 export type SpokenStream = {
   /** Feed the CURRENT full assistant text; returns the speakable chunks completed since the last call. `now` is injectable for tests. */
   push(fullText: string, done: boolean, now?: number): SpokenChunk[];
+  /** Index in the text last pushed just after the `</spoken>` that closed the block, or null while it is open / absent. */
+  closedAt(): number | null;
 };
 
 const MIN_WORDS = 3;
@@ -124,8 +139,8 @@ function findCut(rest: string, clauses: boolean): Cut | null {
     if (!token.complete) return null;
     if (token.real) { realBefore++; realEnds.push(token.end); }
     const next = tokens[i + 1];
-    // Boundary after this token: a sentence end (too-short sentences are merged into the next one).
-    if (endsSentence(token)) { if (realBefore >= MIN_WORDS) return { end: token.end, kind: "terminator" }; continue; }
+    // Release a complete opening answer immediately, even a single word. Keep short later fragments together.
+    if (endsSentence(token)) { if ((clauses && realBefore > 0) || realBefore >= MIN_WORDS) return { end: token.end, kind: "terminator" }; continue; }
     if (!clauses) continue;
     // Boundary after this token: clause punctuation, once the word after it has started.
     if (CLAUSE_PUNCT.test(token.text) && !/\.,$/.test(token.text)) {
@@ -167,6 +182,7 @@ export function createSpokenStream(cap = SPOKEN_CAP): SpokenStream {
   let consumed = 0; // index into the spoken block's raw text already handled
   let used = 0;
   let finished = false;
+  let closedEnd: number | null = null;
   let early = true; // no chunk emitted yet: clause cuts allowed
   let nextJoin: SpokenJoin = "sentence";
   let startSeen: number | null = null; // when the first text of the pending chunk became visible
@@ -178,12 +194,14 @@ export function createSpokenStream(cap = SPOKEN_CAP): SpokenStream {
       const start = open + OPEN_TAG.length;
       const close = fullText.indexOf(CLOSE_TAG, start);
       const closed = close >= 0;
+      if (closed) closedEnd = close + CLOSE_TAG.length;
       let raw = closed ? fullText.slice(start, close) : fullText.slice(start);
       if (!closed) {
         // A closing tag that is still arriving ("</spo") must not be spoken.
         const lt = raw.lastIndexOf("<");
         if (lt >= 0 && CLOSE_TAG.startsWith(raw.slice(lt))) raw = raw.slice(0, lt);
       }
+      raw = raw.replace(CANNED_OPENING, "");
       const final = closed || done;
       if (final) finished = true;
       if (raw.length < consumed) return [];
@@ -216,5 +234,6 @@ export function createSpokenStream(cap = SPOKEN_CAP): SpokenStream {
       }
       return out;
     },
+    closedAt: () => closedEnd,
   };
 }

@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ThreadTranscript } from "./ThreadTranscript";
+import { ThreadLinksContext } from "./ThreadLinksContext";
 import { TodoPanel } from "./TodoList";
 import { latestTodos } from "./todos";
 
@@ -9,6 +10,45 @@ const file = { id: "f1", name: "notes.txt", mime: "text/plain", bytes: 12, sha25
 afterEach(cleanup);
 
 describe("ThreadTranscript", () => {
+  it("omits legacy Claude login notices on arrival and reload without changing the transcript", () => {
+    const messages = [
+      { id: "q", role: "user", text: "Review the change" },
+      { id: "login", role: "notice", text: "Billing · Claude Subscription · CLI login · Personal" },
+      { id: "read", role: "tool", text: "Read a.ts" },
+      { id: "read2", role: "tool", text: "Read b.ts" },
+    ];
+    const stored = JSON.stringify(messages);
+    const live = render(<ThreadTranscript active messages={messages.slice(0, 1)} />);
+    live.rerender(<ThreadTranscript active messages={messages.slice(0, 2)} />);
+    expect(screen.queryByLabelText("Freddai notice")).toBeNull();
+    live.rerender(<ThreadTranscript active messages={messages} />);
+    expect(screen.getByText(/Tool activity · 2 calls/)).toBeTruthy();
+    expect(screen.queryByText(/CLI login/)).toBeNull();
+    expect(JSON.stringify(messages)).toEqual(stored);
+    live.unmount();
+    render(<ThreadTranscript messages={JSON.parse(stored)} />);
+    expect(screen.queryByLabelText("Freddai notice")).toBeNull();
+    expect(screen.getByText(/Tool activity · 2 calls/)).toBeTruthy();
+  });
+
+  it("keeps errors, route changes and quotes of a login notice visible", () => {
+    const line = "Billing · Claude Subscription · CLI login · Work Team";
+    render(<ThreadTranscript messages={[
+      { id: "banner", role: "notice", text: line },
+      { id: "error", role: "notice", text: "Usage recording failed. Check Claude billing." },
+      { id: "change", role: "notice", text: "Billing · Claude API exhausted → Claude Subscription · Work Team. New thread only." },
+      { id: "detail", role: "notice", text: line + "\nSign-in failed." },
+      { id: "question", role: "user", text: line },
+      { id: "answer", role: "assistant", text: line },
+    ]} />);
+    expect(screen.getAllByLabelText("Freddai notice")).toHaveLength(3);
+    expect(screen.getByText(/Usage recording failed/)).toBeTruthy();
+    expect(screen.getByText(/exhausted/)).toBeTruthy();
+    expect(screen.getByText(/Sign-in failed/)).toBeTruthy();
+    expect(screen.getByLabelText("Your message").textContent).toContain(line);
+    expect(screen.getByLabelText("Assistant message").textContent).toContain(line);
+  });
+
   it("renders user bubbles with attachments, assistant markdown and grouped tool activity", () => {
     const { container } = render(<ThreadTranscript messages={[
       { id: "1", role: "user", text: "Fix the bug", attachments: [file] },
@@ -231,3 +271,49 @@ it("opens a child thread and follows its activity while the parent remains mount
   expect(screen.getByRole("dialog").textContent).toContain("Finished review");
   expect(screen.getByRole("dialog").textContent).toContain("Using Read");
 });
+
+describe("ThreadTranscript host report-back messages", () => {
+    const rb = (state: string, mode: string, text: string, id = "report-back-t1-w1:1") => ({ id, role: "assistant", origin: "host", at: 1, text, report_back: { kind: "report_back" as const, thread: "w1", todo: "t1", mode, state } });
+    const link = "freddai://thread/w1";
+    const openThread = vi.fn();
+    afterEach(() => openThread.mockClear());
+    it.each([
+      ["result/done", rb("done", "result", `Supplier reply draft finished.\nDraft is ready for review.\n${link}`), "Report", "Draft is ready for review."],
+      ["status/done", rb("done", "status", `Landing page flow check is ready in its thread.\n${link}`), "Report", "Landing page flow check is ready in its thread."],
+      ["failed", rb("failed", "result", `Import check failed.\n${link}`), "Failed", "Import check failed."],
+      ["interrupted", rb("interrupted", "result", `Import check is interrupted; no result yet.\n${link}`), "Waiting on this", "is interrupted; no result yet."],
+      ["expired", rb("expired", "result", `Import check: still no result after 70 minutes. I stopped checking automatically.\n${link}`), "Overdue", "still no result after 70 minutes"],
+    ])("renders %s once with label, text and thread link", (_n, message, label, text) => {
+      const { container } = render(<ThreadLinksContext.Provider value={{ openThread, threadInfo: () => ({ title: "Worker", status: "done" }) }}><ThreadTranscript messages={[message]} /></ThreadLinksContext.Provider>);
+      const articles = screen.getAllByLabelText("Assistant message");
+      expect(articles).toHaveLength(1);
+      expect(container.querySelectorAll(".report-back-label")).toHaveLength(1);
+      expect(articles[0].querySelector(".report-back-label")?.textContent).toBe(label);
+      expect(articles[0].textContent).toContain(text);
+      const chip = articles[0].querySelectorAll("button.thread-chip");
+      expect(chip).toHaveLength(1);
+      fireEvent.click(chip[0]);
+      expect(openThread).toHaveBeenCalledWith("w1");
+      expect(articles[0].textContent).not.toContain("freddai://");
+      expect(articles[0].textContent?.replace(label, "")).not.toMatch(/digest|undefined/);
+    });
+    it("status mode shows nothing beyond its text and label", () => {
+      render(<ThreadTranscript messages={[rb("done", "status", `Landing page flow check is ready in its thread.\n${link}`)]} />);
+      const body = screen.getByLabelText("Assistant message").textContent ?? "";
+      expect(body.startsWith("Report")).toBe(true);
+      expect(body).toContain("Landing page flow check is ready in its thread.");
+      expect(body.length).toBeLessThan("ReportLanding page flow check is ready in its thread.".length + 60);
+    });
+    it("hides report-check and wake notices, and labels only report-back messages", () => {
+      const { container } = render(<ThreadTranscript messages={[
+        { id: "u1", role: "user", origin: "host", text: "Report-back check (host notice, not a user message): \"X\" (thread w1) is still running 12 minutes after you asked it for the user." },
+        { id: "u2", role: "user", origin: "host", text: "Delegated notice (not a user message): these threads finished.\n- X (thread w1): done" },
+        { id: "a1", role: "assistant", text: "Plain reply" },
+      ]} />);
+      expect(screen.queryByLabelText("Your message")).toBeNull();
+      expect(container.textContent).not.toContain("Report-back check");
+      expect(container.textContent).not.toContain("Delegated notice");
+      expect(screen.getAllByLabelText("Assistant message")).toHaveLength(1);
+      expect(container.querySelector(".report-back-label")).toBeNull();
+    });
+  });

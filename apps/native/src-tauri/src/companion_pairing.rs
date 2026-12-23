@@ -22,6 +22,18 @@ pub struct Device {
     pub paired_at: u64,
     #[serde(default)]
     pub push: Option<PushRegistration>,
+    /// CloudKit push registration (`cloud_push` composer op, state active). See docs/cloudkit-push.md.
+    #[serde(default)]
+    pub cloud_push: Option<CloudPushRegistration>,
+    /// Last non-active `cloud_push` state the phone reported (for status); cleared when active.
+    #[serde(default)]
+    pub cloud_push_state: Option<String>,
+}
+/// The phone's CloudKit pair id: the notice records for this phone carry it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CloudPushRegistration {
+    pub pair: String,
+    pub updated_at: u64,
 }
 /// APNs registration sent by the phone (`push_token` composer op). See docs/companion-push.md.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -49,6 +61,9 @@ struct Pending {
 pub struct Registry {
     pub devices: Vec<Device>,
     pub relay: Option<String>,
+    /// Opt-in: advertise this Mac's Tailscale address to phones (default off).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tailscale: bool,
     pairing: Option<Pairing>,
 }
 pub fn edit<T>(
@@ -305,7 +320,7 @@ pub fn status(root: &Path) -> Result<Value, String> {
         Ok(
             json!({"setup":if pairing.is_some(){fs::read_to_string(root.join("companion/iphone-provision.json")).ok().and_then(|text|crate::companion_enrollment::Provision::parse(&text).ok()).and_then(|p|serde_json::to_string(&p).ok())}else{None},"code":pairing.map(|p|p.code.as_str()),"expires":pairing.map(|p|p.expires),
         "pending":pairing.and_then(|p|p.pending.as_ref()).filter(|p|p.approved.is_none()).map(|p|json!({"id":p.id,"name":p.name})),
-        "devices":r.devices.iter().map(|d|json!({"id":d.id,"name":d.name,"pairedAt":d.paired_at,"push":d.push.is_some()})).collect::<Vec<_>>(),"relay":r.relay}),
+        "devices":r.devices.iter().map(|d|json!({"id":d.id,"name":d.name,"pairedAt":d.paired_at,"push":d.push.is_some(),"cloudPush":d.cloud_push.is_some(),"cloudPushState":if d.cloud_push.is_some(){Some("active")}else{d.cloud_push_state.as_deref()}})).collect::<Vec<_>>(),"relay":r.relay,"tailscale":r.tailscale}),
         )
     })
 }
@@ -342,6 +357,8 @@ pub fn control(root: &Path, action: &str, id: &str) -> Result<Value, String> {
                     mailbox: random(),
                     paired_at: now(),
                     push: None,
+                    cloud_push: None,
+                    cloud_push_state: None,
                 };
                 r.devices.push(device.clone());
                 pending.approved = Some(device);
@@ -362,6 +379,13 @@ pub fn control(root: &Path, action: &str, id: &str) -> Result<Value, String> {
                     None
                 } else {
                     Some(relay_url(id)?)
+                };
+            }
+            "tailscale" => {
+                r.tailscale = match id {
+                    "on" => true,
+                    "off" => false,
+                    _ => return Err("Tailscale setting must be on or off".into()),
                 };
             }
             _ => return Err("Unknown device action".into()),
@@ -418,7 +442,7 @@ pub fn claim(root: &Path, value: &Value) -> Result<Value, String> {
         let Some(device) = pending.approved.as_ref() else {
             return Ok(json!({"waiting":true}));
         };
-        let result = json!({"device":device,"relay":r.relay});
+        let result = json!({"device":device,"relay":r.relay,"tailscale":crate::companion_tailscale::advertised(r.tailscale)});
         r.pairing = None;
         Ok(result)
     })
@@ -571,6 +595,70 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
     #[test]
+    fn tailscale_reissue_keeps_ca_and_key_and_adds_ip_san() {
+        let root = root();
+        provision_for_host(&root, "testmac").unwrap();
+        let dir = root.join("companion");
+        let (ca_crt, ca_key, key) = (
+            fs::read(dir.join("ca.crt")).unwrap(),
+            fs::read(dir.join("ca.key")).unwrap(),
+            fs::read(dir.join("server.key")).unwrap(),
+        );
+        let ip: std::net::Ipv4Addr = "100.122.13.118".parse().unwrap();
+        assert!(!crate::companion_tailscale::cert_has_ip(&root, ip));
+        assert!(crate::companion_tailscale::ensure_san(&root, ip).unwrap());
+        assert!(
+            !crate::companion_tailscale::ensure_san(&root, ip).unwrap(),
+            "idempotent"
+        );
+        let (dns, ips) = crate::companion_tailscale::cert_sans(&dir.join("server.crt")).unwrap();
+        assert_eq!(dns, vec!["testmac.local".to_string()]);
+        assert_eq!(ips, vec![ip]);
+        assert_eq!(ca_crt, fs::read(dir.join("ca.crt")).unwrap());
+        assert_eq!(ca_key, fs::read(dir.join("ca.key")).unwrap());
+        assert_eq!(key, fs::read(dir.join("server.key")).unwrap());
+        assert!(!dir.join("ca.srl").exists());
+        // The reissued leaf still verifies against the original CA (what the paired phone pins).
+        let verify = std::process::Command::new("/usr/bin/openssl")
+            .args(["verify", "-CAfile"])
+            .arg(dir.join("ca.crt"))
+            .arg(dir.join("server.crt"))
+            .output()
+            .unwrap();
+        assert!(
+            verify.status.success(),
+            "{}",
+            String::from_utf8_lossy(&verify.stderr)
+        );
+        // A changed Tailscale IP replaces the old tailnet address and keeps the DNS name.
+        let next: std::net::Ipv4Addr = "100.99.1.2".parse().unwrap();
+        assert!(crate::companion_tailscale::ensure_san(&root, next).unwrap());
+        let (dns, ips) = crate::companion_tailscale::cert_sans(&dir.join("server.crt")).unwrap();
+        assert_eq!((dns, ips), (vec!["testmac.local".to_string()], vec![next]));
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn tailscale_opt_in_defaults_off_and_round_trips() {
+        let root = root();
+        assert!(!read(&root).unwrap().tailscale);
+        assert_eq!(status(&root).unwrap()["tailscale"], false);
+        assert!(control(&root, "tailscale", "maybe").is_err());
+        assert_eq!(
+            control(&root, "tailscale", "on").unwrap()["tailscale"],
+            true
+        );
+        assert!(read(&root).unwrap().tailscale);
+        assert_eq!(
+            control(&root, "tailscale", "off").unwrap()["tailscale"],
+            false
+        );
+        assert!(!fs::read_to_string(root.join("companion/devices.json"))
+            .unwrap()
+            .contains("tailscale"));
+        assert!(crate::companion_tailscale::advertised(false).is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
     fn wrong_codes_expiry_and_cancellation_fail_closed() {
         let root = root();
         control(&root, "begin", "").unwrap();
@@ -618,6 +706,8 @@ mod tests {
                 mailbox: "m".into(),
                 paired_at: 1,
                 push: Some(reg.clone()),
+                cloud_push: None,
+                cloud_push_state: None,
             });
             Ok(())
         })

@@ -63,7 +63,7 @@ it("a selected older thread is appended to recent", () => {
   expect(ids(r.recent)).toEqual(["a", "b", "d"]);
   expect(ids(r.older)).toEqual(["c"]);
 });
-it("unread goes to active, then to recent once read", () => {
+it("unread stays visible above recent (never hidden), then moves to recent once read", () => {
   const l = [th("a", "p", 90), th("b", "p", 80)];
   const unread = bucketThreads(l, { ...base, read: { b: 80 } });
   expect(ids(unread.active)).toEqual(["a"]);
@@ -86,10 +86,10 @@ it("hideRead off keeps one list with no recent bucket", () => {
 });
 
 import { attentionCount } from "./types";
-it("counts only threads needing attention", () => {
+it("counts only threads needing attention (unread replies excluded)", () => {
   const t = (id: string, status: string, updated = 5) => ({ id, status, updated }) as never as { id: string; status: string; updated: number };
   const list = [t("a", "running"), t("b", "done"), t("c", "done"), t("d", "failed"), t("e", "failed"), t("f", "archived")];
-  expect(attentionCount(list, { b: 5, c: 1, e: 5 })).toBe(3);
+  expect(attentionCount(list, { b: 5, c: 1, e: 5 })).toBe(2);
   expect(attentionCount([t("x", "done")], { x: 5 }, () => 1)).toBe(1);
 });
 

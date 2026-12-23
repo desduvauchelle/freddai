@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Freddai Virtual Office — Five Polished Visual Playgrounds</title>
+<style>
+  :root {
+    --bg: #f5f2eb;
+    --card: #ffffff;
+    --ink: #1e2128;
+    --muted: #5c6270;
+    --line: #ded8cc;
+    --accent: #2c5be0;
+    --sans: "SF Pro Display", -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+    --mono: "SF Mono", ui-monospace, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1218; --card: #171c25; --ink: #eef2f8; --muted: #9aa3b4; --line: #272f3e; --accent: #74a6ff; }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--ink); font-family: var(--sans); line-height: 1.5; }
+  .wrap { max-width: 1320px; margin: 0 auto; padding: 40px 24px 72px; }
+  .eyebrow { font: 700 11px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+  h1 { font-size: clamp(28px, 3.6vw, 40px); letter-spacing: -0.025em; margin: 10px 0 8px; }
+  .lead { color: var(--muted); max-width: 78ch; font-size: 15.5px; margin-bottom: 28px; }
+  .hero-compare {
+    display: block; border-radius: 16px; overflow: hidden;
+    border: 1px solid var(--line); background: var(--card);
+    box-shadow: 0 14px 36px rgba(0,0,0,0.1);
+    margin-bottom: 34px; text-decoration: none; color: inherit;
+  }
+  .hero-compare img { width: 100%; display: block; }
+  .hero-bar { padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--line); font-size: 13.5px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 22px; }
+  .card {
+    display: flex; flex-direction: column;
+    background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden;
+    transition: transform 160ms ease, box-shadow 160ms ease;
+  }
+  .card:hover { transform: translateY(-3px); box-shadow: 0 16px 36px rgba(0,0,0,0.14); }
+  .card img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; border-bottom: 1px solid var(--line); }
+  .body { padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+  .num { font: 700 11px/1 var(--mono); color: var(--muted); letter-spacing: 0.08em; }
+  h2 { font-size: 20px; letter-spacing: -0.015em; }
+  p { font-size: 13.5px; color: var(--muted); flex: 1; }
+  .links { display: flex; gap: 16px; margin-top: 8px; font-size: 13px; font-weight: 600; }
+  .links a { color: var(--accent); text-decoration: none; }
+  .links a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="eyebrow">Freddai · Virtual Office Visual Playgrounds · Dec 2026</div>
+  <h1>Five Polished Visual Playground Concepts</h1>
+  <p class="lead">
+    Zero dashboard chrome and barely any text by default — only clean architectural project signs and pure visual cues
+    (glowing workspaces/boats, golden <code>#1</code>/<code>#2</code> beacons, and crimson <code>!</code> blocked crises). Open any interactive HTML playground to hover over rooms, islands, or beacons for live details.
+  </p>
+
+  <a class="hero-compare" href="./renders/side-by-side-comparison.png">
+    <img src="./renders/side-by-side-comparison.png" alt="Side-by-side visual comparison of all five Freddai visual playgrounds" />
+    <div class="hero-bar">
+      <strong>Side-by-Side Visual Comparison Sheet</strong>
+      <span style="color:var(--accent);font-weight:600">Open full-resolution comparison PNG →</span>
+    </div>
+  </a>
+
+  <section class="grid">
+    <article class="card">
+      <img src="./renders/01-atelier-house.png" alt="01 Grand Atelier House" />
+      <div class="body">
+        <span class="num">01 · GOUACHE FRONTAL DOLLHOUSE CUTAWAY</span>
+        <h2>Grand Atelier House</h2>
+        <p>Storybook 3-story European/Kyoto studio house — Master Chief glass cupola, copper clock belfry, six richly furnished rooms with a smoking LiveCase crisis (!), and a vaulted ground-floor Espresso Lounge where #1 and #2 sip coffee.</p>
+        <div class="links">
+          <a href="./01-atelier-house.html">Open hover playground →</a>
+          <a href="./renders/01-atelier-house.png">Full-res PNG</a>
+        </div>
+      </div>
+    </article>
+
+    <article class="card">
+      <img src="./renders/02-lighthouse-archipelago.png" alt="02 Nocturne Lighthouse Archipelago" />
+      <div class="body">
+        <span class="num">02 · MOONLIT 3D MARITIME DIORAMA</span>
+        <h2>Nocturne Lighthouse Archipelago</h2>
+        <p>Enchanting nighttime archipelago around Master Chief's glowing striped lighthouse — emerald-lantern sailboats leaving shimmering wakes, #1 and #2 floating golden balloons at the signal pier, and a crimson S.O.S. reef off LiveCase.</p>
+        <div class="links">
+          <a href="./02-lighthouse-archipelago.html">Open hover playground →</a>
+          <a href="./renders/02-lighthouse-archipelago.png">Full-res PNG</a>
+        </div>
+      </div>
+    </article>
+
+    <article class="card">
+      <img src="./renders/03-sunlit-courtyard.png" alt="03 Sunlit Studio Courtyard" />
+      <div class="body">
+        <span class="num">03 · TACTILE 3D ISOMETRIC MAQUETTE</span>
+        <h2>Sunlit Studio Courtyard</h2>
+        <p>Japanese-Nordic hinoki wood miniature studio bathed in golden skylight sunbeams — walnut mezzanine for Master Chief, six color-rug rooms, a smoking red monitor crisis in LiveCase, and #1/#2 waiting by the olive tree.</p>
+        <div class="links">
+          <a href="./03-sunlit-courtyard.html">Open hover playground →</a>
+          <a href="./renders/03-sunlit-courtyard.png">Full-res PNG</a>
+        </div>
+      </div>
+    </article>
+
+    <article class="card">
+      <img src="./renders/04-sky-terraces.png" alt="04 Floating Sky-Garden Terraces" />
+      <div class="body">
+        <span class="num">04 · STUDIO GHIBLI CLOUD-ISLAND SANCTUARY</span>
+        <h2>Floating Sky-Garden Terraces</h2>
+        <p>Sunlit floating cloud islands linked by arched wooden bridges — golden Master Chief observatory citadel, sparkling firefly trails, #1/#2 holding sun-lanterns on the center bridge, and a raincloud storm over LiveCase's jammed machine.</p>
+        <div class="links">
+          <a href="./04-sky-terraces.html">Open hover playground →</a>
+          <a href="./renders/04-sky-terraces.png">Full-res PNG</a>
+        </div>
+      </div>
+    </article>
+
+    <article class="card">
+      <img src="./renders/05-botanical-conservatory.png" alt="05 Botanical Conservatory Pavilion" />
+      <div class="body">
+        <span class="num">05 · TWILIGHT VICTORIAN GLASSHOUSE</span>
+        <h2>Botanical Conservatory Pavilion</h2>
+        <p>Starlit wrought-iron glasshouse glowing with warm fairy lights — Master Chief's fern-draped gazebo, hanging #1/#2 lanterns over the stone fountain, ringing crimson alarm bell in LiveCase, bonsai nook, and wicker scroll basket.</p>
+        <div class="links">
+          <a href="./05-botanical-conservatory.html">Open hover playground →</a>
+          <a href="./renders/05-botanical-conservatory.png">Full-res PNG</a>
+        </div>
+      </div>
+    </article>
+  </section>
+</main>
+</body>
+</html>

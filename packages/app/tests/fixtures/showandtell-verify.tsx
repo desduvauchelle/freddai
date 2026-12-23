@@ -3,8 +3,6 @@
 import { createRoot } from 'react-dom/client';
 import { empty, type Database } from '../../src/desktop/types';
 import '@freddai/ui/styles.css';
-import type { ProactiveReview } from '../../src/conversation/ProactiveReviewCards';
-const review = (window as Window & { reviewFixture?: ProactiveReview }).reviewFixture;
 const q = new URLSearchParams(location.search);
 localStorage.setItem('freddai.theme', q.get('theme') ?? 'freddai');
 const now = Date.now();
@@ -53,12 +51,7 @@ const proposals = [
   { id: 'pr3', tool: 'freddai_gmail_send', project: null, status: 'pending', result: null, error: null, thread: null, created_at: ago(45), decided_at: null, caller_thread: 'mc-thread',
     summary: 'send an email to sam@example.com', arguments: { to: 'sam@example.com', subject: 'Staging relay is back', body: 'Hi Sam, the staging relay is back up. Let me know if you still see timeouts.' } },
 ];
-if (review) {
-  for (const card of review.cards) {
-    all.push(thread(card.proof.thread, 'p1', 'Source conversation', 'done', 60_000,
-      [msg(card.proof.message, 'user', card.proof.quote)]));
-  }
-}
+
 for (const t of all) if (['s1','s2','s3'].includes(t.id)) (t as any).origin = { kind: 'commander', thread: 'mc-thread' };
 const scoped = (open: string[]) => all.map(s => open.includes(s.id) ? { ...s, transcriptLoaded: true } : { ...s, messages: [], transcriptLoaded: false });
 const project = { id: 'mc', name: 'Master Chief', path: '/offline/mc', objective: null, account: null, model: null };
@@ -95,27 +88,17 @@ Object.assign(window, { isTauri: true, __TAURI_INTERNALS__: {
     (window as any).__invokeLog.push(command);
     switch (command) {
       case 'snapshot_since': return { ...db, sessions: scoped(args.openThreads ?? []), revision: 1, full: true, hostId: 'offline-fixture' };
-      case 'commander_state': return { project, thread_id: 'mc-thread', status: { needs_you: review ? 0 : 7, running: 0, done_today: 5 }, proactive_review: review ? structuredClone(review) : undefined };
-      case 'commander_review_action': {
-        const card = review?.cards.find(c => c.id === args.id);
-        if (!card) throw new Error('Unknown fixture suggestion');
-        (window as any).__reviewActions ??= [];
-        (window as any).__reviewActions.push({ ...args });
-        if (args.action === 'explore') {
-          const id = `explore-${card.id}`;
-          if (!all.some(t => t.id === id)) all.push(thread(id, 'mc', 'Explore suggestion', 'done', 0,
-            [msg('context', 'user', `Explore with evidence: ${card.proof.quote}`)]));
-          return { thread: id };
-        }
-        review!.cards = review!.cards.filter(c => c.id !== args.id);
-        return args.action === 'create_task' ? { task: card.id } : {};
-      }
+      case 'commander_state': return { project, thread_id: 'mc-thread', status: { needs_you: 7, running: 0, done_today: 5 } };
       case 'thread_history': {
         const session = all.find(t => t.id === args.thread);
         if (!session) return null;
         return { messages: session.messages, before: null };
       }
-      case 'commander_todos': return review ? [] : todos;
+      case 'thread_message': {
+        const found = all.find(t => t.id === args.thread)?.messages.find((m: any) => m.id === args.id);
+        return found ? { found: true, id: found.id, role: found.role, author: found.role, text: found.text, at: found.at ?? 0 } : { found: false };
+      }
+      case 'commander_todos': return todos;
       case 'commander_proposals': return [];
       case 'commander_proposal_respond': return { ...proposals[0], status: args.approve ? 'approved' : 'declined', result: 'Started', thread: args.approve ? 's2' : null };
       case 'commander_todo_save': return todos[0];

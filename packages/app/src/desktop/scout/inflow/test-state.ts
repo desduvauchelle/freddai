@@ -11,9 +11,9 @@ const sources: Source[] = [
   { id: "s-github", kind: "github", account: "livecase", label: "GitHub · livecase", syncState: "live", paused: false },
 ];
 
-/** Strict source scope: a bucket owns mail only from the inboxes it lists, so the fixture buckets list every fixture source. */
+/** Strict source scope: a bucket belongs to exactly one inbox (Gmail · LiveCase) and owns mail only from it, so every bucketed fixture item is from that inbox. */
 const bucket = (id: string, name: string, code: string, priority: number, extra: Partial<Bucket> = {}): Bucket => ({
-  id, name, code, workspaceId: null, enabled: true, priority, trigger: "new_message", sourceIds: sources.map(s => s.id), conditions: { match: "all", rules: [] },
+  id, name, code, workspaceId: null, enabled: true, priority, trigger: "new_message", sourceIds: ["s-gmail-lc"], conditions: { match: "all", rules: [] },
   steps: [], stopIf: [], followThrough: false, createdAt: 0, updatedAt: 0, ...extra,
 });
 
@@ -28,6 +28,8 @@ const item = (id: string, over: Partial<Item>): Item => ({
   id, sourceId: "s-gmail-lc", type: "email", title: id, workspaceId: "w-lc", status: "handled", lane: "focus",
   receivedAt: at(7, 0) + order++ * 60000, followThrough: false, pinned: false,
   data: { kind: "notification", app: "x" }, ...over,
+  // A bucket belongs to one inbox, so mail it owns is from that inbox.
+  ...(over.ownerBucketId ? { sourceId: "s-gmail-lc" } : {}),
 });
 const steps = (labels: string[], tool: string) => labels.map((label, i) => ({ order: i + 1, label, tool, status: "done" as const, at: at(7, 30 + i) }));
 

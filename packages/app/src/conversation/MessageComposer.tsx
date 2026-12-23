@@ -51,18 +51,20 @@ export type MessageComposerProps = {
   toolsClassName?: string;
   /** A file is being dragged over this composer: show the drop affordance. */
   dropActive?: boolean;
+  /** Files in the current drag, when known: the cue says "Drop N files to attach" for N > 1. */
+  dropCount?: number;
 };
 
 /** Existing composer layout shared by new threads, replies and companion web views.
  * Owners retain draft/attachment state and platform actions; this owns input and submit behavior. */
-export function MessageComposer({ input, onSend, beforeInput, afterInput, tools, afterTools, className = 'chat-composer', toolsClassName = 'chat-composer-tools', dropActive }: MessageComposerProps) {
+export function MessageComposer({ input, onSend, beforeInput, afterInput, tools, afterTools, className = 'chat-composer', toolsClassName = 'chat-composer-tools', dropActive, dropCount }: MessageComposerProps) {
   return <form className={className} data-drop-active={dropActive ? 'true' : undefined} onSubmit={e => { e.preventDefault(); onSend(false); }}>
     {beforeInput}
     <MessageInput {...input} onSend={onSend} />
     {afterInput}
     <div className={toolsClassName}>{tools}</div>
     {afterTools}
-    {dropActive && <svg className="composer-ants" aria-hidden="true"><rect /></svg>}
-    {dropActive && <div className="composer-drop-hint" aria-hidden="true"><span><Paperclip size={16} />Drop to attach</span></div>}
+    {/* Only owners that support file drops pass dropActive (even false); the cue stays mounted so it can fade out. */}
+    {dropActive !== undefined && <div className="composer-drop-cue" aria-hidden="true"><Paperclip size={13} />{dropCount && dropCount > 1 ? `Drop ${dropCount} files to attach` : 'Drop to attach'}</div>}
   </form>;
 }

@@ -18,6 +18,18 @@ export function setAccountUsage(id: string, update: (prev: UsageEntry | undefine
   values = { ...values, [id]: update(values[id]) };
   emit();
 }
+/** One usage read. The host may answer with its last good reading plus `read_error` when the live read failed. */
+export async function readAccountUsage(id: string): Promise<UsageEntry> {
+  try {
+    const { read_error, ...usage } = await invoke<Usage & { read_error?: string | null }>("account_usage", { account: id });
+    return read_error ? { usage, error: read_error } : { usage };
+  } catch (e) { return { error: String(e) }; }
+}
+/** Windows worth showing: an old reading says nothing about a window that has reset since. */
+export const currentWindows = (windows: UsageWindow[], stale: boolean, now: number) =>
+  stale ? windows.filter(w => w.resets_at == null || w.resets_at * 1000 > now) : windows;
+/** Changes whenever any account's usage reading lands. */
+export function useAccountUsageRevision() { return useSyncExternalStore(subscribe, snapshot); }
 /** Test helper: replace the whole store. */
 export function resetAccountUsage(next: Record<string, UsageEntry> = {}) { values = next; emit(); }
 
@@ -38,8 +50,10 @@ export function useAccountUsagePoller(accounts: Account[], native: boolean) {
     async function refresh() {
       await Promise.all(accounts.map(async a => {
         if (a.provider === "ollama" || a.provider === "openrouter") return;
-        try { const usage = await invoke<Usage>("account_usage", { account: a.id }); if (!disposed) { reportUsageResult(a.id, null); setAccountUsage(a.id, () => ({ usage })); } }
-        catch (e) { if (!disposed) { reportUsageResult(a.id, String(e)); setAccountUsage(a.id, prev => ({ ...prev, error: String(e) })); } }
+        const read = await readAccountUsage(a.id);
+        if (disposed) return;
+        reportUsageResult(a.id, read.error);
+        setAccountUsage(a.id, prev => read.usage ? read : { ...prev, error: read.error });
       }));
       if (!disposed) timer = setTimeout(refresh, 120000);
     }
@@ -66,6 +80,12 @@ export function useAccountUsageView(): (account: Account) => AccountUsageView {
   return a => accountUsageView(a, all[a.id], now, authOf(a.id));
 }
 
+/** "7m old", "6h old", "2d old": how long ago a reading that is no longer current was taken. */
+function ageLabel(ms: number): string {
+  const minutes = Math.max(1, Math.floor(ms / 60000));
+  return `${minutes < 60 ? `${minutes}m` : minutes < 2880 ? `${Math.floor(minutes / 60)}h` : `${Math.floor(minutes / 1440)}d`} old`;
+}
+
 /** One presentation for desktop and companion account usage. */
 export function accountUsageView(a: { id: string; provider: string }, raw: UsageEntry | undefined, now: number, auth: { status: string } = { status: "unknown" }): AccountUsageView {
     if (a.provider === "ollama") {
@@ -80,16 +100,19 @@ export function accountUsageView(a: { id: string; provider: string }, raw: Usage
     // The shared auth state wins: an old auth error is dropped once the account is known valid, and expired is shown whenever the store says so.
     const staleAuthError = !!raw?.error && isAuthError(raw.error) && auth.status === "valid";
     const result = staleAuthError ? { ...raw, error: undefined } : raw;
-    const summary = usageSummary(usage?.windows || [], now);
     const stale = !!result?.error || (!!usage && now - usage.checked_at > 300000);
-    const suffix = stale ? " · last known" : "";
+    const windows = currentWindows(usage?.windows || [], stale, now);
+    const summary = usageSummary(windows, now);
+    // An old reading says so in the visible text: automatic routing does not rely on it, so it must not look current.
+    const age = stale && usage ? ` · ${ageLabel(now - usage.checked_at)}` : "";
+    const ariaSuffix = stale ? " · last known" : "";
     const lines: { key: string; name: string; line: UsageLine; label?: string }[] = [];
     if (summary.weekly) lines.push({ key: "week", name: "Week", line: summary.weekly });
     if (!lines.length && summary.limiting && summary.limiting.kind !== "session") lines.push({ key: "limit", name: summary.limiting.label, line: summary.limiting, label: summary.limiting.label });
     const errorText = auth.status === "expired" && ["claude", "codex", "antigravity", "copilot"].includes(a.provider) ? "Sign-in expired · reconnect" : usageErrorSummary(result?.error, a.provider);
-    const rows = lines.map(r => ({ key: r.key, name: r.name, label: r.label, text: `${pct(r.line)} left · ${r.line.relativeReset}${suffix}` }));
-    const visible = rows.length ? rows.map((r, i) => `${lines[i].label ? `${lines[i].label} · ` : ""}${r.text}`).join("; ") : (usage ? "Usage unavailable" : (result?.error || auth.status === "expired" ? errorText : "Retrieving usage"));
-    const ariaText = lines.length ? lines.map(r => `${pct(r.line)} left · ${r.line.relativeReset} (${r.name})${suffix}`).join("; ") : visible;
-    const detail = summary.lines.map(l => `${l.label}: ${pct(l)} left · ${l.resetText}`).join("\n");
-    return { remaining: lines[0]?.line.remaining ?? null, relativeReset: lines[0]?.line.relativeReset ?? "", stale, rows, text: visible, isError: !!result?.error, exhausted: isUsageExhausted(usage?.windows || [], now), detail, ariaText, error: result?.error };
+    const rows = lines.map(r => ({ key: r.key, name: r.name, label: r.label, text: `${pct(r.line)} left · ${r.line.relativeReset}${age}` }));
+    const visible = rows.length ? rows.map((r, i) => `${lines[i].label ? `${lines[i].label} · ` : ""}${r.text}`).join("; ") : (usage && !result?.error ? (usage.windows.length ? "Waiting for usage after the reset" : "No usage limits reported") : (result?.error || auth.status === "expired" ? errorText : "Retrieving usage"));
+    const ariaText = lines.length ? lines.map(r => `${pct(r.line)} left · ${r.line.relativeReset} (${r.name})${ariaSuffix}`).join("; ") : visible;
+    const detail = [...summary.lines.map(l => `${l.label}: ${pct(l)} left · ${l.resetText}`), ...(stale && lines.length ? [`Last known reading, ${ageLabel(now - (usage?.checked_at ?? now))}. Automatic routing does not count on readings over 5 minutes old.`] : []), ...(result?.error ? [result.error] : [])].join("\n");
+    return { remaining: lines[0]?.line.remaining ?? null, relativeReset: lines[0]?.line.relativeReset ?? "", stale, rows, text: visible, isError: !!result?.error, exhausted: isUsageExhausted(windows, now), detail, ariaText, error: result?.error };
 }

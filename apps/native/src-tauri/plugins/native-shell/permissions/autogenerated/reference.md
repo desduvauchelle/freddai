@@ -14,7 +14,6 @@ Allows the Freddai webview to drive the native iPhone shell.
 - `allow-present-image`
 - `allow-present-pdf`
 - `allow-image-viewer-status`
-- `allow-set-threads`
 - `allow-set-dashboard`
 - `allow-set-thread-meta`
 - `allow-set-voice`
@@ -27,8 +26,13 @@ Allows the Freddai webview to drive the native iPhone shell.
 - `allow-cancel-show-and-tell-recording`
 - `allow-pick-show-and-tell-video`
 - `allow-register-for-push`
+- `allow-reconcile-cloud-push`
 - `allow-consume-pending-notification`
 - `allow-set-web-overlay`
+- `allow-set-widget-boards`
+- `allow-clear-widget-boards`
+- `allow-set-call-presence`
+- `allow-haptic`
 
 ## Permission Table
 
@@ -120,6 +124,32 @@ Denies the cancel_show_and_tell_recording command without any pre-configured sco
 <tr>
 <td>
 
+`native-shell:allow-clear-widget-boards`
+
+</td>
+<td>
+
+Enables the clear_widget_boards command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`native-shell:deny-clear-widget-boards`
+
+</td>
+<td>
+
+Denies the clear_widget_boards command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `native-shell:allow-consume-pending-notification`
 
 </td>
@@ -165,6 +195,32 @@ Enables the discard_files command without any pre-configured scope.
 <td>
 
 Denies the discard_files command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`native-shell:allow-haptic`
+
+</td>
+<td>
+
+Enables the haptic command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`native-shell:deny-haptic`
+
+</td>
+<td>
+
+Denies the haptic command without any pre-configured scope.
 
 </td>
 </tr>
@@ -328,6 +384,32 @@ Denies the present_pdf command without any pre-configured scope.
 <tr>
 <td>
 
+`native-shell:allow-reconcile-cloud-push`
+
+</td>
+<td>
+
+Enables the reconcile_cloud_push command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`native-shell:deny-reconcile-cloud-push`
+
+</td>
+<td>
+
+Denies the reconcile_cloud_push command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `native-shell:allow-register-for-push`
 
 </td>
@@ -399,6 +481,32 @@ Enables the remove_listener command without any pre-configured scope.
 <td>
 
 Denies the remove_listener command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`native-shell:allow-set-call-presence`
+
+</td>
+<td>
+
+Enables the set_call_presence command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`native-shell:deny-set-call-presence`
+
+</td>
+<td>
+
+Denies the set_call_presence command without any pre-configured scope.
 
 </td>
 </tr>
@@ -536,32 +644,6 @@ Denies the set_thread_meta command without any pre-configured scope.
 <tr>
 <td>
 
-`native-shell:allow-set-threads`
-
-</td>
-<td>
-
-Enables the set_threads command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`native-shell:deny-set-threads`
-
-</td>
-<td>
-
-Denies the set_threads command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
 `native-shell:allow-set-voice`
 
 </td>
@@ -607,6 +689,32 @@ Enables the set_web_overlay command without any pre-configured scope.
 <td>
 
 Denies the set_web_overlay command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`native-shell:allow-set-widget-boards`
+
+</td>
+<td>
+
+Enables the set_widget_boards command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`native-shell:deny-set-widget-boards`
+
+</td>
+<td>
+
+Denies the set_widget_boards command without any pre-configured scope.
 
 </td>
 </tr>

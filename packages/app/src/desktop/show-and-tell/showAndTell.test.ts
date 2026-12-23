@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
-import { createShowAndTell, elapsedSeconds, formatClock, permissionProblem, prettyShortcut, targetLabel, type ShowAndTellStateEvent } from "./showAndTell";
+import { canShowAndTell, createShowAndTell, isShowAndTellMode, elapsedSeconds, formatClock, orphanStartedAtMs, permissionProblem, prettyShortcut, targetLabel, type ShowAndTellStateEvent } from "./showAndTell";
 
 const region = { x: 10, y: 20, width: 640, height: 400, scale: 2 };
 function setup() {
@@ -149,6 +149,29 @@ it("starts in the chosen mode and the hotkey reuses the last one", async () => {
   handlers["show-and-tell://hotkey"]({ payload: null });
   await vi.waitFor(() => expect(call).toHaveBeenLastCalledWith("show_and_tell_start", { origin: null, mode: "zone" }));
 });
+it("accepts the screen mode, reuses it for the hotkey and labels a screen recording", async () => {
+  const { call, store, emit, handlers } = setup();
+  await store.attach();
+  expect(isShowAndTellMode("screen")).toBe(true);
+  call.mockResolvedValueOnce({ id: "w1" });
+  await store.start(undefined, "screen");
+  expect(call).toHaveBeenLastCalledWith("show_and_tell_start", { origin: null, mode: "screen" });
+  expect(store.getLastMode()).toBe("screen");
+  emit({ id: "w1", phase: "cancelled" });
+  call.mockResolvedValueOnce({ id: "w2" });
+  handlers["show-and-tell://hotkey"]({ payload: null });
+  await vi.waitFor(() => expect(call).toHaveBeenLastCalledWith("show_and_tell_start", { origin: null, mode: "screen" }));
+  expect(targetLabel({ x: 0, y: 0, width: 1920, height: 1080, scale: 2, kind: "screen" })).toBe("Entire screen");
+});
+it("gates every entry point on a native macOS shell", () => {
+  const platform = vi.spyOn(navigator, "platform", "get");
+  platform.mockReturnValue("MacIntel");
+  expect(canShowAndTell(true)).toBe(true);
+  expect(canShowAndTell(false)).toBe(false);
+  platform.mockReturnValue("Win32");
+  expect(canShowAndTell(true)).toBe(false);
+  platform.mockRestore();
+});
 it("labels what was recorded", () => {
   expect(targetLabel({ x: 0, y: 0, width: 1280, height: 720, scale: 2 })).toBe("Zone 1280×720");
   expect(targetLabel({ x: 0, y: 0, width: 800, height: 600, scale: 2, kind: "window", app_name: "Safari", title: "Inbox" })).toBe("App: Safari — Inbox");
@@ -228,4 +251,13 @@ it("cancel(id) discards only that job", async () => {
   await store.cancel("j1");
   expect(call).toHaveBeenCalledWith("show_and_tell_cancel", { id: "j1" });
   expect(store.getSnapshot().jobs.map(j => j.id)).toEqual(["j2"]);
+});
+it("orphan started_at is epoch seconds from Rust and renders as a 2026 date, not 1970", () => {
+  const startedAtSeconds = Math.floor(Date.UTC(2026, 11, 14, 9, 30) / 1000);
+  const d = new Date(orphanStartedAtMs({ started_at: startedAtSeconds }));
+  expect(d.getUTCFullYear()).toBe(2026);
+});
+it("orphan duration_s is seconds: 75s reads 01:15, sub-second reads 00:00", () => {
+  expect(formatClock(75)).toBe("01:15");
+  expect(formatClock(0.4)).toBe("00:00");
 });

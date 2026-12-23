@@ -31,7 +31,7 @@ export function compactAgo(ms: number, now: number): string {
 /** The wording for a board's freshness. Failed boards never show "Updated": old data must not look current. */
 export function boardStatusPresentation(board: BoardMeta, now: number): BoardStatusPresentation {
   const updated = `Updated ${pastRelativeTime(board.updatedAt, now)}`;
-  const next = board.nextRefreshAt ? ` · next ${relativeTime(board.nextRefreshAt, now)}` : "";
+  const next = board.idlePaused ? " · auto-refresh paused, not opened in 24h" : board.nextRefreshAt ? ` · next ${relativeTime(board.nextRefreshAt, now)}` : "";
   if (board.status === "failed") {
     const reason = board.statusDetail?.reason || board.refresh?.error?.reason || "Unknown error";
     const at = board.statusDetail?.at ?? board.refresh?.error?.at;
@@ -48,5 +48,5 @@ export function boardStatusPresentation(board: BoardMeta, now: number): BoardSta
     return { tone: "refreshing", stale: false, refreshing: true, banner: null, compact: "Refreshing…", line: `Refreshing…${since} · ${updated}` };
   }
   const checked = board.checkedAt - board.updatedAt > MINUTE ? ` · checked ${pastRelativeTime(board.checkedAt, now)}` : "";
-  return { tone: "ok", stale: false, refreshing: false, banner: null, compact: compactAgo(board.updatedAt, now), line: `${updated}${checked}${next}` };
+  return { tone: "ok", stale: false, refreshing: false, banner: null, compact: board.idlePaused ? "Paused" : compactAgo(board.updatedAt, now), line: `${updated}${checked}${next}` };
 }

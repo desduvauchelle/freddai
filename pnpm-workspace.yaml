@@ -2,4 +2,6 @@ packages:
   - apps/*
   - packages/*
 allowBuilds:
+  '@whiskeysockets/baileys': false
   esbuild: true
+  protobufjs: false

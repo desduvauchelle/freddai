@@ -16,13 +16,17 @@ use std::{
 };
 
 pub const TTL_SECS: u64 = 12 * 3600;
+/// Shares recorded with a start command (a managed dev server) live 30 days; `touch` refreshes them.
+pub const MANAGED_TTL_SECS: u64 = 30 * 24 * 3600;
+/// Most live managed servers at once; starting another is refused (`preview_limit`), never evicting.
+pub const MAX_MANAGED: usize = 8;
 /// Companion HTTPS listener; never shareable.
 pub const COMPANION_PORT: u16 = 49744;
 
 fn file(root: &Path) -> PathBuf {
     root.join("companion").join("preview-grants.json")
 }
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -96,7 +100,7 @@ fn read(root: &Path, now: u64) -> Vec<Share> {
 }
 
 /// Takes the exclusive lock `name` in the companion dir, runs `f`, releases on drop.
-fn with_lock<T>(
+pub(crate) fn with_lock<T>(
     root: &Path,
     name: &str,
     f: impl FnOnce() -> Result<T, String>,
@@ -114,7 +118,7 @@ fn with_lock<T>(
     f()
 }
 
-fn write_atomic(path: &Path, body: &str) -> Result<(), String> {
+pub(crate) fn write_atomic(path: &Path, body: &str) -> Result<(), String> {
     let tmp = path.with_extension(format!("tmp-{}", uuid::Uuid::new_v4()));
     let result = (|| {
         let mut options = fs::OpenOptions::new();
@@ -150,28 +154,88 @@ pub fn record_share(
             .into_iter()
             .filter(|s| s.port != port)
             .collect();
+        let ttl = if command.is_some() {
+            MANAGED_TTL_SECS
+        } else {
+            TTL_SECS
+        };
         entries.push(Share {
             port,
-            expires: now + TTL_SECS,
+            expires: now + ttl,
             command: command.map(str::to_string),
             cwd: cwd.map(Path::to_path_buf),
         });
-        let body = json!(entries
-            .iter()
-            .map(|s| {
-                let mut v = json!({"port": s.port, "expires": s.expires, "source": "mcp"});
-                if let Some(c) = &s.command {
-                    v["command"] = json!(c);
-                }
-                if let Some(c) = &s.cwd {
-                    v["cwd"] = json!(c.to_string_lossy());
-                }
-                v
-            })
-            .collect::<Vec<_>>())
-        .to_string();
-        write_atomic(&file(root), &body).map_err(|e| format!("Cannot record preview share: {e}"))
-    })
+        write_shares(root, &entries).map_err(|e| format!("Cannot record preview share: {e}"))
+    })?;
+    event(
+        root,
+        "share",
+        json!({"port": port, "command": command, "cwd": cwd.map(|c| c.to_string_lossy().to_string())}),
+    );
+    touch(root, port);
+    Ok(())
+}
+
+fn write_shares(root: &Path, entries: &[Share]) -> Result<(), String> {
+    let body = json!(entries
+        .iter()
+        .map(|s| {
+            let mut v = json!({"port": s.port, "expires": s.expires, "source": "mcp"});
+            if let Some(c) = &s.command {
+                v["command"] = json!(c);
+            }
+            if let Some(c) = &s.cwd {
+                v["cwd"] = json!(c.to_string_lossy());
+            }
+            v
+        })
+        .collect::<Vec<_>>())
+    .to_string();
+    write_atomic(&file(root), &body)
+}
+
+/// Extends a managed share (one with a command) to a fresh `MANAGED_TTL_SECS`; rewrites the file at
+/// most about hourly.
+fn touch_share(root: &Path, port: u16) {
+    let result = with_lock(root, "preview-grants.lock", || {
+        let now = now();
+        let mut entries = read(root, now);
+        let Some(s) = entries
+            .iter_mut()
+            .find(|s| s.port == port && s.command.is_some())
+        else {
+            return Ok(());
+        };
+        if s.expires > now + MANAGED_TTL_SECS - 3600 {
+            return Ok(());
+        }
+        s.expires = now + MANAGED_TTL_SECS;
+        write_shares(root, &entries)
+    });
+    if let Err(e) = result {
+        eprintln!("ev=preview.touch_failed port={port} error={e:?}");
+    }
+}
+
+/// Marks the server for `port` as just used: refreshes the registry `last_used` (idle shutdown clock)
+/// and extends a managed share's expiry.
+pub fn touch(root: &Path, port: u16) {
+    touch_share(root, port);
+    let result = with_lock(root, "preview-servers.lock", || {
+        let mut entries = read_servers(root);
+        let now = now();
+        let Some(e) = entries.iter_mut().find(|v| entry_port(v) == Some(port)) else {
+            return Ok(());
+        };
+        if now.saturating_sub(e["last_used"].as_u64().unwrap_or(0)) < 30 {
+            return Ok(());
+        }
+        e["last_used"] = json!(now);
+        write_servers(root, &entries)
+    });
+    if let Err(e) = result {
+        eprintln!("ev=preview.touch_failed port={port} error={e:?}");
+    }
 }
 
 /// Unexpired shares with their start commands.
@@ -251,7 +315,7 @@ pub fn log_path(root: &Path, port: u16) -> PathBuf {
     root.join("companion").join(format!("preview-{port}.log"))
 }
 
-fn read_servers(root: &Path) -> Vec<Value> {
+pub(crate) fn read_servers(root: &Path) -> Vec<Value> {
     let Ok(text) = fs::read_to_string(servers_file(root)) else {
         return vec![];
     };
@@ -260,26 +324,26 @@ fn read_servers(root: &Path) -> Vec<Value> {
         _ => vec![],
     }
 }
-fn write_servers(root: &Path, entries: &[Value]) -> Result<(), String> {
+pub(crate) fn write_servers(root: &Path, entries: &[Value]) -> Result<(), String> {
     write_atomic(
         &servers_file(root),
         &Value::Array(entries.to_vec()).to_string(),
     )
 }
-fn entry_port(v: &Value) -> Option<u16> {
+pub(crate) fn entry_port(v: &Value) -> Option<u16> {
     u16::try_from(v["port"].as_u64()?).ok()
 }
-fn entry_pid(v: &Value) -> Option<u32> {
+pub(crate) fn entry_pid(v: &Value) -> Option<u32> {
     u32::try_from(v["pid"].as_u64()?).ok()
 }
 
 /// True while the process group we created for `pid` (setsid makes pgid == pid) has any member.
 #[cfg(unix)]
-fn alive(pid: u32) -> bool {
+pub(crate) fn alive(pid: u32) -> bool {
     pid > 1 && unsafe { libc::kill(-(pid as libc::pid_t), 0) } == 0
 }
 #[cfg(not(unix))]
-fn alive(_pid: u32) -> bool {
+pub(crate) fn alive(_pid: u32) -> bool {
     false
 }
 
@@ -293,8 +357,252 @@ fn remove_entry(root: &Path, port: u16) -> Result<(), String> {
     })
 }
 
+// ---- lifecycle events ----
+
+const EVENTS_MAX_BYTES: u64 = 1024 * 1024;
+
+fn events_file(root: &Path) -> PathBuf {
+    root.join("companion").join("preview-events.log")
+}
+
+/// Appends one JSON line (`ts`, `event`, then `fields`) to `companion/preview-events.log`; the file is
+/// rotated to `preview-events.log.1` past 1 MB. Failures are logged, never raised.
+pub fn event(root: &Path, name: &str, fields: Value) {
+    let mut obj = serde_json::Map::new();
+    obj.insert("ts".into(), json!(now()));
+    obj.insert("event".into(), json!(name));
+    if let Value::Object(m) = fields {
+        for (k, v) in m {
+            if !v.is_null() {
+                obj.insert(k, v);
+            }
+        }
+    }
+    let line = format!("{}\n", Value::Object(obj));
+    let path = events_file(root);
+    let result = with_lock(root, "preview-events.lock", || {
+        if fs::metadata(&path).is_ok_and(|m| m.len() > EVENTS_MAX_BYTES) {
+            let _ = fs::rename(&path, path.with_extension("log.1"));
+        }
+        let mut options = fs::OpenOptions::new();
+        options.create(true).append(true);
+        #[cfg(unix)]
+        options.mode(0o600);
+        options
+            .open(&path)
+            .and_then(|mut f| f.write_all(line.as_bytes()))
+            .map_err(|e| format!("cannot write {}: {e}", path.display()))
+    });
+    if let Err(e) = result {
+        eprintln!("ev=preview.event_write_failed name={name} error={e:?}");
+    }
+}
+
+// ---- supervisor registration ----
+
+type SupervisorCommand = (PathBuf, Vec<String>);
+static SUPERVISOR: std::sync::RwLock<Option<SupervisorCommand>> = std::sync::RwLock::new(None);
+
+/// Registers the executable (and leading args) that `spawn` launches as the per-preview supervisor,
+/// invoked as `<exe> <args...> <root> <port> <cwd> <command>`. Binaries that link this crate call it
+/// at the top of `main`, after `preview_supervisor::maybe_run_from_argv()`.
+pub fn set_supervisor(exe: PathBuf, args: Vec<String>) {
+    *SUPERVISOR.write().unwrap_or_else(|e| e.into_inner()) = Some((exe, args));
+}
+
+/// `FREDDAI_PREVIEW_SUPERVISOR` (an exe taking `<root> <port> <cwd> <command>`) wins over `set_supervisor`.
+fn supervisor_command() -> Option<SupervisorCommand> {
+    if let Some(p) = std::env::var_os("FREDDAI_PREVIEW_SUPERVISOR").filter(|p| !p.is_empty()) {
+        return Some((PathBuf::from(p), vec![]));
+    }
+    SUPERVISOR.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+// ---- port ownership ----
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum PortOwner {
+    /// Nothing listens on the port.
+    Free,
+    /// A listener inside the session of a live registry server (its supervisor/shell is the session leader).
+    Managed { pid: u32 },
+    /// Something Freddai did not start.
+    Foreign {
+        pid: Option<u32>,
+        command: Option<String>,
+    },
+}
+
+fn lsof_path() -> &'static str {
+    if Path::new("/usr/sbin/lsof").exists() {
+        "/usr/sbin/lsof"
+    } else {
+        "lsof"
+    }
+}
+
+/// Listening (pid, command) pairs on `port`, or None when lsof cannot be run.
+fn lsof_listeners(port: u16) -> Option<Vec<(u32, Option<String>)>> {
+    let out = std::process::Command::new(lsof_path())
+        .args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-Fpc"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    // lsof exits 1 when nothing matches; anything else with no output is a real failure.
+    if !out.status.success() && out.status.code() != Some(1) {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut found: Vec<(u32, Option<String>)> = vec![];
+    for line in text.lines() {
+        if let Some(p) = line.strip_prefix('p') {
+            if let Ok(pid) = p.parse::<u32>() {
+                found.push((pid, None));
+            }
+        } else if let Some(c) = line.strip_prefix('c') {
+            if let Some(last) = found.last_mut() {
+                last.1 = Some(c.to_string());
+            }
+        }
+    }
+    Some(found)
+}
+
+#[cfg(unix)]
+fn session_of(pid: u32) -> Option<u32> {
+    let sid = unsafe { libc::getsid(pid as libc::pid_t) };
+    (sid > 0).then_some(sid as u32)
+}
+#[cfg(not(unix))]
+fn session_of(_: u32) -> Option<u32> {
+    None
+}
+
+/// Who owns the listener on `port`: nobody, a server Freddai started (its supervisor/shell is the
+/// session leader of the listening process), or something else.
+pub fn port_owner(root: &Path, port: u16) -> PortOwner {
+    let registry_pid = read_servers(root)
+        .into_iter()
+        .find(|v| entry_port(v) == Some(port))
+        .as_ref()
+        .and_then(entry_pid)
+        .filter(|p| alive(*p));
+    let fallback = || {
+        if !is_listening(port) {
+            PortOwner::Free
+        } else if let Some(pid) = registry_pid {
+            PortOwner::Managed { pid }
+        } else {
+            PortOwner::Foreign {
+                pid: None,
+                command: None,
+            }
+        }
+    };
+    match lsof_listeners(port) {
+        Some(listeners) if !listeners.is_empty() => {
+            if let Some(rp) = registry_pid {
+                if listeners.iter().any(|(p, _)| session_of(*p) == Some(rp)) {
+                    return PortOwner::Managed { pid: rp };
+                }
+            }
+            let (pid, command) = listeners[0].clone();
+            PortOwner::Foreign {
+                pid: Some(pid),
+                command,
+            }
+        }
+        Some(_) => fallback(),
+        None => {
+            static WARNED: std::sync::atomic::AtomicBool =
+                std::sync::atomic::AtomicBool::new(false);
+            if !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                eprintln!("ev=preview.owner_unknown reason=lsof_unavailable port={port}");
+            }
+            fallback()
+        }
+    }
+}
+
+fn conflict_detail(port: u16, pid: Option<u32>, command: Option<&str>) -> String {
+    let who = match (pid, command) {
+        (Some(p), Some(c)) => format!("pid {p} ({c})"),
+        (Some(p), None) => format!("pid {p}"),
+        (None, Some(c)) => format!("an unknown pid ({c})"),
+        (None, None) => "an unknown process".to_string(),
+    };
+    format!("preview_port_in_use: port {port} is used by {who}, which Freddai did not start. Choose another port or stop that process yourself.")
+}
+
+// ---- stable per-project port allocation ----
+
+fn fnv1a(key: &str) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in key.as_bytes() {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+/// A stable port in 4300..=4899 for `key` (a project), remembered in `companion/preview-ports.json`.
+/// A known key keeps its port while the port is free or ours; otherwise the first free port walking
+/// forward from a hash of the key is chosen. Never 4388, never a port assigned to another key.
+pub fn allocate_port(root: &Path, key: &str) -> Result<u16, String> {
+    with_lock(root, "preview-ports.lock", || {
+        let path = root.join("companion").join("preview-ports.json");
+        let mut map: serde_json::Map<String, Value> = fs::read_to_string(&path)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .and_then(|v| match v {
+                Value::Object(m) => Some(m),
+                _ => None,
+            })
+            .unwrap_or_default();
+        let taken_by_other = |map: &serde_json::Map<String, Value>, p: u16| {
+            map.iter()
+                .any(|(k, v)| k != key && v.as_u64() == Some(p as u64))
+        };
+        let acceptable = |p: u16| {
+            p != 4388
+                && check_port(p as u64).is_ok()
+                && matches!(
+                    port_owner(root, p),
+                    PortOwner::Free | PortOwner::Managed { .. }
+                )
+        };
+        if let Some(p) = map
+            .get(key)
+            .and_then(Value::as_u64)
+            .and_then(|p| u16::try_from(p).ok())
+        {
+            if !taken_by_other(&map, p) && acceptable(p) {
+                return Ok(p);
+            }
+        }
+        let start = (fnv1a(key) % 600) as u16;
+        for i in 0..600u16 {
+            let p = 4300 + (start + i) % 600;
+            if p == 4388 || check_port(p as u64).is_err() || taken_by_other(&map, p) {
+                continue;
+            }
+            if !matches!(port_owner(root, p), PortOwner::Free) {
+                continue;
+            }
+            map.insert(key.to_string(), json!(p));
+            write_atomic(&path, &Value::Object(map).to_string())?;
+            return Ok(p);
+        }
+        Err("preview_no_free_port: no free port in 4300-4899".into())
+    })
+}
+
+// ---- registry helpers ----
+
 /// Records that the registry server for `port` was seen listening (so a later exit is not a start failure).
 fn mark_listened(root: &Path, port: u16, pid: u32) {
+    let mut newly = false;
     let result = with_lock(root, "preview-servers.lock", || {
         let mut entries = read_servers(root);
         let Some(e) = entries
@@ -307,10 +615,14 @@ fn mark_listened(root: &Path, port: u16, pid: u32) {
             return Ok(());
         }
         e["listened"] = json!(true);
+        newly = true;
         write_servers(root, &entries)
     });
     if let Err(e) = result {
         eprintln!("preview_server_registry_write_failed port={port} pid={pid} error={e:?}");
+    }
+    if newly {
+        event(root, "listening", json!({"port": port, "pid": pid}));
     }
 }
 
@@ -336,23 +648,57 @@ pub fn log_tail(log: &Path, lines: usize) -> String {
     }
 }
 
-#[cfg(unix)]
-fn spawn(root: &Path, port: u16, command: &str, cwd: &Path) -> Result<(u32, PathBuf), String> {
-    use std::os::unix::process::CommandExt;
-    let log = log_path(root, port);
-    let mut options = fs::OpenOptions::new();
-    options.create(true).write(true).truncate(true);
-    options.mode(0o600);
-    let out = options
-        .open(&log)
-        .map_err(|e| format!("cannot open log {}: {e}", log.display()))?;
-    let err = out
-        .try_clone()
-        .map_err(|e| format!("cannot open log {}: {e}", log.display()))?;
-    // Run through the user's login shell: a GUI app inherits a bare PATH, so `npm`/`node` from nvm, volta
-    // or fnm only resolve after the shell's startup files ran. `-l` covers .zprofile/.bash_profile; nvm is
-    // usually initialised in ~/.zshrc, which a non-interactive login zsh skips, so source it explicitly.
-    // No `-i`: an interactive shell with null stdin and no tty would stop on job-control/tty setup.
+/// "exit status 3" / "killed by signal 9" from a registry `last_exit` object.
+pub(crate) fn describe_exit(last_exit: &Value) -> String {
+    if let Some(sig) = last_exit["signal"].as_i64() {
+        format!("killed by signal {sig}")
+    } else if let Some(code) = last_exit["status"].as_i64() {
+        format!("exit status {code}")
+    } else {
+        "exited".to_string()
+    }
+}
+
+/// Failure text for an entry: the supervisor's failure note (when it gave up) or last exit, then the log tail.
+fn failure_detail(e: &Value, log: &Path) -> String {
+    let head = if let Some(d) = e["failed"]["detail"].as_str() {
+        Some(d.to_string())
+    } else if !e["last_exit"].is_null() {
+        Some(format!(
+            "the server exited before listening ({})",
+            describe_exit(&e["last_exit"])
+        ))
+    } else {
+        None
+    };
+    match head {
+        Some(h) => format!("{h}\n{}", log_tail(log, 20)),
+        None => log_tail(log, 20),
+    }
+}
+
+/// Extra registry facts for status displays (additive): supervised, restarts, last_exit, last_used, failed.
+pub fn server_info(root: &Path, port: u16) -> Option<Value> {
+    let e = read_servers(root)
+        .into_iter()
+        .find(|v| entry_port(v) == Some(port))?;
+    let mut info = json!({
+        "supervised": e["supervised"] == true,
+        "restarts": e["restarts"].as_u64().unwrap_or(0),
+    });
+    for k in ["last_exit", "last_used", "failed"] {
+        if !e[k].is_null() {
+            info[k] = e[k].clone();
+        }
+    }
+    Some(info)
+}
+
+/// The login shell invocation for a preview command: a GUI app inherits a bare PATH, so `npm`/`node` from
+/// nvm, volta or fnm only resolve after the shell's startup files ran. `-l` covers .zprofile/.bash_profile;
+/// nvm is usually initialised in ~/.zshrc, which a non-interactive login zsh skips, so source it
+/// explicitly. No `-i`: an interactive shell with null stdin and no tty would stop on job-control/tty setup.
+pub(crate) fn shell_invocation(command: &str) -> (String, String) {
     let shell = std::env::var("SHELL")
         .ok()
         .filter(|s| !s.is_empty())
@@ -366,10 +712,70 @@ fn spawn(root: &Path, port: u16, command: &str, cwd: &Path) -> Result<(u32, Path
             script = format!("source {} >/dev/null 2>&1; {command}", zshrc.display());
         }
     }
-    let mut cmd = std::process::Command::new(&shell);
-    cmd.arg("-lc")
-        .arg(script)
-        .current_dir(cwd)
+    (shell, script)
+}
+
+/// Drops agent-session env noise and sets the preview env.
+pub(crate) fn apply_child_env(cmd: &mut std::process::Command, port: u16) {
+    for (k, _) in std::env::vars_os() {
+        let name = k.to_string_lossy();
+        if name.starts_with("CLAUDE_CODE_")
+            || name.starts_with("CODEX_")
+            || name.starts_with("CLAUDECODE")
+        {
+            cmd.env_remove(&k);
+        }
+    }
+    cmd.env("PORT", port.to_string())
+        .env("FREDDAI_PREVIEW", "1");
+}
+
+#[cfg(unix)]
+fn spawn(
+    root: &Path,
+    port: u16,
+    command: &str,
+    cwd: &Path,
+) -> Result<(u32, PathBuf, bool), String> {
+    use std::os::unix::process::CommandExt;
+    let log = log_path(root, port);
+    // Append mode: the supervisor and its children all write here; the supervisor truncates it when too big.
+    let mut options = fs::OpenOptions::new();
+    options.create(true).append(true);
+    options.mode(0o600);
+    let out = options
+        .open(&log)
+        .map_err(|e| format!("cannot open log {}: {e}", log.display()))?;
+    out.set_len(0)
+        .map_err(|e| format!("cannot reset log {}: {e}", log.display()))?;
+    let err = out
+        .try_clone()
+        .map_err(|e| format!("cannot open log {}: {e}", log.display()))?;
+    let supervisor = supervisor_command();
+    let supervised = supervisor.is_some();
+    let mut cmd = match supervisor {
+        Some((exe, args)) => {
+            let mut c = std::process::Command::new(exe);
+            c.args(args)
+                .arg(root)
+                .arg(port.to_string())
+                .arg(cwd)
+                .arg(command);
+            c
+        }
+        None => {
+            eprintln!(
+                "ev=preview.unsupervised port={port} reason=no_supervisor_registered cwd={}",
+                cwd.display()
+            );
+            let (shell, script) = shell_invocation(command);
+            let mut c = std::process::Command::new(shell);
+            c.arg("-lc").arg(script);
+            apply_child_env(&mut c, port);
+            c
+        }
+    };
+    cmd.current_dir(cwd)
         .stdin(std::process::Stdio::null())
         .stdout(out)
         .stderr(err);
@@ -387,10 +793,10 @@ fn spawn(root: &Path, port: u16, command: &str, cwd: &Path) -> Result<(u32, Path
     std::thread::spawn(move || {
         let _ = child.wait();
     });
-    Ok((pid, log))
+    Ok((pid, log, supervised))
 }
 #[cfg(not(unix))]
-fn spawn(_: &Path, _: u16, _: &str, _: &Path) -> Result<(u32, PathBuf), String> {
+fn spawn(_: &Path, _: u16, _: &str, _: &Path) -> Result<(u32, PathBuf, bool), String> {
     Err("preview servers are only supported on unix".into())
 }
 
@@ -402,6 +808,14 @@ enum Plan {
 
 fn entry_age(e: &Value) -> u64 {
     now().saturating_sub(e["started"].as_u64().unwrap_or(0))
+}
+
+fn max_managed() -> usize {
+    std::env::var("FREDDAI_PREVIEW_MAX")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(MAX_MANAGED)
 }
 
 /// SIGTERMs our own server's process group and waits up to 3 s for the group to exit and the port to
@@ -485,6 +899,15 @@ pub fn start_command(
     )
 }
 
+/// The `last_exit` of the registry entry (port, pid) when it never listened.
+fn crashed_before_listening(root: &Path, port: u16, pid: u32) -> Option<Value> {
+    read_servers(root)
+        .into_iter()
+        .find(|v| entry_port(v) == Some(port) && entry_pid(v) == Some(pid))
+        .filter(|e| e["listened"] != true && !e["last_exit"].is_null())
+        .map(|e| e["last_exit"].clone())
+}
+
 fn ensure(
     root: &Path,
     port: u16,
@@ -492,6 +915,7 @@ fn ensure(
     wait: Duration,
 ) -> ServerState {
     let started_at = Instant::now();
+    touch_share(root, port);
     let plan = with_lock(root, "preview-servers.lock", || {
         let mut entries = read_servers(root);
         let existing = entries
@@ -518,42 +942,90 @@ fn ensure(
         };
         let live_pid = existing.as_ref().and_then(entry_pid).filter(|p| alive(*p));
         if is_listening(port) {
-            let Some(e) = &existing else {
-                return Ok(Plan::Listening);
-            };
-            let Some(pid) = live_pid else {
-                entries.retain(|v| entry_port(v) != Some(port));
-                write_servers(root, &entries)?;
-                return Ok(Plan::Listening);
-            };
-            let changed = wanted.as_ref().is_ok_and(|(c, d)| {
-                e["command"].as_str() != Some(c.as_str())
-                    || e["cwd"].as_str().map(PathBuf::from).as_ref() != Some(d)
-            });
-            if !changed {
-                if e["listened"] != true {
-                    if let Some(entry) = entries.iter_mut().find(|v| entry_port(v) == Some(port)) {
-                        entry["listened"] = json!(true);
+            match (&existing, live_pid) {
+                (Some(e), Some(pid)) => {
+                    let changed = wanted.as_ref().is_ok_and(|(c, d)| {
+                        e["command"].as_str() != Some(c.as_str())
+                            || e["cwd"].as_str().map(PathBuf::from).as_ref() != Some(d)
+                    });
+                    if !changed {
+                        let mut became_listened = false;
+                        if let Some(entry) =
+                            entries.iter_mut().find(|v| entry_port(v) == Some(port))
+                        {
+                            if entry["listened"] != true {
+                                entry["listened"] = json!(true);
+                                became_listened = true;
+                            }
+                            entry["last_used"] = json!(now());
+                        }
+                        write_servers(root, &entries)?;
+                        if became_listened {
+                            event(root, "listening", json!({"port": port, "pid": pid}));
+                        }
+                        return Ok(Plan::Listening);
                     }
+                    event(
+                        root,
+                        "stop",
+                        json!({"port": port, "pid": pid, "who": "replace"}),
+                    );
+                    if let Err(detail) = replace_server(port, pid) {
+                        return Ok(Plan::Done(failed(port, detail, Some(log))));
+                    }
+                    entries.retain(|v| entry_port(v) != Some(port));
                     write_servers(root, &entries)?;
                 }
-                return Ok(Plan::Listening);
+                _ => {
+                    // Nothing live from the registry owns this listener.
+                    if existing.is_some() {
+                        entries.retain(|v| entry_port(v) != Some(port));
+                        write_servers(root, &entries)?;
+                    }
+                    // Grant-only flow (no command to run): the agent's own server is the share.
+                    let Ok((c, d)) = &wanted else {
+                        return Ok(Plan::Listening);
+                    };
+                    match port_owner(root, port) {
+                        PortOwner::Free => {} // the listener went away meanwhile: start ours
+                        PortOwner::Managed { .. } => return Ok(Plan::Listening),
+                        PortOwner::Foreign {
+                            pid,
+                            command: foreign,
+                        } => {
+                            let detail = conflict_detail(port, pid, foreign.as_deref());
+                            event(
+                                root,
+                                "conflict",
+                                json!({"port": port, "foreign_pid": pid, "foreign_command": foreign, "command": c, "cwd": d.to_string_lossy()}),
+                            );
+                            return Ok(Plan::Done(failed(port, detail, None)));
+                        }
+                    }
+                }
             }
-            if let Err(detail) = replace_server(port, pid) {
-                return Ok(Plan::Done(failed(port, detail, Some(log))));
-            }
-            entries.retain(|v| entry_port(v) != Some(port));
-            write_servers(root, &entries)?;
         } else if let Some(e) = &existing {
-            match live_pid {
-                Some(pid) if entry_age(e) <= 120 => return Ok(Plan::Wait(pid, log)),
-                Some(pid) => eprintln!(
+            if let Some(pid) = live_pid {
+                let supervised_listened = e["supervised"] == true && e["listened"] == true;
+                if entry_age(e) <= 120 || supervised_listened {
+                    // Still starting, or a supervisor is restarting a server that did listen before.
+                    return Ok(Plan::Wait(pid, log));
+                }
+                eprintln!(
                     "preview_server_stale port={port} pid={pid} age_s={}",
                     entry_age(e)
-                ),
-                None => {}
+                );
+                event(
+                    root,
+                    "stop",
+                    json!({"port": port, "pid": pid, "who": "stale"}),
+                );
+                // Alive but never listened for too long: stop its whole group before respawning.
+                if let Err(detail) = terminate(port, pid) {
+                    return Ok(Plan::Done(failed(port, detail, Some(log))));
+                }
             }
-            // Dead pid, or alive but never listening for too long (never kill it: the pid may be reused).
+            // Dead pid (or just terminated): drop the entry, clearing any failed mark.
             entries.retain(|v| entry_port(v) != Some(port));
             write_servers(root, &entries)?;
         }
@@ -569,14 +1041,53 @@ fn ensure(
                 None,
             )));
         }
+        // Bound: prune dead entries that ended cleanly, then count the live ones on other ports.
+        let before = entries.len();
+        entries.retain(|v| {
+            entry_port(v) == Some(port)
+                || entry_pid(v).is_some_and(alive)
+                || v["listened"] != true
+                || v["failed"].is_object()
+        });
+        if entries.len() != before {
+            write_servers(root, &entries)?;
+        }
+        let live_ports: Vec<u16> = entries
+            .iter()
+            .filter(|v| entry_port(v) != Some(port) && entry_pid(v).is_some_and(alive))
+            .filter_map(entry_port)
+            .collect();
+        let max = max_managed();
+        if live_ports.len() >= max {
+            let ports = live_ports
+                .iter()
+                .map(u16::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            event(
+                root,
+                "limit",
+                json!({"port": port, "max": max, "ports": live_ports, "command": command, "cwd": cwd.to_string_lossy()}),
+            );
+            return Ok(Plan::Done(failed(
+                port,
+                format!("preview_limit: {max} previews are already running (ports {ports}). Stop one first."),
+                None,
+            )));
+        }
         match spawn(root, port, &command, &cwd) {
-            Ok((pid, log)) => {
+            Ok((pid, log, supervised)) => {
                 eprintln!(
-                    "preview_server_spawned port={port} pid={pid} cwd={} command={command}",
+                    "preview_server_spawned port={port} pid={pid} supervised={supervised} cwd={} command={command}",
                     cwd.display()
                 );
-                entries.push(json!({"port": port, "pid": pid, "command": command, "cwd": cwd.to_string_lossy(), "started": now()}));
+                entries.push(json!({"port": port, "pid": pid, "command": command, "cwd": cwd.to_string_lossy(), "started": now(), "last_used": now(), "restarts": 0, "supervised": supervised}));
                 write_servers(root, &entries)?;
+                event(
+                    root,
+                    "start",
+                    json!({"port": port, "pid": pid, "command": command, "cwd": cwd.to_string_lossy(), "supervised": supervised}),
+                );
                 Ok(Plan::Wait(pid, log))
             }
             Err(e) => Ok(Plan::Done(failed(port, e, None))),
@@ -599,11 +1110,25 @@ fn ensure(
             return ServerState::Listening;
         }
         if !alive(pid) {
-            // The registry entry stays (never seen listening) so `status` reports the failure.
+            // The registry entry stays (never seen listening, or marked failed) so `status` reports it.
+            let detail = read_servers(root)
+                .into_iter()
+                .find(|v| entry_port(v) == Some(port) && entry_pid(v) == Some(pid))
+                .map(|e| failure_detail(&e, &log))
+                .unwrap_or_else(|| log_tail(&log, 20));
+            return failed(
+                port,
+                format!("exited before listening; see {}\n{detail}", log.display()),
+                Some(log),
+            );
+        }
+        if let Some(exit) = crashed_before_listening(root, port, pid) {
+            // The supervisor keeps retrying, but the server already died once before ever listening.
             return failed(
                 port,
                 format!(
-                    "exited before listening; see {}\n{}",
+                    "exited before listening ({}); see {}\n{}",
+                    describe_exit(&exit),
                     log.display(),
                     log_tail(&log, 20)
                 ),
@@ -634,20 +1159,45 @@ pub fn status_within(root: &Path, port: u16, probe: Duration) -> ServerStatus {
     }
     let log = log_path(root, port);
     if let Some(pid) = live {
+        // A server that died before it ever listened is a failure even while its supervisor retries.
+        if let Some(e) = entry
+            .as_ref()
+            .filter(|e| e["listened"] != true && !e["last_exit"].is_null())
+        {
+            return ServerStatus::Failed {
+                detail: failure_detail(e, &log),
+                log,
+            };
+        }
         return ServerStatus::Starting { pid, log };
     }
     match entry {
-        Some(e) if e["listened"] != true => ServerStatus::Failed {
-            detail: log_tail(&log, 20),
+        Some(e) if e["listened"] != true || e["failed"].is_object() => ServerStatus::Failed {
+            detail: failure_detail(&e, &log),
             log,
         },
         _ => ServerStatus::Stopped,
     }
 }
 
+/// Ports of registry servers whose process group is still alive, ascending.
+pub fn managed_ports(root: &Path) -> Vec<u16> {
+    let mut ports: Vec<u16> = read_servers(root)
+        .iter()
+        .filter(|v| entry_pid(v).is_some_and(alive))
+        .filter_map(entry_port)
+        .collect();
+    ports.sort_unstable();
+    ports
+}
+
 /// Stops the server Freddai started on `port`. Refuses (`project_server_not_managed:`) to touch a listener
 /// that is not a live registry server; a port with nothing running is a no-op.
 pub fn stop(root: &Path, port: u16) -> Result<StopOutcome, String> {
+    stop_as(root, port, "explicit")
+}
+/// [`stop`], recording `who` (for example "agent") in the `stop` event.
+pub fn stop_as(root: &Path, port: u16, who: &str) -> Result<StopOutcome, String> {
     let entry = read_servers(root)
         .into_iter()
         .find(|v| entry_port(v) == Some(port));
@@ -664,6 +1214,11 @@ pub fn stop(root: &Path, port: u16) -> Result<StopOutcome, String> {
         return Ok(StopOutcome::NotRunning);
     };
     eprintln!("preview_server_stopping port={port} pid={pid}");
+    event(
+        root,
+        "stop",
+        json!({"port": port, "pid": pid, "who": who}),
+    );
     let how = terminate(port, pid).map_err(|e| {
         eprintln!("preview_server_stop_failed port={port} pid={pid} detail={e:?}");
         format!("project_server_stop_failed: {e}")
@@ -871,24 +1426,32 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn stale_alive_entry_respawns_without_killing_old_pid() {
+    fn stale_alive_entry_group_is_terminated_before_respawn() {
+        use std::os::unix::process::CommandExt;
         let (root, cwd, port) = setup();
-        let mut sleeper = std::process::Command::new("sleep")
-            .arg("300")
-            .spawn()
-            .unwrap();
-        write_entry(&root, port, sleeper.id(), now() - 300);
+        // A group leader (like a server we spawned) that never listens.
+        let mut sleeper = unsafe {
+            std::process::Command::new("sleep")
+                .arg("300")
+                .pre_exec(|| {
+                    libc::setsid();
+                    Ok(())
+                })
+                .spawn()
+                .unwrap()
+        };
+        let old = sleeper.id();
+        write_entry(&root, port, old, now() - 300);
+        assert!(alive(old));
         record_share(&root, port, Some(&http_cmd(port, "")), Some(&cwd)).unwrap();
         expect_listening(&root, port);
         let pid = entry_pid(&read_servers(&root)[0]).unwrap();
-        assert_ne!(pid, sleeper.id());
-        assert!(
-            unsafe { libc::kill(sleeper.id() as libc::pid_t, 0) } == 0,
-            "stale pid must not be killed"
-        );
+        assert_ne!(pid, old);
+        // Deliberate change: the stale never-listened group is now terminated, not left running.
+        let status = sleeper.wait().unwrap();
+        assert!(!alive(old), "stale group must be terminated: {status:?}");
         kill_group(pid);
         let _ = sleeper.kill();
-        let _ = sleeper.wait();
         let _ = fs::remove_dir_all(root);
         let _ = fs::remove_dir_all(cwd);
     }

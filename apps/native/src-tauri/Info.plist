@@ -16,7 +16,7 @@
 		</dict>
 	</array>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Freddai uses the microphone for push-to-talk dictation into the composer.</string>
+	<string>Freddai uses the microphone for voice calls and dictation.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Freddai reads and organises your mail through the Mail app, and reads and adds events in the Calendar app, when you choose Apple Mail as the mail connection.</string>
 </dict>

@@ -167,9 +167,10 @@ describe("formatting", () => {
 describe("bucketsForSource", () => {
   const mk = (id: string, sourceIds: string[]): Bucket => ({ ...bucket("b-events"), id, sourceIds });
   const list = [mk("a", ["s1"]), mk("b", ["s2"]), mk("any", []), mk("both", ["s1", "s2"])];
-  it("keeps the buckets that list that account (multi-account included), drops other accounts' and unbound buckets", () => {
-    expect(bucketsForSource(list, "s1").map(b => b.id)).toEqual(["a", "both"]);
-    expect(bucketsForSource(list, "s2").map(b => b.id)).toEqual(["b", "both"]);
+  it("keeps the buckets of that one account, drops stale multi-inbox buckets, other accounts' and unbound buckets", () => {
+    // "both" is stale two-inbox data: a bucket belongs to exactly one inbox, so it covers neither.
+    expect(bucketsForSource(list, "s1").map(b => b.id)).toEqual(["a"]);
+    expect(bucketsForSource(list, "s2").map(b => b.id)).toEqual(["b"]);
   });
   it("no source or all = every bucket", () => {
     expect(bucketsForSource(list, undefined)).toHaveLength(4);
@@ -192,11 +193,12 @@ describe("bucketsAssignableTo (the account ownership rule)", () => {
   const mk = (id: string, sourceIds: string[]): Bucket => ({ ...bucket("b-events"), id, sourceIds });
   const list = [mk("a", ["s1"]), mk("b", ["s2"]), mk("any", []), mk("both", ["s1", "s2"])];
   it("an email sees only buckets that list its account, never another account's or an unbound one", () => {
-    expect(bucketsAssignableTo({ id: "x", sourceId: "s1" }, list).map(b => b.id)).toEqual(["a", "both"]);
-    expect(bucketsAssignableTo({ id: "y", sourceId: "s2" }, list).map(b => b.id)).toEqual(["b", "both"]);
+    expect(bucketsAssignableTo({ id: "x", sourceId: "s1" }, list).map(b => b.id)).toEqual(["a"]);
+    expect(bucketsAssignableTo({ id: "y", sourceId: "s2" }, list).map(b => b.id)).toEqual(["b"]);
   });
-  it("a selection needs a bucket covering every email's account", () => {
-    expect(bucketsAssignableTo([{ id: "x", sourceId: "s1" }, { id: "y", sourceId: "s2" }], list).map(b => b.id)).toEqual(["both"]);
+  it("a selection across two accounts has no bucket (one bucket = one inbox); within one account it sees that account's buckets", () => {
+    expect(bucketsAssignableTo([{ id: "x", sourceId: "s1" }, { id: "y", sourceId: "s2" }], list).map(b => b.id)).toEqual([]);
+    expect(bucketsAssignableTo([{ id: "x", sourceId: "s1" }, { id: "z", sourceId: "s1" }], list).map(b => b.id)).toEqual(["a"]);
   });
   it("an email with no account is covered by no bucket, with a named warning", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

@@ -6,7 +6,6 @@ import type { Bucket, ScoutState } from "../types";
 import type { ScoutAuto } from "../buckets/auto-model";
 import type { AgentAccountRef } from "../sources/sources-model";
 import { RulesBucketEditor } from "../rules/RulesBucketEditor";
-import { ExamplesColumn } from "../rules/ExamplesColumn";
 import "../rules/rules.css";
 import "./inflow.css";
 
@@ -113,10 +112,7 @@ export function CreateBucketDrawer({ state, bucketId, existing, auto, accounts, 
           </div>
         )}
         <div className="ifc-drawer-body" onInput={() => setTyping(true)} onBlur={() => setTyping(false)}>
-          <RulesBucketEditor key={bucket.id} accounts={accounts} labelledFields onNameError={m => { nameError.current = m; setNameInvalid(!!m); }} onStepErrors={m => { stepErrors.current = m; setStepInvalid(m); }} state={state} bucket={bucket} auto={auto} onChange={b => void write(b)} onApprove={() => {}} onDismiss={() => {}} onRunFinished={onReload} />
-          <section className="ifc-drawer-ex" aria-label="Examples">
-            <ExamplesColumn bucket={bucket} items={examples} allItems={state.items.items} onChange={b => void write(b)} onOpenItem={onOpenItem} />
-          </section>
+          <RulesBucketEditor key={bucket.id} accounts={accounts} labelledFields onNameError={m => { nameError.current = m; setNameInvalid(!!m); }} onStepErrors={m => { stepErrors.current = m; setStepInvalid(m); }} state={state} bucket={bucket} auto={auto} onChange={b => void write(b)} onApprove={() => {}} onDismiss={() => {}} onRunFinished={onReload} examplesTabs={{ items: examples, onOpenItem }} />
         </div>
       </aside>
     </>

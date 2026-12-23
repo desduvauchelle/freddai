@@ -2,6 +2,8 @@
 // `<app root>/perf-probe.flag` (see apps/native/src-tauri/src/perf_probe.rs); one JSON summary goes to
 // console.info and to native.log as `ev=perf_probe <json>`. Everything is best effort and restores the globals it wraps.
 
+import { installScrollJankRecorder } from "./scroll-jank";
+
 export const MAP_CAP = 200;
 export const TOP_N = 15;
 const OTHER = "(other)";
@@ -134,7 +136,49 @@ function domStats(scanCap = 5000) {
       if (cs.position === "fixed" || cs.position === "sticky") fixedSticky++;
       if ((/(auto|scroll)/.test(cs.overflowY) || /(auto|scroll)/.test(cs.overflowX)) && (el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth)) scrollers++;
     }
+    out.census = domCensus();
     Object.assign(out, { scanned: n, willChange, transform, backdropFilter: backdrop, fixedOrSticky: fixedSticky, scrollContainers: scrollers });
+  } catch (e) { out.error = String(e); }
+  return out;
+}
+
+/** Descendant element count of `el` (live collection length; one cheap pass). */
+const descendants = (el: Element) => el.getElementsByTagName("*").length;
+
+/** "tag.class1.class2", max 80 chars. */
+function censusSelector(el: Element): string {
+  const cls = Array.from(el.classList ?? []).slice(0, 2).map(c => `.${c}`).join("");
+  return `${el.tagName.toLowerCase()}${cls}`.slice(0, 80);
+}
+
+const MESSAGE_ROW = ".chat-user, .chat-assistant";
+const CENSUS_SUBTREES: Array<[string, string]> = [
+  ["studioRight", ".studio-right"],
+  ["studioOfficeBody", ".studio-office-body"],
+  ["scoutHost", ".scout-host"],
+  ["scoutParking", ".scout-parking"],
+  ["threadList", ".thread-list"],
+];
+
+/** Where the DOM grew: element/svg counts for known subtrees, the inbox row count and the 6 largest top-level subtrees. */
+export function domCensus(doc: Document = document): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  try {
+    out.chatTranscripts = Array.from(doc.querySelectorAll(".chat-transcript")).slice(0, 10)
+      .map(el => ({ el: descendants(el), svg: el.getElementsByTagName("svg").length, rows: el.querySelectorAll(MESSAGE_ROW).length }));
+    for (const [key, sel] of CENSUS_SUBTREES) {
+      const hits = Array.from(doc.querySelectorAll(sel));
+      if (!hits.length) continue;
+      out[key] = { instances: hits.length, el: hits.reduce((a, e) => a + descendants(e), 0), svg: hits.reduce((a, e) => a + e.getElementsByTagName("svg").length, 0) };
+    }
+    out.inboxRows = doc.querySelectorAll(".inb-row").length;
+    const root = doc.getElementById("root") ?? doc.body;
+    const sized: Array<{ sel: string; n: number }> = [];
+    for (const child of Array.from(root.children)) {
+      sized.push({ sel: censusSelector(child), n: descendants(child) });
+      for (const g of Array.from(child.children)) sized.push({ sel: censusSelector(g), n: descendants(g) });
+    }
+    out.top = sized.sort((a, b) => b.n - a.n).slice(0, 6);
   } catch (e) { out.error = String(e); }
   return out;
 }
@@ -160,7 +204,7 @@ export type PerfProbeOptions = {
   log?: (json: string) => void;
 };
 
-function defaultLog(json: string) {
+export function defaultLog(json: string) {
   console.info("perf_probe", json);
   try {
     if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
@@ -253,6 +297,7 @@ export const PERF_PROBE_INTERVAL_MS = 5 * 60_000;
 export function startPerfProbeSchedule(context?: () => Record<string, unknown>): () => void {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopJank: (() => void) | undefined;
   const enabled = async () => {
     try { const { invoke, isTauri } = await import("@tauri-apps/api/core"); return isTauri() && (await invoke<boolean>("perf_probe_enabled")) === true; }
     catch { return false; }
@@ -263,6 +308,10 @@ export function startPerfProbeSchedule(context?: () => Record<string, unknown>):
     if (stopped) return;
     timer = setTimeout(async () => { if (!stopped && await enabled()) void cycle(); }, PERF_PROBE_INTERVAL_MS);
   };
-  void enabled().then(on => { if (on && !stopped) timer = setTimeout(() => void cycle(), PERF_PROBE_FIRST_DELAY_MS); });
-  return () => { stopped = true; if (timer) clearTimeout(timer); };
+  void enabled().then(on => {
+    if (!on || stopped) return;
+    stopJank = installScrollJankRecorder({ log: defaultLog, context });
+    timer = setTimeout(() => void cycle(), PERF_PROBE_FIRST_DELAY_MS);
+  });
+  return () => { stopped = true; if (timer) clearTimeout(timer); stopJank?.(); };
 }

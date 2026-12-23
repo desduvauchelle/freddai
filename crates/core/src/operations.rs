@@ -28,8 +28,12 @@ const READ: &[&str] = &[
     "freddai_list_agents",
     "freddai_list_threads",
     "freddai_read_thread",
+    "freddai_get_permissions",
     "freddai_search_history",
+    "freddai_voice_dictionary_list",
+    "freddai_voice_dictionary_preview",
     "freddai_list_schedules",
+    "freddai_list_previews",
     "freddai_list_google_triggers",
     "freddai_google_accounts",
     "freddai_mail_sources",
@@ -50,6 +54,7 @@ const READ: &[&str] = &[
     "freddai_note_read",
     "freddai_memory_search",
     "freddai_procedure_search",
+    "freddai_whatsapp_read",
     "freddai_vault_list",
     "freddai_vault_status",
     "freddai_handoff_status",
@@ -89,18 +94,27 @@ const PREPARE: &[&str] = &[
     "freddai_procedure_report",
     "freddai_handoff_request",
     "freddai_share_preview",
+    "freddai_stop_preview",
     "freddai_todo_add",
     "freddai_todo_update",
     "freddai_review_result",
+    "freddai_report_back",
     "freddai_note_write",
     "freddai_user_profile_update",
+    // The user's speech-to-text corrections: internal data, never an outward action.
+    "freddai_voice_dictionary_add",
+    "freddai_voice_dictionary_update",
+    "freddai_voice_dictionary_remove",
     // Only decorates the calling chat's own next reply with a quote; nothing leaves Freddai.
     "freddai_quote_reply",
+    // Pins a thread in the owner's list: metadata only, reversible, never interrupts work.
+    "freddai_pin_thread",
     // Boards are internal to the app (nothing leaves the user's devices) and a scheduled refresh run must be able to
     // save its result without being held, so they are Prepare, not Change. Scout's guarded threads still refuse them.
     "freddai_create_board",
     "freddai_update_board",
     "freddai_board_action",
+    "freddai_board_data",
     // Deprecated pre-rename names (old schedules and stored instructions still call them), same class.
     "freddai_create_page",
     "freddai_update_page",
@@ -113,6 +127,8 @@ const PREPARE: &[&str] = &[
     // Host-only Scout mail steps on a services-connected Gmail account (scout_mail.rs).
     "services_gmail_draft",
     "services_gmail_draft_delete",
+    // Prepares one reply draft (never sends): the form_draft step (scout_form_draft.rs).
+    "services_gmail_form_draft",
 ];
 const CHANGE: &[&str] = &[
     "freddai_gmail_send",
@@ -124,6 +140,7 @@ const CHANGE: &[&str] = &[
     "freddai_calendar_event_delete",
     "freddai_start_task",
     "freddai_send_message",
+    "freddai_set_permission_mode",
     "freddai_save_schedule",
     "freddai_schedule_action",
     "freddai_save_google_trigger",
@@ -285,7 +302,7 @@ pub fn destination(tool: &str, args: &Value) -> Destination {
         id(&["event_id"]).or_else(|| joined(args, &["attendees"]))
     } else if tool == "freddai_start_task" {
         id(&["project"])
-    } else if tool == "freddai_send_message" {
+    } else if tool == "freddai_send_message" || tool == "freddai_set_permission_mode" {
         id(&["thread"])
     } else if matches!(
         tool,
@@ -538,6 +555,48 @@ pub fn list(root: &Path, limit: usize) -> Result<Vec<Claim>, String> {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     list_locked(root, limit)
 }
+/// Claims made by `thread` (newest first), looking at the newest 500 claims. `since_ms` keeps only claims created at or after it.
+pub fn thread_claims(
+    root: &Path,
+    thread: &str,
+    since_ms: Option<u64>,
+) -> Result<Vec<Claim>, String> {
+    Ok(list(root, 500)?
+        .into_iter()
+        .filter(|c| c.caller.thread.as_deref() == Some(thread))
+        .filter(|c| {
+            since_ms.is_none_or(|since| {
+                chrono::DateTime::parse_from_rfc3339(&c.created_at)
+                    .is_ok_and(|t| t.timestamp_millis() >= since as i64)
+            })
+        })
+        .collect())
+}
+/// The writes among `claims` that already happened (Executed, or Held for review), newest first, at most 50.
+pub fn done_ops(claims: &[Claim]) -> Vec<crate::routing::DoneOp> {
+    claims
+        .iter()
+        .filter(|c| matches!(c.state, ClaimState::Executed | ClaimState::Held))
+        .take(50)
+        .map(|c| crate::routing::DoneOp {
+            tool: c.tool.clone(),
+            target: c.destination.target.clone(),
+            request_id: c.request_id.clone(),
+        })
+        .collect()
+}
+/// True when any claim is in a state whose outcome is unknown (`Claimed`, `Uncertain`): never retry those automatically.
+pub fn has_unknown_outcome(claims: &[Claim]) -> bool {
+    let states: Vec<&str> = claims
+        .iter()
+        .map(|c| match c.state {
+            ClaimState::Claimed => "claimed",
+            ClaimState::Uncertain => "uncertain",
+            _ => "other",
+        })
+        .collect();
+    crate::routing::unsafe_to_retry(&states)
+}
 fn claim_files(root: &Path) -> Result<Vec<PathBuf>, String> {
     let d = dir(root);
     let rd = match fs::read_dir(&d) {
@@ -729,6 +788,12 @@ fn redact_outcome(v: &mut Value, key: Option<&str>) {
     }
 }
 
+/// Scout host mailbox tools whose repetition is harmless: an unsubscribe request sent twice to one sender, and label changes
+/// (archive, label, trash, restore). A send or forward is never in this list.
+fn is_repeatable_tool(tool: &str) -> bool {
+    matches!(tool, "services_gmail_unsubscribe" | "services_gmail_modify")
+}
+
 fn is_uncertain(err: &str) -> bool {
     let e = err.to_lowercase();
     [
@@ -779,8 +844,14 @@ pub fn is_pre_send_error(err: &str) -> bool {
 }
 /// Change tools: any error is Uncertain unless it is provably pre-send. Other classes keep the
 /// narrow network-failure test (their retry is harmless: drafts and notes are idempotent prepares).
-fn classify_error(class: WriteClass, err: &str) -> ClaimState {
-    let uncertain = if class == WriteClass::Change {
+///
+/// Scout's own mailbox tools are the exception (`is_repeatable_tool`): repeating them is harmless, and the engine behind them
+/// answers with a definite error text, so a returned error is `Failed` and only a network-style failure (timeout, reset, EOF)
+/// is `Uncertain`.
+fn classify_error(class: WriteClass, tool: &str, err: &str) -> ClaimState {
+    let uncertain = if class == WriteClass::Change && is_repeatable_tool(tool) {
+        is_uncertain(err)
+    } else if class == WriteClass::Change {
         !is_pre_send_error(err) || is_uncertain(err)
     } else {
         is_uncertain(err)
@@ -840,7 +911,11 @@ pub fn run_with_scout(
             }
             match c.state {
                 ClaimState::Executed | ClaimState::Held | ClaimState::Uncertain => {
-                    return Ok(replayed(&c))
+                    if tool == crate::mcp_permissions::SET {
+                        // A recorded level change is history, not the thread's level now: report the live truth, re-apply nothing.
+                        return Ok(crate::mcp_permissions::replay(rt, &args, replayed(&c)));
+                    }
+                    return Ok(replayed(&c));
                 }
                 ClaimState::Failed | ClaimState::Incomplete => retry_id = Some(c.id),
                 ClaimState::Claimed | ClaimState::Rejected => {
@@ -942,7 +1017,7 @@ pub fn run_with_scout(
             })?;
         }
         Err(e) => {
-            let state = classify_error(class, e);
+            let state = classify_error(class, tool, e);
             let _ = finish(
                 &root,
                 &id,
@@ -1338,6 +1413,54 @@ mod tests {
         assert_eq!(list(&root.0, 10).unwrap().len(), 2);
         assert!(by_request_id(&root.0, "r0").unwrap().is_none());
         assert!(by_request_id(&root.0, "r4").unwrap().is_some());
+    }
+
+    #[test]
+    fn scout_unsubscribe_errors_are_failed_and_rerun_but_a_send_stays_blocked_after_uncertain() {
+        let (env, rt) = setup();
+        let ctx = Context::default();
+        let a = |rid: &str| json!({"account":"a@x.com","message_id":"aa","request_id":rid});
+        // A definite engine error: Failed, and the same request id runs again.
+        run(&rt, "services_gmail_unsubscribe", a("s1"), &ctx, |_| {
+            Err(
+                "Page did not confirm unsubscribe or offer a single supported unsubscribe action"
+                    .into(),
+            )
+        })
+        .unwrap_err();
+        assert_eq!(
+            by_request_id(&env.root.0, "s1").unwrap().unwrap().state,
+            ClaimState::Failed
+        );
+        run(&rt, "services_gmail_unsubscribe", a("s1"), &ctx, |_| {
+            Ok(json!({"method":"web_confirmed"}))
+        })
+        .unwrap();
+        // A timeout is a genuinely unknown outcome.
+        run(&rt, "services_gmail_unsubscribe", a("s2"), &ctx, |_| {
+            Err("composio: request timed out".into())
+        })
+        .unwrap_err();
+        assert_eq!(
+            by_request_id(&env.root.0, "s2").unwrap().unwrap().state,
+            ClaimState::Uncertain
+        );
+        // A send is Uncertain on any non-provable error and is never re-run under the same id.
+        let send = json!({"account":"a@x.com","to":["b@x.com"],"subject":"Hi","body":"x","request_id":"s3"});
+        run(&rt, "services_gmail_send", send.clone(), &ctx, |_| {
+            Err("Page did not confirm unsubscribe".into())
+        })
+        .unwrap_err();
+        assert_eq!(
+            by_request_id(&env.root.0, "s3").unwrap().unwrap().state,
+            ClaimState::Uncertain
+        );
+        let again = run(&rt, "services_gmail_send", send, &ctx, |_| {
+            panic!("a send must not run again")
+        })
+        .unwrap();
+        assert_eq!(again["replayed"], true);
+        teardown();
     }
 
     #[test]

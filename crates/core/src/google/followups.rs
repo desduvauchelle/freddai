@@ -727,7 +727,7 @@ fn pick_claude_account(
     accounts: &[crate::runtime::Account],
     chief_account: Option<&str>,
 ) -> Result<crate::runtime::Account, String> {
-    let claude = |a: &&crate::runtime::Account| a.provider == "claude";
+    let claude = |a: &&crate::runtime::Account| !a.disabled && a.provider == "claude";
     chief_account
         .and_then(|id| accounts.iter().find(|a| a.id == id))
         .filter(claude)
@@ -807,7 +807,7 @@ impl Sink for crate::runtime::Runtime {
         let fallback = chief
             .account
             .clone()
-            .or_else(|| db.accounts.first().map(|a| a.id.clone()));
+            .or_else(|| db.accounts.iter().find(|a| !a.disabled).map(|a| a.id.clone()));
         let account = super::triggers::project_account(project, fallback)
             .ok_or("Project account is unavailable")?;
         let args = json!({"project": s.project, "account": account, "prompt": s.prompt, "request_id": s.request_id});
@@ -842,6 +842,7 @@ mod tests {
             provider: provider.into(),
             color: "#000".into(),
             config_home: None,
+            disabled: false,
             claude_default_config: false,
         }
     }

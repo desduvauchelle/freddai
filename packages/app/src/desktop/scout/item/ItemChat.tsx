@@ -1,5 +1,6 @@
 import { MessageSquare, ShieldAlert } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
+import { threadMessageFetcher } from "../../threadMessage";
 import { joinDictation } from "@freddai/shared/voice/voice";
 import { Button } from "@freddai/ui/components/button";
 import { useState } from "react";
@@ -81,7 +82,7 @@ export function ItemChat({ item, promptCtx, chat, onThreadStarted }: { item: Ite
           </div>
         )}
         {session && (
-          <ThreadTranscript messages={thread?.messages ?? []} active={busy} density="compact">
+          <ThreadTranscript threadId={thread?.id} fetchMessage={thread ? threadMessageFetcher(thread.id) : undefined} messages={thread?.messages ?? []} active={busy} density="compact">
             {thread?.pending && <Permission key={JSON.stringify(thread.pending.request_id ?? thread.pending.id)} pending={thread.pending} provider={provider} onReply={(allow, answers) => respond(session, JSON.stringify(thread.pending!.request_id ?? thread.pending!.id), allow, answers)} />}
           </ThreadTranscript>
         )}

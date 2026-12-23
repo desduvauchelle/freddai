@@ -5,3 +5,5 @@
 button.project-pill { cursor: pointer; }
 button.project-pill:hover { background: color-mix(in srgb, var(--muted-foreground) 12%, transparent); }
 button.project-pill:focus-visible { outline: 2px solid var(--ring, var(--muted-foreground)); outline-offset: 1px; }
+/* Plain project name in the project colour (see <ProjectName>): same text treatment as a project tile header. */
+.project-name { flex-shrink: 1; min-width: 0; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 600; line-height: 1.2; }

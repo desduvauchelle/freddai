@@ -2,7 +2,9 @@ import type { ComponentProps } from "react";
 import { ContextMenuItem } from '@freddai/ui/components/context-menu';
 import { resetDrafts, getDraft, setDraft, newThreadDraftKey } from "./drafts";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { resetCommanderStore } from "./commander/useCommander";
+afterEach(() => resetCommanderStore()); // the Master Chief store is module-level: keep tests independent
 import { HomeView, homeProjects } from "./HomeView";
 import userEvent from "@testing-library/user-event";
 import { showAndTell } from "./show-and-tell/showAndTell";
@@ -18,7 +20,7 @@ const account: Account = { id: "a", name: "Main", provider: "claude", color: "#f
 const thread = (id: string, over: Partial<Session> = {}): Session => ({ id, title: `Title ${id}`, project: "alpha", account: "a", status: "done", updated: NOW - 1000, provider_id: null, messages: [], pending: null, error: null, ...over });
 const pending = { id: 1, request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "ls" } } };
 // Read-only host stub: summaries never reach a real host or provider in tests.
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async (_cmd: string, args: { date: string }) => ({ date: args.date, summary: null, running: false, error: null, threads: 0 })) }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async (cmd: string, args: { date: string }) => cmd.startsWith("commander_") ? null : ({ date: args.date, summary: null, running: false, error: null, threads: 0 }) ) }));
 vi.mock("./Dormouse", () => ({ Dormouse: ({ label }: { label: string }) => <div data-testid="dormouse" aria-label={label} /> }));
 const mic = vi.hoisted(() => ({ ready: false }));
 // Dictation controller stand-in: mirrors the real MicButton, which renders nothing unless dictation is ready.
@@ -50,7 +52,7 @@ it("lists all projects in their configured order regardless of thread activity",
     thread("3", { project: "gamma", updated: MIDNIGHT - 1 }),
   ], projects, NOW);
   expect(rows.map(r => r.project.id)).toEqual(projects.map(p => p.id));
-  expect(rows[3]).toMatchObject({ working: 0, done: 0, needs: 0, failed: 0, latest: null });
+  expect(rows[3]).toMatchObject({ working: 0, done: 0, failed: 0, latest: null });
 });
 
 it("keeps project controls and a draft in place across activity updates and midnight", () => {
@@ -109,18 +111,26 @@ it("shows a visible error when creating the dictated thread fails", async () => 
 
 
 
-it("the card camera opens Record Zone / Record App and starts a show and tell for that project", async () => {
+it("the card camera opens Record Entire Screen / Zone / App and starts a show and tell for that project", async () => {
+  vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
   const spy = vi.spyOn(showAndTell, "start").mockResolvedValue(undefined as never);
   render(<HomeView {...props([thread("1")])} native />);
   fireEvent.keyDown(within(screen.getByRole("article", { name: "Project Beta" })).getByRole("button", { name: "Show and tell for Beta" }), { key: "ArrowDown" });
-  expect((await screen.findAllByRole("menuitem")).map(i => i.querySelector("strong")?.textContent)).toEqual(["Record Zone", "Record App"]);
+  expect((await screen.findAllByRole("menuitem")).map(i => i.querySelector("strong")?.textContent)).toEqual(["Record Entire Screen", "Record Zone", "Record App"]);
   await userEvent.click(screen.getByRole("menuitem", { name: /Record App/ }));
   expect(spy).toHaveBeenCalledExactlyOnceWith({ project: "beta" }, "app");
+});
+
+it("the card camera is absent on a native non-macOS platform", () => {
+  vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+  render(<HomeView {...props([thread("1")])} native />);
+  expect(screen.queryByRole("button", { name: "Show and tell for Alpha" })).toBeNull();
 });
 
 it("the card camera is absent outside the native app and disabled when a thread cannot be created", () => {
   const { rerender } = render(<HomeView {...props([thread("1")])} />);
   expect(screen.queryByRole("button", { name: "Show and tell for Alpha" })).toBeNull();
+  vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
   rerender(<HomeView {...props([thread("1")])} native canCreate={false} />);
   expect((screen.getByRole("button", { name: "Show and tell for Alpha" }) as HTMLButtonElement).disabled).toBe(true);
 });
@@ -225,22 +235,25 @@ it("updates recent thread status with the shared sidebar status and read cursors
   expect(recent().getByRole("img", { name: "Starting" }).className).toContain("state-In-progress");
   const completed = { ...p, sessions: [thread("live", { status: "done", updated: NOW })] };
   rerender(<HomeView {...completed} />);
-  expect(recent().getByRole("img", { name: "Unread reply" }).className).toContain("state-Needs-you");
+  expect(recent().getByRole("img", { name: "Unread reply" }).className).toContain("state-Unread");
   rerender(<HomeView {...completed} read={{ live: NOW }} />);
+  // Still celebrating the completion, so the dot stays labelled (it is invisible once the burst ends).
   expect(recent().getByRole("img", { name: "Completed" }).className).toContain("state-Done");
 });
 
 it('displays the last-selected integration while keeping automatic dashboard selection', () => {
-  const accounts = [account, { ...account, id: 'rs', name: 'RS', provider: 'codex' as const }];
+  const accounts = [{ ...account, id: 'other', name: 'Other' }, account, { ...account, id: 'rs', name: 'RS', provider: 'codex' as const }];
+  // The picker identifies the Claude account. Only Main has Smart saved.
+  const homeSelections = { a: { model: 'freddai-level:smart', effort: 'default' } };
   const onHomeAccount = vi.fn();
   const preferences = { new_thread_policy: 'last_selected', last_selected: 'rs' };
   const resolveLaunch = (id: string) => resolveHomeLaunch(db({ accounts, preferences }), id, 'bypass');
-  const p = { ...props([]), accounts, resolveLaunch, onHomeAccount };
+  const p = { ...props([]), accounts, resolveLaunch, onHomeAccount, homeSelections };
   const view = render(<HomeView {...p} />);
   expect(screen.getByRole('button', { name: 'Assistant and difficulty' }).textContent).toContain('Codex · RS');
   preferences.last_selected = 'a';
   view.rerender(<HomeView {...p} />);
-  expect(screen.getByRole('button', { name: 'Assistant and difficulty' }).textContent).toContain('Claude · Main');
+  expect(screen.getByRole('button', { name: 'Assistant and difficulty' }).textContent).toBe('Claude · Main · Smart');
   expect(onHomeAccount).not.toHaveBeenCalled();
 });
 
@@ -489,6 +502,25 @@ it("offers workspace actions for the card's own workspace section, including an 
   fireEvent.click(screen.getByRole("menuitem", { name: "Remove from workspace" }));
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove from workspace" }));
   expect(move).toHaveBeenLastCalledWith("alpha", null, undefined, "w1");
+});
+
+it("gives a project in two workspaces the source of the group each card is rendered in", () => {
+  const move = vi.fn();
+  const workspaces = [
+    { id: "w1", name: "Work", color: "#111", projects: ["alpha"] },
+    { id: "w2", name: "Play", color: "#222", projects: ["alpha", "beta"] },
+  ];
+  render(<HomeView {...props([])} workspaces={workspaces} onMoveProjectToWorkspace={move} />);
+  fireEvent.contextMenu(within(screen.getByRole("region", { name: "Work" })).getByRole("article", { name: "Project Alpha" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Remove from workspace" }));
+  expect(screen.getByText("Remove Alpha from Work?")).toBeTruthy();
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove from workspace" }));
+  expect(move).toHaveBeenLastCalledWith("alpha", null, undefined, "w1");
+  fireEvent.contextMenu(within(screen.getByRole("region", { name: "Play" })).getByRole("article", { name: "Project Alpha" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Remove from workspace" }));
+  expect(screen.getByText("Remove Alpha from Play?")).toBeTruthy();
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove from workspace" }));
+  expect(move).toHaveBeenLastCalledWith("alpha", null, undefined, "w2");
 });
 
 it('disables every project plus when canCreate is false and re-enables it when true', () => {

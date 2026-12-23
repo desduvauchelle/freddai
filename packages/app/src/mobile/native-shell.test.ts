@@ -92,6 +92,8 @@ it('invokes the show and tell commands and unwraps results', async () => {
   await shell.startShowAndTellRecording({ microphone: false });
   expect(invoke).toHaveBeenCalledWith('plugin:native-shell|start_show_and_tell_recording', { microphone: false });
   expect(await shell.stopShowAndTellRecording()).toEqual(video);
+  await shell.previewShowAndTellRecording(video.path);
+  expect(invoke).toHaveBeenCalledWith('plugin:native-shell|stop_show_and_tell_recording', { preview: video.path });
   expect(await shell.pickShowAndTellVideo()).toEqual(video);
   await shell.cancelShowAndTellRecording();
   expect(invoke).toHaveBeenCalledWith('plugin:native-shell|cancel_show_and_tell_recording', undefined);
@@ -122,8 +124,9 @@ it('subscribes to recording state and unsubscribes, even before registration fin
   const off = shell.onShowAndTellRecordingState(s => seen.push(s));
   await new Promise(r => setTimeout(r, 0));
   handler?.({ state: 'recording', elapsedS: 4 });
+  handler?.({ state: 'review', elapsedS: 600 });
   handler?.({ state: 'bogus' });
-  expect(seen).toEqual([{ state: 'recording', elapsedS: 4 }, { state: 'idle', elapsedS: 0 }]);
+  expect(seen).toEqual([{ state: 'recording', elapsedS: 4 }, { state: 'review', elapsedS: 600 }, { state: 'idle', elapsedS: 0 }]);
   off();
   expect(unregister).toHaveBeenCalled();
   const early = shell.onShowAndTellRecordingState(() => {});

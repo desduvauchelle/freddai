@@ -37,7 +37,8 @@ export function OfficeMenu({ recentOnly, hidden, onToggleRecent, sound, zoom, on
   const pick = (fn: () => void, closes = false) => () => { if (closes) { btn.current?.focus(); setOpen(false); } fn(); };
   const Item = ({ icon, children, pressed, onClick }: { icon: ReactNode; children: ReactNode; pressed?: boolean; onClick: () => void }) =>
     <button type="button" role="menuitem" className="office-menu-item" aria-pressed={pressed} onClick={onClick}>{icon}<span>{children}</span></button>;
-  return <div className="office-menu" data-open={open || undefined}>
+  // The menu sits inside click-to-expand stages; React bubbles clicks (portal content included) to them, so stop here.
+  return <div className="office-menu" data-open={open || undefined} onClick={e => e.stopPropagation()}>
     <button ref={btn} type="button" className="office-menu-btn" aria-label="Workspace options" title="Workspace options" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(v => !v)}><SlidersHorizontal size={15} aria-hidden="true" /></button>
     {open && createPortal(<>
       <div className="office-menu-backdrop" aria-hidden="true" />

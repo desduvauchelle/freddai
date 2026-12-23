@@ -221,7 +221,7 @@ describe("review_result entries", () => {
   });
   it("timeouts and settings fallbacks are loud", () => {
     const timeout = only(review("review_timeout", { todo: "t1", reason: "stale" }, { ok: false, error: "Master Chief did not review this in time" }));
-    expect(timeout.sentence).toBe("Review of “Fix footer” timed out, moved to Needs you");
+    expect(timeout.sentence).toBe("Review of “Fix footer” timed out, moved to review");
     expect(timeout.pill).toMatchObject({ tone: "danger" });
     const fallback = only(review("policy_fallback_manual", { chief: "c1" }, { ok: false, error: "bad json" }));
     expect(fallback.sentence).toBe("Review settings unreadable, fell back to manual review");

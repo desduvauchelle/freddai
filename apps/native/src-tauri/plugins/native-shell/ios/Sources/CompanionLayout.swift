@@ -21,8 +21,21 @@ enum Motion {
 }
 
 enum CompanionLayout {
+  /// The compact transcript in mobile.css has a 16pt gutter inside its centered column.
+  static func chatInset(size: CGSize, idiom: UIUserInterfaceIdiom) -> CGFloat {
+    guard idiom == .pad else { return 12 }
+    let column: CGFloat = size.width >= 900 && size.width > size.height ? 800 : 720
+    return 16 + max(0, (size.width - column) / 2)
+  }
+
   /// Use the app window, not the screen: iPad multitasking must leave enough room for both panes.
   static func showsSidebar(size: CGSize, isPad: Bool, regularWidth: Bool) -> Bool {
     isPad && regularWidth && size.width >= 900 && size.width > size.height
+  }
+
+  /// The in-call footer collapses to one compact row on a wide iPad shell (landscape, full window or a wide sheet). Uses the SHELL view's size, not the screen:
+  /// Split View, Slide Over and portrait fall below the gate and keep the tall card. iPhone is never compact.
+  static func usesCompactCallBar(width: CGFloat, height: CGFloat, idiom: UIUserInterfaceIdiom) -> Bool {
+    idiom == .pad && width >= 900 && width > height
   }
 }

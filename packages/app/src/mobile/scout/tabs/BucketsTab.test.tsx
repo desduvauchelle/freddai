@@ -25,7 +25,7 @@ describe('BucketsTab', () => {
   it('lists buckets grouped by inbox (priority inside a group) with scope, waiting count and mode', async () => {
     await setup();
     const names = screen.getAllByRole('button', { name: /^Edit / }).map(b => b.getAttribute('aria-label'));
-    expect(names).toEqual(['Edit Client requests', 'Edit Newsletters', 'Edit Bills', 'Edit VIP senders', 'Edit Cold pitches']);
+    expect(names).toEqual(['Edit Client requests', 'Edit Bills', 'Edit Newsletters', 'Edit VIP senders', 'Edit Cold pitches']);
     expect(within(card('Client requests')).getByTestId('inboxes-b-clients').textContent).toBe('Work');
     expect(within(card('Client requests')).getAllByText(/Work/)).toHaveLength(2); // the inbox and the workspace
     expect(within(card('Bills')).getByText(/All workspaces/)).toBeTruthy();
@@ -92,6 +92,22 @@ describe('BucketsTab', () => {
     expect(file.buckets.find(b => b.id === 'b-bills')?.name).toBe('Invoices and bills');
     expect(file.buckets.filter(b => !['b-vip', 'b-bills'].includes(b.id)).map(b => b.id)).toEqual(['b-clients', 'b-news', 'b-cold']);
     expect(file.buckets.find(b => b.id === 'b-vip')?.steps).toHaveLength(5);
+  });
+  it('shows "Only after marked as read" off for an existing bucket; turning it on saves onlyAfterRead: true and changes nothing else', async () => {
+    const t = await setup();
+    const before = (await readBuckets(t.client)).buckets.find(b => b.id === 'b-vip')!;
+    await open('VIP senders');
+    const toggle = sheet().getByRole('switch', { name: 'Only after marked as read' });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(toggle);
+    expect(sheet().getByRole('switch', { name: 'Only after marked as read' }).getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(sheet().getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const after = (await readBuckets(t.client)).buckets.find(b => b.id === 'b-vip')!;
+    expect(after.onlyAfterRead).toBe(true);
+    const { onlyAfterRead: _on, updatedAt: _u1, ...restAfter } = after;
+    const { onlyAfterRead: _off, updatedAt: _u2, ...restBefore } = before;
+    expect(restAfter).toEqual(restBefore);
   });
   it('adds a rule, reorders and removes steps, and adds a simple step', async () => {
     const t = await setup();

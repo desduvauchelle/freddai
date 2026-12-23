@@ -21,26 +21,16 @@ describe("buildManagerBoard", () => {
     expect(b).toMatchObject({ summary: "All quiet.", items: [], recurring: [], watch: [], chat: [], watchLabel: "Watching", project: { name: "Site", color: "#3b82f6" } });
   });
 
-  it("shows one Needs you row for review to-dos that share a thread, listing the other title as Also", () => {
-    const b = build({ todos: [todo("auto", "needs_review", 2 * MIN, { owner: "thread", thread: "s1", title: "Raw prompt text" }), todo("cur", "needs_review", MIN, { thread: "s1", title: "Review the fix" }), todo("solo", "needs_review", 3 * MIN)] });
-    expect(ids(b, "needs_you")).toEqual(["todo:cur", "todo:solo"]);
-    expect(b.items.find(i => i.id === "todo:cur")?.detail).toBe("Also: Raw prompt text");
-    expect(b.summary).toBe("2 need you.");
+  it("review to-dos are not board rows at all: not in Next, not in any count", () => {
+    const b = build({ todos: [todo("auto", "needs_review", 2 * MIN, { owner: "thread", thread: "s1" }), todo("cur", "needs_review", MIN, { thread: "s1" }), todo("open", "open", 3 * MIN)] });
+    expect(b.items.map(i => i.id)).toEqual(["todo:open"]);
+    expect(b.summary).toBe("All quiet.");
   });
 
-  it("puts pending approvals, failed threads and needs_review todos under Needs you", () => {
-    const b = build({ threads: [thread("a", "waiting", MIN, { pending: { kind: "x" } }), thread("f", "failed", 2 * MIN, { error: "boom" })], todos: [todo("r", "needs_review", 3 * MIN)] });
-    expect(ids(b, "needs_you")).toEqual(["thread:a", "thread:f", "todo:r"]);
-    expect(b.items.find(i => i.id === "thread:f")).toMatchObject({ severity: "high", detail: "boom", threadId: "f" });
-    expect(b.items.find(i => i.id === "thread:a")?.detail).toBe("Waiting for your approval");
-    expect(b.items.find(i => i.id === "thread:a")?.severity).toBeUndefined();
-    expect(b.items.find(i => i.id === "todo:r")?.severity).toBeUndefined();
-  });
-
-  it("a running thread with a pending approval is Needs you, not In progress", () => {
-    const b = build({ threads: [thread("a", "running", MIN, { pending: {} })] });
-    expect(ids(b, "needs_you")).toEqual(["thread:a"]);
-    expect(ids(b, "in_progress")).toEqual([]);
+  it("keeps threads that are waiting on a prompt or failed out of the board (they stay in the thread lists); a review to-do is not a row", () => {
+    const b = build({ threads: [thread("a", "waiting", MIN, { pending: { kind: "x" } }), thread("f", "failed", 2 * MIN, { error: "boom" }), thread("run", "running", MIN, { pending: {} })], todos: [todo("r", "needs_review", 3 * MIN)] });
+    expect(b.items.map(i => i.id)).toEqual([]);
+    expect(JSON.stringify(b)).not.toMatch(/needs_you|need you/i);
   });
 
   it("puts starting/running threads and in_progress todos under In progress", () => {
@@ -97,8 +87,8 @@ describe("buildManagerBoard", () => {
 
   it("summarizes counts", () => {
     const b = build({ threads: [thread("a", "waiting", MIN, { pending: {} }), thread("b", "waiting", MIN, { pending: {} }), thread("c", "running", MIN), thread("d", "done", MIN)] });
-    expect(b.summary).toBe("2 need you, 1 running, 1 done this week.");
-    expect(build({ threads: [thread("a", "failed", MIN)] }).summary).toBe("1 needs you.");
+    expect(b.summary).toBe("1 running, 1 done this week.");
+    expect(build({ threads: [thread("a", "failed", MIN)], todos: [todo("r", "needs_review", MIN)] }).summary).toBe("All quiet.");
   });
 
   it("todo items carry their thread and a To-do source; thread items have no source", () => {
@@ -117,9 +107,9 @@ describe("buildManagerBoard", () => {
     expect([live("todo:a"), live("todo:b"), live("todo:c"), live("todo:d")]).toEqual([true, false, false, false]);
   });
 
-  it("only failed threads get a severity", () => {
+  it("no row carries a severity: failed threads are not board rows", () => {
     const b = build({ threads: [thread("f", "failed", MIN), thread("r", "running", MIN), thread("d", "done", MIN)], todos: [todo("t", "in_progress", MIN)] });
-    expect(b.items.filter(i => i.severity).map(i => [i.id, i.severity])).toEqual([["thread:f", "high"]]);
+    expect(b.items.filter(i => i.severity)).toEqual([]);
   });
 
   it("agoLabel", () => {
@@ -143,6 +133,12 @@ describe("buildChiefBoard", () => {
     expect(rowIds(b.recurring)).toEqual(["s1"]);
     expect([...b.in_progress, ...b.next, ...b.done].some(i => i.project)).toBe(false);
     expect(JSON.stringify(b)).not.toContain("needs_you");
+  });
+
+  it("needs_review to-dos are never on this board (the Board tab lists them after its last section)", () => {
+    const b = board({ todos: [todo("o", "open", HOUR), todo("r", "needs_review", HOUR)] });
+    expect(rowIds(b.next)).toEqual(["todo:o"]);
+    expect(JSON.stringify(b)).not.toContain("todo:r");
   });
 
   it("commander scope: all projects, each row carries a project chip, project-less todos kept", () => {

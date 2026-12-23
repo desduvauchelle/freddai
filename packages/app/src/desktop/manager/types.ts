@@ -1,4 +1,4 @@
-export type ManagerSection = "needs_you" | "in_progress" | "next" | "done";
+export type ManagerSection = "in_progress" | "next" | "done";
 export type ItemKind = "task" | "bug" | "security" | "followup";
 export type Severity = "low" | "medium" | "high";
 

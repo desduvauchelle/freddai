@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ModelConfigurationSettings } from './ModelConfigurationSettings';
 afterEach(cleanup);
 it('shows a provider-by-level table and saves the shared configuration', async () => {
@@ -84,4 +84,51 @@ it('legacy mode: one agent per row, no chief agent, legacy payload and update li
   fireEvent.change(sel('Coding agent'),{target:{value:'a2'}});
   fireEvent.click(screen.getByRole('button',{name:'Save task preferences'}));
   await waitFor(()=>expect(onSaveTaskRouting).toHaveBeenCalledWith({coding:{account:'a2',level:'auto'}}));
+});
+it('shows account-specific host resolutions and checks the selected effort', async () => {
+  const loadModels = async (id: string) => id === 'work' ? [{
+    model: 'fixture-v4', displayName: 'Fixture', resolvedFamilies: ['astra'],
+    supportedReasoningEfforts: [{ reasoningEffort: 'medium' }],
+  }] : [];
+  render(<ModelConfigurationSettings accounts={['work','home'].map(id => ({ id, name: id, provider: 'codex' }))} loadModels={loadModels} onSave={vi.fn()}/>);
+  expect(await screen.findByText('work · Uses fixture-v4')).toBeTruthy();
+  expect(screen.getAllByText(/^home · This account lists no models right now/)).toHaveLength(3);
+  fireEvent.change(screen.getByLabelText('Codex Smart reasoning effort'), { target: { value: 'high' } });
+  expect(screen.queryByText('work · Uses fixture-v4')).toBeNull();
+});
+it('names the models an account does have when its plan lacks the level family', async () => {
+  // The real case: a free Codex plan with only Luna models while every level uses Astra.
+  const luna = [{ model: 'gpt-6-luna', displayName: 'Luna', resolvedFamilies: ['luna'], supportedReasoningEfforts: [{ reasoningEffort: 'medium' }] }];
+  render(<ModelConfigurationSettings accounts={[{ id: 'rs', name: 'RS', provider: 'codex' }]} loadModels={async () => luna} onSave={vi.fn()} configuration={{ codex: { smart: { family: 'astra', effort: 'medium' }, normal: { family: 'astra', effort: 'medium' }, fast: { family: 'luna', effort: 'medium' } } }}/>);
+  expect(await screen.findAllByText("RS · No astra model on this account's plan (it has: gpt-6-luna). Pick one of these with Custom, or use another account.")).toHaveLength(2);
+  expect(screen.getByText('RS · Uses gpt-6-luna')).toBeTruthy();
+});
+it('keeps disabled preferences when saving and excludes them from agent choices', async () => {
+  const save = vi.fn().mockResolvedValue(undefined);
+  render(<ModelConfigurationSettings accounts={accounts.map(a => ({...a, disabled: a.id === 'a1'}))}
+    taskRouting={{coding:{accounts:['a1'],level:'smart'}}} onSave={vi.fn()} onSaveTaskRouting={save}/>);
+  expect(screen.getByText('Claude · Work (disabled)')).toBeTruthy();
+  expect(screen.queryByRole('option', {name: /Claude · Work/})).toBeNull();
+  add('Coding', 'a2');
+  fireEvent.click(screen.getByRole('button', {name:'Save task preferences'}));
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  expect(save.mock.calls[0][0].coding.accounts).toEqual(['a1','a2']);
+});
+describe('task route warnings', () => {
+  const pool = accounts.map(a => ({ ...a, disabled: a.id === 'a3' }));
+  it('warns when a category points only at a disabled agent', () => {
+    render(<ModelConfigurationSettings accounts={pool} taskRouting={{research:{accounts:['a3'],level:'auto'}}} onSave={vi.fn()} onSaveTaskRouting={vi.fn()}/>);
+    expect(screen.getByTestId('task-route-warning-research').textContent).toBe('Needs attention');
+    expect(screen.getByText('No working agent: Gemini · Spare is disabled. Tasks of this kind will use your Coding or Everything else agents until you fix this.')).toBeTruthy();
+  });
+  it('shows no badge on healthy categories', () => {
+    render(<ModelConfigurationSettings accounts={pool} taskRouting={{coding:{accounts:['a1'],level:'auto'}}} onSave={vi.fn()} onSaveTaskRouting={vi.fn()}/>);
+    expect(screen.queryByTestId(/task-route-warning-/)).toBeNull();
+  });
+  it('says a disabled agent is skipped when another one still works', () => {
+    render(<ModelConfigurationSettings accounts={pool} taskRouting={{research:{accounts:['a1','a3'],level:'auto'}}} onSave={vi.fn()} onSaveTaskRouting={vi.fn()}/>);
+    expect(screen.getByTestId('task-route-warning-research')).toBeTruthy();
+    expect(screen.getByText('Gemini · Spare is disabled and will be skipped.')).toBeTruthy();
+    expect(screen.queryByText(/No working agent/)).toBeNull();
+  });
 });

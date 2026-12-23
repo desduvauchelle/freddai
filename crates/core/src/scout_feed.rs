@@ -31,6 +31,18 @@ pub struct FeedEntry {
     pub subject: String,
     pub summary: String,
     pub highlights: Vec<String>,
+    /// One line that says the key fact (what the card leads with). Empty on older posts: the UI falls back to the subject.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub headline: String,
+    /// The one most useful link in the email (PR, run, tracking page, invoice). Shown as a small link button.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<FeedLink>,
+    /// Structured order / shipping facts, when the email is an order, shipment or delivery notice.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub order: Option<FeedOrder>,
+    /// Set once the reader opened the post or marked it read. Absent = unread.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub read: bool,
     pub received_at: String,
     pub created_at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -40,8 +52,66 @@ pub struct FeedEntry {
     pub model: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FeedLink {
+    pub label: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FeedOrderItem {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub qty: Option<u32>,
+    /// Unit price when the email states it (never guessed).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub price: Option<f64>,
+}
+
+/// Order / shipping facts. Every field is only set when the email actually states it: a missing or zero total is `None`, never `0`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FeedOrder {
+    /// `ordered`, `shipped`, `out_for_delivery`, `delivered`, `cancelled`, `returned` or `other`.
+    pub status: String,
+    pub items: Vec<FeedOrderItem>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub currency: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub order_number: Option<String>,
+    /// Expected arrival (ordered/shipped) or delivery date (delivered), `YYYY-MM-DD`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arrival: Option<String>,
+}
+
 pub const SYSTEM_PROMPT: &str = "You summarise one email for a fast-scrolling personal feed. Say what matters to the reader: concrete, no fluff, no greetings, no sign-offs. \
-If the user gives an instruction, prioritise it. Reply with JSON only: {\"summary\": \"1-3 plain-text sentences\", \"highlights\": [\"0-4 short bullet facts such as dates, amounts, asks\"]}.";
+If the user gives an instruction, prioritise it. Reply with JSON only:\n\
+{\"headline\": \"ONE line, max 70 characters, that states the key fact (e.g. 'Build failed on main', 'Delivered: Anker USB-C hub', 'Statement ready: $4,218.60')\", \
+\"summary\": \"at most 2 short plain-text sentences that add what the headline does not; never repeat the headline\", \
+\"highlights\": [\"0-2 chips, max 28 characters each, only the most valuable facts: a total, a deadline, a count. Never restate the sender, company, project or repository (no 'Company: ...' or 'Project: ...'), and never put a URL or a long sentence in a chip\"], \
+\"link\": {\"label\": \"2-3 words, e.g. 'View run', 'Track package'\", \"url\": \"https://...\"} or null (the single most useful http(s) URL that appears in the email: pull request, CI run, tracking, invoice; null if none), \
+\"order\": null, or when the email is an order confirmation, shipping or delivery notice: \
+{\"status\": \"ordered|shipped|out_for_delivery|delivered|cancelled|returned\", \"items\": [{\"name\": \"the actual product name as written in the email, not its category\", \"qty\": 1, \"price\": 12.99}], \"total\": 12.99, \"currency\": \"USD\", \"orderNumber\": \"...\", \"arrival\": \"YYYY-MM-DD expected arrival or delivered date\"}}. \
+In order, copy only what the email states: leave out price, total, qty, orderNumber or arrival when it is not in the email. Never write 0 for an unknown price or total. A subject like 'Delivered 1 item: Personal Care' names a category, not a product: when the body names no product, leave items empty. Relative dates such as 'Arriving Sunday' become a YYYY-MM-DD using the email's Date.\
+Reply with the JSON object only.";
+
+/// The parsed model reply.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Reply {
+    pub headline: String,
+    pub summary: String,
+    pub highlights: Vec<String>,
+    pub link: Option<FeedLink>,
+    pub order: Option<FeedOrder>,
+}
+
+const MAX_HIGHLIGHTS: usize = 2;
+const MAX_HIGHLIGHT_CHARS: usize = 40;
+const MAX_HEADLINE_CHARS: usize = 90;
 
 fn iso(ms: i64) -> String {
     chrono::DateTime::from_timestamp_millis(ms)
@@ -76,8 +146,101 @@ pub fn user_prompt(
     s
 }
 
-/// Parses the model reply: `{"summary", "highlights"}`, tolerating code fences and prose around the object.
-pub fn parse_reply(text: &str) -> R<(String, Vec<String>)> {
+fn num(v: &Value) -> Option<f64> {
+    let n = match v {
+        Value::Number(n) => n.as_f64(),
+        Value::String(t) => t
+            .trim()
+            .trim_start_matches(|c: char| !c.is_ascii_digit() && c != '-')
+            .replace(',', "")
+            .parse()
+            .ok(),
+        _ => None,
+    };
+    n.filter(|n| n.is_finite() && *n > 0.0)
+}
+fn opt_str(v: &Value, n: usize) -> Option<String> {
+    v.as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("null"))
+        .map(|s| truncate(s, n))
+}
+
+/// A chip must be short and useful: no URLs, no "Company: ..." / "Project: ..." restatements.
+fn keep_highlight(h: &str) -> bool {
+    let l = h.to_lowercase();
+    !(l.contains("http://")
+        || l.contains("https://")
+        || [
+            "company:",
+            "project:",
+            "repo:",
+            "repository:",
+            "org:",
+            "run link:",
+            "sender:",
+            "from:",
+        ]
+        .iter()
+        .any(|p| l.starts_with(p)))
+}
+
+fn parse_order(v: &Value) -> Option<FeedOrder> {
+    if !v.is_object() {
+        return None;
+    }
+    let status = match v["status"]
+        .as_str()
+        .unwrap_or("")
+        .trim()
+        .to_lowercase()
+        .replace([' ', '-'], "_")
+        .as_str()
+    {
+        "ordered" | "placed" | "confirmed" => "ordered",
+        "shipped" | "in_transit" => "shipped",
+        "out_for_delivery" => "out_for_delivery",
+        "delivered" => "delivered",
+        "cancelled" | "canceled" => "cancelled",
+        "returned" | "refunded" => "returned",
+        _ => "other",
+    };
+    let items: Vec<FeedOrderItem> = v["items"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|i| {
+                    let name = opt_str(&i["name"], 140)?;
+                    Some(FeedOrderItem {
+                        name,
+                        qty: i["qty"].as_u64().filter(|q| *q > 0).map(|q| q as u32),
+                        price: num(&i["price"]),
+                    })
+                })
+                .take(6)
+                .collect()
+        })
+        .unwrap_or_default();
+    let order = FeedOrder {
+        status: status.into(),
+        items,
+        // A total of 0 (or a missing one) is "not stated", never a price.
+        total: num(&v["total"]),
+        currency: opt_str(&v["currency"], 8).map(|c| c.to_uppercase()),
+        order_number: opt_str(&v["orderNumber"], 40),
+        arrival: opt_str(&v["arrival"], 10),
+    };
+    let empty = order.items.is_empty()
+        && order.total.is_none()
+        && order.order_number.is_none()
+        && order.arrival.is_none()
+        && order.status == "other";
+    (!empty).then_some(order)
+}
+
+/// Parses the model reply, tolerating code fences and prose around the object. Only `summary` is required; the rest
+/// (headline, chips, link, order) are optional so an older-style reply still posts.
+pub fn parse_reply(text: &str) -> R<Reply> {
     let (a, b) = (text.find('{'), text.rfind('}'));
     let (Some(a), Some(b)) = (a, b) else {
         return Err(format!(
@@ -108,13 +271,74 @@ pub fn parse_reply(text: &str) -> R<(String, Vec<String>)> {
             a.iter()
                 .filter_map(Value::as_str)
                 .map(str::trim)
-                .filter(|h| !h.is_empty())
-                .take(4)
-                .map(|h| truncate(h, 200))
+                .filter(|h| !h.is_empty() && keep_highlight(h))
+                .take(MAX_HIGHLIGHTS)
+                .map(|h| truncate(h, MAX_HIGHLIGHT_CHARS))
                 .collect()
         })
         .unwrap_or_default();
-    Ok((truncate(summary, 600), highlights))
+    let link = opt_str(&v["link"]["url"], 600)
+        .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
+        .map(|url| FeedLink {
+            label: opt_str(&v["link"]["label"], 24).unwrap_or_else(|| "Open link".into()),
+            url,
+        });
+    Ok(Reply {
+        headline: opt_str(&v["headline"], MAX_HEADLINE_CHARS).unwrap_or_default(),
+        summary: truncate(summary, 400),
+        highlights,
+        link,
+        order: parse_order(&v["order"]),
+    })
+}
+
+/// Marks posts read. `ids` (optional) restricts to those post ids; otherwise every post matching the optional
+/// `account` (case-insensitive) and `bucketId` filters. Returns how many changed. Idempotent.
+pub fn mark_read(root: &Path, p: &Value) -> R<Value> {
+    let ids: Option<Vec<String>> = match &p["ids"] {
+        Value::Null => None,
+        v => Some(
+            v.as_array()
+                .ok_or("ids: must be an array of post ids")?
+                .iter()
+                .map(|i| i.as_str().map(str::to_owned).ok_or("ids: must be strings"))
+                .collect::<Result<_, _>>()?,
+        ),
+    };
+    let filter = |k: &str| -> R<Option<String>> {
+        match &p[k] {
+            Value::Null => Ok(None),
+            v => v
+                .as_str()
+                .map(str::trim)
+                .filter(|a| !a.is_empty())
+                .map(|a| Some(a.to_lowercase()))
+                .ok_or_else(|| format!("{k}: must be a non-empty string")),
+        }
+    };
+    let (account, bucket) = (filter("account")?, filter("bucketId")?);
+    let _g = lock();
+    let mut rows = read_file(root)?;
+    let mut n = 0;
+    for e in rows.iter_mut().filter(|e| !e.read) {
+        let hit = ids.as_ref().is_none_or(|ids| ids.contains(&e.id))
+            && account
+                .as_ref()
+                .is_none_or(|a| e.account.trim().to_lowercase() == *a)
+            && bucket
+                .as_ref()
+                .is_none_or(|b| e.bucket_id.to_lowercase() == *b);
+        if hit {
+            e.read = true;
+            n += 1;
+        }
+    }
+    if n > 0 {
+        let bytes = serde_json::to_vec_pretty(&json!({"version": 1, "entries": rows}))
+            .map_err(|e| e.to_string())?;
+        crate::scout_auto::write_private_atomic(&root.join(FILE), &bytes)?;
+    }
+    Ok(json!({"marked": n}))
 }
 
 /// Builds the post for `item`. Returns the entry and, when summarising failed, the specific reason (the entry is
@@ -178,9 +402,12 @@ pub(crate) fn build_entry(
         &body,
     );
     match complete(SYSTEM_PROMPT, &user).and_then(|t| parse_reply(&t)) {
-        Ok((summary, highlights)) => {
-            entry.summary = summary;
-            entry.highlights = highlights;
+        Ok(r) => {
+            entry.headline = r.headline;
+            entry.summary = r.summary;
+            entry.highlights = r.highlights;
+            entry.link = r.link;
+            entry.order = r.order;
             (entry, None)
         }
         Err(e) => fail(entry, &body, format!("summary failed: {e}")),
@@ -265,18 +492,23 @@ pub fn list(root: &Path, p: &Value) -> R<Value> {
     };
     let mut rows = read_file(root)?;
     rows.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-    let mut rest: Vec<FeedEntry> = rows
+    let in_account: Vec<FeedEntry> = rows
         .into_iter()
-        .filter(|e| before.as_ref().is_none_or(|b| e.created_at < *b))
         .filter(|e| {
             account
                 .as_ref()
                 .is_none_or(|a| e.account.trim().to_lowercase() == *a)
         })
         .collect();
+    // Every unread post of the asked account, whatever the page: the Feed tab's badge.
+    let unread = in_account.iter().filter(|e| !e.read).count();
+    let mut rest: Vec<FeedEntry> = in_account
+        .into_iter()
+        .filter(|e| before.as_ref().is_none_or(|b| e.created_at < *b))
+        .collect();
     let more = rest.len() > limit;
     rest.truncate(limit);
-    let mut out = json!({"entries": rest});
+    let mut out = json!({"entries": rest, "unread": unread});
     if more {
         if let Some(last) = rest.last() {
             out["nextBefore"] = json!(last.created_at);
@@ -434,9 +666,11 @@ mod tests {
 
     #[test]
     fn parses_replies_robustly() {
-        let (s, h) = parse_reply("```json\n{\"summary\": \" Pay by Friday. \", \"highlights\": [\"$40\", \"\", 3, \"a\", \"b\", \"c\", \"d\"]}\n```").unwrap();
-        assert_eq!(s, "Pay by Friday.");
-        assert_eq!(h, ["$40", "a", "b", "c"]);
+        let r = parse_reply("```json\n{\"summary\": \" Pay by Friday. \", \"highlights\": [\"$40\", \"\", 3, \"Company: acme (GitHub org)\", \"see https://x.example/run/1\", \"a\", \"b\", \"c\"]}\n```").unwrap();
+        assert_eq!(r.summary, "Pay by Friday.");
+        // Capped at 2; restating "Company:" chips and URL chips are dropped.
+        assert_eq!(r.highlights, ["$40", "a"]);
+        assert!(r.headline.is_empty() && r.link.is_none() && r.order.is_none());
         assert!(parse_reply("no json")
             .unwrap_err()
             .contains("no JSON object"));
@@ -446,6 +680,85 @@ mod tests {
         assert!(parse_reply("{oops}")
             .unwrap_err()
             .contains("not valid JSON"));
+    }
+
+    #[test]
+    fn parses_headline_link_and_order() {
+        let r = parse_reply(r#"{"headline":"Delivered: Anker hub","summary":"Left at the door.","highlights":[],
+            "link":{"label":"Track","url":"https://amazon.example/t/1"},
+            "order":{"status":"Delivered","items":[{"name":"Anker USB-C hub","qty":1,"price":"$29.99"},{"name":"","price":3}],
+            "total":29.99,"currency":"usd","orderNumber":"111-222","arrival":"2026-12-11"}}"#).unwrap();
+        assert_eq!(r.headline, "Delivered: Anker hub");
+        assert_eq!(r.link.as_ref().unwrap().url, "https://amazon.example/t/1");
+        let o = r.order.unwrap();
+        assert_eq!(o.status, "delivered");
+        assert_eq!(o.items.len(), 1);
+        assert_eq!(o.items[0].price, Some(29.99));
+        assert_eq!((o.total, o.currency.as_deref()), (Some(29.99), Some("USD")));
+        assert_eq!(o.arrival.as_deref(), Some("2026-12-11"));
+    }
+
+    #[test]
+    fn a_zero_total_is_not_stated_and_a_non_http_link_is_dropped() {
+        let r = parse_reply(r#"{"summary":"s","link":{"url":"javascript:alert(1)"},
+            "order":{"status":"ordered","items":[{"name":"Camera strap","price":0}],"total":0,"currency":"USD"}}"#).unwrap();
+        assert!(r.link.is_none());
+        let o = r.order.unwrap();
+        assert_eq!(o.total, None);
+        assert_eq!(o.items[0].price, None);
+        // An order object with nothing in it is no order.
+        assert!(parse_reply(r#"{"summary":"s","order":{"total":0}}"#)
+            .unwrap()
+            .order
+            .is_none());
+        assert!(parse_reply(r#"{"summary":"s","order":null}"#)
+            .unwrap()
+            .order
+            .is_none());
+    }
+
+    #[test]
+    fn mark_read_by_ids_or_filters_and_persists() {
+        let root = tmp();
+        for n in 1..=4 {
+            let mut e = entry(&format!("i{n}"), if n % 2 == 0 { "b2" } else { "b1" }, n);
+            e.account = if n <= 2 {
+                "me@x.com".into()
+            } else {
+                "Work@x.com".into()
+            };
+            append(&root, e).unwrap();
+        }
+        let unread = |root: &Path| {
+            list(root, &json!({})).unwrap()["entries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|e| e.get("read").is_none())
+                .count()
+        };
+        assert_eq!(unread(&root), 4);
+        assert_eq!(list(&root, &json!({"limit": 1})).unwrap()["unread"], 4);
+        let id1 = "i1-b1";
+        assert_eq!(
+            mark_read(&root, &json!({"ids": [id1]})).unwrap()["marked"],
+            1
+        );
+        assert_eq!(
+            mark_read(&root, &json!({"ids": ["i1-b1"]})).unwrap()["marked"],
+            0
+        );
+        assert_eq!(
+            mark_read(&root, &json!({"account": "work@X.com", "bucketId": "b2"})).unwrap()
+                ["marked"],
+            1
+        );
+        assert_eq!(unread(&root), 2);
+        assert_eq!(mark_read(&root, &json!({})).unwrap()["marked"], 2);
+        assert_eq!(unread(&root), 0);
+        assert_eq!(list(&root, &json!({})).unwrap()["unread"], 0);
+        assert!(mark_read(&root, &json!({"ids": "x"})).is_err());
+        assert!(mark_read(&root, &json!({"account": ""})).is_err());
     }
 
     #[test]

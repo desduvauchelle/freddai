@@ -4,11 +4,15 @@ import type { Decision, InflowCheck as InflowCheckData, ItemPanelContext, ScoutS
 import { normalizeView } from "./types";
 import type { ScoutSourcesFile } from "../scout-inbox/types";
 import type { ReadbackSession } from "../scout-inbox/sources-model";
+import type { BucketScheduleLike } from "../../scoutBucketThreads";
 import { ConversationsView } from "./conversations/ConversationsView";
 import { ActivityView } from "./activity/ActivityView";
 import { FeedView } from "./feed/FeedView";
 import { FeedMailPanel } from "./feed/FeedMailPanel";
+import { ErrorBoundary, ErrorBoundaryButton } from "../ErrorBoundary";
+import { reportUiError } from "../ui-error";
 import { hostFeedApi } from "./feed/feed-api";
+import { useFeedUnread } from "./feed/use-feed-unread";
 import { sampleFeed } from "./feed/feed-fixtures";
 import type { FeedEntry } from "./feed/feed-model";
 import { conversationRows, type ConversationSession } from "./conversations/conversations-model";
@@ -30,7 +34,7 @@ import { InflowInbox } from "./inflow/InflowInbox";
 import { InflowSyncChip } from "./inflow/InflowCheckingChip";
 import { CreateBucketDrawer } from "./inflow/CreateBucketDrawer";
 import { AllClear } from "./inflow/AllClear";
-import { bucketCoversSource, currentSince, pipelineCounts } from "./model";
+import { bucketCoversSource, currentSince, multiInboxError, pipelineCounts } from "./model";
 import { currentCheck, lastFinishedCheck, overviewItems, toCheckCount } from "./overview/overview-model";
 import { InboxFilter, InboxScopeProvider, useInboxFilterState } from "./InboxFilter";
 import { inboxMatchesBucket, needYouCounts } from "./inbox-filter";
@@ -75,6 +79,13 @@ const BUCKET_SYNC_DELAY_MS = 1500;
 const SUGGEST_AGENT_TIMEOUT_MS = 15 * 60_000;
 const SUGGEST_AGENT_POLL_MS = 1500;
 
+/** A function with one identity for the life of the component that always calls the latest closure passed in (so memoised children keep bailing out while the handler still sees current state). */
+function useLatestFn<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
+  const ref = useRef(fn);
+  ref.current = fn;
+  return useCallback((...args: A) => ref.current(...args), []);
+}
+
 export interface ScoutAppProps {
   onOpenThread?: (id: string) => void;
   accounts?: { id: string; name: string; provider: string; color?: string }[];
@@ -88,6 +99,8 @@ export interface ScoutAppProps {
   onRunTriage?: (account: string, prompt: string, model?: string) => Promise<string | void>;
   /** Host sessions. The extra fields are what the Conversations view lists; without `sessions` that view is not offered. */
   sessions?: (ReadbackSession & Partial<ConversationSession>)[];
+  /** Host schedules: those whose prompt runs a Scout bucket skill make their threads show in the Automation threads view. */
+  schedules?: BucketScheduleLike[];
   onWatchThreads?: (ids: string[]) => void;
   initialView?: ScoutView;
   /** Rendered inside Settings: no top bar and no inner tabs, only the section named by `settingsSection`. */
@@ -107,6 +120,10 @@ export interface ScoutAppProps {
   onOpenSettings?: (page: "accounts" | "google" | "scoutmodel") => void;
   /** Bring the Scout page on screen. Called when a notification's Open button is used while another page of the host is showing. */
   onReveal?: () => void;
+  intakeActive?: boolean;
+  onIntakeFinish?: () => void;
+  /** Bumped by the host (Window > Show Dashboard) to close every full-window overlay Scout owns: the open item, the Feed email, an open note and the bucket drawer. */
+  dismissSignal?: number;
   /** Host automation client; tests inject a mock. Defaults to the desktop `scout_auto_*` commands. */
   autoApi?: ProposalsApi;
   /** Connected-services client for the Sources tab; tests and fixtures inject a fake. Defaults to the desktop `connectors_*` commands. */
@@ -334,6 +351,7 @@ export function ScoutApp(props: ScoutAppProps) {
       const failed = result.sources.filter(x => x.error);
       console.info("[scout-sync]", JSON.stringify({ event: "done", reason, syncedAt: result.syncedAt, sources: result.sources.length, failed: failed.length, matched: result.matched, proposed: result.proposed, executed: result.executed, needsAgent: result.needsAgent }));
       for (const f of failed) console.error("[scout-sync]", JSON.stringify({ event: "source_failed", sourceId: f.sourceId, error: f.error }));
+      for (const e of result.errors ?? []) console.error("[scout-sync]", JSON.stringify({ event: "host_error", error: e }));
       setSync({ phase: "done", result });
       const cl = result.classifier;
       if (cl) {
@@ -398,6 +416,12 @@ export function ScoutApp(props: ScoutAppProps) {
   const bodyRef = useRef<HTMLDivElement>(null);
   useEffect(() => { bodyRef.current?.scrollTo?.({ top: 0 }); }, [view.kind]);
   const closePanel = useCallback(() => setPanel(undefined), []);
+  const lastDismiss = useRef(props.dismissSignal);
+  useEffect(() => {
+    if (props.dismissSignal === lastDismiss.current) return;
+    lastDismiss.current = props.dismissSignal;
+    setPanel(undefined); setFeedMail(undefined); setOpenNoteId(undefined); setDrawerBucketId(undefined);
+  }, [props.dismissSignal]);
   useEffect(() => {
     if (!panel && !openNoteId) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { closePanel(); setOpenNoteId(undefined); } };
@@ -408,6 +432,8 @@ export function ScoutApp(props: ScoutAppProps) {
   const at = () => nowRef.current;
   /** Rules page edits: patch the bucket in place (keeps suggested/enabled as given) and resolve once the file is written. Sample data is memory-only. */
   const saveRulesBucket = (bucket: import("./types").Bucket) => new Promise<string | undefined>(resolve => {
+    const multi = multiInboxError(bucket.sourceIds);
+    if (multi) { console.error("scout.bucket.write_refused", { action: "save_rules_bucket", bucketId: bucket.id, message: multi }); resolve(multi); return; }
     if (state?.sample) resolve(undefined); else rulesWaiters.current.push(resolve);
     dispatch({ type: "bucket_patch", id: bucket.id, patch: bucket, at: at() });
   });
@@ -417,7 +443,11 @@ export function ScoutApp(props: ScoutAppProps) {
     () => bucketsSaved(() => dispatch({ type: "bucket_delete", id: bucket.id })));
   /** Same creation path the old Buckets list used (`create_bucket`), then select it. */
   /** The pane's one inbox filter ("all" or a source id), shared by every page; new buckets belong to the selected inbox. */
-  const inbox = useInboxFilterState(state?.items.sources);
+  const savedInbox = useInboxFilterState(state?.items.sources);
+  const [intakeInbox, setIntakeInbox] = useState("all");
+  const inbox = props.intakeActive ? {
+    ...savedInbox, selected: intakeInbox, select: setIntakeInbox, reset: () => setIntakeInbox("all"),
+  } : savedInbox;
   const inboxAccount = inbox.selected;
   const [drawerBucketId, setDrawerBucketId] = useState<string | undefined>();
   /** The drawer shows an existing bucket (opened from a bucket name) rather than one just created from emails. */
@@ -425,6 +455,7 @@ export function ScoutApp(props: ScoutAppProps) {
   /** "Create bucket" in the Inflow "No bucket yet" list: the picked emails become its examples and it opens in the drawer. */
   const createBucketFromItems = (picked: import("./types").Item[], archived?: import("./types").ArchivedExample[]) => {
     const t = at();
+    if (new Set(picked.map(i => i.sourceId)).size > 1) { toastError("Could not create the bucket", "A bucket belongs to exactly one inbox. Select emails from one inbox."); return; }
     dispatch({ type: "create_bucket_from_items", itemIds: picked.map(i => i.id), at: t, archived });
     setDrawerExisting(false);
     setDrawerBucketId(`bkt-${t}`);
@@ -480,11 +511,25 @@ export function ScoutApp(props: ScoutAppProps) {
     void proposalsRef.current?.reload();
     if (syncEnabled) void runSyncRef.current("open_inflow");
   };
+  // Opening Intake reviews the existing queue. Sync stays on Scout's usual schedule.
+  const enteredIntake = useRef(false);
+  useEffect(() => {
+    if (!props.intakeActive) { enteredIntake.current = false; return; }
+    if (enteredIntake.current || !ready || !state) return;
+    enteredIntake.current = true;
+    setPanel(undefined);
+    setDrawerBucketId(undefined);
+    setIntakeInbox("all");
+    dispatch({ type: "run_inflow", at: nowRef.current });
+    setView({ kind: "inflow_inbox" });
+    void proposalsRef.current?.reload();
+  }, [props.intakeActive, ready, state, dispatch]);
   const finishInflow = () => {
     if (!state) return;
     const id = currentCheck(state.checks.checks)?.id ?? `chk-${at()}`;
     dispatch({ type: "finish_inflow", at: at() });
     setView({ kind: "all_clear", checkId: id });
+    if (props.intakeActive) props.onIntakeFinish?.();
   };
 
   const sampleFixture = useMemo(() => fixtureProposals(), []);
@@ -510,9 +555,8 @@ export function ScoutApp(props: ScoutAppProps) {
     setCreatingBucket(id);
     try {
       const err = await bucketsSaved(() => {
-        // The reducer gives a bucket with no account one: its matched emails' sources, else the selected inbox account.
+        // The reducer gives the bucket ONE inbox: its own, else the selected tab, else the account with the most matched emails, and keeps only that account's mail (it also marks the suggestion approved).
         dispatch({ type: "bucket_accept_suggested", id, sourceId: accountId ?? inboxAccount, at: at() });
-        if (bucket.suggestion) dispatch({ type: "bucket_patch", id, patch: { suggestion: { ...bucket.suggestion, status: "approved" } }, at: at() });
       });
       if (err) { toastError(`Could not create ${bucket.name}`, err); return; }
       if (!auto) {
@@ -572,11 +616,29 @@ export function ScoutApp(props: ScoutAppProps) {
   const clearFocusUnassigned = useCallback(() => setFocusUnassigned(false), []);
   const assignInboxes = () => { setFocusUnassigned(true); setView({ kind: "sources" }); };
   const sampleFeedEntries = useMemo(() => sampleFeed(nowRef.current), []);
+  const [feedUnread, setFeedUnread] = useFeedUnread(hostFeedApi, ready && !!state && !state.sample && isTauri());
   /** A Feed post opens its inbox item when Scout still has it, else the Gmail thread itself (archived mail is not an inbox item). */
   const openFeedEntry = (entry: FeedEntry) => {
     if (itemsById[entry.itemId]) { setFeedMail(undefined); setPanel({ itemId: entry.itemId }); }
     else { setPanel(undefined); setFeedMail(entry); }
   };
+  // InflowInbox is memoised and the Scout pane stays mounted while a host push re-renders this component about once a second. Everything handed to it keeps its identity
+  // unless its content changed: handlers go through useLatestFn / stable setters, and the fallback check is memoised on its inputs.
+  const stableDecide = useLatestFn(decide);
+  const stableMoveItem = useLatestFn(moveItem);
+  const stableCreateBucket = useLatestFn(createBucketFromItems);
+  const stableAddArchived = useLatestFn(addArchivedToBucket);
+  const stableAcceptSuggested = useLatestFn((id: string, sourceId?: string) => void createSuggested(id, sourceId));
+  const stableFinishInflow = useLatestFn(finishInflow);
+  const stableUndo = useLatestFn((id: string) => void undoProposal(id));
+  const editBucketSide = useCallback((id: string) => { setDrawerExisting(true); setDrawerBucketId(id); }, []);
+  const openBucketRules = useCallback((id: string) => { setDrawerBucketId(undefined); setView({ kind: "rules", id }); }, []);
+  const dismissSuggested = useCallback((id: string) => dispatch({ type: "bucket_dismiss_suggested", id }), [dispatch]);
+  const inflowCheck = useMemo<InflowCheckData | undefined>(() => {
+    if (!state || view.kind !== "inflow_inbox") return undefined;
+    const since = currentSince(state);
+    return currentCheck(state.checks.checks) ?? { id: "local", startedAt: now, since, counts: pipelineCounts(state, since), decisions: [], rulesLearned: [] };
+  }, [state, view.kind, now]);
   let body: ReactNode = null;
   if (state && ready) {
     switch (view.kind) {
@@ -601,10 +663,7 @@ export function ScoutApp(props: ScoutAppProps) {
         break;
       }
       case "inflow_inbox": {
-        const since = currentSince(state);
-        const check: InflowCheckData = currentCheck(state.checks.checks) ?? {
-          id: "local", startedAt: now, since, counts: pipelineCounts(state, since), decisions: [], rulesLearned: [],
-        };
+        const check = inflowCheck!;
         body = (
           <div className="scout-inflow-view" data-testid="inflow-view">
             <header className="scout-inflow-nav">
@@ -613,8 +672,8 @@ export function ScoutApp(props: ScoutAppProps) {
             </header>
             {sync?.phase === "done" && sync.result.classifier?.error && <p role="alert" data-testid="classifier-error" className="mx-3.5 mt-2 whitespace-pre-wrap break-words rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">Sorting failed: {sync.result.classifier.error}. New mail is not being sorted into buckets.</p>}
             {suggestionJobs > 0 && <div className="scout-strip" role="status"><Loader2 size={12} className="inline animate-spin mr-1.5" aria-hidden="true" />Looking for bucket suggestions…</div>}
-            <InflowInbox state={state} now={now} check={check} onOpenItem={setPanel} onDecision={decide} onMoveItem={moveItem} trainingBucketIds={trainingBucketIds} auto={auto} runApi={hostAutoApi}
-              proposals={proposals} onCreateBucket={createBucketFromItems} onAddArchived={addArchivedToBucket} onEditBucketSide={id => { setDrawerExisting(true); setDrawerBucketId(id); }} onOpenBucket={id => { setDrawerBucketId(undefined); setView({ kind: "rules", id }); }} onAcceptSuggested={(id, sourceId) => void createSuggested(id, sourceId)} onDismissSuggested={id => dispatch({ type: "bucket_dismiss_suggested", id })} onFinish={finishInflow} onUndo={id => void undoProposal(id)} onFindSuggestions={findNewSuggestions} creatingBucketId={creatingBucket} initialSuggestionsOpen={view.kind === "inflow_inbox" && view.suggestions} />
+            <InflowInbox key={props.intakeActive ? "intake" : "scout"} intakeActive={props.intakeActive} state={state} now={now} check={check} onOpenItem={setPanel} onDecision={stableDecide} onMoveItem={stableMoveItem} trainingBucketIds={trainingBucketIds} auto={auto} runApi={hostAutoApi}
+              proposals={proposals} onCreateBucket={stableCreateBucket} onAddArchived={stableAddArchived} onEditBucketSide={editBucketSide} onOpenBucket={openBucketRules} onAcceptSuggested={stableAcceptSuggested} onDismissSuggested={dismissSuggested} onFinish={stableFinishInflow} onUndo={stableUndo} onFindSuggestions={findNewSuggestions} creatingBucketId={creatingBucket} initialSuggestionsOpen={view.kind === "inflow_inbox" && view.suggestions} />
           </div>
         );
         break;
@@ -628,10 +687,10 @@ export function ScoutApp(props: ScoutAppProps) {
           refreshKey={sync?.phase === "done" ? sync.result.syncedAt : 0} onOpenBucket={id => setView({ kind: "rules", id })} />;
         break;
       case "feed":
-        body = <FeedView api={hostFeedApi} now={now} sampleEntries={state.sample ? sampleFeedEntries : undefined} onOpenEntry={openFeedEntry} onOpenRules={() => setView({ kind: "rules" })} />;
+        body = <FeedView api={hostFeedApi} now={now} sampleEntries={state.sample ? sampleFeedEntries : undefined} onUnreadChange={setFeedUnread} onOpenEntry={openFeedEntry} onOpenRules={() => setView({ kind: "rules" })} />;
         break;
       case "conversations":
-        body = <ConversationsView sessions={props.sessions ?? []} now={now} onOpenThread={props.onOpenThread} state={state} api={hostAutoApi.isAvailable() ? hostAutoApi : undefined} sampleProposals={state.sample ? sampleFixture : undefined} />;
+        body = <ConversationsView sessions={props.sessions ?? []} schedules={props.schedules} now={now} onOpenThread={props.onOpenThread} state={state} api={hostAutoApi.isAvailable() ? hostAutoApi : undefined} sampleProposals={state.sample ? sampleFixture : undefined} />;
         break;
       case "models":
         if (props.settingsOnly) body = <div>
@@ -711,6 +770,12 @@ export function ScoutApp(props: ScoutAppProps) {
   ) : null;
 
   const panelItem = panel && state ? itemsById[panel.itemId] : undefined;
+  // An open item that is no longer in the loaded data (a refresh removed it) says so instead of rendering nothing.
+  const panelMissing = !!panel && !!state && ready && !panelItem;
+  const missingItemId = panelMissing ? panel.itemId : undefined;
+  useEffect(() => {
+    if (missingItemId) reportUiError("scout.panel.missing_item", new Error("panel item not found"), { itemId: missingItemId });
+  }, [missingItemId]);
   const panelNode = panel && state && panelItem ? (props.renderItemPanel ? (
     <div className="scout-panel-slot" data-testid="item-panel-slot">
       <div className="scout-panel-slot-body">{props.renderItemPanel(panel, closePanel)}</div>
@@ -746,7 +811,7 @@ export function ScoutApp(props: ScoutAppProps) {
 
   /** The one header over Overview, Buckets and Sources; only the content below it changes. Not shown in settings-only mode (no Overview to go home to). */
   const topBarView: ScoutTopBarView | undefined = view.kind === "inflow_inbox" ? "inflow" : view.kind === "overview" || view.kind === "rules" || view.kind === "sources" || view.kind === "activity" || view.kind === "feed" || view.kind === "conversations" ? view.kind : undefined;
-  const conversationCount = useMemo(() => conversationRows(props.sessions).length, [props.sessions]);
+  const conversationCount = useMemo(() => conversationRows(props.sessions, props.schedules).filter(r => !r.quiet).length, [props.sessions, props.schedules]);
   const inTitlebar = useContext(TitlebarSlotContext) !== null;
   const topBar = state && ready && topBarView && !props.settingsOnly ? (
     <div className={inTitlebar ? undefined : "sov scout-topbar-host"} style={inTitlebar ? { display: "none" } : undefined}>
@@ -756,7 +821,7 @@ export function ScoutApp(props: ScoutAppProps) {
         onOpenBuckets={() => { if (view.kind === "rules") return; const first = state.buckets.buckets.find(b => !b.suggested && inboxMatchesBucket(inbox.selected, b)); setView(first ? { kind: "rules", id: first.id } : { kind: "rules" }); }}
         onOpenSources={() => { if (view.kind !== "sources") setView({ kind: "sources" }); }}
         onOpenActivity={() => { if (view.kind !== "activity") setView({ kind: "activity" }); }}
-        onOpenFeed={() => { if (view.kind !== "feed") setView({ kind: "feed" }); }}
+        onOpenFeed={() => { if (view.kind !== "feed") setView({ kind: "feed" }); }} feedUnread={feedUnread}
         onOpenConversations={props.sessions ? () => { if (view.kind !== "conversations") setView({ kind: "conversations" }); } : undefined} conversationCount={conversationCount}
         actions={<HeaderIconButton label="Scout chat" expanded={chatOpen} onClick={() => { setChatStarted(true); setChatOpen(o => !o); }}><MessageSquare size={15} aria-hidden="true" /></HeaderIconButton>} />
     </div>
@@ -802,8 +867,39 @@ export function ScoutApp(props: ScoutAppProps) {
         onChange={b => saveRulesBucket(b).then(err => { if (err) { console.error("scout-inflow.bucket_save_failed", { bucketId: b.id, message: err }); notify({ error: true, title: "Could not save the bucket", body: err }); } return err; })}
         onOpenBucketPage={id => { setDrawerBucketId(undefined); setView({ kind: "rules", id }); }} onOpenItem={itemId => setPanel({ itemId })}
         onReload={async () => { replace(await loadScoutState()); void proposals.reload(); }} />}
-      {panelNode}
-      {feedMail && <FeedMailPanel entry={feedMail} onClose={() => setFeedMail(undefined)} />}
+      {panelMissing && (
+        <div className="ueb ueb-overlay" data-testid="item-missing-overlay">
+          <div className="ueb-card" role="status">
+            <h2 className="ueb-title">This item is no longer in Scout</h2>
+            <p className="ueb-text">It was removed or archived since you opened it.</p>
+            <div className="ueb-actions"><ErrorBoundaryButton primary onClick={closePanel}>Back to Scout</ErrorBoundaryButton></div>
+          </div>
+        </div>
+      )}
+      {panelNode && panel && (() => {
+        const queue = panel.queue;
+        const pos = queue ? queue.indexOf(panel.itemId) : -1;
+        const nextId = queue && pos >= 0 ? queue[pos + 1] : undefined;
+        return (
+          <ErrorBoundary scope="scout.item_panel" title="This email could not be opened" variant="overlay" resetKey={panel.itemId}
+            extra={() => ({ itemId: panel.itemId, itemType: panelItem?.type, hasProposal: !!proposals.byItem(panel.itemId), proposalStatus: proposals.byItem(panel.itemId)?.state, sourceId: panelItem?.sourceId })}
+            actions={reset => (
+              <>
+                <ErrorBoundaryButton primary onClick={() => { closePanel(); reset(); }}>Back to Scout</ErrorBoundaryButton>
+                {nextId && <ErrorBoundaryButton onClick={() => { setPanel({ itemId: nextId, queue }); reset(); }}>Open next</ErrorBoundaryButton>}
+              </>
+            )}>
+            {panelNode}
+          </ErrorBoundary>
+        );
+      })()}
+      {feedMail && (
+        <ErrorBoundary scope="scout.feed_mail_panel" title="This email could not be opened" variant="overlay" resetKey={feedMail.itemId}
+          extra={() => ({ itemId: feedMail.itemId, hasThreadId: !!feedMail.threadId, hasMessageId: !!feedMail.messageId })}
+          actions={reset => <ErrorBoundaryButton primary onClick={() => { setFeedMail(undefined); reset(); }}>Back to Scout</ErrorBoundaryButton>}>
+          <FeedMailPanel entry={feedMail} onClose={() => setFeedMail(undefined)} />
+        </ErrorBoundary>
+      )}
       {noteNode}
       {toastHost}
     </section>

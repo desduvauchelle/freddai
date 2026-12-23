@@ -48,6 +48,16 @@ export function reportUsageResult(id: string, error: string | null | undefined) 
   else if (isAuthError(error)) put(id, { status: "expired", message: "Sign-in expired", checkedAt: Date.now() });
 }
 
+/** The host already wrote user-ready copy for a non-auth failure ("Couldn't check this account: <reason>. Your sign-in was not changed."):
+ * show it as-is and never rephrase it as a sign-in problem. Other unverified errors keep the older wording. */
+export const CHECK_FAILED_PREFIX = "Couldn't check this account";
+export function unverifiedMessage(error: string | undefined): string {
+  if (error?.startsWith(CHECK_FAILED_PREFIX)) return error;
+  return `Couldn't verify sign-in${error ? `: ${error}` : ""}`;
+}
+/** True when the check itself failed (not an auth failure): the right action is to check again, not to sign in again. */
+export const isCheckFailure = (a: AccountAuth) => a.status === "unverified";
+
 /** Live check through the host (`auth_check`): validates the token for Codex, credentials for others. Never throws. */
 export function checkAccountAuth(id: string): Promise<AccountAuth> {
   const running = inflight.get(id);
@@ -63,7 +73,7 @@ export function checkAccountAuth(id: string): Promise<AccountAuth> {
       else if (check.state === "expired") next = { status: "expired", message: "Sign-in expired", checkedAt: at };
       else if (check.state === "unverified") {
         console.error("[auth_check] could not verify sign-in", id, check.error);
-        next = { status: "unverified", message: `Couldn't verify sign-in${check.error ? `: ${check.error}` : ""}`, checkedAt: at };
+        next = { status: "unverified", message: unverifiedMessage(check.error), checkedAt: at };
       } else next = { status: "expired", message: "Sign-in required", checkedAt: at };
     } catch (e) {
       console.error("[auth_check] failed", id, e);

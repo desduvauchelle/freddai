@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const browser = process.env.FREDDAI_BROWSER_ENGINE === 'webkit' ? await webkit.launch({ headless: true }) : await chromium.launch({ headless: true, channel: 'chrome' });
+const browser = process.env.FREDDAI_BROWSER_ENGINE === 'webkit' ? await webkit.launch({ headless: true }) : await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
 try {
   for (const width of [320, 430, 768, 1024, 1440]) {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     await page.goto(`${process.env.FREDDAI_PREVIEW_URL || 'http://127.0.0.1:1420'}/@fs${fileURLToPath(new URL('./fixtures/dashboard-call.html', import.meta.url))}`);
-    await page.getByRole('button', { name: 'Call Commander' }).click();
-    const pill = page.getByRole('complementary', { name: 'Commander call' });
+    await page.getByRole('button', { name: 'Call Master Chief' }).click();
+    const pill = page.getByRole('complementary', { name: 'Master Chief call' });
     await pill.waitFor();
     const inside = el => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; };
     assert.ok(await pill.evaluate(inside), `${width}: pill fits inside the viewport`);
-    assert.ok(await pill.evaluate(el => el.getBoundingClientRect().height <= 36 && el.getBoundingClientRect().width <= 220), `${width}: pill stays compact`);
+    assert.ok(await pill.evaluate(el => el.getBoundingClientRect().height <= 36 && el.getBoundingClientRect().width <= 336), `${width}: pill stays compact`);
     assert.equal(await page.getByText('Details').count(), 0, `${width}: no Details expander`);
     await page.getByRole('button', { name: 'End call' }).waitFor();
     await page.screenshot({ path: `/tmp/freddai-dashboard-call-${width}-pill.png` });

@@ -1,3 +1,5 @@
+> **Superseded for iPhone and iPad (2026-12-10):** the iOS nav bar + drawer described below no longer exists. iOS and iPadOS now use one unified header (Settings gear, "Master Chief | Overview" control, call and search) and have no drawer; see "iOS and iPadOS unified header, December 10, 2026" in `docs/spec.md`. The Mac parts of this proposal are unaffected.
+
 # Header redesign proposal (Mac toolbar, Mac conversation header, iPhone nav bar + drawer)
 
 Evidence: screenshots in `/private/tmp/claude-501/-Users-denisduvauchelle-Documents-code-freddai/ef08748e-1774-4de8-9eba-b59d94204e03/scratchpad/headers/` (`mac-1440-conversation.png`, `mac-900-*.png`, iPhone shots `ios-*.png`). Desktop shots use the real DesktopApp with mocked IPC, so layout is real; the macOS-only `padding-left: 86px` traffic-light gap is not applied in a plain browser.

@@ -90,6 +90,8 @@ export type Described = {
   result?: ThreadResult | null;
 };
 /** One plain-text line for the "From an email" row: sender, subject, receiving account, date. Never interpreted as markup. */
+/** "Full access" / "Ask for approval" for a proposal that starts a thread; null when the proposal carries no level. */
+export const startLevelLabel = (p: Pick<Proposal, "permission_mode">) => p.permission_mode === "bypass" ? "Full access" : p.permission_mode === "ask" ? "Ask for approval" : null;
 export const emailSourceLine = (s: EmailSource) =>
   [s.from.trim() || "Unknown sender", s.subject.trim() ? `“${s.subject.replace(/\s+/g, " ").trim()}”` : "(no subject)", s.account.trim() && `to ${s.account.trim()}`, formatIsoWhen(s.date.trim())].filter(Boolean).join(" · ");
 export type EmailSource = { from: string; subject: string; account: string; date: string; reason: string };

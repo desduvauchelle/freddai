@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { disconnectedClient, type CompanionClient, type CompanionSnapshot } from './companion';
+import { modelPillLabel } from './native-home';
 
 // A fake native mobile shell: every bridge call is recorded and every event handler captured, so the test can "tap" native UI.
 const shell = vi.hoisted(() => {
@@ -21,16 +22,16 @@ const callIo = vi.hoisted(() => ({
 }));
 vi.mock('./companion-call', () => ({ companionCallIo: () => ({ ...callIo, listen: async (handler: typeof callIo.handler) => { callIo.handler = handler; return () => {}; } }) }));
 vi.mock('./native-shell', () => ({
+  nativeFocusFields: () => ({}),
   hasNativeVoiceCall: () => false, hasNativeDashboardContent: () => true, isNativeShell: () => true, probeNativeShell: async () => true, useNativeShell: () => true,
   setWebOverlay: async () => {}, onWebOverlayClosed: async () => () => {}, setMode: shell.setMode, setComposerText: shell.setComposerText, discardFiles: shell.discardFiles, pickOption: shell.pickOption,
   setVoice: shell.setVoice, appendComposerText: shell.appendComposerText, onVoiceRecorded: shell.on('voiceRecorded'), onVoiceError: shell.on('voiceError'),
   setDashboard: shell.setDashboard, onDashboardAction: shell.on('dashboardAction'), consumePendingNotification: shell.consumePendingNotification,
   setConnection: vi.fn(async () => {}), setThreads: vi.fn(async () => {}), setThreadMeta: vi.fn(async () => {}),
-  onNavBack: shell.on('navBack'), onDiagBatch: shell.on('diagBatch'), onComposerSend: shell.on('composerSend'), onConnectionTap: shell.on('connectionTap'), onThreadAction: shell.on('threadAction'), onSelectThread: shell.on('selectThread'),
+  onNavBack: shell.on('navBack'), onDiagBatch: shell.on('diagBatch'), onComposerSend: shell.on('composerSend'), onConnectionTap: shell.on('connectionTap'), onConnectionRetry: shell.on('connectionRetry'), onComposerDraft: shell.on('composerDraft'), onThreadAction: shell.on('threadAction'), onSelectThread: shell.on('selectThread'),
   onSearch: shell.on('search'), onSetFilter: shell.on('setFilter'), onNewThread: shell.on('newThread'), onMoveProject: shell.on('moveProject'), onShowOlder: shell.on('showOlder'), onShowLess: shell.on('showLess'), onSetView: shell.on('setView'), onRecentPage: shell.on('recentPage'), onDashboard: shell.on('dashboard'),
 }));
 import { MobileApp } from './MobileApp';
-import { setThreads as sentThreads } from './native-shell';
 import { COMPANION_RECENT_PAGING } from '../recentThreads';
 
 const assistants = [{ id: 'a', name: 'Personal', provider: 'claude' }, { id: 'b', name: 'Work', provider: 'codex' }];
@@ -76,7 +77,7 @@ beforeAll(() => {
   window.matchMedia = ((query: string) => ({ matches: true, media: query, addEventListener() {}, removeEventListener() {} })) as never;
 });
 beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); });
-afterEach(cleanup);
+afterEach(() => { cleanup(); delete document.documentElement.dataset.freddaiNativePlatform; });
 
 it('launches on Dashboard with the drawer closed, even when threads and a remembered project exist', async () => {
   localStorage.setItem('freddai.companion.lastThread', 't1');
@@ -201,12 +202,12 @@ it('returns from a conversation to the native home on Android Back without start
   expect(client.start).not.toHaveBeenCalled();
 });
 
-it('shows the mic only when the Mac reports dictation ready, and auto-sends the transcript (typed text combined natively, same Send path)', async () => {
+it('shows the mic only when the Mac reports dictation ready, and appends the transcript of an older native bundle without submitting it', async () => {
   const client = clientWith({ voice: vi.fn(async () => ({ enabled: true, ready: true })), transcribe: vi.fn(async () => ({ text: 'hello there', durationMs: 900, model: 'base' })) });
   await renderNew(<MobileApp client={client} />);
   await waitFor(() => expect(shell.setVoice).toHaveBeenCalledWith(true));
   await act(async () => { (shell.handlers.voiceRecorded as (p: string, ms: number) => void)('/tmp/freddai-attachments/x/dictation.m4a', 900); });
-  await waitFor(() => expect(shell.appendComposerText).toHaveBeenCalledWith('hello there', true));
+  await waitFor(() => expect(shell.appendComposerText).toHaveBeenCalledWith('hello there', false));
   expect(client.transcribe).toHaveBeenCalledWith({ path: '/tmp/freddai-attachments/x/dictation.m4a' });
   expect(shell.setVoice).toHaveBeenCalledWith(true, 'transcribing');
   expect(shell.setVoice).toHaveBeenLastCalledWith(true, 'idle');
@@ -220,7 +221,7 @@ it('adds no status text to the thread while a voice message uploads, transcribes
   await renderNew(<MobileApp client={client} />);
   await screen.findByRole('button', { name: 'Project: First' });
   await waitFor(() => expect(shell.setVoice).toHaveBeenCalledWith(true));
-  await act(async () => { void (shell.handlers.voiceRecorded as (p: string, ms: number, draft: object) => unknown)('/tmp/freddai-attachments/x/dictation.m4a', 900, { text: '', files: [] }); });
+  await act(async () => { void (shell.handlers.voiceRecorded as (p: string, ms: number, draft: object) => unknown)('/tmp/freddai-attachments/x/dictation.m4a', 900, { text: '', files: [], send: true, id: 'rec-a' }); });
   await waitFor(() => expect(client.transcribe).toHaveBeenCalled());
   const noStatus = () => expect(screen.queryByText(/Uploading recording|Transcribing on your Mac|Sending…/)).toBeNull();
   noStatus();
@@ -356,7 +357,9 @@ it('starts an idle reply immediately and never duplicates it in the dispatch que
   await screen.findByRole('button', { name: 'Project: First' });
   await act(async () => { (shell.handlers.selectThread as (p: { id: string }) => void)({ id: 't1' }); });
   await send('Idle follow-up');
-  expect(screen.getByText('Starting…')).toBeTruthy();
+  // The run status is the last item of the transcript scroller, not a fixed row below it.
+  expect(screen.getByText('Starting…').closest('.companion-body')).not.toBeNull();
+  expect(document.querySelector('.companion-body [data-slot="scroll-area-viewport"] > div > .companion-activity')).not.toBeNull();
   expect(screen.queryByText('Completed')).toBeNull();
   snapshot.threads[0].queue = [{ id: `phone:${(client.reply as ReturnType<typeof vi.fn>).mock.calls[0][0].requestId}`, prompt: 'Idle follow-up', attachments: 0 }];
   snapshot.threads[0].queued = 1;
@@ -380,7 +383,8 @@ it('retains a rejected idle reply for explicit retry and returns the avatar to i
   await send('Keep my reply');
   expect(await screen.findByText('Reply rejected')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Retry now' })).toBeTruthy();
-  expect(screen.getByText('Completed')).toBeTruthy();
+  expect(screen.queryByText('Completed')).toBeNull();
+  expect(document.querySelector('.companion-activity')).toBeNull();
   expect(shell.setComposerText).not.toHaveBeenCalledWith('Keep my reply', []);
 });
 
@@ -429,7 +433,9 @@ it.each([false, true])('records actual viewing only after the transcript loads w
   expect(snapshot.mock.calls[0][1]).toBeUndefined();
   await act(async () => { (shell.handlers.selectThread as (p: { id: string }) => void)({ id: 't1' }); });
   expect(snapshot.mock.calls.at(-1)?.[1]).toBe('t1');
-  expect(screen.queryByText('Loading conversation…')).toBeNull();
+  // No messages held anywhere and a fetch in flight: the loading state (never a blank transcript, never an empty-thread claim).
+  expect(screen.getByText('Loading conversation…')).toBeTruthy();
+  expect(screen.queryByText('No messages yet.')).toBeNull();
   expect(markRead).not.toHaveBeenCalled();
   const full = structuredClone(data);
   full.threadList = { ignoreUnread };
@@ -480,7 +486,7 @@ it('the manager avatar panel inside the native thread sheet is nested: no second
   await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
   await dashboardAction({ action: 'manager', project: 'p1' });
   await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('commander'));
-  fireEvent.click(await screen.findByRole('button', { name: /manager: open Needs you/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /manager: open Board/ }));
   const panel = await screen.findByRole('region', { name: 'First manager' });
   expect(panel.parentElement?.hasAttribute('data-nested')).toBe(true);
   expect(panel.getAttribute('aria-modal')).toBeNull();
@@ -572,7 +578,7 @@ it('applies the shared dashboard model and difficulty to tasks in different proj
   shell.pickOption.mockResolvedValueOnce(JSON.stringify({agent:'b', model:'freddai-level:normal'}));
   await dashboardAction({ action: 'agent' });
   shell.pickOption.mockResolvedValueOnce(JSON.stringify({agent:'b', model:'__custom'})).mockResolvedValueOnce('shared-model').mockResolvedValueOnce('high');
-  await dashboardAction({ action: 'dashboard-effort' });
+  await dashboardAction({ action: 'agent' });
   await dashboardAction({ action: 'new', project: 'p1', assistant: 'b' });
   await send('First shared task');
   expect(client.start).toHaveBeenLastCalledWith(expect.objectContaining({ project: 'p1', assistant: 'b', options: expect.objectContaining({ model: 'shared-model', effort: 'high' }) }));
@@ -692,10 +698,11 @@ it('gives the Office the full native content area when expanded and restores car
   await renderNew(<MobileApp client={clientWith()} />);
   await screen.findByRole('button', { name: 'Project: First' });
   await act(async () => { shell.handlers.dashboard(); });
-  fireEvent.click(screen.getByRole('button', { name: 'Expand office' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Workspace options' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Fullscreen' }));
   await waitFor(() => expect(shell.setDashboard).toHaveBeenLastCalledWith(expect.objectContaining({ expanded: true })));
   await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('other'));
-  fireEvent.click(screen.getByRole('button', { name: 'Close office' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Exit full screen' }));
   await waitFor(() => expect(shell.setDashboard).toHaveBeenLastCalledWith(expect.objectContaining({ expanded: false })));
   await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
 });
@@ -749,48 +756,8 @@ it.each(['thread', 'home', 'away-and-back'])('keeps newer %s navigation when an 
   }
 });
 
-it('drives the native drawer Projects/Recent mode, the bottom section and paging through the threads payload', async () => {
-  localStorage.clear();
-  const FIRST_PAGE = COMPANION_RECENT_PAGING.initial;
-  const TOTAL = FIRST_PAGE + 10; // exceeds the first page by less than one step, so one 'more' reaches the end
-  const many: CompanionSnapshot = { ...data, threads: Array.from({ length: TOTAL }, (_, i) => ({ id: `n${i}`, project: i % 2 ? 'p1' : 'p2', title: `Thread ${i}`, status: 'done', updated: 100 + i, messages: [], canReply: true, queued: 0, error: null })) };
-  await renderNew(<MobileApp client={clientWith({ snapshot: async () => structuredClone(many) })} />);
-  const last = () => (sentThreads as unknown as { mock: { calls: [any][] } }).mock.calls.at(-1)![0];
-  const fire = (name: string, payload: unknown) => act(async () => { (shell.handlers[name] as (p: unknown) => void)(payload); });
-  await waitFor(() => expect(last().groups.length).toBe(2));
-  expect(last().view).toBe('projects');
-  expect(last().recentSection.threads.map((t: { id: string }) => t.id)).toEqual([TOTAL - 1, TOTAL - 2, TOTAL - 3, TOTAL - 4, TOTAL - 5].map(i => `n${i}`));
-  await fire('recentPage', { action: 'more', section: 'bottom' });
-  await waitFor(() => expect(last().recentSection.threads).toHaveLength(15));
-  expect(last().recent.threads).toHaveLength(FIRST_PAGE);
-  await fire('recentPage', { action: 'less', section: 'bottom' });
-  await waitFor(() => expect(last().recentSection.threads).toHaveLength(5));
-  await fire('setView', { view: 'recent' });
-  await waitFor(() => expect(last().view).toBe('recent'));
-  expect(localStorage.getItem('freddai.companion.threadNavView')).toBe('recent');
-  expect(last().recent.threads).toHaveLength(FIRST_PAGE);
-  expect(last().recent.threads[0]).toMatchObject({ id: `n${TOTAL - 1}`, projectLabel: 'First' });
-  await fire('recentPage', { action: 'more' });
-  await waitFor(() => expect(last().recent.threads).toHaveLength(TOTAL));
-  await fire('search', { query: 'Thread' });
-  await waitFor(() => expect(last().recent.threads).toHaveLength(FIRST_PAGE));
-  await fire('recentPage', { action: 'more' });
-  await fire('recentPage', { action: 'less' });
-  await waitFor(() => expect(last().recent.expanded).toBe(false));
-});
 
 
-it('resets a project to its default older count on the native showLess event', async () => {
-  const old: CompanionSnapshot = { ...data, threadList: { ignoreUnread: true }, threads: Array.from({ length: 30 }, (_, i) => ({ id: `o${i}`, project: 'p1', title: `Old ${i}`, status: 'done', updated: 100 + i, messages: [], canReply: true, queued: 0, error: null })) };
-  await renderNew(<MobileApp client={clientWith({ snapshot: async () => structuredClone(old) })} />);
-  const last = () => (sentThreads as unknown as { mock: { calls: [any][] } }).mock.calls.at(-1)![0];
-  const fire = (name: string, payload: unknown) => act(async () => { (shell.handlers[name] as (p: unknown) => void)(payload); });
-  await waitFor(() => expect(last().groups.find((g: { project: string }) => g.project === 'p1').olderLabel).toBe('Show older threads (25)'));
-  await fire('showOlder', { project: 'p1' });
-  await waitFor(() => expect(last().groups.find((g: { project: string }) => g.project === 'p1')).toMatchObject({ olderExpanded: true, olderLabel: 'Show more (15)' }));
-  await fire('showLess', { project: 'p1' });
-  await waitFor(() => expect(last().groups.find((g: { project: string }) => g.project === 'p1')).toMatchObject({ olderExpanded: false, olderRemaining: 25 }));
-});
 
 it('does not flash a device backlog while an online message is being submitted', async () => {
   let finish!: (id: string) => void;
@@ -817,7 +784,8 @@ it('loads without reviving accepted legacy messages or sending them again', asyn
   await renderNew(<MobileApp client={client} />);
   await screen.findByRole('button', { name: 'Project: First' });
   await act(async () => { (shell.handlers.selectThread as (p: { id: string }) => void)({ id: 't1' }); });
-  await screen.findByText('Completed');
+  await waitFor(() => expect(document.querySelector('.companion[data-screen="conversation"]')).not.toBeNull());
+  expect(screen.queryByText('Completed')).toBeNull();
   expect(screen.queryByText('Already delivered')).toBeNull();
   expect(screen.queryByText('Starting…')).toBeNull();
   expect(screen.queryByText(/queued on this device/)).toBeNull();
@@ -849,8 +817,8 @@ it('queues recordings into their captured chat without touching a newer composer
   await screen.findByRole('button', { name: 'Project: First' });
   await act(async () => { (shell.handlers.selectThread as (p: { id: string }) => void)({ id: 't1' }); });
   await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('conversation'));
-  const record = shell.handlers.voiceRecorded as unknown as (path: string, duration: number, draft: { text: string; files: unknown[] }) => void;
-  await act(async () => { record('/tmp/first.m4a', 1000, { text: 'Typed', files: [] }); record('/tmp/second.m4a', 1000, { text: '', files: [] }); });
+  const record = shell.handlers.voiceRecorded as unknown as (path: string, duration: number, draft: { text: string; files: unknown[]; send?: boolean; id?: string }) => void;
+  await act(async () => { record('/tmp/first.m4a', 1000, { text: 'Typed', files: [], send: true, id: 'rec-1' }); record('/tmp/second.m4a', 1000, { text: '', files: [], send: true, id: 'rec-2' }); });
   expect(transcribe).toHaveBeenCalledTimes(1);
   await act(async () => { shell.handlers.navBack(); });
   await act(async () => { finish({ text: 'first', durationMs: 1000, model: 'fixture' }); });
@@ -869,8 +837,8 @@ it('keeps consecutive new-chat recordings in one thread while the first send is 
     start: vi.fn(() => new Promise<string>(resolve => { acknowledge = resolve; })), reply: vi.fn(async () => {}) });
   await renderNew(<MobileApp client={client} />);
   await screen.findByRole('button', { name: 'Project: First' });
-  const record = shell.handlers.voiceRecorded as unknown as (path: string, duration: number, draft: { text: string; files: unknown[] }) => void;
-  await act(async () => { record('/tmp/first.m4a', 1000, { text: '', files: [] }); record('/tmp/second.m4a', 1000, { text: '', files: [] }); });
+  const record = shell.handlers.voiceRecorded as unknown as (path: string, duration: number, draft: { text: string; files: unknown[]; send?: boolean; id?: string }) => void;
+  await act(async () => { record('/tmp/first.m4a', 1000, { text: '', files: [], send: true, id: 'rec-h1' }); record('/tmp/second.m4a', 1000, { text: '', files: [], send: true, id: 'rec-h2' }); });
   await waitFor(() => expect(client.start).toHaveBeenCalledTimes(1));
   expect(client.reply).not.toHaveBeenCalled();
   await act(async () => { acknowledge('dictation-chat'); });
@@ -883,8 +851,8 @@ it('continues the transcription FIFO after a failed recording', async () => {
     .mockResolvedValueOnce({ text: 'second', durationMs: 1000, model: 'fixture' }) });
   await renderNew(<MobileApp client={client} />);
   await screen.findByRole('button', { name: 'Project: First' });
-  const record = shell.handlers.voiceRecorded as unknown as (path: string, duration: number, draft: { text: string; files: unknown[] }) => void;
-  await act(async () => { record('/tmp/first.m4a', 1000, { text: '', files: [] }); record('/tmp/second.m4a', 1000, { text: '', files: [] }); });
+  const record = shell.handlers.voiceRecorded as unknown as (path: string, duration: number, draft: { text: string; files: unknown[]; send?: boolean; id?: string }) => void;
+  await act(async () => { record('/tmp/first.m4a', 1000, { text: '', files: [], send: true, id: 'rec-h3' }); record('/tmp/second.m4a', 1000, { text: '', files: [], send: true, id: 'rec-h4' }); });
   await waitFor(() => expect(client.start).toHaveBeenCalledWith(expect.objectContaining({ prompt: 'second' })));
   expect(client.start).toHaveBeenCalledTimes(1);
 });
@@ -898,21 +866,21 @@ it('queues a transcript for a running chat even before normal reply controls bec
   await screen.findByRole('button', { name: 'Project: First' });
   await act(async () => { (shell.handlers.selectThread as (p: { id: string }) => void)({ id: 't1' }); });
   await screen.findByText('Working…');
-  const record = shell.handlers.voiceRecorded as unknown as (path: string, duration: number, draft: { text: string; files: unknown[] }) => void;
-  await act(async () => { record('/tmp/next.m4a', 1000, { text: '', files: [] }); });
+  const record = shell.handlers.voiceRecorded as unknown as (path: string, duration: number, draft: { text: string; files: unknown[]; send?: boolean; id?: string }) => void;
+  await act(async () => { record('/tmp/next.m4a', 1000, { text: '', files: [], send: true, id: 'rec-h5' }); });
   await waitFor(() => expect(client.reply).toHaveBeenCalledWith(expect.objectContaining({ thread: 't1', prompt: 'another instruction' })));
   expect(shell.appendComposerText).not.toHaveBeenCalled();
 });
 
 
-type RecordFn = (path: string, duration: number, draft: { text: string; files: unknown[] }) => void;
+type RecordFn = (path: string, duration: number, draft: { text: string; files: unknown[]; send?: boolean; id?: string }) => void;
 
 it('dictating after typing a link and attaching a photo sends typed text, transcript and the attachment as one message', async () => {
   const client = clientWith({ voice: vi.fn(async () => ({ enabled: true, ready: true })), transcribe: vi.fn(async () => ({ text: 'summarize this for me', durationMs: 1000, model: 'fixture' })) });
   await renderNew(<MobileApp client={client} />);
   await screen.findByRole('button', { name: 'Project: First' });
   const record = shell.handlers.voiceRecorded as unknown as RecordFn;
-  await act(async () => { record('/tmp/freddai-attachments/x/dictation.m4a', 1000, { text: 'https://youtu.be/abc123 ', files: [file] }); });
+  await act(async () => { record('/tmp/freddai-attachments/x/dictation.m4a', 1000, { text: 'https://youtu.be/abc123 ', files: [file], send: true, id: 'rec-h6' }); });
   await waitFor(() => expect(client.start).toHaveBeenCalledTimes(1));
   expect(client.start).toHaveBeenCalledWith(expect.objectContaining({ prompt: 'https://youtu.be/abc123 summarize this for me', options: expect.objectContaining({ attachments: ['att-photo.jpg'] }) }));
   expect(client.attachPath).toHaveBeenCalledWith(file, expect.any(Function));
@@ -924,7 +892,7 @@ it('gives the typed text and attachment back to the composer when the transcript
   await renderNew(<MobileApp client={client} />);
   await screen.findByRole('button', { name: 'Project: First' });
   const record = shell.handlers.voiceRecorded as unknown as RecordFn;
-  await act(async () => { record('/tmp/freddai-attachments/x/dictation.m4a', 300, { text: 'https://youtu.be/abc123', files: [file] }); });
+  await act(async () => { record('/tmp/freddai-attachments/x/dictation.m4a', 300, { text: 'https://youtu.be/abc123', files: [file], send: true, id: 'rec-h7' }); });
   await waitFor(() => expect(shell.setComposerText).toHaveBeenCalledWith('https://youtu.be/abc123', [file]));
   expect(client.start).not.toHaveBeenCalled();
 });
@@ -935,7 +903,7 @@ it('gives the typed text and attachment back to the composer when transcription 
   await renderNew(<MobileApp client={client} />);
   await screen.findByRole('button', { name: 'Project: First' });
   const record = shell.handlers.voiceRecorded as unknown as RecordFn;
-  await act(async () => { record('/tmp/freddai-attachments/x/dictation.m4a', 900, { text: 'https://youtu.be/abc123', files: [file] }); });
+  await act(async () => { record('/tmp/freddai-attachments/x/dictation.m4a', 900, { text: 'https://youtu.be/abc123', files: [file], send: true, id: 'rec-h8' }); });
   await waitFor(() => expect(shell.setComposerText).toHaveBeenCalledWith('https://youtu.be/abc123', [file]));
   expect(client.start).not.toHaveBeenCalled();
 });
@@ -998,6 +966,35 @@ it('starts a companion call, delivers speech through the outbox, and preserves t
   expect(callIo.stop).toHaveBeenCalled();
 });
 
+
+it('a call turn with a file picked during the call reaches the Mac with the same attachment ids and message shape as a typed message with that file', async () => {
+  const client = clientWith({ reply: vi.fn(async () => {}), transcribe: vi.fn(), action: vi.fn(async () => {}) });
+  render(<MobileApp client={client} />);
+  await waitFor(() => expect(shell.handlers.selectThread).toBeTruthy());
+  await act(async () => { (shell.handlers.selectThread as (p: { id: string }) => void)({ id: 't1' }); });
+  await act(async () => { (shell.handlers.threadAction as (p: { action: string }) => void)({ action: 'call' }); });
+  await expectInlineCall();
+  expect(lastCall()).toMatchObject({ attachAvailable: true, attachments: [] });
+  // The native "+" button picked a file: it uploads at once (the composer's own path) and shows as a chip.
+  await act(async () => { (shell.handlers.threadAction as (p: { action: string; files: unknown[] }) => void)({ action: 'callAttach', files: [file] }); });
+  expect(client.attachPath).toHaveBeenCalledWith(file, expect.any(Function));
+  await waitFor(() => expect(lastCall()).toMatchObject({ attachments: [expect.objectContaining({ path: file.path, name: 'photo.jpg', state: 'ready' })] }));
+  expect(client.reply).not.toHaveBeenCalled(); // an attachment alone never sends
+  await act(async () => { callIo.handler({ type: 'segment', text: 'Check out this image, can we make it happen?' }); });
+  await waitFor(() => expect(client.reply).toHaveBeenCalledTimes(1), { timeout: 2500 });
+  const spoken = vi.mocked(client.reply).mock.calls[0][0];
+  expect(spoken).toMatchObject({ thread: 't1', prompt: expect.stringContaining('Check out this image'), options: expect.objectContaining({ attachments: ['att-photo.jpg'] }) });
+  await waitFor(() => expect(lastCall()).toMatchObject({ attachments: [] })); // chips cleared after the send
+  expect(shell.discardFiles).toHaveBeenCalledWith([file.path]);
+  expect(client.attachPath).toHaveBeenCalledTimes(1);
+  await endNativeCall();
+  // The same file in a typed message: same request keys and the same attachment ids.
+  await send('Check out this image, can we make it happen?', [file]);
+  await waitFor(() => expect(client.reply).toHaveBeenCalledTimes(2), { timeout: 2500 });
+  const typed = vi.mocked(client.reply).mock.calls[1][0];
+  expect(typed.options?.attachments).toEqual(spoken.options?.attachments);
+  expect(Object.keys(typed).sort()).toEqual(Object.keys(spoken).sort());
+});
 
 it('dismisses a thread back to Dashboard and can reopen the same thread without starting work', async () => {
   const client = clientWith();
@@ -1112,6 +1109,99 @@ it('opens a conversation thread link as a sheet and returns to the original conv
   await waitFor(() => expect(modeCalls().at(-1)).toEqual(['conversation', expect.objectContaining({ title: 'Old thread', threadSheet: false })]));
 });
 
+describe('delegated project task card names the destination project and the delegated thread model', () => {
+  const startTaskMessages = [
+    { id: 'u1', role: 'tool', text: JSON.stringify({ type: 'tool_use', id: 'tu1', name: 'mcp__freddai__freddai_start_task', input: {} }) },
+    { id: 'r1', role: 'tool', text: JSON.stringify({ type: 'tool_result', tool_use_id: 'tu1', content: [{ type: 'text', text: '{"thread":"t2","project":"p2","title":"Delegated"}' }] }) },
+  ];
+  const delegated = (extra: Record<string, unknown>) => {
+    const snapshot = structuredClone(data);
+    snapshot.threads[0] = { ...snapshot.threads[0], agent: 'a', provider: 'claude', options: { model: 'freddai-level:fast', effort: 'default' }, messages: startTaskMessages };
+    snapshot.threads.push({ ...snapshot.threads[0], id: 't2', project: 'p2', title: 'Delegated', messages: [], messagesLoaded: false, agent: 'b', provider: 'codex', options: { model: 'freddai-level:smart', effort: 'default' }, ...extra } as never);
+    return snapshot;
+  };
+  const cardText = async () => (await screen.findByRole('button', { name: 'Open thread: Delegated' })).textContent ?? '';
+  it('shows the destination project and the delegated thread model, never the origin thread model, and opens it', async () => {
+    const snapshot = delegated({});
+    render(<MobileApp client={clientWith({ snapshot: async () => snapshot, start: vi.fn(async () => 't1') })} />);
+    await openFullPageConversation();
+    const text = await cardText();
+    expect(text).toContain('Second');
+    expect(text).toContain('Codex · Work · Smart');
+    expect(text).not.toContain('Personal');
+    expect(text).not.toContain('Fast');
+    expect(screen.getByTestId('thread-card-model').getAttribute('data-model-known')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Open thread: Delegated' }));
+    await waitFor(() => expect(modeCalls().at(-1)).toEqual(['conversation', expect.objectContaining({ title: 'Delegated', threadSheet: true })]));
+    await act(async () => { shell.handlers.navBack(); });
+    await waitFor(() => expect(modeCalls().at(-1)).toEqual(['conversation', expect.objectContaining({ title: 'Old thread', threadSheet: false })]));
+  });
+  it('says the model is unavailable when the host sent none, and still opens the thread', async () => {
+    const snapshot = delegated({ agent: undefined, provider: undefined, options: undefined });
+    render(<MobileApp client={clientWith({ snapshot: async () => snapshot, start: vi.fn(async () => 't1') })} />);
+    await openFullPageConversation();
+    const text = await cardText();
+    expect(text).toContain('Second');
+    expect(text).toContain('Model not recorded');
+    expect(screen.getByTestId('thread-card-model').getAttribute('data-model-known')).toBe('false');
+    expect(text).not.toContain('Fast');
+    fireEvent.click(screen.getByRole('button', { name: 'Open thread: Delegated' }));
+    await waitFor(() => expect(modeCalls().at(-1)).toEqual(['conversation', expect.objectContaining({ title: 'Delegated', threadSheet: true })]));
+  });
+});
+
+it('pops a linked iOS sheet to the same parent transcript and scroll offset', async () => {
+  document.documentElement.dataset.freddaiNativePlatform = 'ios';
+  const snapshot = structuredClone(data);
+  snapshot.threads[0].messages = [{ id: 'm1', role: 'assistant', text: 'See [Other thread](freddai://thread/t2).' }];
+  snapshot.threads.push({ ...snapshot.threads[0], id: 't2', title: 'Linked thread', messages: [] });
+  render(<MobileApp client={clientWith({ snapshot: async (_signal, selected) => ({
+    ...snapshot,
+    threads: snapshot.threads.map(thread => thread.id === selected ? thread : { ...thread, messages: [], messagesLoaded: false }),
+  }) })} />);
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
+  const dashboard = document.querySelector('.companion-dashboard-preserved')!;
+  const office = dashboard.firstElementChild;
+  await act(async () => { (shell.handlers.dashboardAction as (p: unknown) => void)({ action: 'thread', project: 'p1', thread: 't1' }); });
+  const link = await screen.findByRole('button', { name: 'Other thread' });
+  const viewport = link.closest<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+  viewport.scrollTop = 128;
+  fireEvent.click(link);
+  await waitFor(() => expect(modeCalls().at(-1)).toEqual(['conversation', expect.objectContaining({ title: 'Linked thread', threadSheet: true })]));
+  expect(dashboard.hasAttribute('hidden')).toBe(true);
+  await act(async () => { shell.handlers.navBack(); });
+  await waitFor(() => expect(modeCalls().at(-1)?.[1]?.title).toBe('Old thread'));
+  expect(screen.getByRole('button', { name: 'Other thread' })).toBe(link);
+  expect(viewport.scrollTop).toBe(128);
+  await act(async () => { shell.handlers.navBack(); });
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
+  expect(document.querySelector('.companion-dashboard-preserved')).toBe(dashboard);
+  expect(dashboard.firstElementChild).toBe(office);
+  expect(dashboard.hasAttribute('hidden')).toBe(false);
+});
+
+
+it.each(['commander', 'manager'] as const)('returns from a delegated card to the open %s panel', async kind => {
+  document.documentElement.dataset.freddaiNativePlatform = 'ios';
+  const snapshot = structuredClone(data);
+  snapshot.projects.push({ id: 'chief', name: kind === 'manager' ? 'First manager' : 'Master Chief', color: '#777', canStart: true, kind,
+    ...(kind === 'manager' ? { manages: 'p1' } : {}) });
+  snapshot.threads.push({ ...snapshot.threads[0], id: 'chief-thread', project: 'chief' });
+  snapshot.threads[0].origin = { kind: 'commander', thread: 'chief-thread' };
+  const commander = { state: async () => ({ thread_id: 'chief-thread', status: {} }), proposals: async () => [] } as never;
+  render(<MobileApp client={clientWith({ snapshot: async () => snapshot, commander })} />);
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
+  await dashboardAction(kind === 'manager' ? { action: 'manager', project: 'p1' } : { action: 'commander' });
+  await waitFor(() => expect(modeCalls().at(-1)).toEqual(['commander', expect.objectContaining({ threadSheetDepth: 1 })]));
+  fireEvent.click(await screen.findByRole('button', { name: /open Board/ }));
+  fireEvent.click(await screen.findByRole('tab', { name: 'Threads' }));
+  fireEvent.click(await screen.findByRole('button', { name: /Old thread/ }));
+  await waitFor(() => expect(modeCalls().at(-1)).toEqual(['conversation', expect.objectContaining({ title: 'Old thread', threadSheetDepth: 2 })]));
+  await act(async () => { shell.handlers.navBack(); });
+  expect(await screen.findByRole('tab', { name: 'Threads', selected: true })).toBeTruthy();
+  await waitFor(() => expect(modeCalls().at(-1)).toEqual(['commander', expect.objectContaining({ threadSheetDepth: 1 })]));
+});
+
 it('returns a thread link opened inside a dashboard sheet to the dashboard, not to the first thread', async () => {
   const snapshot = structuredClone(data);
   snapshot.threads[0].messages = [{ id: 'm1', role: 'assistant', text: 'See [Other thread](freddai://thread/t2).' }];
@@ -1192,6 +1282,96 @@ it('tapping call on the dashboard opens the Master Chief thread and starts the c
   expect(client.start).not.toHaveBeenCalled();
 });
 
+it('in-call model selection keeps the same call and routes the next utterance to the selected model', async () => {
+  const snapshot = structuredClone(data);
+  snapshot.projects.push({ id: 'chief', name: 'Master Chief', color: '#777', canStart: true, kind: 'commander' });
+  snapshot.threads.push({ id: 'commander-thread', project: 'chief', provider: 'codex', title: 'Master Chief', status: 'running', updated: 9, messages: [{ id: 'previous', role: 'assistant', text: 'Earlier call transcript' }], messagesLoaded: true, canReply: true, queued: 0, error: null } as never);
+  snapshot.hostCapabilities = { call_model_override: true };
+  snapshot.taskRouting = { chief: { accounts: [], level: 'fast' } };
+  const reply = vi.fn(async () => {});
+  const client = clientWith({ snapshot: async () => structuredClone(snapshot), transcribe: vi.fn(), models: async () => [{ model: 'gpt-6.2-sol', displayName: 'GPT 6.2 Sol', supportedReasoningEfforts: [{ reasoningEffort: 'high' }] }], reply, commander: { state: async () => ({ thread_id: 'commander-thread', status: {} }), proposals: async () => [] } as never });
+  render(<MobileApp client={client} />);
+  await waitFor(() => expect(shell.setDashboard).toHaveBeenLastCalledWith(expect.objectContaining({ connected: true, commander: expect.objectContaining({ id: 'chief' }) })));
+  await act(async () => { (shell.handlers.threadAction as (p: { action: string }) => void)({ action: 'call' }); });
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('commander'));
+  await waitFor(() => expect(callIo.start).toHaveBeenCalledTimes(1));
+  await expectInlineCall();
+  const before = lastCall();
+  expect(before).toMatchObject({ modelLabel: expect.stringContaining('Fast') });
+  expect(screen.getByText('Earlier call transcript')).toBeTruthy();
+  await act(async () => { callIo.handler({ type: 'segment', text: 'First call instruction' }); });
+  await waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({
+    thread: 'commander-thread', options: expect.objectContaining({ steer: true, model: 'freddai-level:fast' }),
+  })), { timeout: 2500 });
+  shell.pickOption.mockResolvedValueOnce('gpt-6.2-sol').mockResolvedValueOnce('high');
+  await act(async () => { (shell.handlers.threadAction as (p: { action: string }) => void)({ action: 'callModel' }); });
+  await waitFor(() => expect(lastCall()).toMatchObject({ ...before, modelLabel: 'High' }));
+  expect(shell.pickOption).toHaveBeenCalledWith(expect.objectContaining({ title: 'Model', options: expect.arrayContaining([expect.objectContaining({ id: 'gpt-6.2-sol' })]) }));
+  expect(reply).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('Earlier call transcript')).toBeTruthy();
+  expect(callIo.stop).not.toHaveBeenCalled();
+  await act(async () => { callIo.handler({ type: 'segment', text: 'Please investigate search' }); });
+  await waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({ thread: 'commander-thread', prompt: 'Please investigate search', options: expect.objectContaining({ steer: true, model: 'gpt-6.2-sol', effort: 'high', call_model_override: true }) })), { timeout: 2500 });
+  expect(callIo.start).toHaveBeenCalledTimes(1);
+  expect(reply).toHaveBeenCalledTimes(2);
+  expect(client.start).not.toHaveBeenCalled();
+});
+
+it('a dashboard call opens the Master Chief conversation with the call controls inline; dismissing keeps the call; ending keeps the conversation', async () => {
+  const snapshot = structuredClone(data);
+  snapshot.projects.push({ id: 'chief', name: 'Master Chief', color: '#777', canStart: true, kind: 'commander' });
+  snapshot.threads.push({ id: 'commander-thread', project: 'chief', title: 'Master Chief', status: 'starting', updated: 9, messages: [], messagesLoaded: true, canReply: true, queued: 0, error: null } as never);
+  const client = clientWith({ snapshot: async () => structuredClone(snapshot), transcribe: vi.fn(), reply: vi.fn(async () => {}), commander: { state: async () => ({ thread_id: 'commander-thread', status: {} }), proposals: async () => [] } as never });
+  render(<MobileApp client={client} />);
+  await waitFor(() => expect(shell.setDashboard).toHaveBeenLastCalledWith(expect.objectContaining({ connected: true, commander: expect.objectContaining({ id: 'chief' }) })));
+  const action = (name: string) => act(async () => { (shell.handlers.threadAction as (p: { action: string }) => void)({ action: name }); });
+  // Call started from the dashboard: the conversation opens as a sheet and the native controls replace its composer.
+  await act(async () => { window.dispatchEvent(new Event('freddai:start-dashboard-call')); });
+  await waitFor(() => expect(callIo.start).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(modeCalls().at(-1)).toEqual(['commander', expect.objectContaining({ title: 'Master Chief', threadSheet: true })]));
+  expect(lastCall()).toEqual(expect.objectContaining({ active: true, inline: true }));
+  // The thread's own Starting… / Stop strip must not sit above the call controls.
+  expect(document.querySelector('.companion-activity')).toBeNull();
+  // Dismissing the conversation: the call keeps going and the dashboard shows the header indicator (not inline on the dashboard's controls).
+  await action('closeSheet');
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
+  expect(lastCall()).toEqual(expect.objectContaining({ active: true, inline: false }));
+  expect(callIo.stop).not.toHaveBeenCalled();
+  // The indicator reopens the conversation without restarting the call.
+  await action('openCall');
+  await waitFor(() => expect(modeCalls().at(-1)).toEqual(['commander', expect.objectContaining({ threadSheet: true })]));
+  expect(callIo.start).toHaveBeenCalledTimes(1);
+  // Ending the call leaves the conversation open; the strip comes back with the composer.
+  await action('hangup');
+  await waitFor(() => expect(lastCall()?.active).toBe(false));
+  expect(modeCalls().at(-1)).toEqual(['commander', expect.objectContaining({ threadSheet: true })]);
+  await waitFor(() => expect(document.querySelector('.companion-activity')).not.toBeNull());
+  // Contract with the native header: whenever the Master Chief sheet is presented with the call active, the call is flagged inline (its controls are in the sheet),
+  // so the native shell shows the call indicator only on the dashboard once the sheet is gone.
+  const sheetCalls = rawModeCalls().filter(([, o]) => o.threadSheet === true && (o.call as { active?: boolean } | undefined)?.active);
+  expect(sheetCalls.length).toBeGreaterThan(0);
+  expect(sheetCalls.every(([, o]) => (o.call as { inline?: boolean }).inline === true)).toBe(true);
+});
+
+it('ending a dashboard call after its sheet was dismissed sends an inactive call state with the dashboard mode', async () => {
+  const snapshot = structuredClone(data);
+  snapshot.projects.push({ id: 'chief', name: 'Master Chief', color: '#777', canStart: true, kind: 'commander' });
+  snapshot.threads.push({ id: 'commander-thread', project: 'chief', title: 'Master Chief', status: 'starting', updated: 9, messages: [], messagesLoaded: true, canReply: true, queued: 0, error: null } as never);
+  const client = clientWith({ snapshot: async () => structuredClone(snapshot), transcribe: vi.fn(), reply: vi.fn(async () => {}), commander: { state: async () => ({ thread_id: 'commander-thread', status: {} }), proposals: async () => [] } as never });
+  render(<MobileApp client={client} />);
+  await waitFor(() => expect(shell.setDashboard).toHaveBeenLastCalledWith(expect.objectContaining({ connected: true, commander: expect.objectContaining({ id: 'chief' }) })));
+  const action = (name: string) => act(async () => { (shell.handlers.threadAction as (p: { action: string }) => void)({ action: name }); });
+  await act(async () => { window.dispatchEvent(new Event('freddai:start-dashboard-call')); });
+  await waitFor(() => expect(modeCalls().at(-1)).toEqual(['commander', expect.objectContaining({ threadSheet: true })]));
+  await action('closeSheet');
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
+  expect(lastCall()).toEqual(expect.objectContaining({ active: true }));
+  await act(async () => { window.dispatchEvent(new Event('freddai:end-dashboard-call')); });
+  await waitFor(() => expect(lastCall()?.active).toBe(false));
+  expect(modeCalls().at(-1)?.[0]).toBe('dashboard');
+  expect(callIo.stop).toHaveBeenCalled();
+});
+
 it('project sheet in native mode renders only that project\'s threads, with no web chrome', async () => {
   const { container } = await renderNew(<MobileApp client={clientWith()} />);
   await screen.findByText('What should we work on today?');
@@ -1223,9 +1403,9 @@ it('Custom for claude lists the concrete models, never asks for a typed ID, and 
   expect(modelOptions('claude', []).map(o => o.detail)).toEqual(['Fable · Default thinking', 'Opus · Default thinking', 'Sonnet · Default thinking', 'Pick a model and thinking']);
   expect(modelOptions('gemini', []).map(o => o.label)).toEqual(['Smart', 'Normal', 'Fast']);
   expect(modelOptions('gemini', [])[0].detail).toBe('Provider default · Default thinking');
-  expect(modelPillLabel('claude', { model: 'fable', effort: 'high' }, [])).toBe('Fable · High');
-  expect(modelPillLabel('claude', { model: 'opus', effort: 'default' }, [])).toBe('Opus · Default');
-  expect(modelPillLabel('claude', { model: 'fable', effort: 'high', speed: 'fast' }, [])).toBe('Fable · High · Fast');
+  expect(modelPillLabel('claude', { model: 'fable', effort: 'high' }, [])).toBe('High');
+  expect(modelPillLabel('claude', { model: 'opus', effort: 'default' }, [])).toBe('Default');
+  expect(modelPillLabel('claude', { model: 'fable', effort: 'high', speed: 'fast' }, [])).toBe('High · Fast');
   expect(modelPillLabel('claude', { model: 'freddai-level:smart', effort: 'default' }, [])).toBe('Smart');
 });
 
@@ -1293,7 +1473,7 @@ it('clears a failed availability check after successful dictation', async () => 
   await renderNew(<MobileApp client={client} />);
   await screen.findByRole('alert');
   await act(async () => { (shell.handlers.voiceRecorded as (p: string) => void)('/tmp/recording.m4a'); });
-  expect(shell.appendComposerText).toHaveBeenCalledWith('Hello', true);
+  expect(shell.appendComposerText).toHaveBeenCalledWith('Hello', false);
   expect(screen.queryByRole('alert')).toBeNull();
   expect(shell.setVoice).toHaveBeenLastCalledWith(true, 'idle');
 });
@@ -1474,11 +1654,13 @@ it('shows the project, thread title and what the agent is doing on the approval 
 });
 
 // Master Chief opens as a sheet only from the phone/tablet dashboard; every other entry replaces the main view.
-async function commanderHarness() {
+let commanderState = vi.fn();
+async function commanderHarness(options: { state?: () => Promise<unknown>; snapshotThread?: boolean } = {}) {
   const snapshot = structuredClone(data);
   snapshot.projects.push({ id: 'cmd', name: 'Master Chief', color: '#777', canStart: true, kind: 'commander' });
-  snapshot.threads.push({ id: 'ct', project: 'cmd', title: 'Master Chief chat', status: 'done', updated: 9, messages: [], canReply: true, queued: 0, error: null });
-  const commander = { state: vi.fn(async () => ({ thread_id: 'ct', status: {} })), proposals: async () => [] } as never;
+  if (options.snapshotThread !== false) snapshot.threads.push({ id: 'ct', project: 'cmd', title: 'Master Chief chat', status: 'done', updated: 9, messages: [], canReply: true, queued: 0, error: null });
+  commanderState = vi.fn(options.state ?? (async () => ({ thread_id: 'ct', status: {} })));
+  const commander = { state: commanderState, proposals: async () => [] } as never;
   const result = await renderNew(<MobileApp client={clientWith({ snapshot: async () => structuredClone(snapshot), commander })} />);
   await screen.findByRole('button', { name: 'Project: First' });
   await act(async () => { shell.handlers.dashboard(); });
@@ -1497,9 +1679,204 @@ it('dashboard Master Chief action opens a sheet over the retained dashboard, and
   expect((dashboardNode as HTMLElement).hidden).toBe(false);
 });
 
+const mainScreen = (container: HTMLElement) => container.querySelector('main')?.getAttribute('data-screen');
+
+it('Master Chief tab tap (commander:open) opens the existing conversation from the snapshot, before the Mac answers', async () => {
+  let release: (v: unknown) => void = () => {};
+  const { container } = await commanderHarness({ state: () => new Promise(r => { release = r; }) });
+  await act(async () => { (shell.handlers.selectThread as (p: { id: string }) => void)({ id: 'commander:open' }); });
+  // The Mac has not answered yet, and the existing thread is already on screen.
+  await waitFor(() => expect(mainScreen(container)).toBe('conversation'));
+  expect(modeCalls().at(-1)?.[0]).toBe('commander');
+  expect(commanderState).toHaveBeenCalled();
+  await act(async () => { release({ thread_id: 'ct', status: {} }); });
+  expect(mainScreen(container)).toBe('conversation');
+});
+
+it('Master Chief tab tap: a commander state error shows an error and never the new-conversation composer', async () => {
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const { container } = await commanderHarness({ state: async () => { throw new Error('Mac unreachable'); }, snapshotThread: false });
+  await act(async () => { (shell.handlers.selectThread as (p: { id: string }) => void)({ id: 'commander:open' }); });
+  // The failure is visible on the native Overview (dashboard model message), and the screen never becomes the composer.
+  await waitFor(() => expect(shell.setDashboard).toHaveBeenLastCalledWith(expect.objectContaining({ message: expect.stringContaining("Couldn't open Master Chief: Mac unreachable") })));
+  expect(mainScreen(container)).not.toBe('new');
+  expect(errors.mock.calls.some(c => String(c[0]).includes('mobile.open_commander_failed'))).toBe(true);
+  errors.mockRestore();
+});
+
+it('Master Chief tab tap: truly empty (no thread anywhere) shows the composer bound to the commander project', async () => {
+  const { container } = await commanderHarness({ state: async () => ({ thread_id: null, status: {} }), snapshotThread: false });
+  await act(async () => { (shell.handlers.selectThread as (p: { id: string }) => void)({ id: 'commander:open' }); });
+  await waitFor(() => expect(mainScreen(container)).toBe('new'));
+  expect(modeCalls().at(-1)).toEqual(['commander', expect.objectContaining({ placeholder: 'Message', threadSheet: false })]);
+  // The home-project effect must not swap the commander project for a normal one.
+  await act(async () => { await new Promise(r => setTimeout(r, 50)); });
+  expect(modeCalls().at(-1)?.[0]).toBe('commander');
+});
+
+it('Master Chief commander:new still opens the empty commander composer without looking up the existing thread', async () => {
+  const { container } = await commanderHarness();
+  commanderState.mockClear();
+  await act(async () => { (shell.handlers.selectThread as (p: { id: string }) => void)({ id: 'commander:new' }); });
+  await waitFor(() => expect(mainScreen(container)).toBe('new'));
+  expect(modeCalls().at(-1)?.[0]).toBe('commander');
+  expect(commanderState).not.toHaveBeenCalled();
+});
+
 it('Master Chief opened from the thread drawer (commander:open) replaces the main view, not a sheet', async () => {
   await commanderHarness();
   await act(async () => { (shell.handlers.selectThread as (p: { id: string }) => void)({ id: 'commander:open' }); });
   await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('commander'));
   expect(modeCalls().at(-1)?.[1]).toMatchObject({ threadSheet: false });
+});
+
+// ---- Call availability, loading stubs and blocked-start diagnostics ----
+import { CALL_PROBLEM_EVENT } from './call-diagnostics';
+
+const chiefSnapshot = (row: Record<string, unknown>) => {
+  const snapshot = structuredClone(data);
+  snapshot.projects.push({ id: 'chief', name: 'Master Chief', color: '#777', canStart: true, kind: 'commander' });
+  snapshot.threads.push({ id: 'commander-thread', project: 'chief', title: 'Master Chief', status: 'done', updated: 9, messages: [], queued: 0, error: null, ...row } as never);
+  return snapshot;
+};
+const chiefClient = (snapshot: () => CompanionSnapshot, extra: Partial<CompanionClient> = {}) => clientWith({
+  snapshot: async () => structuredClone(snapshot()), transcribe: vi.fn(), reply: vi.fn(async () => {}), log: vi.fn(),
+  commander: { state: async () => ({ thread_id: 'commander-thread', status: {} }), proposals: async () => [] } as never, ...extra,
+});
+const tapCall = () => act(async () => { (shell.handlers.threadAction as (p: { action: string }) => void)({ action: 'call' }); });
+const watchProblems = () => {
+  const problems: string[] = [];
+  const listener = (e: Event) => problems.push((e as CustomEvent<string>).detail);
+  window.addEventListener(CALL_PROBLEM_EVENT, listener);
+  return { problems, stop: () => window.removeEventListener(CALL_PROBLEM_EVENT, listener) };
+};
+
+it('Overview call while the Master Chief row is a loading stub waits, then starts once loaded (no "cannot be replied to")', async () => {
+  let loaded = false;
+  const client = chiefClient(() => chiefSnapshot(loaded ? { canReply: true, messagesLoaded: true } : { canReply: false, messagesLoaded: false }));
+  const watch = watchProblems();
+  render(<MobileApp client={client} />);
+  await waitFor(() => expect(shell.setDashboard).toHaveBeenLastCalledWith(expect.objectContaining({ connected: true, commander: expect.objectContaining({ id: 'chief' }) })));
+  await tapCall();
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('commander'));
+  expect(callIo.start).not.toHaveBeenCalled();
+  expect(watch.problems).toEqual([]);
+  loaded = true;
+  await waitFor(() => expect(callIo.start).toHaveBeenCalledTimes(1), { timeout: 8000 });
+  watch.stop();
+  expect(watch.problems.filter(p => p.includes('cannot be replied to'))).toEqual([]);
+  await expectInlineCall();
+}, 15000);
+
+it('Overview call when the loaded Master Chief row has canReply false is refused loudly, logged, and never redirected to another thread', async () => {
+  const client = chiefClient(() => chiefSnapshot({ canReply: false, messagesLoaded: true, pending: { kind: 'approval' } }));
+  const watch = watchProblems();
+  render(<MobileApp client={client} />);
+  await waitFor(() => expect(shell.setDashboard).toHaveBeenLastCalledWith(expect.objectContaining({ connected: true, commander: expect.objectContaining({ id: 'chief' }) })));
+  await tapCall();
+  await waitFor(() => expect(watch.problems.some(p => p.includes('this thread cannot be replied to'))).toBe(true));
+  watch.stop();
+  expect(callIo.start).not.toHaveBeenCalled();
+  expect(client.reply).not.toHaveBeenCalled();
+  expect(client.start).not.toHaveBeenCalled();
+  expect(modeCalls().filter(([mode]) => mode === 'commander').length).toBeGreaterThan(0);
+});
+
+it('a blocked start is written to the Mac log as call.blocked with screen, target, commander ids and row flags', async () => {
+  const client = chiefClient(() => chiefSnapshot({ canReply: false, messagesLoaded: true, pending: { kind: 'approval' } }));
+  const watch = watchProblems();
+  render(<MobileApp client={client} />);
+  await waitFor(() => expect(shell.setDashboard).toHaveBeenLastCalledWith(expect.objectContaining({ connected: true, commander: expect.objectContaining({ id: 'chief' }) })));
+  await tapCall();
+  await waitFor(() => expect(client.log).toHaveBeenCalledWith('call.blocked', expect.objectContaining({
+    reason: 'this thread cannot be replied to', source: 'MobileApp.pendingChiefCall.cannotReply', screen: 'conversation', detail: true, target: 'commander-thread',
+    rowCanReply: false, rowMessagesLoaded: true, rowHasPending: true, commanderStateThread: 'commander-thread', commanderGuessThread: 'commander-thread',
+  })));
+  watch.stop();
+});
+
+it('set_mode call.unavailableReason: null when a start would be attempted, a reason when not connected, null during an active call', async () => {
+  // Not connected: the Mac never answers.
+  const offline = clientWith({ snapshot: async () => { throw new Error('Mac unreachable'); } });
+  const first = render(<MobileApp client={offline} />);
+  await waitFor(() => expect(typeof (lastCall() as { unavailableReason?: unknown } | undefined)?.unavailableReason).toBe('string'));
+  expect((lastCall() as { unavailableReason?: string }).unavailableReason).toBe('not connected to your Mac');
+  first.unmount();
+  cleanup();
+  vi.clearAllMocks();
+  // Startable Overview.
+  const client = chiefClient(() => chiefSnapshot({ canReply: true, messagesLoaded: true }));
+  render(<MobileApp client={client} />);
+  await waitFor(() => expect(shell.setDashboard).toHaveBeenLastCalledWith(expect.objectContaining({ connected: true, commander: expect.objectContaining({ id: 'chief' }) })));
+  await waitFor(() => expect(lastCall()).toEqual(expect.objectContaining({ unavailableReason: null })));
+  expect(rawModeCalls().every(([, options]) => (options.call as { unavailableReason?: unknown }).unavailableReason !== undefined)).toBe(true);
+  // Active call.
+  await tapCall();
+  await expectInlineCall();
+  expect((lastCall() as { unavailableReason?: unknown }).unavailableReason).toBeNull();
+});
+
+it('Master Chief call utterances carry the focus this phone had when the user started speaking', async () => {
+  const snapshot = structuredClone(data);
+  snapshot.projects.push({ id: 'chief', name: 'Master Chief', color: '#777', canStart: true, kind: 'commander' });
+  snapshot.threads.push({ id: 'commander-thread', project: 'chief', title: 'Master Chief', status: 'done', updated: 9, messages: [], messagesLoaded: true, canReply: true, queued: 0, error: null } as never);
+  const reply = vi.fn(async (_input: { options?: { focus?: unknown } }) => {});
+  const client = clientWith({ snapshot: async () => structuredClone(snapshot), transcribe: vi.fn(), reply: reply as never, commander: { state: async () => ({ thread_id: 'commander-thread', status: {} }), proposals: async () => [] } as never });
+  render(<MobileApp client={client} />);
+  await waitFor(() => expect(shell.setDashboard).toHaveBeenLastCalledWith(expect.objectContaining({ connected: true, commander: expect.objectContaining({ id: 'chief' }) })));
+  await act(async () => { window.dispatchEvent(new Event('freddai:start-dashboard-call')); });
+  await waitFor(() => expect(callIo.start).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('commander'));
+  // On the Master Chief conversation itself, "this one" is nothing.
+  await act(async () => { callIo.handler({ type: 'speech-start' }); callIo.handler({ type: 'segment', text: 'Look at this one' }); });
+  await waitFor(() => expect(reply).toHaveBeenCalledTimes(1), { timeout: 2500 });
+  expect(reply.mock.calls[0][0].options).toMatchObject({ steer: true, focus: { state: 'none', reason: 'commander', surface: 'iphone', changed_to: null } });
+  // Back on the dashboard.
+  await act(async () => { (shell.handlers.threadAction as (p: { action: string }) => void)({ action: 'closeSheet' }); });
+  await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
+  await act(async () => { callIo.handler({ type: 'speech-start' }); callIo.handler({ type: 'segment', text: 'And this one' }); });
+  await waitFor(() => expect(reply).toHaveBeenCalledTimes(2), { timeout: 2500 });
+  expect(reply.mock.calls[1]?.[0].options?.focus).toMatchObject({ state: 'none', reason: 'home' });
+});
+
+it('a thread call to an ordinary thread sends no focus', async () => {
+  const reply = vi.fn(async (_input: { options?: Record<string, unknown> }) => {});
+  const client = clientWith({ reply: reply as never, transcribe: vi.fn(), action: vi.fn(async () => {}) });
+  render(<MobileApp client={client} />);
+  await waitFor(() => expect(shell.handlers.selectThread).toBeTruthy());
+  await act(async () => { (shell.handlers.selectThread as (p: { id: string }) => void)({ id: 't1' }); });
+  await act(async () => { (shell.handlers.threadAction as (p: { action: string }) => void)({ action: 'call' }); });
+  await expectInlineCall();
+  await act(async () => { callIo.handler({ type: 'speech-start' }); callIo.handler({ type: 'segment', text: 'Spoken message' }); });
+  await waitFor(() => expect(reply).toHaveBeenCalledTimes(1), { timeout: 2500 });
+  expect(reply.mock.calls[0]?.[0].options).not.toHaveProperty('focus');
+});
+
+it('the call run inside the Master Chief chat (CompanionCall) carries focus', async () => {
+  const snapshot = structuredClone(data);
+  snapshot.projects.push({ id: 'chief', name: 'Master Chief', color: '#777', canStart: true, kind: 'commander' });
+  snapshot.threads.push({ id: 'commander-thread', project: 'chief', title: 'Master Chief', status: 'done', updated: 9, messages: [], messagesLoaded: true, canReply: true, queued: 0, error: null } as never);
+  const reply = vi.fn(async (_input: { options?: Record<string, unknown> }) => {});
+  const client = clientWith({ snapshot: async () => structuredClone(snapshot), transcribe: vi.fn(), reply: reply as never, commander: { state: async () => ({ thread_id: 'commander-thread', status: {} }), proposals: async () => [] } as never });
+  render(<MobileApp client={client} />);
+  await waitFor(() => expect(shell.setDashboard).toHaveBeenLastCalledWith(expect.objectContaining({ connected: true, commander: expect.objectContaining({ id: 'chief' }) })));
+  await act(async () => { (shell.handlers.threadAction as (p: { action: string }) => void)({ action: 'call' }); });
+  await waitFor(() => expect(callIo.start).toHaveBeenCalledTimes(1));
+  await expectInlineCall();
+  await act(async () => { callIo.handler({ type: 'speech-start' }); callIo.handler({ type: 'segment', text: 'Look at this one' }); });
+  await waitFor(() => expect(reply).toHaveBeenCalledTimes(1), { timeout: 2500 });
+  expect(reply.mock.calls[0]?.[0].options).toMatchObject({ steer: true, focus: { state: 'none', surface: 'iphone' } });
+});
+
+
+describe('modelPillLabel for a provider without levels', () => {
+  it('never says Custom: hand-picked model, dispatched model for a level alias, and today\'s text before a turn', () => {
+    expect(modelPillLabel('ollama', { model: 'gemma4:12b-mlx', effort: 'default' }, [])).toBe('gemma4:12b-mlx');
+    expect(modelPillLabel('ollama', { model: 'freddai-level:fast', effort: 'default' }, [], 'hf.co/LiquidAI/LFM2-1.2B-Tool-GGUF:Q4_K_M')).toBe('LFM2-1.2B-Tool:Q4_K_M');
+    expect(modelPillLabel('ollama', { model: 'freddai-level:fast', effort: 'default' }, [])).toBe('Choose model');
+    expect(modelPillLabel('ollama', { model: '', effort: 'default' }, [], null)).toBe('Choose model');
+  });
+  it('leaves levelled providers as they are', () => {
+    expect(modelPillLabel('claude', { model: 'freddai-level:normal', effort: 'default' }, [], 'claude-opus-x')).toBe('Normal');
+  });
 });

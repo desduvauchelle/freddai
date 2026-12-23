@@ -82,6 +82,8 @@ pub async fn browser_view(
     let app = caller.app_handle().clone();
     let window = caller.window();
     let (send, receive) = tokio::sync::oneshot::channel();
+    // The page sends CSS px; the native child view is placed in window points, scaled by the app-wide interface zoom.
+    let zoom = crate::ui_zoom::current();
     app.clone().run_on_main_thread(move || {
         let result = (|| {
             let existing = app.get_webview(&name);
@@ -108,6 +110,7 @@ pub async fn browser_view(
                     if major < 14 { return Err("Isolated browser sessions require macOS 14 or later. Use Open externally on this Mac.".into()); }
                     let target = target.clone().ok_or("Open a URL first")?;
                     let b = bounds.ok_or("Browser bounds required")?;
+                    let b = b.map(|v| v * zoom);
                     let hash = Sha256::digest(format!("freddai-browser-session:{profile}").as_bytes());
                     let mut store = [0; 16]; store.copy_from_slice(&hash[..16]);
                     // A `freddai://` link inside the embedded page goes to the same deep-link router as an OS-opened link; it never navigates the page.
@@ -126,7 +129,7 @@ pub async fn browser_view(
                     window.add_child(builder, tauri::LogicalPosition::new(b[0], b[1]), tauri::LogicalSize::new(b[2], b[3])).map_err(|e| e.to_string())?
                 }
             };
-            if let Some(b) = bounds {
+            if let Some(b) = bounds.map(|b| b.map(|v| v * zoom)) {
                 view.set_bounds(tauri::Rect { position: tauri::LogicalPosition::new(b[0], b[1]).into(), size: tauri::LogicalSize::new(b[2], b[3]).into() }).map_err(|e| e.to_string())?;
             }
             match action.as_str() {

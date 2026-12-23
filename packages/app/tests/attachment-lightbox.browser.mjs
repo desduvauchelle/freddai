@@ -2,7 +2,7 @@ import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const png='data:image/svg+xml;utf8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="800" height="500" fill="#4a7"/></svg>');
-const browser=await chromium.launch({headless:true,channel:process.env.PLAYWRIGHT_CHANNEL || 'chrome'});
+const browser=await chromium.launch({headless:true,channel:process.env.PLAYWRIGHT_CHANNEL || undefined});
 try {
  const base=process.env.FREDDAI_PREVIEW_URL || 'http://127.0.0.1:1420';
  const fixture=fileURLToPath(new URL('./fixtures/attachment-lightbox.html',import.meta.url));

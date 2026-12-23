@@ -1,0 +1,6 @@
+[
+  {"id":"preset-harbor","name":"Harbor","description":"Low, warm · Southern English","attribution":"Synthetic voice designed with Qwen3-TTS VoiceDesign (Apache-2.0)."},
+  {"id":"preset-lark","name":"Lark","description":"Bright, lively · American","attribution":"Synthetic voice designed with Qwen3-TTS VoiceDesign (Apache-2.0)."},
+  {"id":"preset-rowan","name":"Rowan","description":"Husky, measured · Scottish","attribution":"Synthetic voice designed with Qwen3-TTS VoiceDesign (Apache-2.0)."},
+  {"id":"preset-quinn","name":"Quinn","description":"Light, conversational · Australian","attribution":"Synthetic voice designed with Qwen3-TTS VoiceDesign (Apache-2.0)."}
+]

@@ -1,3 +1,4 @@
+import { hasNoLevels, noLevelModelLabel } from '@freddai/shared/agent/model-display';
 import { assistantColor } from '../desktop/ComposerAgentPicker';
 import { providerName } from '../desktop/types';
 import { levelLabel, levelMapping, levelName, levels, levelValue, selectionLevel, type ModelConfiguration } from "../desktop/model-levels";
@@ -75,7 +76,7 @@ export const effortOptions = (provider: string | undefined, model: string, model
 
 type Choose = (title: string, options: PickerOption[], selected: string) => Promise<string | null>;
 /** Difficulty, then (for Custom) Model and Thinking sheets; every step is a tap, never typed. Null when dismissed. */
-export async function chooseSelection(choose: Choose, provider: string | undefined, models: Model[], current: AgentSelection, configuration: ModelConfiguration = {}, startCustom = false): Promise<{ model: string; effort: string; speed?: string } | null> {
+export async function chooseSelection(choose: Choose, provider: string | undefined, models: Model[], current: AgentSelection, configuration: ModelConfiguration = {}, startCustom = false, inCall = false): Promise<{ model: string; effort: string; speed?: string } | null> {
   if (provider === "ollama") {
     const model = await choose("Model", concreteModelOptions(provider, models), current.model);
     return model ? { model, effort: "default" } : null;
@@ -84,12 +85,19 @@ export async function chooseSelection(choose: Choose, provider: string | undefin
   const picked = startCustom ? '__custom' : await choose('Difficulty', modelOptions(provider, models, configuration), currentLevel === 'custom' ? '__custom' : `freddai-level:${currentLevel}`);
   if (picked === null) return null;
   if (picked !== '__custom') return { model: picked, effort: 'default', speed: undefined };
-  const model = await choose('Model', concreteModelOptions(provider, models), currentLevel === 'custom' ? current.model : '');
+  const concrete = concreteModelOptions(provider, models);
+  const options = inCall ? [...concrete, { id: '__preset', label: 'Use a difficulty preset…' }] : concrete;
+  const model = await choose('Model', options, currentLevel === 'custom' ? current.model : '');
+  if (inCall && model === '__preset') {
+    const level = await choose('Difficulty', modelOptions(provider, models, configuration, false), current.model);
+    return level ? { model: level, effort: 'default' } : null;
+  }
   if (model === null) return null;
   let effort = 'default';
   const efforts = effortOptions(provider, model, models);
   if (efforts.length > 1) {
-    const chosen = await choose('Thinking', efforts, model === current.model ? current.effort : 'default');
+    const previousEffort = currentLevel === 'custom' ? current.effort : levelMapping(provider || '', currentLevel, configuration).effort;
+    const chosen = await choose('Thinking', efforts, efforts.some(e => e.id === previousEffort) ? previousEffort : 'default');
     if (chosen === null) return null;
     effort = chosen;
   }
@@ -102,13 +110,14 @@ export const PERMISSION_OPTIONS: PickerOption[] = [{ id: 'ask', label: 'Ask for 
 export const permissionLabel = (mode: PermissionMode) => (mode === 'bypass' ? 'Full access' : 'Ask for approval');
 export const supportsPermissions = (provider?: string) => provider === 'codex' || provider === 'claude' || provider === 'antigravity';
 
-/** Presets show their level; a concrete model shows "Model · Effort". */
-export function modelPillLabel(provider: string | undefined, selection: AgentSelection, models: Model[]): string {
-  if (provider === 'ollama') return selectionLevel(selection.model) === 'custom' ? selection.model : 'Choose model';
+/** Presets show their level; custom selections show effort. */
+export function modelPillLabel(provider: string | undefined, selection: AgentSelection, _models: Model[], dispatchedModel?: string | null): string {
+  // A provider without levels never says "Custom": it names the model (hand-picked, or what the host dispatched for a level alias).
+  if (hasNoLevels(provider)) return noLevelModelLabel(selection.model, selectionLevel(selection.model) !== 'custom', dispatchedModel, 'Choose model');
   if (selectionLevel(selection.model) !== 'custom') return levelName(selection.model);
-  const name = advancedModelChoices(provider, models).find(c => c.value === selection.model)?.label ?? selection.model;
-  return `${name} · ${selection.effort && selection.effort !== 'default' ? effortLabel(selection.effort) : 'Default'}${selection.speed === 'fast' ? ' · Fast' : ''}`;
+  return `${selection.effort && selection.effort !== 'default' ? effortLabel(selection.effort) : 'Default'}${selection.speed === 'fast' ? ' · Fast' : ''}`;
 }
+
 
 /** Client-side mirror of the native limits so the web layer never uploads what the native alert would have refused. */
 export const MAX_FILES = 20, MAX_FILE_BYTES = 25 * 1024 * 1024, MAX_TOTAL_BYTES = 100 * 1024 * 1024;

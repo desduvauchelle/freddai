@@ -1,0 +1,24 @@
+[hyperframes] check: the report is saved to /Users/denisduvauchelle/Documents/code/freddai/videos/freddai-promo/.hyperframes/artifacts/checks/19028ee8-82a6-4f92-9632-7493197d6cb0.json when the check ends, unless a warning says it could not be saved
+[hyperframes] check: starting Chrome
+[hyperframes] check: loading the page
+[hyperframes] check: waiting for the page to be ready
+[hyperframes] check: checking samples
+[hyperframes] check: samples 3/10
+[hyperframes] check: samples 6/10
+[hyperframes] check: samples 9/10
+[hyperframes] check: samples 10/10
+[hyperframes] check: running the overlap pass
+[hyperframes] check: craft 127/508
+[hyperframes] check: craft 254/508
+[hyperframes] check: craft 381/508
+[hyperframes] check: craft 508/508
+[hyperframes] check: overlap 6/23
+[hyperframes] check: overlap 12/23
+[hyperframes] check: overlap 18/23
+[hyperframes] check: overlap 23/23
+[hyperframes] check: checking samples
+[hyperframes] check: analyze 0/3
+[hyperframes] check: analyzing the samples
+[hyperframes] check: analyze 1/3
+[hyperframes] check: analyze 2/3
+[hyperframes] check: report saved to /Users/denisduvauchelle/Documents/code/freddai/videos/freddai-promo/.hyperframes/artifacts/checks/19028ee8-82a6-4f92-9632-7493197d6cb0.json

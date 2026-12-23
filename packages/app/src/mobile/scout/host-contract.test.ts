@@ -8,6 +8,8 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { CompanionClient } from '../companion';
 import * as scout from './scout-client';
+import { createBucketEdit } from './buckets-edit';
+import type { Bucket } from '../../desktop/scout/types';
 
 const ROOT = resolve(__dirname, '../../../../..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
@@ -84,6 +86,7 @@ const PARAMS_COMMANDS: Record<string, { required: string[]; optional: string[] }
   scout_notes_list: { required: [], optional: [] },
   scout_notes_get: { required: ['id'], optional: [] },
   scout_notes_mark_read: { required: ['id'], optional: [] },
+  scout_feed_mark_read: { required: [], optional: ['ids', 'account', 'bucketId'] },
   scout_feed_list: { required: [], optional: ['limit', 'before', 'account'] },
   scout_mail_thread: { required: ['account'], optional: ['thread_id', 'message_id'] },
   scout_list_archived: { required: [], optional: ['account', 'accounts', 'query', 'pageToken', 'pageSize'] },
@@ -114,7 +117,7 @@ const calls = phoneCalls();
 
 describe('phone scout client vs the Mac (companion operations)', () => {
   it('finds the operations it checks', () => {
-    expect(PHONE_OPERATIONS.size).toBe(27);
+    expect(PHONE_OPERATIONS.size).toBe(28);
     expect(calls.length).toBeGreaterThan(25);
     expect(PHONE_WRITABLE).toEqual(['scout-buckets.json', 'scout-sources.json', 'scout-source-prefs.json']);
   });
@@ -148,10 +151,11 @@ describe('phone scout client vs the Mac (companion operations)', () => {
   });
 
   it('the Mac reads the file operations with these exact keys and accepts the files the phone writes', () => {
-    expect(SERVER_RS).toContain('"scout_file_read" => crate::scout_files::file_read(root, text(&input, "name")?)');
+    // The Mac reads {name} and strips the absolute path from the reply (without_path) before it reaches the phone.
+    expect(SERVER_RS).toMatch(/"scout_file_read" => \{\s*crate::scout_files::file_read\(root, text\(&input, "name"\)\?\)\.map\(without_path\)\s*\}/);
     expect(SERVER_RS).toMatch(/"scout_file_write" => \{\s*let name = text\(&input, "name"\)\?;/);
     expect(SERVER_RS).toContain('file_write(root, name, text(&input, "content")?)');
-    expect(SERVER_RS).toContain('"scout_sources_write" => crate::scout_files::sources_write(root, text(&input, "content")?)');
+    expect(SERVER_RS).toMatch(/"scout_sources_write" => \{\s*crate::scout_files::sources_write\(root, text\(&input, "content"\)\?\)\.map\(without_path\)\s*\}/);
     // The host forwards the input untouched: no wrapping.
     expect(SERVER_RS).toContain('_ => host::call(root, operation, input)');
     // The phone writes buckets, source prefs and sources, reads them back through scout_file_read; the core file list covers all of them.
@@ -181,6 +185,13 @@ describe('the phone client at runtime sends exactly what the Mac reads', () => {
     ]);
   });
 
+  it('a bucket with more than one inbox is refused before anything is written (the Mac rejects it: a bucket belongs to exactly one inbox)', async () => {
+    const { client, scoutFn } = recording(op => op === 'scout_file_read' ? { exists: true, content: '{"version":2,"buckets":[],"rulesLearned":[]}' } : { bytes: 1 });
+    const multi = { id: 'b1', name: 'Multi', sourceIds: ['a', 'b'] } as unknown as Bucket;
+    await expect(createBucketEdit(client, multi)).rejects.toThrow('A bucket belongs to exactly one inbox (got 2).');
+    expect(scoutFn.mock.calls.filter(c => c[0] === 'scout_file_write')).toHaveLength(0);
+  });
+
   it('a missing file reads as null, not as an empty copy', async () => {
     const { client } = recording(() => ({ exists: false, content: null }));
     expect(await scout.readBucketsText(client)).toBeNull();
@@ -194,6 +205,12 @@ describe('the phone client at runtime sends exactly what the Mac reads', () => {
       ['scout_feed_list', { limit: 20, before: 'f1', account: 'me@x.com' }],
       ['scout_feed_list', { limit: 20 }],
     ]);
+  });
+
+  it('marks only the selected feed posts using a bare ids array field', async () => {
+    const { client, scoutFn } = recording(() => ({ marked: 1 }));
+    await scout.markFeedRead(client, ['p1']);
+    expect(scoutFn.mock.calls).toEqual([['scout_feed_mark_read', { ids: ['p1'] }]]);
   });
 
   it('mail thread and archived list pass their arguments through unchanged', async () => {

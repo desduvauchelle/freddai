@@ -6,6 +6,8 @@
 import type { Proposal, ScoutAutoApi } from "../auto-api";
 import type { Bucket, Item, Source } from "../types";
 import { runNotePass } from "./note-pass";
+import { itemBelongsToBucketInbox } from "../model";
+import { isWaitingForReadResult, STEP_WAITS_READ } from "./run-log-model";
 
 export const VERB: Record<string, string> = { archive: "archived", unsubscribe: "unsubscribed", label: "labelled", draft_reply: "drafted", create_task: "turned into tasks" };
 /** Steps `scout_auto_run_item` skips: there is no per-email host action for them. */
@@ -14,6 +16,8 @@ export const NO_MAIL_ACTION = new Set(["read_thread", "match_issue", "log", "not
 export const SENDING_KINDS = new Set(["send", "forward", "reply_send", "reply-send"]);
 /** States a step result leaves behind once the host is done with it. */
 const TERMINAL_STEP_STATES = new Set(["executed", "failed", "unsupported", "skipped", "undone"]);
+/** Still moving: not terminal, and not parked until the mail is read (that wait ends when the owner reads the mail, never by polling here). */
+const stillRunning = (s: Proposal["results"][number]): boolean => !TERMINAL_STEP_STATES.has(s.state) && !isWaitingForReadResult(s);
 const skillNameOf = (bucket: Bucket, p: Proposal, stepId: string) => {
   const a = p.actions.find(x => x.step_id === stepId);
   const fromArgs = (a?.args as { skill?: unknown } | null | undefined)?.skill;
@@ -136,9 +140,9 @@ async function runGuarded(o: RunBucketOptions, log: string): Promise<RunBucketRe
       else if (r.proposal) {
         let proposal = r.proposal;
         // A use_skill step runs in its own agent thread: follow the proposal until every step is terminal.
-        if (proposal.results.some(s => !TERMINAL_STEP_STATES.has(s.state))) {
+        if (proposal.results.some(stillRunning)) {
           const stop = Date.now() + (o.skillTimeoutMs ?? 30 * 60_000);
-          while (proposal.results.some(s => !TERMINAL_STEP_STATES.has(s.state)) && Date.now() < stop) {
+          while (proposal.results.some(stillRunning) && Date.now() < stop) {
             await new Promise(res => setTimeout(res, o.pollMs ?? 2000));
             try { proposal = (await api.runStatus(proposal.id)).proposal; }
             catch (e) { console.error(`${log}.run_status_failed`, { bucketId: bucket.id, itemId: it.id, message: msg(e) }); break; }
@@ -147,11 +151,12 @@ async function runGuarded(o: RunBucketOptions, log: string): Promise<RunBucketRe
         const lines: string[] = []; let kind: Row["kind"] = "ok";
         for (const s of proposal.results) {
           const k = stepKind(bucket, proposal, s.step_id);
-          if (k === "use_skill") {
+          if (isWaitingForReadResult(s)) lines.push(`… ${k}: ${STEP_WAITS_READ}`);
+          else if (k === "use_skill") {
             const name = skillNameOf(bucket, proposal, s.step_id);
             if (s.state === "executed") lines.push(`✓ ${name} skill done`);
             else if (s.state === "failed") { lines.push(`✗ ${name} skill: ${s.error ?? "failed"}`); kind = "error"; }
-            else if (!TERMINAL_STEP_STATES.has(s.state)) { lines.push(`${name} skill running`); if (kind === "ok") kind = "warn"; }
+            else if (stillRunning(s)) { lines.push(`${name} skill running`); if (kind === "ok") kind = "warn"; }
           }
           else if (s.state === "executed") lines.push(`✓ ${VERB[k] ?? k}`);
           else if (s.state === "failed" && k === "unsubscribe") { lines.push(`⚠ unsubscribe not possible${s.error ? ` (${s.error})` : ""}`); if (kind === "ok") kind = "warn"; }
@@ -187,9 +192,11 @@ export function explainRunScope(bucket: Bucket, items: Item[]): RunScope {
   // the note is a digest of the whole bucket. Buckets with mail steps stay on their examples so Run now never archives/unsubscribes more than the user showed it.
   const noteOnly = steps.some(s => s.kind === "update_note") && steps.every(s => NO_MAIL_ACTION.has(s.kind));
   const positive = [...(bucket.examples?.positive ?? [])];
-  if (noteOnly) for (const it of items) if (it.ownerBucketId === bucket.id && !positive.includes(it.id) && !DONE_STATUSES.has(it.status)) positive.push(it.id);
+  if (noteOnly) for (const it of items) if (it.ownerBucketId === bucket.id && itemBelongsToBucketInbox(bucket, it) && !positive.includes(it.id) && !DONE_STATUSES.has(it.status)) positive.push(it.id);
   for (const id of positive) {
     const it = byId.get(id);
+    // One inbox per bucket: an example from another account is never run (and never listed).
+    if (it && !itemBelongsToBucketInbox(bucket, it)) continue;
     if (!it) skipped.push({ itemId: id, sender: "Unknown sender", subject: id, code: "gone", reason: "no longer in your inbox (it is not in the loaded inbox any more)" });
     else if (DONE_STATUSES.has(it.status)) skipped.push({ itemId: id, sender: senderOf(it), subject: it.title, code: "handled", reason: `already handled (status "${it.status}")` });
     else targets.push(it);

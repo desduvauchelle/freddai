@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { ComposerAgentPicker } from './ComposerAgentPicker';
+import { resetAccountUsage } from './useAccountUsage';
+import type { Account } from './types';
 import type { AgentSelection, Model } from './agent-selection';
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const options = [{ id: 'b', label: 'Codex · Personal', provider: 'codex' }, { id: 'a', label: 'Claude · Work', provider: 'claude', color: '#ffaa44' }, { id: 'g', label: 'Gemini · Home', provider: 'gemini' }];
@@ -50,8 +52,8 @@ it('wide: Fable then High yields a concrete selection and summary', () => {
   expect(save).toHaveBeenLastCalledWith({ agent: 'a', model: 'fable', effort: 'default' });
   fireEvent.click(within(dialog).getByRole('button', { name: 'High' }));
   expect(save).toHaveBeenLastCalledWith({ agent: 'a', model: 'fable', effort: 'high' });
-  expect(screen.getByTestId('composer-agent-summary').textContent).toBe('Claude · Fable · High thinking');
-  expect(screen.getByLabelText('Assistant and difficulty').textContent).toContain('Fable · High');
+  expect(screen.getByTestId('composer-agent-summary').textContent).toBe('Claude · High thinking');
+  expect(screen.getByLabelText('Assistant and difficulty').textContent).toContain('High');
   expect(within(dialog).getAllByRole('button').filter(b => b.getAttribute('aria-pressed') === 'true' && ['Smart', 'Normal', 'Fast', 'Custom', 'Opus', 'Sonnet', 'Haiku', 'Fable'].includes(b.getAttribute('aria-label') || b.textContent || '')).length).toBe(1);
   noTextInputs(dialog);
   fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
@@ -60,7 +62,7 @@ it('wide: Fable then High yields a concrete selection and summary', () => {
 it('wide: clicking High on the Normal preset converts it to the concrete family', () => {
   const save = vi.fn(); render(<Harness save={save}/>);
   const dialog = open(); custom(dialog);
-  expect(screen.getByTestId('composer-agent-summary').textContent).toBe('Claude · Opus (Normal) · Default thinking');
+  expect(screen.getByTestId('composer-agent-summary').textContent).toBe('Claude · Normal · Default thinking');
   fireEvent.click(within(dialog).getByRole('button', { name: 'High' }));
   expect(save).toHaveBeenCalledWith({ agent: 'a', model: 'opus', effort: 'high' });
 });
@@ -70,7 +72,7 @@ it('wide: switching assistant stays on the same view and Codex presets show the 
   fireEvent.click(within(dialog).getByRole('button', { name: 'Codex · Personal' }));
   expect(screen.getByRole('dialog')).toBe(dialog);
   expect(within(dialog).getByRole('button', { name: 'Smart' }).textContent).toContain('Astra · Medium');
-  expect(screen.getByTestId('composer-agent-summary').textContent).toBe('Codex · Sol (Normal) · Medium thinking');
+  expect(screen.getByTestId('composer-agent-summary').textContent).toBe('Codex · Normal · Medium thinking');
 });
 it('wide: a provider without models has no concrete models and no thinking buttons', () => {
   render(<Harness start="g"/>);
@@ -140,8 +142,8 @@ it('wide: Fable shows a Speed group; Fast mode sets speed and extends the summar
   expect(group.textContent).toContain('Opus and Fable only');
   fireEvent.click(within(group).getByRole('button', { name: /Fast mode/ }));
   expect(save).toHaveBeenLastCalledWith({ agent: 'a', model: 'fable', effort: 'high', speed: 'fast' });
-  expect(screen.getByTestId('composer-agent-summary').textContent).toBe('Claude · Fable · High thinking · Fast mode');
-  expect(screen.getByLabelText('Assistant and difficulty').textContent).toContain('Fable · High · Fast');
+  expect(screen.getByTestId('composer-agent-summary').textContent).toBe('Claude · High thinking · Fast mode');
+  expect(screen.getByLabelText('Assistant and difficulty').textContent).toContain('High · Fast');
   fireEvent.click(within(speedGroup(dialog)!).getByRole('button', { name: 'Standard' }));
   expect(save.mock.lastCall![0].speed).toBeUndefined();
 });
@@ -250,4 +252,53 @@ it('missing connection: warning chip asks to choose a connection, still opens, a
 it('a chosen connection renders the normal chip without a warning', () => {
   render(<Harness/>);
   expect(screen.getByLabelText('Assistant and difficulty').getAttribute('data-warning')).toBeNull();
+});
+
+it('shows a usage ring and "% left" text per account row and in the trigger; accounts without usage show nothing extra', () => {
+  const accts: Account[] = [{ id: 'u', name: 'LC', provider: 'codex', color: '#59b99a' }, { id: 'n', name: 'RS', provider: 'claude', color: '#d99573' }, { id: 'o', name: 'Ollama', provider: 'ollama', color: '#999' }];
+  resetAccountUsage({ u: { usage: { windows: [{ label: 'Weekly', used_percent: 25, resets_at: Date.now() / 1000 + 4 * 86400 + 600 }], checked_at: Date.now() } } });
+  const opts = accts.map(a => ({ id: a.id, label: `${a.provider} · ${a.name}`, account: a }));
+  render(<ComposerAgentPicker options={opts} agent="u" provider="codex" account={accts[0]} native={false} value={{ model: 'freddai-level:normal', effort: 'default' }} onChange={vi.fn()} onAgentChange={vi.fn()}/>);
+  expect(screen.getByLabelText('Assistant and difficulty').querySelector('.usage-ring-fill')).toBeTruthy();
+  const dialog = open();
+  const row = within(dialog).getByRole('button', { name: 'codex · LC' });
+  expect(row.querySelector('.usage-ring-fill')?.getAttribute('stroke')).toBe('#59b99a');
+  expect(row.textContent).toMatch(/75% left · 4 days/);
+  const none = within(dialog).getByRole('button', { name: 'claude · RS' });
+  expect(none.querySelector('.usage-ring')).toBeNull();
+  expect(none.textContent).not.toMatch(/left|Retrieving/);
+  expect(within(dialog).getByRole('button', { name: 'ollama · Ollama' }).textContent).toMatch(/Unlimited/);
+  resetAccountUsage();
+});
+it('auto: shows the Auto marker with the reason as the trigger title, and neither without it', () => {
+  const props = { options, agent: 'a', provider: 'claude', native: false, value: { agent: 'a', model: 'freddai-level:normal', effort: 'default' }, onChange: vi.fn(), onAgentChange: vi.fn() };
+  const { rerender } = render(<ComposerAgentPicker {...props} auto={{ reason: 'picked LC over RS Luc' }}/>);
+  expect(screen.getByTestId('composer-agent-auto').textContent).toBe('Auto');
+  expect(screen.getByLabelText('Assistant and difficulty').getAttribute('title')).toBe('Auto: picked LC over RS Luc');
+  rerender(<ComposerAgentPicker {...props}/>);
+  expect(screen.queryByTestId('composer-agent-auto')).toBeNull();
+  expect(screen.getByLabelText('Assistant and difficulty').getAttribute('title')).toBeNull();
+});
+
+
+it('ollama trigger never says Custom: hand-picked model, dispatched model for a level alias, and today\'s text before any turn', () => {
+  const props = { options: [{ id: 'o', label: 'Ollama', provider: 'ollama' }], agent: 'o', provider: 'ollama', native: false, onChange: vi.fn(), onAgentChange: vi.fn() };
+  const trigger = () => screen.getByLabelText('Assistant and difficulty');
+  const { rerender } = render(<ComposerAgentPicker {...props} value={{ agent: 'o', model: 'gemma4:12b-mlx', effort: 'default' }}/>);
+  expect(trigger().textContent).toBe('Ollama · gemma4:12b-mlx');
+  rerender(<ComposerAgentPicker {...props} value={{ agent: 'o', model: 'freddai-level:fast', effort: 'default' }} dispatchedModel="hf.co/LiquidAI/LFM2-1.2B-Tool-GGUF:Q4_K_M"/>);
+  expect(trigger().textContent).toBe('Ollama · LFM2-1.2B-Tool:Q4_K_M');
+  expect(trigger().getAttribute('title')).toBe('hf.co/LiquidAI/LFM2-1.2B-Tool-GGUF:Q4_K_M');
+  expect(trigger().getAttribute('aria-description')).toBe('hf.co/LiquidAI/LFM2-1.2B-Tool-GGUF:Q4_K_M');
+  rerender(<ComposerAgentPicker {...props} value={{ agent: 'o', model: 'freddai-level:fast', effort: 'default' }}/>);
+  expect(trigger().textContent).toBe('Ollama · Choose model');
+  expect(trigger().textContent).not.toMatch(/Custom/);
+});
+it('says which level the account cannot run, once its model list is known', async () => {
+  const codex: Account = { id: 'cx', name: 'Codex', provider: 'codex', color: '#fff' } as Account;
+  const loadModels = async () => [{ model: 'gpt-6-luna', displayName: 'Luna', supportedReasoningEfforts: [], resolvedFamilies: ['luna'] }] as unknown as Model[];
+  render(<ComposerAgentPicker options={[{ id: 'cx', label: 'Codex', provider: 'codex' }]} agent="cx" provider="codex" account={codex} native={false} loadModels={loadModels} value={{ agent: 'cx', model: 'freddai-level:normal', effort: 'default' }} onChange={() => {}} onAgentChange={() => {}} />);
+  const dialog = open();
+  expect((await within(dialog).findAllByText('No Astra on this account · use Custom')).length).toBeGreaterThan(0);
+  expect(within(dialog).queryByText(/not available|unavailable/i)).toBeNull();
 });

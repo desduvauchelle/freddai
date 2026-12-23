@@ -66,3 +66,17 @@ it('never pins Commander and exposes pinned in the native model', () => {
   expect(model.projectGroups[0]).toEqual({ id: PINNED_GROUP_ID, name: 'Pinned', projects: ['a'] });
   expect(model.projects.map(p => [p.id, p.pinned])).toEqual([['a', true], ['b', false], ['c', false]]);
 });
+
+it('orders dashboard projects: saved drag order, then thread recency, then list order (desktop and phone share this)', async () => {
+  const { orderDashboardProjects } = await import('./dashboard-projects');
+  const projects = ['a', 'b', 'c', 'd'].map(id => ({ id }));
+  const threads = [{ id: 't1', project: 'a', updated: 1 }, { id: 't2', project: 'c', updated: 5 }] as never[];
+  expect(orderDashboardProjects(projects, threads, ['d', 'gone']).map(p => p.id)).toEqual(['d', 'c', 'a', 'b']);
+  expect(orderDashboardProjects(projects, threads).map(p => p.id)).toEqual(['c', 'a', 'b', 'd']);
+});
+it('native dashboard model sends projects and groups in the saved order, not db order', () => {
+  const snap: CompanionSnapshot = { ...snapshot, workspaces: [], threadList: { projectOrder: ['c', 'a'] } as never };
+  const model = buildDashboardModel(snap, true, '', {}, false);
+  expect(model.projects.map(p => p.id)).toEqual(['c', 'a', 'b']);
+  expect(model.projectGroups[0].projects).toEqual(['c', 'a', 'b']);
+});

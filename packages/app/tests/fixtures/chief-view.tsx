@@ -1,4 +1,5 @@
 // Standalone CommanderView fixture (Master Chief and per-project manager).
+// ?long=1 adds a long conversation so text scrolls under the header.
 // ?scope=commander|manager  ?tab=needs|board|activity|threads|todos|notes|schedules  ?empty=1 (manager first run)  ?appearance=dark|light
 import { createRoot } from 'react-dom/client';
 import '@freddai/ui/styles.css';
@@ -126,6 +127,7 @@ Object.assign(window, { isTauri: true, __TAURI_INTERNALS__: {
 const msg = (who: 'user' | 'assistant', text: string) => <div key={text} data-role={who} style={{ alignSelf: who === 'user' ? 'flex-end' : 'flex-start', maxWidth: '78%', padding: '8px 12px', borderRadius: 14, fontSize: 14, lineHeight: 1.45, background: who === 'user' ? 'var(--muted)' : 'transparent', color: 'var(--foreground)' }}>{text}</div>;
 const Conversation = () => <div className="thread-detail" style={{ display: 'flex', flexDirection: 'column' }}>
   <div className="chat-transcript" style={{ flex: 1, minHeight: 0, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 10, width: 'min(800px, calc(100% - 48px))', margin: '0 auto', boxSizing: 'border-box' }}>
+    {q.get('long') === '1' && Array.from({ length: 24 }, (_, i) => msg(i % 2 ? 'assistant' : 'user', i % 2 ? `Reply ${i}: the relay deploy is waiting on a staging credential. Two approvals are pending and one thread failed with ECONNREFUSED, so I can retry or open the logs.` : `Question ${i}: can you check the status of the deploy and tell me what is blocking it?`))}
     {isManager ? <>
       {msg('assistant', 'Good morning. Overnight the site stayed 100% up. Two things need you: the Next.js 15.4 upgrade PR and a hero image choice.')}
       {msg('user', 'What should I do first?')}

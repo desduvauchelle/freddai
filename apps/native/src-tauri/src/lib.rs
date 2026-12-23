@@ -1,3 +1,40 @@
+// Crate-local `eprintln!`/`eprint!` that shadow std's. std's versions panic when stderr cannot be
+// written (e.g. ENOSPC on a full disk, with stderr redirected to native.log), which aborts the app.
+// Logging must never take the process down, so write errors are dropped. Defined at the
+// top of lib.rs and main.rs (not via include!, which makes them ambiguous with the prelude), before any `mod`, so every module sees these instead of the prelude's.
+#[allow(unused_macros)]
+macro_rules! eprintln {
+    () => {{
+        use ::std::io::Write as _;
+        let _ = ::std::writeln!(::std::io::stderr());
+    }};
+    ($($arg:tt)*) => {{
+        use ::std::io::Write as _;
+        let _ = ::std::writeln!(::std::io::stderr(), $($arg)*);
+    }};
+}
+
+#[allow(unused_macros)]
+macro_rules! eprint {
+    ($($arg:tt)*) => {{
+        use ::std::io::Write as _;
+        let _ = ::std::write!(::std::io::stderr(), $($arg)*);
+    }};
+}
+
+#[cfg(test)]
+mod stderr_macro_tests {
+    #[test]
+    fn eprint_macros_compile_with_any_arguments() {
+        eprintln!();
+        eprintln!("plain");
+        eprintln!("{} and {}", 1, "two");
+        let named = 3;
+        eprintln!("inline {named}");
+        eprint!("no newline {}", 4);
+    }
+}
+
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod browser;
 mod companion_operations;
@@ -17,21 +54,38 @@ mod vault_worker;
 mod deep_link;
 // Sandboxed origin for agent-authored Board HTML; compiled everywhere, never links freddai_core.
 mod board_frame;
+// Encrypted, bounded on-disk cache of last-known screen content; compiled everywhere.
 mod companion_crypto;
 #[cfg(target_os = "macos")]
 mod native_drag;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod perf_probe;
+mod view_cache;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod window_state;
+// Zoom level is read by browser.rs/native_drag.rs; only the menu and commands are desktop-specific.
+#[allow(dead_code)]
+mod ui_zoom;
 mod writing_tools;
 // Shared with the future phone side, so compiled everywhere.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod app_windows;
 #[cfg(target_os = "macos")]
 mod awake;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+mod board_restore;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+mod board_windows;
+#[cfg(target_os = "macos")]
+mod call_focus;
+#[cfg(target_os = "macos")]
+mod call_presence;
+#[cfg(target_os = "macos")]
+mod call_window;
 #[cfg_attr(not(any(target_os = "ios", target_os = "android")), allow(dead_code))]
 mod client_diag;
+#[cfg(target_os = "macos")]
+mod companion_cloudpush;
 mod companion_enrollment;
 #[cfg(target_os = "macos")]
 mod companion_pairing;
@@ -44,8 +98,17 @@ mod companion_push;
 mod companion_relay;
 #[cfg(target_os = "macos")]
 mod companion_server;
+#[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
+mod companion_tailscale;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+mod dashboard_home;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+mod ui_error_log;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod desktop;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod login_session;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod git_actions;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -88,10 +151,6 @@ mod show_and_tell;
 mod storage_upgrade;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod terminal;
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
-mod board_restore;
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
-mod board_windows;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod thread_restore;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -169,6 +228,42 @@ pub fn serve_companion(root: std::path::PathBuf) -> Result<(), String> {
 #[cfg(target_os = "macos")]
 pub fn configure_companion_relay(root: &std::path::Path, url: &str) -> Result<(), String> {
     companion_pairing::control(root, "relay", url).map(|_| ())
+}
+
+/// `--companion-tailscale <root> on|off`: opt this Mac in or out of the Tailscale transport. Enabling also reissues the
+/// server certificate (same CA) for the Tailscale IP when it can be read; the running listener restarts itself within 30 s.
+#[cfg(target_os = "macos")]
+pub fn configure_companion_tailscale(
+    root: &std::path::Path,
+    value: &str,
+) -> Result<String, String> {
+    let on = match value {
+        "on" => true,
+        "off" => false,
+        _ => return Err("Use 'on' or 'off'".into()),
+    };
+    companion_pairing::control(root, "tailscale", value)?;
+    if !on {
+        return Ok(
+            "Tailscale transport disabled; phones forget the address on their next call".into(),
+        );
+    }
+    match companion_tailscale::detect_ip()? {
+        None => Ok(
+            "Tailscale transport enabled, but Tailscale is not installed on this Mac yet".into(),
+        ),
+        Some(ip) => {
+            let reissued = if root.join("companion/server.crt").exists() {
+                companion_tailscale::ensure_san(root, ip)?
+            } else {
+                false
+            };
+            Ok(format!(
+                "Tailscale transport enabled for {} (certificate reissued: {reissued})",
+                companion_tailscale::endpoint_for(ip)
+            ))
+        }
+    }
 }
 
 #[cfg(windows)]

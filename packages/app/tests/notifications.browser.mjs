@@ -6,7 +6,7 @@ const out = process.env.FREDDAI_LAYOUT_SCREENSHOTS || '/tmp/freddai-notification
 mkdirSync(out, { recursive: true });
 const base = process.env.FREDDAI_PREVIEW_URL || 'http://127.0.0.1:1420';
 const fixture = fileURLToPath(new URL('./fixtures/notifications.html', import.meta.url));
-const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' });
+const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
 const logs = [];
 try {
   for (const theme of ['light', 'dark']) {

@@ -8,6 +8,7 @@ import type { ShowAndTellSendOpts, ShowAndTellStatus, ShowAndTellVideo } from '.
 import type { Attachment } from '../desktop/types';
 import type { Model } from '../desktop/agent-selection';
 import type { CommanderClient, CompanionClient, CompanionSnapshot } from './companion';
+import { startCloudPush } from './cloud-push';
 import { hasNativePush, onPushToken, onPushTokenError, probeNativeShell, registerForPush, type PushEnvironment } from './native-shell';
 /** Presents a Mac localhost URL as a native preview; rejects with the native error string (e.g. preview_not_granted). */
 /** Streams a screen recording to the Mac. Rust emits `show-and-tell://upload` {sent,total} after every chunk. */
@@ -22,9 +23,11 @@ export const showAndTellDelete = (path: string) => invoke<void>('companion_show_
 export const showAndTellCleanup = (keep: string[]) => invoke<number>('companion_show_and_tell_cleanup', { keep });
 export const showAndTellStatus = (id: string) => invoke<ShowAndTellStatus>('companion_show_and_tell_status', { id });
 export const previewOpen = (threadId: string, url: string, start?: boolean) => invoke<void>('preview_open', { threadId, url, start: !!start });
+/** Asks the paired Mac to open a granted localhost URL in the Mac's default browser (the phone cannot reach it). Rejects with `preview_not_granted`, `external_open_invalid_url` or `external_open_failed: ...`. */
+export const previewOpenExternal = (threadId: string, url: string) => invoke<void>('preview_open_external', { threadId, url });
 // Plugin commands that wait on the user (pick_option, show-and-tell, present_image) and Channel-progress uploads are deliberately not timed.
 const timed = <T,>(op: string, ms: number, cmd: string, args?: Record<string, unknown>) => withIpcTimeout<T>(op, ms, invoke<T>(cmd, args));
-const COMPOSER_TIMEOUT_MS: Record<string, number> = { transcribe: 170_000, upload: 60_000, scout_sync_now: 90_000, local_speech: 90_000 };
+const COMPOSER_TIMEOUT_MS: Record<string, number> = { skill_catalog: 120_000, transcribe: 170_000, upload: 60_000, scout_sync_now: 90_000, local_speech: 90_000, call_debug_events: 15_000 };
 const composer = <T,>(operation: string, input: unknown) => { if (operation !== 'client_log') navDiagnostics.request(operation); return timed<T>(operation, COMPOSER_TIMEOUT_MS[operation] ?? 30_000, 'companion_composer', { operation, input }); };
 async function beginUpload(name: string) {
   const session = await composer<string | {id: string; chunkBytes: number}>('upload', { action: 'begin', name, negotiate: true });
@@ -84,7 +87,8 @@ async function startPush() {
     await onPushToken((token, environment) => { void sendPushToken(token, environment); });
     await onPushTokenError(message => reportPushProblem(`Phone notifications: ${message}`));
     const { granted } = await registerForPush();
-    if (!granted) console.info('[push]', 'notification permission not granted; no token requested');
+    if (!granted) reportPushProblem('Phone notifications are off. Turn on Allow Notifications in iOS Settings → Notifications → Freddai.');
+    void startCloudPush({ send: input => composer('cloud_push', input), report: reportPushProblem, permissionAlreadyReported: !granted });
   } catch (e) {
     reportPushProblem(`Phone notifications: ${errorText(e)}`, e);
   }
@@ -92,9 +96,10 @@ async function startPush() {
 /** `project` (the MANAGED project's id) is sent only when set, so the Master Chief calls keep their original shape. */
 const scoped = <T extends Record<string, unknown>>(input: T, project?: string | null) => project ? { ...input, project } : input;
 export const nativeCommanderClient: CommanderClient = {
-  reviewAction: (id, action) => composer("commander_review_action", { id, action }),
   getCommanderSettings: () => composer('commander_settings_get', {}),
   saveCommanderSettings: settings => composer('commander_settings_save', { settings }),
+  getTokenMaxing: () => composer('commander_token_maxing_get', {}),
+  saveTokenMaxing: settings => composer('commander_token_maxing_save', { settings }),
   // A project without a manager yields null. An older Mac turned that null into `{"project":null}` (no status); treat any state without a status as "no manager" but say so loudly.
   state: (async (project?: string | null) => {
     const state = await composer<{ status?: unknown } | null>('commander_state', scoped({}, project));
@@ -108,7 +113,7 @@ export const nativeCommanderClient: CommanderClient = {
   ensureManager: project => composer('manager_ensure', { project }),
   activity: (input = {}) => composer('commander_activity', scoped(input.limit === undefined ? {} : { limit: input.limit }, input.project)),
   proposals: project => composer('commander_proposals', scoped({}, project)),
-  respond: ({ project, ...input }) => composer('commander_proposal_respond', scoped(input.prompt === undefined ? { id: input.id, approve: input.approve } : input, project)),
+  respond: ({ project, ...input }) => composer('commander_proposal_respond', scoped({ id: input.id, approve: input.approve, ...(input.prompt === undefined ? {} : { prompt: input.prompt }), ...(input.permission_mode ? { permission_mode: input.permission_mode } : {}) }, project)),
   todos: project => composer('commander_todos', scoped({}, project)),
   saveTodo: (todo, project) => composer('commander_todo_save', scoped({ todo }, project)),
   notes: project => composer('commander_notes', scoped({}, project)),
@@ -131,13 +136,29 @@ export const nativeCompanionClient: CompanionClient = {
   moveProject: (project, target, after) => composer("move_project", { project, target, after }),
   saveModelConfiguration: configuration => composer("save_model_configuration", { configuration }),
   saveTaskRouting: task_routing => composer("save_model_configuration", { task_routing }),
+  skillCatalog: input => composer("skill_catalog", input),
   saveWorkspaces: workspaces => composer("save_workspaces", { workspaces }),
   history: (thread, before) => composer("thread_history", { thread, before }),
+  message: (thread, id) => composer("thread_message", { thread, id }),
+  threadReply: ({ thread, cursor, waitMs }) => composer("thread_reply", { thread, cursor, wait_ms: waitMs }),
+  callPrewarm: async () => {
+    const r = await composer<{ debug?: boolean; debugSession?: string | null } | null | undefined>("call_prewarm", {});
+    return { debug: r?.debug === true, debugSession: typeof r?.debugSession === "string" ? r.debugSession : null };
+  },
+  callPresence: (thread, active) => composer("call_presence", { thread_id: thread, active }),
+  recordingReview: input => composer("recording_review", input),
+  callDebugSet: async (enabled, thread) => {
+    const r = await composer<{ debug?: boolean; debugSession?: string | null } | null | undefined>("call_debug_set", thread ? { enabled, thread } : { enabled });
+    return { debug: r?.debug === true, debugSession: typeof r?.debugSession === "string" ? r.debugSession : null };
+  },
+  callDebugEvents: (session, events, final) => composer("call_debug_events", { session, events, final, sent_ms: Date.now() }),
   toolText: (thread, message, offset, hash) => composer("tool_text", { thread, message, offset, hash }),
   generatedFile: (thread, href, offset, length) => composer("generated_file", { thread, href, offset, length }),
-  async snapshot(signal, thread) {
+  async snapshot(signal, thread, sync?: import('./companion-sync').SnapshotSyncRequest) {
     navDiagnostics.request('snapshot');
-    const value = await timed<CompanionSnapshot>('snapshot', 30_000, 'companion_snapshot', { thread: thread || null });
+    // `revision` opts in to the synced protocol; an older Mac ignores the extra fields and answers in full.
+    const cursor = sync ? { revision: sync.revision, hostId: sync.hostId ?? null, openThreads: sync.openThreads ?? null, loadedThreads: sync.loadedThreads ?? null, accountsKey: sync.accountsKey ?? null } : {};
+    const value = await timed<CompanionSnapshot>('snapshot', 30_000, 'companion_snapshot', { thread: thread || null, ...cursor });
     if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
     refreshWakeInfo();
     void startPush();
@@ -157,20 +178,20 @@ export const nativeCompanionClient: CompanionClient = {
     get: date => composer('day_summary', { date }),
     generate: (date, force) => composer('summarize_day', { date, force }),
   },
-  async transcribeAudio(audio) {
+  async transcribeAudio(audio, options) {
     if (!audio.size || audio.size > 10 * 1024 * 1024) throw new Error('Record between 1 byte and 10 MB of audio.');
     const { id, chunkBytes } = await beginUpload(audio.type.includes('wav') ? 'dictation.wav' : audio.type.includes('mp4') ? 'dictation.m4a' : 'dictation.webm');
     for (let offset = 0; offset < audio.size; offset += chunkBytes) {
       const bytes = new Uint8Array(await audio.slice(offset, offset + chunkBytes).arrayBuffer());
       await composer('upload', { action: 'chunk', id, offset, data: Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('') });
     }
-    return composer<{ text: string }>('transcribe', { id, size: audio.size });
+    return composer<{ text: string; turnComplete?: number | null; dictionaryNotice?: string | null }>('transcribe', { id, size: audio.size, ...(options?.gate ? { gate: true } : {}) });
   },
   voice: () => composer<{ enabled: boolean; ready: boolean }>('voice', {}),
-  transcribe: (file, onProgress) => {
+  transcribe: (file, onProgress, options) => {
     const progress = new Channel<number>();
     progress.onmessage = percent => onProgress?.(percent);
-    return invoke<{ text: string; durationMs: number; model: string }>('companion_transcribe_path', { path: file.path, progress });
+    return invoke<{ text: string; durationMs: number; model: string; turnComplete?: number | null; dictionaryNotice?: string | null }>('companion_transcribe_path', { path: file.path, progress, ...(options?.gate ? { gate: true } : {}) });
   },
   resume: input => composer<void>('resume_thread', input),
   queue: input => composer<void>('queue', input),
@@ -197,6 +218,7 @@ export const nativeCompanionClient: CompanionClient = {
   action: input => timed<void>('action', 30_000, 'companion_action', input),
   markRead: input => timed<void>('mark_read', 30_000, 'companion_mark_read', { thread: input.thread, at: input.at }),
   mergeRead: cursors => timed<void>('merge_read', 30_000, 'companion_merge_read', { cursors }),
+  dismissCallbacks: input => timed<void>('dismiss_callbacks', 30_000, 'companion_dismiss_callbacks', { thread: input.thread, ids: input.ids }),
   start: input => timed<string>('start', 40_000, 'companion_start', { project: input.project, assistant: input.assistant, prompt: input.prompt, requestId: input.requestId, options: input.options }),
   handoffResolve: input => composer<void>('vault_handoff_resolve', { id: input.id, outcome: input.outcome, note: input.note ?? null }),
   respond: input => timed<void>('respond', 30_000, 'companion_respond', { thread: input.thread, requestId: input.requestId, allow: input.allow, answers: input.answers, scope: input.scope ?? null }),

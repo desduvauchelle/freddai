@@ -29,7 +29,7 @@ describe("Feed under the inbox filter", () => {
     receivedAt: new Date(TEST_NOW - ago).toISOString(), createdAt: new Date(TEST_NOW - ago).toISOString(),
   });
   const LCA = "luc@livecase.example", PAA = "pa@school.example";
-  const feed = (api: FeedApi, over: Partial<Parameters<typeof FeedView>[0]> = {}) => render(<ScopedInbox state={base}><FeedView api={api} now={TEST_NOW} onOpenEntry={vi.fn()} onOpenRules={vi.fn()} {...over} /></ScopedInbox>);
+  const feed = (listOnly: Pick<FeedApi, "list">, over: Partial<Parameters<typeof FeedView>[0]> = {}) => render(<ScopedInbox state={base}><FeedView api={{ markRead: vi.fn(async () => ({ marked: 0 })), ...listOnly }} now={TEST_NOW} onOpenEntry={vi.fn()} onOpenRules={vi.fn()} {...over} /></ScopedInbox>);
   const both = [mk("a", LCA, 1000), mk("b", PAA, 2000), mk("c", LCA, 3000)];
 
   it("under All shows every entry with its inbox chip", async () => {
@@ -91,28 +91,29 @@ describe("Feed under the inbox filter", () => {
 });
 
 describe("Buckets under the inbox filter", () => {
-  const buckets = [bucketOn("b-lc", "LC only", [LC]), bucketOn("b-pa", "PA only", [PA]), bucketOn("b-both", "Both inboxes", [LC, PA]), bucketOn("b-none", "No inbox bucket", [])];
+  const buckets = [bucketOn("b-lc", "LC only", [LC]), bucketOn("b-pa", "PA only", [PA]), bucketOn("b-lc2", "LC second", [LC]), bucketOn("b-none", "No inbox bucket", [])];
   const st = withBuckets(base, buckets);
   const list = (state: ScoutState = st) => render(<ScopedInbox state={state}><RulesBucketList state={state} onSelect={vi.fn()} onNew={vi.fn()} /></ScopedInbox>);
   const rows = () => screen.queryAllByTestId(/^rule-row-/).map(r => r.getAttribute("data-testid")!.replace("rule-row-", ""));
 
   it("under All lists every bucket, the unbound one under No inbox chosen, with an inbox chip on single-inbox rows", () => {
     list();
-    expect(rows().sort()).toEqual(["b-both", "b-lc", "b-none", "b-pa"]);
+    expect(rows().sort()).toEqual(["b-lc", "b-lc2", "b-none", "b-pa"]);
     expect(screen.getByTestId("group-__unbound")).toBeTruthy();
     expect(within(screen.getByTestId("rule-row-b-lc")).getByTestId("inbox-chip").textContent).toBe("luc@livecase.example");
     expect(within(screen.getByTestId("rule-row-b-pa")).getByTestId("inbox-chip").textContent).toBe("PA - Board");
-    expect(within(screen.getByTestId("rule-row-b-both")).getByTestId("inboxes-b-both").textContent).toBe("2 inboxes");
+    expect(within(screen.getByTestId("rule-row-b-lc2")).getByTestId("inbox-chip").textContent).toBe("luc@livecase.example");
+    expect(screen.queryByText(/\d inboxes/)).toBeNull(); // a bucket belongs to exactly one inbox: no "N inboxes" chip
   });
 
-  it("with an inbox picked shows buckets covering it (several-inbox ones too), hides unbound ones, and drops the chips", () => {
+  it("with an inbox picked shows only that inbox's buckets, hides unbound ones, and drops the chips", () => {
     storeInbox(LC);
     list();
-    expect(rows().sort()).toEqual(["b-both", "b-lc"]);
+    expect(rows().sort()).toEqual(["b-lc", "b-lc2"]);
     expect(screen.queryByTestId("group-__unbound")).toBeNull();
     expect(screen.queryByTestId("inbox-chip")).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "PA - Board" }));
-    expect(rows().sort()).toEqual(["b-both", "b-pa"]);
+    expect(rows().sort()).toEqual(["b-pa"]);
   });
 
   it("says why the list is empty, with a reset button", () => {
@@ -165,7 +166,7 @@ describe("Overview and notes under the inbox filter", () => {
     expect(screen.getByTestId("section-pa")).toBeTruthy();
     expect(screen.queryByTestId("section-lc")).toBeNull();
     expect(screen.queryByTestId("section-rs")).toBeNull();
-    expect(noteTitles()).toEqual(["PA only note", "Support note"]);
+    expect(noteTitles()).toEqual(["PA only note"]);
     expect(screen.queryByTestId("tile-unassigned-notes")).toBeNull();
     expect(screen.getByTestId("summary-need").textContent).toBe("0 need you");
   });
@@ -184,13 +185,13 @@ describe("Overview and notes under the inbox filter", () => {
 
 describe("Activity under the inbox filter", () => {
   const T = 1_800_000_000_000;
-  const st = withBuckets(base, [...base.buckets.buckets, bucketOn("b-lc", "LC only", [LC]), bucketOn("b-pa", "PA only", [PA])]);
+  const st = withBuckets(base, [...base.buckets.buckets, bucketOn("b-lc", "LC only", [LC]), bucketOn("b-pa", "PA only", [PA]), bucketOn("b-none", "No inbox yet", [])]);
   const run = (id: string, item: string, bucket: string, at: number) => makeProposal({ id, item_id: item, bucket_id: bucket, state: "executed", created_at: T - at });
   const proposals = [
-    run("p-lc", "i1", "b1", 1000), // item in LC, bucket covers both: the ITEM decides
-    run("p-pa", "i9", "b1", 2000), // item in PA, same bucket
+    run("p-lc", "i1", "b1", 1000), // item in LC, its bucket is on LC
+    run("p-pa", "i9", "b-pa", 2000), // item in PA, its bucket is on PA
     run("p-gone-single", "missing", "b-pa", 3000), // no item, bucket with one inbox
-    run("p-gone-multi", "missing2", "b1", 4000), // no item, bucket with two inboxes: no inbox at all
+    run("p-gone-multi", "missing2", "b-none", 4000), // no item, bucket with no inbox yet: no inbox at all
   ];
   const passes: NotePass[] = [{ thread: "t1", bucket_id: "b-lc", step_id: "n1", note_id: "n", title: "Weekly", summary: null, changed: false, restore_at: null, at: T - 5000 }];
   const api = { proposals: vi.fn(async () => ({ proposals })), notePasses: vi.fn(async () => ({ passes })) } as unknown as Parameters<typeof ActivityView>[0]["api"];

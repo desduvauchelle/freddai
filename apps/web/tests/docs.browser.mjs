@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const base = process.env.WEB_TEST_URL || 'http://127.0.0.1:3000';
 const paths = ['/docs', '/docs/onboarding', '/docs/getting-started', '/docs/use-cases', '/docs/features'];
-const browser = await chromium.launch({ channel: 'chrome', headless: true });
+const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined, headless: true });
 try {
   for (const colorScheme of ['light', 'dark']) for (const width of [375, 768, 1440]) {
     const page = await browser.newPage({ viewport: { width, height: 1000 }, colorScheme });

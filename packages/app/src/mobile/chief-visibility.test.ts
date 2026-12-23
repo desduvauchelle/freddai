@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { buildDashboardModel } from './native-dashboard';
-import { buildThreadsModel } from './native-threads';
 import { listableSnapshot, selectThreads, type CompanionSnapshot, type CompanionThread } from './companion';
 import { createFixtureClient } from './fixture-client';
 
@@ -22,6 +21,12 @@ const snapshot: CompanionSnapshot = {
 };
 
 describe('listableSnapshot', () => {
+  it('hides a private row from every list while the raw snapshot keeps it for the open thread', () => {
+    const raw: CompanionSnapshot = { ...snapshot, threads: [...snapshot.threads, thread('priv', 'p1', { private: true, privateOwner: 'device-1' })] };
+    expect(listableSnapshot(raw).threads.map(t => t.id)).toEqual(['a', 'b']);
+    expect(selectThreads(listableSnapshot(raw), '', '', 'all', 'recent').map(t => t.id)).not.toContain('priv');
+    expect(raw.threads.some(t => t.id === 'priv')).toBe(true);
+  });
   it('removes manager projects and their conversations and keeps everything else', () => {
     const listed = listableSnapshot(snapshot);
     expect(listed.projects.map(p => p.id)).toEqual(['cmd', 'p1', 'p2']);
@@ -41,23 +46,17 @@ describe('listableSnapshot', () => {
 });
 
 describe('native models hide managers', () => {
-  it('the dashboard lists no manager project and counts its waiting thread toward the managed project', () => {
+  it('the dashboard lists no manager project and carries no needs-you wording or manager-waiting count', () => {
     const model = buildDashboardModel(snapshot, true, '', {}, false);
     expect(model.projects.map(p => p.id)).toEqual(['p1', 'p2']);
     const alpha = model.projects.find(p => p.id === 'p1')!;
-    expect(alpha.activity).toContain('1 need you');
-    expect(model.projects.find(p => p.id === 'p2')!.activity).toContain('0 need you');
+    expect(alpha.activity).not.toMatch(/need you/);
+    expect(alpha.managerWaiting).toBe(0);
+    expect(model.projects.find(p => p.id === 'p2')!.activity).not.toMatch(/need you/);
     expect(model.projectGroups.flatMap(g => g.projects)).toEqual(['p1', 'p2']);
-    // The manager's own thread is not a recent row of its project, and not a "Needs you" row.
+    // The manager's own thread is not a recent row of its project, and not in any needs-you list.
     expect(alpha.recent.map(t => t.title)).toEqual(['Title a']);
     expect(model.needsYou).toEqual([]);
-  });
-  it('the drawer model has no manager group, recent row or project option', () => {
-    const model = buildThreadsModel({ data: snapshot, read: {}, selected: '', project: '', query: '', filter: 'all', olderPages: {} });
-    expect(model.groups.map(g => g.project)).not.toContain('m1');
-    expect(model.projectOptions.map(o => o.id)).not.toContain('m1');
-    const titles = [...model.recent.threads, ...model.recentSection.threads, ...model.groups.flatMap(g => g.threads)].map(t => t.title);
-    expect(titles.some(t => t.startsWith('Manager'))).toBe(false);
   });
   it('the fixture snapshot shows the manager, hides it from the dashboard and still opens it', async () => {
     const full = await createFixtureClient().snapshot(new AbortController().signal);

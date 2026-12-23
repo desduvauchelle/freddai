@@ -9,6 +9,21 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
+# Disk: on macOS rustc defaults to split-debuginfo=unpacked, which leaves every codegen unit's .o file in
+# target/debug/deps (plus one more set per unit variant: lib, each test binary, check vs build). Measured
+# 2026-12-17: 33,892 new .o files = ~15 GiB of the ~14 GiB written to debug/deps in 20 hours (third-party crates
+# have debug=false and leave none). "packed" keeps line tables (backtraces, lldb) in one small .dSYM per binary and
+# drops the .o files. Scoped to the workspace members so third-party dependency hashes stay unchanged.
+# To revert: delete these three tables (one full rebuild of the members follows).
+[profile.dev.package.freddai-core]
+split-debuginfo = "packed"
+
+[profile.dev.package.freddai-native]
+split-debuginfo = "packed"
+
+[profile.dev.package.tauri-plugin-native-shell]
+split-debuginfo = "packed"
+
 # transcribe-rs 0.3.11 with one fix: Parakeet's TDT decoder ignored the duration head and repeated tokens
 # ("some some some ..."). See vendor/transcribe-rs/FREDDAI-PATCH.md. Remove once upstream fixes it.
 [patch.crates-io]

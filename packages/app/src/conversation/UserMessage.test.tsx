@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { UserMessage } from './UserMessage';
+import { UserMessage, DispatchCaption } from './UserMessage';
 import { MessageAttachmentsProvider } from './messageAttachments';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -42,4 +42,10 @@ it('flags a missing attachment in the collapsed view', () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   render(<UserMessage text="![item 4](attachment:01.png)" />);
   expect(screen.getByRole('alert').textContent).toBe('Missing attachment: 01.png');
+});
+
+it('captions a steered or interrupting message with its reason', () => {
+  render(<><DispatchCaption dispatch={{ choice: 'steer', reason: 'Refines the current task' }} /><DispatchCaption dispatch={{ choice: 'interrupt' }} /></>);
+  expect(screen.getByText('Steered into current task · Refines the current task')).toBeTruthy();
+  expect(screen.getByText('Interrupted previous task')).toBeTruthy();
 });

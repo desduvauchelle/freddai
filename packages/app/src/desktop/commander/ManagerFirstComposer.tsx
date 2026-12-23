@@ -4,16 +4,20 @@ import { Button } from "@freddai/ui/components/button";
 import { MessageComposer } from "../../conversation/MessageComposer";
 import { noteSend } from "../../motion/sendFlight";
 import { ShowAndTellButton } from "../show-and-tell/ShowAndTellButton";
+import { canShowAndTell } from "../show-and-tell/showAndTell";
 import { ComposerAgentPicker } from "../ComposerAgentPicker";
 import { ComposerOptions } from "../AgentComposer";
 import { PermissionSelect } from "../PermissionSelect";
 import { MicButton, VoiceNotice } from "../VoiceControls";
 import { useVoiceCall } from "../voiceCall";
+import { useMacCallFocus } from "../useCallFocus";
+import type { CallFocusWire } from "../../conversation/callFocus";
 import { clearVoice, consumeVoice, markVoice } from "../voiceOrigin";
 import { getDraft, setDraft as setStoredDraft, useDraft } from "../drafts";
 import { focusEnd, joinDictation } from "../voice";
 import { agentDisplayName, type Account, type Attachment, type PermissionMode } from "../types";
 import type { ModelConfiguration } from "../model-levels";
+import "../../call-start.css";
 
 /** What the manager's first-message composer collected. Anything left undefined falls back to the host's defaults. */
 export type ManagerFirstRequest = {
@@ -24,6 +28,8 @@ export type ManagerFirstRequest = {
   voice: boolean;
   /** Started by the Phone button: the first utterance of a hands-free call. */
   voiceCall: boolean;
+  /** Voice-call utterances: which thread "this one" meant when the user began speaking (a manager is always a Master Chief-kind destination). */
+  focus?: CallFocusWire;
 };
 
 /** Draft key for one project's manager composer, so each manager keeps its own unsent text. */
@@ -68,20 +74,22 @@ export function ManagerFirstComposer({ projectId, projectName, native, accounts,
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setStaging(n => n - 1); }
   };
-  const submit = (text: string, voiceCall: boolean, voice: boolean) => {
+  const submit = (text: string, voiceCall: boolean, voice: boolean, focus?: CallFocusWire) => {
     const value = text.trim();
     if (!value || locked || staging || !selected) return;
-    const request: ManagerFirstRequest = { text: value, attachments: files, account: selected.id, model, effort, speed: speed || undefined, permissionMode: permission, voice, voiceCall };
+    const request: ManagerFirstRequest = { text: value, attachments: files, account: selected.id, model, effort, speed: speed || undefined, permissionMode: permission, voice, voiceCall, ...(focus ? { focus } : {}) };
     setError("");
     return Promise.resolve(onSend(request)).then(() => { setFiles([]); if (getDraft(key) === text) setStoredDraft(key, ""); }, (e: unknown) => { setError(e instanceof Error ? e.message : String(e)); });
   };
+  const macFocus = useMacCallFocus(native);
   const call = useVoiceCall({
     threadId: `manager-first-call:${projectId}`,
     enabled: native && !!selected && !locked,
     thread: {
       isBusy: () => locked,
       stopTurn: async () => {},
-      sendText: async prompt => { await submit(prompt, true, true); },
+      sendText: async (prompt, _attachments, options) => { await submit(prompt, true, true, options?.focus); },
+      getFocus: macFocus.getFocus,
     },
     view: { busy: locked, messages: [] },
   });
@@ -104,9 +112,9 @@ export function ManagerFirstComposer({ projectId, projectName, native, accounts,
           setDraft(previous => joinDictation(previous, text)); markVoice(key);
           setTimeout(() => focusEnd(button.closest("form")?.querySelector("textarea")), 0);
         }} />
-        {native && <Button type="button" variant="ghost" size="icon" aria-label="Start voice call" title="Start a hands-free voice call" disabled={!call.canStart} onClick={() => call.start()}><Phone size={18} /></Button>}
+        {native && <Button type="button" variant="ghost" size="icon" className="call-start" aria-label="Start voice call" title="Start a hands-free voice call" disabled={!call.canStart} onClick={() => call.start()}><Phone size={18} /></Button>}
         <PermissionSelect provider={selected?.provider} value={permission} onChange={setPermission} disabled={locked} />
-        {native && <ShowAndTellButton origin={{ project: projectId }} />}
+        {canShowAndTell(native) && <ShowAndTellButton origin={{ project: projectId }} />}
         <span className="composer-spacer" />
         {files.length > 0 && <span className="sr-only" role="status">{`${files.length} file${files.length === 1 ? "" : "s"} attached`}</span>}
         <Button className="chat-send" size="icon" aria-label="Start thread" title={locked ? "Starting…" : "Start thread"} disabled={!native || !!staging || locked || !selected || !draft.trim()}><ArrowUp size={16} /></Button>

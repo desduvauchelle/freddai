@@ -19,6 +19,21 @@ pub const ROTATE_BYTES: u64 = 5 * 1024 * 1024;
 static ROOT: Mutex<Option<PathBuf>> = Mutex::new(None);
 static WRITE: Mutex<()> = Mutex::new(());
 
+#[cfg(test)]
+thread_local! {
+    static CAPTURE: std::cell::RefCell<Option<Vec<Value>>> = const { std::cell::RefCell::new(None) };
+}
+/// Test helper: starts recording this thread's events (tests run on their own thread, so parallel tests never mix).
+#[cfg(test)]
+pub(crate) fn capture_start() {
+    CAPTURE.with(|c| *c.borrow_mut() = Some(vec![]));
+}
+/// Test helper: the events recorded on this thread since `capture_start`.
+#[cfg(test)]
+pub(crate) fn captured() -> Vec<Value> {
+    CAPTURE.with(|c| c.borrow().clone().unwrap_or_default())
+}
+
 /// Sets the app data root whose `logs/` directory receives the events.
 pub fn set_root(root: &Path) {
     *ROOT.lock().unwrap_or_else(|e| e.into_inner()) = Some(root.to_path_buf());
@@ -27,6 +42,12 @@ pub fn set_root(root: &Path) {
 /// Prints the event to stderr and appends it to the log file (when a root is set).
 pub fn event(v: &Value) {
     eprintln!("{v}");
+    #[cfg(test)]
+    CAPTURE.with(|c| {
+        if let Some(buf) = c.borrow_mut().as_mut() {
+            buf.push(v.clone());
+        }
+    });
     let root = ROOT.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if let Some(root) = root {
         append(&root, v, ROTATE_BYTES);

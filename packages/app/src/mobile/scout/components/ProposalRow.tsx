@@ -1,10 +1,11 @@
 import { Button } from '@freddai/ui/components/button';
 import type { Proposal } from '../../../desktop/scout/auto-api';
-import { STALE_BANNER, STATE_LABEL, undoBlocker } from '../../../desktop/scout/proposals/proposals-model';
+import { STALE_BANNER, stateLabel, undoBlocker } from '../../../desktop/scout/proposals/proposals-model';
+import { notRunReason, readCheckErrors, waitingForRead, WAITING_READ } from '../../../desktop/scout/rules/run-log-model';
 import type { Item } from '../../../desktop/scout/types';
 import { InboxChip } from './InboxChip';
 import type { ProposalActions } from './use-proposal-actions';
-import { draftProblem, failureText, isOpenState, proposalSummary, sendsMail, senderOf, shortAgo } from './scout-format';
+import { draftProblem, failureText, isOpenProposal, proposalSummary, sendsMail, senderOf, shortAgo } from './scout-format';
 
 /** What a proposal is doing right now, in words: running, done, failed, or the error of the last tap. */
 export function ProposalStatus({ proposal, actions }: { proposal: Proposal; actions: ProposalActions }) {
@@ -12,10 +13,12 @@ export function ProposalStatus({ proposal, actions }: { proposal: Proposal; acti
   const failure = proposal.state === 'failed' || proposal.state === 'partial' ? failureText(proposal) : undefined;
   const blocker = proposal.state === 'executed' || proposal.state === 'partial' ? undoBlocker(proposal) : undefined;
   return <div className="scout-status">
-    {proposal.state === 'stale' && <p className="scout-note">{STALE_BANNER}</p>}
-    {!isOpenState(proposal.state) && <p className="scout-state" data-state={proposal.state} role="status">
-      {proposal.state === 'executing' || proposal.state === 'approved' ? 'Running…' : STATE_LABEL[proposal.state]}
+    {proposal.state === 'stale' && isOpenProposal(proposal) && <p className="scout-note">{STALE_BANNER}</p>}
+    {!isOpenProposal(proposal) && <p className="scout-state" data-state={proposal.state} role="status">
+      {waitingForRead(proposal) ? WAITING_READ : proposal.state === 'executing' || proposal.state === 'approved' ? 'Running…' : stateLabel(proposal)}
     </p>}
+    {notRunReason(proposal) && <p className="scout-note" role="status" data-testid="not-run-reason">{notRunReason(proposal)}</p>}
+    {readCheckErrors(proposal).map(e => <p key={e} className="scout-error" role="alert">{e}</p>)}
     {failure && <p className="scout-error" role="alert">{failure}</p>}
     {row.note && <p className="scout-note" role="status">{row.note}</p>}
     {blocker && <p className="scout-note">{blocker}</p>}
@@ -41,7 +44,7 @@ export function ProposalButtons({ proposal, actions, onReview }: { proposal: Pro
     if (problem) return <p className="scout-send-problem scout-error" role="alert">{problem}</p>;
     return <Button size="sm" disabled={busy} onClick={() => void actions.approve(proposal)}>{label('approve', retry ? 'Retry & send' : 'Approve & send', 'Sending…')}</Button>;
   };
-  if (isOpenState(proposal.state)) {
+  if (isOpenProposal(proposal)) {
     return <div className="scout-buttons">
       {proposal.state === 'pending' && main(false)}
       <Button size="sm" variant="outline" disabled={busy} onClick={() => void actions.ignore(proposal)}>{label('ignore', 'Ignore', 'Ignoring…')}</Button>

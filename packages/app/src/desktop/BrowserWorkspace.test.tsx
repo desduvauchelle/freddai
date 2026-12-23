@@ -212,3 +212,16 @@ it('shows a failed probe instead of swallowing it', async () => {
   expect(await screen.findByText('Command preview_port_listening not found')).toBeTruthy();
   bounds.mockRestore();
 });
+
+it('opens the page the panel shows in the default browser, keeping query and fragment', async () => {
+  const { openUrl } = await import('@tauri-apps/plugin-opener');
+  vi.mocked(openUrl).mockResolvedValue(undefined);
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ x: 600, y: 150, width: 450, height: 500 } as DOMRect);
+  render(<BrowserWorkspace><MessageMarkdown text="http://127.0.0.1:5020/host-new/7UHC9L?page=questions#frag" /></BrowserWorkspace>);
+  fireEvent.click(screen.getByRole('link'));
+  const button = screen.getByRole('button', { name: 'Open current page in default browser' }) as HTMLButtonElement;
+  await waitFor(() => expect(button.disabled).toBe(false));
+  fireEvent.click(button);
+  expect(openUrl).toHaveBeenCalledWith('http://127.0.0.1:5020/host-new/7UHC9L?page=questions#frag');
+  vi.restoreAllMocks();
+});

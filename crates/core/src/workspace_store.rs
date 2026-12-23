@@ -154,7 +154,7 @@ pub struct ThreadSummary {
 }
 
 /// What a human needs from the last assistant message: its status line, the open question or
-/// check it ends with, and its TLDR (or opening paragraph).
+/// check it ends with, and its TLDR (the card's RESULT line, else the opening paragraph).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AssistantDigest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -165,6 +165,8 @@ pub struct AssistantDigest {
     pub you_check: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tldr: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proof: Option<String>,
 }
 
 pub(crate) fn yes() -> bool {
@@ -228,7 +230,7 @@ fn classify_line(line: &str) -> LineKind {
     if let Some(rest) = n.strip_prefix("STATUS:") {
         return LineKind::Status(rest.to_string());
     }
-    for name in ["YOU CHECK", "DECIDE", "PROOF", "NEXT", "ASK"] {
+    for name in ["YOU CHECK", "DECIDE", "PROOF", "RESULT", "NEXT", "ASK"] {
         let Some(rest) = n.strip_prefix(name) else {
             continue;
         };
@@ -290,6 +292,8 @@ fn non_empty(s: String) -> Option<String> {
 }
 
 /// Pull the status, DECIDE, YOU CHECK and TLDR out of an assistant message's thread card.
+/// The TLDR is the card's `RESULT` line when it has one (new format), otherwise the TLDR label
+/// or opening paragraph (legacy cards).
 pub fn digest_assistant_message(text: &str) -> Option<AssistantDigest> {
     let lines: Vec<&str> = text.lines().collect();
     let kinds: Vec<LineKind> = lines.iter().map(|l| classify_line(l)).collect();
@@ -325,13 +329,20 @@ pub fn digest_assistant_message(text: &str) -> Option<AssistantDigest> {
     };
     let decide = field("DECIDE");
     let you_check = field("YOU CHECK");
+    let proof = field("PROOF");
 
-    let tldr = tldr_of(&lines, &kinds);
+    // New-format cards carry a one-line RESULT: it is the TLDR. Legacy cards have none.
+    let result = field("RESULT");
+    let tldr = match result {
+        Some(r) => non_empty(clip_with_ellipsis(&r, DIGEST_TLDR_CHARS)),
+        None => tldr_of(&lines, &kinds),
+    };
     let digest = AssistantDigest {
         status,
         decide,
         you_check,
         tldr,
+        proof,
     };
     if digest == AssistantDigest::default() {
         None
@@ -529,6 +540,9 @@ fn same_message(a: &Message, b: &Message) -> bool {
         && a.origin == b.origin
         && a.attachments == b.attachments
         && a.full == b.full
+        && a.quotes == b.quotes
+        && a.callback == b.callback
+        && a.report_back == b.report_back
         && (crate::message_text::MessageText::ptr_eq(&a.text, &b.text) || *a.text == *b.text)
 }
 
@@ -1092,6 +1106,8 @@ fn configure(conn: &Connection) -> rusqlite::Result<String> {
     conn.busy_timeout(Duration::from_secs(10))?;
     let mode: String = conn.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
+    // Deleted rows (a purged private thread) are overwritten with zeros, not just unlinked from the b-tree.
+    conn.pragma_update(None, "secure_delete", "ON")?;
     conn.query_row(
         &format!("PRAGMA journal_size_limit={}", wal_size_limit()),
         [],
@@ -1892,6 +1908,11 @@ impl Handle {
             );
         }
         Ok(stats)
+    }
+    /// Checkpoint and truncate the WAL so deleted rows (a purged private thread) leave no copy in `-wal`.
+    /// A failure is the named event `storage.wal_truncate_failed` (see `truncate_wal`), never a silent skip.
+    pub(crate) fn checkpoint_truncate(&self, context: &str) {
+        truncate_wal(&self.lock().conn, &self.path, context);
     }
     /// Write only what differs from the stored state, in one transaction. `durable` commits with
     /// `synchronous=FULL` (user mutations, dispatch receipts, shutdown); background flushes use

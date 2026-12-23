@@ -1,13 +1,13 @@
 # Companion push notifications (APNs through the relay)
 
-Status: v1 contract, November 15, 2026. Scope: iPhone/iPad. Android (FCM) is a follow-up
-and the wire shapes below carry a `platform` field for it.
+Scope: iPhone and iPad. The production relay requires Apple Push Notification service provider credentials.
 
 ## Goal
 
-When a thread on the Mac finishes, fails, or needs approval, the paired phone gets a
-system push notification even when the companion app is closed. Tapping it opens that
-thread in the companion app.
+When a thread on the Mac finishes, fails, or needs approval, the paired phone can get a
+system push notification even when the companion app is closed. Scheduled routines use
+their own notification policy and also work with the Mac window closed while the host is running.
+Tapping a push with an associated thread opens it in the companion app.
 
 ## Privacy posture
 
@@ -24,9 +24,12 @@ envelope decrypted by a Notification Service Extension is a later phase, not v1.
    `registerForRemoteNotifications`. iOS returns a device token.
 2. Phone → Mac (existing encrypted channel, LAN or relay): composer op `push_token`.
 3. Mac stores the token on the paired `Device` record in `companion/devices.json`.
-4. Mac webview detects `threadDone` / `threadFailed` / `needsApproval` (existing
-   `deriveThreadNotifications`) and, if the `phonePush` setting is on, invokes the Tauri
-   command `companion_push_notify`.
+4. The Mac webview handles interactive thread events through `companion_push_notify`. The
+   detached Mac host reads a separate phone cursor on the routine notification outbox, honoring
+   the routine policy and the master and per-kind phone settings. An **Important only** run that
+   reports `No important updates.` queues no alert. Routine pushes are attempted independently
+   of macOS alerts. A failed attempt is logged and surfaced once for each distinct error per host
+   session. The host does not replay acknowledged attempts or old notices.
 5. Mac → relay: `POST /v1/push` with the relay admin bearer token (the same credential the
    admission worker reads from `companion/relay-admission.json`).
 6. Relay → APNs over HTTP/2 with an ES256 provider JWT.
@@ -75,7 +78,7 @@ Body (≤ 2 KiB):
   "token": "<hex device token>",
   "environment": "sandbox" | "production",
   "kind": "threadDone" | "threadFailed" | "needsApproval",
-  "thread": "<opaque thread id, ≤ 128 chars>"
+  "thread": "<opaque thread id, ≤ 128 chars>" | null
 }
 ```
 
@@ -97,7 +100,9 @@ Relay builds the APNs request itself:
   `https://api.sandbox.push.apple.com/3/device/<token>` (sandbox). HTTP/2, Node `http2`.
 - Headers: `authorization: bearer <jwt>`, `apns-topic: <FREDDAI_APNS_TOPIC>`,
   `apns-push-type: alert`, `apns-priority: 10`, `apns-expiration: now+3600`,
-  `apns-collapse-id: <thread>` (first 64 bytes).
+  `apns-collapse-id: <thread>` (first 64 bytes, only when there is a thread).
+- A routine that fails before opening a thread sends `thread: null`. Its alert opens the app
+  without navigating to a thread, and the APNs alert omits the thread grouping identifier.
 - Payload:
 
 ```json
@@ -192,8 +197,10 @@ so the durable source is a tracked custom XcodeGen template referenced from
 - On `pushToken`: `composer("push_token", { platform: "ios", token, environment })`.
   Remember the last token+environment sent in `localStorage` (`freddai.push.sent`) and
   re-send only when it differs or is older than 24 h.
-- On `pushTokenError` or a rejected `push_token` op: `console.error` and show the
-  app's existing error surface if one exists; never swallow.
+- Denied iOS authorization, APNs registration failure, and token registration failures show
+  up in the companion's error surface. For denied authorization, use **Settings → Notifications →
+  Freddai → Allow Notifications** and reopen Freddai. Enable **Lock Screen** there to see alerts
+  while locked.
 - On mount: `consumePendingNotification()` → if `thread`, `openThreadSheet(thread)`.
 
 ## Operations

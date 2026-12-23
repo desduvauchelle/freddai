@@ -2,7 +2,7 @@ import type { ArchivedExample, Bucket, Decision, InflowCheck, Item, RuleLearned,
 import { upsertWorkspaces } from "./assignment";
 import { addArchivedExamples, dismissSuggestion, removeArchivedExample, setExample } from "./buckets/bucket-model";
 import { bucketFromItems } from "./inflow/inflow-model";
-import { bucketCoversSource, defaultBucketSourceIds, pipelineCounts } from "./model";
+import { bucketCoversSource, defaultBucketSourceIds, enabledWithoutInbox, multiInboxError, pipelineCounts, suggestionTargetSourceId } from "./model";
 import { currentCheck, fromActiveSource, isUnprocessed, lastFinishedCheck } from "./overview/overview-model";
 
 const HOUR = 3_600_000;
@@ -190,6 +190,7 @@ export function reduce(s: ScoutState, a: ScoutAction): ScoutState {
       const ids = new Set(a.itemIds);
       const picked = s.items.items.filter(i => ids.has(i.id));
       if (!picked.length && !a.archived?.length) return s;
+      if (new Set(picked.map(i => i.sourceId)).size > 1) { console.error("scout.bucket.create_refused", { reason: "selection spans several inboxes", itemIds: a.itemIds }); return s; }
       const b = bucketFromItems(s, picked, a.at, a.archived);
       return { ...s, buckets: { ...s.buckets, buckets: [...s.buckets.buckets, b] }, items: { ...s.items, items: s.items.items.map(i => (ids.has(i.id) ? { ...i, ownerBucketId: b.id } : i)) } };
     }
@@ -219,16 +220,22 @@ export function reduce(s: ScoutState, a: ScoutAction): ScoutState {
     case "create_bucket": {
       const code = a.name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]!.toUpperCase()).join("") || "NB";
       const b: Bucket = {
-        id: `bkt-${a.at}`, name: a.name, code, workspaceId: a.workspaceId ?? null, enabled: true, priority: Math.max(0, ...s.buckets.buckets.map(x => x.priority)) + 1,
+        id: `bkt-${a.at}`, name: a.name, code, workspaceId: a.workspaceId ?? null, enabled: defaultBucketSourceIds(s.items.sources, a.sourceId).length > 0, priority: Math.max(0, ...s.buckets.buckets.map(x => x.priority)) + 1,
         trigger: "new_message", sourceIds: defaultBucketSourceIds(s.items.sources, a.sourceId), conditions: { match: "all", rules: [] }, steps: [],
         stopIf: [], followThrough: false, createdAt: a.at, updatedAt: a.at, suggested: false,
       };
       return { ...s, buckets: { ...s.buckets, buckets: [...s.buckets.buckets, b] } };
     }
-    case "bucket_patch": return withRelease(mapBuckets(s, b => (b.id === a.id ? { ...b, ...a.patch, updatedAt: a.at } : b)), a.id);
+    case "bucket_patch": {
+      const err = multiInboxError(a.patch.sourceIds);
+      if (err) { console.error("scout.bucket.write_refused", { action: "bucket_patch", bucketId: a.id, message: err }); return s; }
+      const target = s.buckets.buckets.find(b => b.id === a.id);
+      if (target && enabledWithoutInbox({ ...target, ...a.patch })) { console.error("scout.bucket.write_refused", { action: "bucket_patch", bucketId: a.id, message: "an enabled bucket belongs to exactly one inbox (got 0)" }); return s; }
+      return withRelease(mapBuckets(s, b => (b.id === a.id ? { ...b, ...a.patch, updatedAt: a.at } : b)), a.id);
+    }
     case "bucket_bulk": {
       const ids = new Set(a.ids);
-      return mapBuckets(s, b => !ids.has(b.id) ? b : { ...b, updatedAt: a.at, ...(a.action.kind === "move" ? { workspaceId: a.action.workspaceId } : { enabled: a.action.kind === "on" }) });
+      return mapBuckets(s, b => !ids.has(b.id) || (a.action.kind === "on" && !b.sourceIds.length && !b.suggested) ? b : { ...b, updatedAt: a.at, ...(a.action.kind === "move" ? { workspaceId: a.action.workspaceId } : { enabled: a.action.kind === "on" }) });
     }
     case "bucket_reorder": {
       const pos = new Map(a.ids.map((id, i) => [id, i]));
@@ -236,13 +243,21 @@ export function reduce(s: ScoutState, a: ScoutAction): ScoutState {
     }
     case "bucket_accept_suggested": {
       const p = nextPriority(s);
-      const accountsOf = (b: Bucket): string[] => {
-        if (b.sourceIds.length) return b.sourceIds;
-        const ids = new Set(b.suggestion?.matchedItemIds ?? []);
-        const fromItems = [...new Set(s.items.items.filter(i => ids.has(i.id)).map(i => i.sourceId))];
-        return fromItems.length ? fromItems : defaultBucketSourceIds(s.items.sources, a.sourceId);
+      // One inbox: the suggestion's own, else the selected account tab, else (All) the account with the most matched emails. Only that account's mail is attached.
+      const target = s.buckets.buckets.find(b => b.id === a.id);
+      if (target && !suggestionTargetSourceId(s, target, a.sourceId)) { console.error("scout.bucket.write_refused", { action: "bucket_accept_suggested", bucketId: a.id, message: "no inbox to put the bucket in (an enabled bucket belongs to exactly one inbox)" }); return s; }
+      const accept = (b: Bucket): Bucket => {
+        const matched = s.items.items.filter(i => (b.suggestion?.matchedItemIds ?? []).includes(i.id));
+        const account = suggestionTargetSourceId(s, b, a.sourceId);
+        const keep = new Set(matched.filter(i => i.sourceId === account).map(i => i.id));
+        const own = (id: string) => !matched.some(i => i.id === id) || keep.has(id);
+        return {
+          ...b, sourceIds: account ? [account] : [], enabled: true, suggested: false, priority: p, updatedAt: a.at,
+          ...(b.suggestion ? { suggestion: { ...b.suggestion, status: "approved" as const, matchedItemIds: b.suggestion.matchedItemIds.filter(own), ...(b.suggestion.matched ? { matched: b.suggestion.matched.filter(m => own(m.id)) } : {}) } } : {}),
+          ...(b.examples ? { examples: { ...b.examples, positive: (b.examples.positive ?? []).filter(own), negative: (b.examples.negative ?? []).filter(own) } } : {}),
+        };
       };
-      return withRelease(mapBuckets(s, b => (b.id === a.id ? { ...b, sourceIds: accountsOf(b), enabled: true, suggested: false, priority: p, updatedAt: a.at } : b)), a.id);
+      return withRelease(mapBuckets(s, b => (b.id === a.id ? accept(b) : b)), a.id);
     }
     // Keep the bucket as a dismissed suggestion so pattern detection (suggest/mine.ts) does not re-suggest it.
     // A legacy suggested bucket without a `suggestion` has no pattern to remember, so it is deleted as before.
@@ -252,7 +267,10 @@ export function reduce(s: ScoutState, a: ScoutAction): ScoutState {
       return { ...s, buckets: { ...s.buckets, buckets } };
     }
     case "bucket_save": {
+      const err = multiInboxError(a.bucket.sourceIds);
+      if (err) { console.error("scout.bucket.write_refused", { action: "bucket_save", bucketId: a.bucket.id, message: err }); return s; }
       const exists = s.buckets.buckets.some(b => b.id === a.bucket.id);
+      if (!a.bucket.sourceIds.length) { console.error("scout.bucket.write_refused", { action: "bucket_save", bucketId: a.bucket.id, message: "an enabled bucket belongs to exactly one inbox (got 0)" }); return s; }
       const saved: Bucket = { ...a.bucket, enabled: true, suggested: false, updatedAt: a.at, priority: exists ? a.bucket.priority : nextPriority(s) };
       return withRelease({ ...s, buckets: { ...s.buckets, buckets: exists ? s.buckets.buckets.map(b => (b.id === saved.id ? saved : b)) : [...s.buckets.buckets, saved] } }, saved.id);
     }

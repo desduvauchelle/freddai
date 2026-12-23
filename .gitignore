@@ -46,3 +46,14 @@ dist-android/
 
 # board-kit asset is committed (injected into boards)
 !packages/board-kit/dist/
+
+# Local prototypes, browser experiments and device verification captures
+/.tmp/
+/run2.cjs
+/docs/verification/
+/design/verification/
+/scripts/tests/evidence/
+
+# Local quota screenshot fixture
+/apps/native/quota-proof.html
+/apps/native/src/quota-proof.tsx

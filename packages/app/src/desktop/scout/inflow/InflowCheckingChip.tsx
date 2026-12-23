@@ -23,8 +23,10 @@ export function InflowSyncChip({ sync, labelOf, onRetry }: InflowSyncChipProps) 
     );
   }
   const failures = sync.phase === "failed" ? undefined : failedSources(sync.result);
-  if (sync.phase === "failed" || failures!.length) {
-    const text = sync.phase === "failed" ? `Sync failed: ${sync.message}` : `Sync failed for ${failures!.map(s => `${labelOf(s.sourceId)}: ${s.error}`).join("; ")}`;
+  // Host-level problems with no inbox of their own (e.g. "Checking emails that wait to be read: ...") are shown too, never dropped.
+  const hostErrors = sync.phase === "failed" ? [] : sync.result.errors ?? [];
+  if (sync.phase === "failed" || failures!.length || hostErrors.length) {
+    const text = sync.phase === "failed" ? `Sync failed: ${sync.message}` : [...(failures!.length ? [`Sync failed for ${failures!.map(s => `${labelOf(s.sourceId)}: ${s.error}`).join("; ")}`] : []), ...hostErrors].join("; ");
     return (
       <span className="scout-inflow-chip scout-inflow-chip-error" role="alert" data-testid="inflow-sync-error" title={text}>
         <TriangleAlert size={12} className="shrink-0" aria-hidden="true" />

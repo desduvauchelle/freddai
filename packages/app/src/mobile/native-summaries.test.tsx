@@ -27,3 +27,16 @@ it('shows cached text and read failures without starting provider work', async (
   expect(result.current.summaries[2].text).toBe('No activity');
   expect(client.generate).not.toHaveBeenCalled();
 });
+it('applies the three day reads as one update, so the native dashboard is rebuilt once instead of once per day', async () => {
+  const pending = new Map<string, (state: unknown) => void>();
+  const client = { get: vi.fn((date: string) => new Promise<never>(resolve => { pending.set(date, resolve as (state: unknown) => void); })), generate: vi.fn() };
+  const seen = new Set<string>();
+  const { result } = renderHook(() => { const value = useNativeSummaries(client as never, true); seen.add(JSON.stringify(value.summaries)); return value; });
+  await waitFor(() => expect(pending.size).toBe(3));
+  expect(result.current.summaries.map(s => s.text)).toEqual(['Loading…', 'Loading…', 'Loading…']);
+  const dates = [...pending.keys()];
+  for (const date of dates) await act(async () => { pending.get(date)!({ date, summary: null, running: false, error: null, threads: 0 }); });
+  await waitFor(() => expect(result.current.summaries.map(s => s.text)).toEqual(['No activity', 'No activity', 'No activity']));
+  // "Loading…" for all three, then all three resolved: two distinct models, not four.
+  expect(seen.size).toBe(2);
+});

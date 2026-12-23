@@ -1,5 +1,5 @@
 import { story as copy } from "@/i18n/dictionaries/en";
-import { Story, Studio } from "@/components/Story";
+import { Story, Studio, PingPong, LockIn } from "@/components/Story";
 import "./landing.css";
 export const metadata = {
   alternates: { canonical: "/" },
@@ -11,6 +11,7 @@ import { getDictionary } from "@/i18n";
 import { localizedPath } from "@/lib/i18n-utils";
 import { latestDownloads } from "@/lib/download";
 import { SiteFooter } from "@/components/SiteFooter";
+import { BrandMark } from "@/components/BrandMark";
 
 export const revalidate = 300;
 
@@ -36,7 +37,7 @@ export default async function Home({
               Freddai
             </a>
             <nav aria-label={d.navigation}>
-              <a href="#overview">Seven demos</a>
+              <a href="#overview">Eight demos</a>
               <a href={localizedPath("/docs", locale)}>Docs</a>
               <a href={localizedPath("/blog", locale)}>Blog</a>
             </nav>
@@ -68,6 +69,7 @@ export default async function Home({
                   </svg>
                 </em>
               </h1>
+              <p className="definition">{copy.definition}</p>
               <p className="pitchbody">{copy.promise}</p>
               <div className="runlinks">
                 <a className="rundown" href="#download">
@@ -75,16 +77,39 @@ export default async function Home({
                 </a>
                 <a href="https://github.com/desduvauchelle/freddai">GitHub ↗</a>
               </div>
+              <div className="workswith">
+                <span>{copy.worksWith}</span>
+                <BrandMark brand="claude-code" />
+                <BrandMark brand="codex" />
+              </div>
               <p className="account">{copy.accounts}</p>
             </div>
             <Studio />
           </div>
           <div className="runwidth chapters">
-            <a href="#overview">↓ Try the seven demos</a>
+            <a href="#overview">↓ Try the eight demos</a>
             <span>Illustrations with sample data</span>
           </div>
         </section>
+        <PingPong />
+        <section className="whatis" aria-labelledby="whatis-title">
+          <div className="runwidth">
+            <h2 id="whatis-title" className="whatistitle">
+              {copy.whatTitle}
+            </h2>
+            <ul>
+              {copy.whatItems.map((item) => (
+                <li key={item.lead}>
+                  <strong>{item.lead}</strong>
+                  <span>{item.body}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="whatlead">{copy.whatLead}</p>
+          </div>
+        </section>
         <Story />
+        <LockIn />
         <section id="founder" className="signoff runwidth">
           <img
             src="/brand/denis.jpg"

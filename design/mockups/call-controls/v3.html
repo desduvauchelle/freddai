@@ -1,0 +1,61 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Call controls · Radial halo</title><link rel="stylesheet" href="common.css">
+<style>
+.v3 .row{position:relative;display:flex;align-items:center;justify-content:center;gap:24px;height:152px}
+.v3 .grp{display:flex;gap:14px}
+.v3 .picker{left:0}
+.v3 .halo{position:relative;width:152px;height:152px;flex:none}
+.v3 .halo canvas{position:absolute;inset:-14px;width:calc(100% + 28px);height:calc(100% + 28px)}
+.v3 .av{position:absolute;left:50%;top:50%;width:66px;height:66px;margin:-33px 0 0 -33px;border-radius:50%;display:grid;place-items:center;font-size:27px;font-weight:650;color:#fff;background:radial-gradient(circle at 32% 26%,#8d6fe0,#4c3a99 70%);box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px rgba(var(--c1),.85),0 0 calc(10px + var(--lvl)*26px) rgba(var(--c1),.55),inset 0 1px 0 #ffffff40;transition:filter .4s,box-shadow .35s}
+.v3 .av b{display:block;transform:translateY(-1px)}
+.v3 .badge{position:absolute;right:-3px;bottom:-3px;width:24px;height:24px;border-radius:50%;background:var(--red);display:grid;place-items:center;border:2px solid var(--bg);opacity:0;transform:scale(.6);transition:opacity .25s,transform .25s var(--ease)}
+.v3 .badge svg{width:13px;height:13px;fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.v3 .call[data-state="muted"] .badge,.v3.call[data-state="muted"] .badge{opacity:1;transform:none}
+.v3.call[data-state="muted"] .av{filter:saturate(.25) brightness(.7)}
+.v3 .meta{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;column-gap:10px;margin:2px auto 0;width:100%}
+.v3 .meta .lbl{justify-self:end;font-size:15px;font-weight:600;justify-items:end;min-width:112px}
+.v3 .meta .lbl>*{text-align:right}
+.v3 .meta .dot{width:3px;height:3px;border-radius:50%;background:#6c6b77}
+.v3 .meta .time{justify-self:start;font-size:15px;color:var(--muted);min-width:56px}
+.v3 .sec{margin:4px 0 10px}
+.v3.compact .row{height:132px;gap:10px}
+.v3.compact .grp{gap:8px}
+.v3.compact .halo{width:124px;height:124px}
+.v3.compact .av{width:54px;height:54px;margin:-27px 0 0 -27px;font-size:22px}
+.v3.compact .cbtn{width:46px;height:46px}
+.v3.compact .btns{gap:8px}
+</style></head><body><div id="app"></div>
+<script src="common.js"></script>
+<script>
+const {H,fit,rgba,N}=CallDemo;
+CallDemo.page({id:3,title:"Radial halo",blurb:"Master Chief sits in the centre of the controls, two buttons either side. A ring of mirrored spectrum bars pulses around the avatar: amber when you speak, blue when the agent does. Label and timer sit centred underneath.",
+html:ctx=>`<div class="row">${H.picker(ctx)}<div class="grp">${H.mute()}${H.speak()}</div>
+  <div class="halo"><canvas></canvas><div class="av"><b>M</b><span class="badge">${H.svg("micOff")}</span></div></div>
+  <div class="grp">${H.listen()}${H.end()}</div></div>
+  <div class="meta">${H.label()}<span class="dot"></span>${H.time()}</div>${H.secondary()}`,
+setup(root,ctx){
+  const cv=fit(root.querySelector("canvas")); const NB=60; const peak=new Float32Array(NB);
+  return f=>{
+    const {ctx:g,w,h}=cv; g.clearRect(0,0,w,h); const cx=w/2,cy=h/2,L=f.sig.level,muted=f.state==="muted";
+    const r0=(ctx.compact?36:42), maxLen=(ctx.compact?17:22);
+    // soft radial glow
+    const gl=g.createRadialGradient(cx,cy,r0*.6,cx,cy,r0+maxLen*1.9); gl.addColorStop(0,rgba(f.col.c1,(muted?.03:.1)+L*.2)); gl.addColorStop(1,rgba(f.col.c1,0)); g.fillStyle=gl; g.fillRect(0,0,w,h);
+    // inner pulse ring
+    g.lineWidth=1.4; g.strokeStyle=rgba(f.col.c1,muted?.15:.25+L*.5); g.beginPath(); g.arc(cx,cy,r0-4+L*3,0,7); g.stroke();
+    g.lineCap="round"; g.lineWidth=ctx.compact?2.6:3.2;
+    const rot=f.reduced?0:f.t*.0; // mirrored, so no rotation: symmetry reads as intentional
+    for(let i=0;i<NB;i++){
+      const a=-Math.PI/2+i/NB*Math.PI*2+rot;
+      const k=Math.abs(i-(NB-1)/2)/((NB-1)/2); // 0 at the bottom centre ... mirrored left/right and top/bottom
+      const kk=Math.abs(((i+.5)/NB)*2-1); // 0 top, 1 bottom
+      const bi=Math.min(N-1,Math.floor((1-Math.abs(.5-((i+.5)/NB))*2*0+kk)*0+Math.abs(Math.sin((i+.5)/NB*Math.PI))*(N-1)*.85)); // top/bottom share bands
+      const v=muted?0:f.sig.bands[Math.min(N-1,Math.round((Math.abs(((i+.5)/NB)-.5)*2)*(N-1)*.8))];
+      const len=2.5+v*maxLen*1.25; peak[i]=Math.max(peak[i]-f.dt*.9,len);
+      const t=(Math.cos(a-(-Math.PI/2))+1)/2; // colour sweep top -> bottom
+      const c=[f.col.c1[0]+(f.col.c2[0]-f.col.c1[0])*(1-t),f.col.c1[1]+(f.col.c2[1]-f.col.c1[1])*(1-t),f.col.c1[2]+(f.col.c2[2]-f.col.c1[2])*(1-t)];
+      g.strokeStyle=rgba(c,muted?.35:.5+Math.min(.5,v*.9));
+      g.beginPath(); g.moveTo(cx+Math.cos(a)*r0,cy+Math.sin(a)*r0); g.lineTo(cx+Math.cos(a)*(r0+len),cy+Math.sin(a)*(r0+len)); g.stroke();
+    }
+  };
+}});
+</script></body></html>

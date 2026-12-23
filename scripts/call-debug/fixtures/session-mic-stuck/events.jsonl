@@ -1,0 +1,34 @@
+{"src":"mac","t_ms":1765000000000,"event":"call_start","transport":"lan","device":"Denis iPhone","thread":"thread-demo-2","app_version":"0.9.12","build":"412"}
+{"src":"phone","t_ms":1764999999300,"mac_rx_ms":1765000000800,"seq":1,"event":"phone_speech_start"}
+{"src":"phone","t_ms":1765000001100,"mac_rx_ms":1765000002625,"seq":2,"event":"phone_end_of_turn","msSinceVoiced":1800,"reason":"smart_turn"}
+{"src":"mac","t_ms":1765000002650,"event":"segment_received","id":"seg-001","source":"phone","file":"user-001.m4a","bytes":40100,"audio_ms":1900}
+{"src":"mac","t_ms":1765000003050,"event":"transcript_ready","id":"seg-001","source":"phone","text":"Read me my unread emails","empty":false,"gate_result":"ok","turn_score":0.91,"audio_ms":1900,"decode_ms":170,"silero_ms":22,"parakeet_ms":190,"smart_turn_ms":20,"total_ms":400}
+{"src":"mac","t_ms":1765000003070,"event":"turn_received","thread":"thread-demo-2","request_id":"req-1","text":"Read me my unread emails"}
+{"src":"mac","t_ms":1765000003072,"event":"call_turn_note","note":"model","model":"claude-sonnet-5-5"}
+{"src":"mac","t_ms":1765000003075,"event":"call_turn_phase","thread":"thread-demo-2","phase":"launch.state_locked","delta_ms":0,"total_ms":5}
+{"src":"mac","t_ms":1765000003078,"event":"call_turn_phase","thread":"thread-demo-2","phase":"launch.state_committed","delta_ms":0,"total_ms":8}
+{"src":"mac","t_ms":1765000003082,"event":"call_turn_phase","thread":"thread-demo-2","phase":"launch.worker_spawning","delta_ms":0,"total_ms":12}
+{"src":"phone","t_ms":1765000001650,"mac_rx_ms":1765000003180,"seq":3,"event":"voice_send","submissionId":"sub-1","text":"Read me my unread emails","chars":24,"segments":1,"sinceEndOfVoiceMs":550,"reason":"turn_complete","delivery":"sent"}
+{"src":"mac","t_ms":1765000003220,"event":"call_turn_phase","thread":"thread-demo-2","phase":"worker.started","delta_ms":0,"total_ms":150}
+{"src":"mac","t_ms":1765000003240,"event":"call_turn_phase","thread":"thread-demo-2","phase":"worker.shared_synced","delta_ms":0,"total_ms":170}
+{"src":"mac","t_ms":1765000003260,"event":"call_turn_phase","thread":"thread-demo-2","phase":"worker.prompt_prepared","delta_ms":0,"total_ms":190}
+{"src":"mac","t_ms":1765000003270,"event":"call_turn_phase","thread":"thread-demo-2","phase":"run_turn.auth_checked","delta_ms":0,"total_ms":200}
+{"src":"mac","t_ms":1765000003275,"event":"call_turn_phase","thread":"thread-demo-2","phase":"run_turn.model_resolved","delta_ms":0,"total_ms":205}
+{"src":"mac","t_ms":1765000003285,"event":"call_turn_phase","thread":"thread-demo-2","phase":"run_turn.command_ready","delta_ms":0,"total_ms":215}
+{"src":"mac","t_ms":1765000003290,"event":"call_turn_phase","thread":"thread-demo-2","phase":"protocol.attachments_ready","delta_ms":0,"total_ms":220}
+{"src":"mac","t_ms":1765000003330,"event":"call_turn_phase","thread":"thread-demo-2","phase":"protocol.process_spawned","delta_ms":0,"total_ms":260}
+{"src":"mac","t_ms":1765000003370,"event":"call_turn_phase","thread":"thread-demo-2","phase":"protocol.initialize_sent","delta_ms":0,"total_ms":300}
+{"src":"mac","t_ms":1765000003400,"event":"call_turn_phase","thread":"thread-demo-2","phase":"claude.prompt_sent","delta_ms":0,"total_ms":330}
+{"src":"mac","t_ms":1765000004570,"event":"call_turn_phase","thread":"thread-demo-2","phase":"first_delta","delta_ms":0,"total_ms":1500}
+{"src":"mac","t_ms":1765000004870,"event":"call_turn_phase","thread":"thread-demo-2","phase":"first_spoken_text","delta_ms":0,"total_ms":1800}
+{"src":"mac","t_ms":1765000005300,"event":"tts_synth","reply":0,"seq":0,"text":"You have three unread emails.","queue_wait_ms":12,"gen_ms":350,"audio_ms":1700,"bytes":81600,"file":"reply-0-000.wav","mac_done_ms":1765000005300}
+{"src":"phone","t_ms":1765000003920,"mac_rx_ms":1765000005450,"seq":4,"event":"voice_playback_started","chunk_seq":0}
+{"src":"mac","t_ms":1765000005500,"event":"call_turn_reply","thread":"thread-demo-2","text":"You have three unread emails.","spoken":"You have three unread emails.","chars":29}
+{"src":"phone","t_ms":1765000005700,"mac_rx_ms":1765000007228,"seq":5,"event":"voice_playback_finished","reason":"tts_end","speaking":true}
+{"src":"phone","t_ms":1765000005800,"mac_rx_ms":1765000007330,"seq":6,"event":"call.turn_score_missing","reason":"host_did_not_score","chars":29}
+{"src":"mac","t_ms":1765000009000,"event":"segment_received","id":"seg-002","source":"phone","file":"user-002.m4a","bytes":33000,"audio_ms":1500}
+{"src":"mac","t_ms":1765000009400,"event":"transcript_ready","id":"seg-002","source":"phone","text":"And what about the weather","empty":false,"gate_result":"ok","turn_score":0.4,"audio_ms":1500,"decode_ms":160,"silero_ms":20,"parakeet_ms":180,"smart_turn_ms":19,"total_ms":380}
+{"src":"mac","t_ms":1765000011000,"event":"segment_received","id":"seg-003","source":"phone","file":"user-003.m4a","bytes":9000,"audio_ms":400}
+{"src":"mac","t_ms":1765000011200,"event":"transcript_ready","id":"seg-003","source":"phone","text":"","empty":true,"gate_result":"not_voice","turn_score":null,"audio_ms":400,"decode_ms":60,"silero_ms":18,"parakeet_ms":0,"smart_turn_ms":0,"total_ms":90}
+{"src":"mac","t_ms":1765000015000,"event":"call_stop","reason":"user_hangup"}
+{"src":"phone","t_ms":1765000013510,"mac_rx_ms":1765000015040,"seq":7,"event":"call_debug_end"}

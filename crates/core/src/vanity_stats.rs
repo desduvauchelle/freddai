@@ -95,7 +95,7 @@ fn inferred_message_time(
 
 pub fn compute(db: &Database, req: &Request) -> VanityStats {
     let mut acc = Accumulator::new(req);
-    for s in &db.sessions {
+    for s in db.sessions.iter().filter(|s| !s.private) {
         let users: Vec<&crate::runtime::Message> =
             s.messages.iter().filter(|m| m.role == "user").collect();
         acc.add(s, &users);
@@ -125,7 +125,7 @@ impl<'a> Accumulator<'a> {
     /// `user_messages`: the thread's `user`-role messages, in order.
     pub fn add(&mut self, s: &Session, user_messages: &[&crate::runtime::Message]) {
         let (req, out) = (self.req, &mut self.out);
-        if s.deleted_at.is_some() || crate::runtime::is_hidden(s) {
+        if s.deleted_at.is_some() || s.private || crate::runtime::is_hidden(s) {
             return;
         }
         match s.created_at {
@@ -231,6 +231,9 @@ mod tests {
             at,
             full: None,
             quotes: vec![],
+            dispatch: None,
+            report_back: None,
+            callback: None,
         }
     }
     fn attempt(
@@ -240,6 +243,7 @@ mod tests {
         state: State,
     ) -> Attempt {
         Attempt {
+            request_model: None,
             id: "x".into(),
             request_id: request.map(Into::into),
             provider: "p".into(),
@@ -270,8 +274,20 @@ mod tests {
         let mut s = session(serde_json::json!({"created_at": 2 * DAY}));
         s.messages = vec![
             msg("1", "user", "old one", Some(ORIGIN_USER), Some(2 * DAY + 1)),
-            msg("2", "user", "in window", Some(ORIGIN_USER), Some(10 * DAY + 1)),
-            msg("3", "user", "later month", Some(ORIGIN_USER), Some(40 * DAY)),
+            msg(
+                "2",
+                "user",
+                "in window",
+                Some(ORIGIN_USER),
+                Some(10 * DAY + 1),
+            ),
+            msg(
+                "3",
+                "user",
+                "later month",
+                Some(ORIGIN_USER),
+                Some(40 * DAY),
+            ),
         ];
         let mut r = req();
         r.month_starts = vec![0, 30 * DAY, 60 * DAY];

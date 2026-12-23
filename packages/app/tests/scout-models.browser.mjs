@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 fs.mkdirSync('/tmp/scout-model-list', { recursive: true });
-const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
 try {
   const fixture = fileURLToPath(new URL('./fixtures/scout-models.html', import.meta.url));
   for (const [n, w] of [[2, 1100], [3, 700], [0, 1100]]) {

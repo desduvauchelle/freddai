@@ -196,7 +196,19 @@ pub fn trigger_fits(bucket: &Value, item: &Value) -> bool {
 /// (propose, run, execute, notes, backfill, activate). An unbound bucket (empty list) covers nothing, and an item with no source
 /// is covered by no bucket. TS twin: `bucketCoversSource` in model.ts.
 pub fn bucket_covers_source<S: AsRef<str>>(source_ids: &[S], source_id: &str) -> bool {
-    !source_id.is_empty() && source_ids.iter().any(|x| x.as_ref() == source_id)
+    // A bucket belongs to exactly one inbox: a list with several is invalid and covers nothing (callers log it with `multi_source_blocked`).
+    source_ids.len() == 1 && !source_id.is_empty() && source_ids.iter().any(|x| x.as_ref() == source_id)
+}
+
+/// Guard (see `scout_auto::one_inbox`): true, with a named error event, when the bucket JSON lists more than one source.
+pub fn multi_source_value(site: &str, bucket: &Value) -> bool {
+    let ids: Vec<&str> = bucket["sourceIds"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    crate::scout_auto::one_inbox::multi_source_blocked(site, s(bucket, "id").unwrap_or(""), &ids)
 }
 
 /// Would `bucket` catch `item`? (`matchBucket(...).matches` with the skill double-check assumed true.)
@@ -233,6 +245,7 @@ pub fn matching_buckets(item: &Value, buckets: &[Value], sources: &[Value]) -> V
     let mut live: Vec<&Value> = buckets
         .iter()
         .filter(|b| b["enabled"] == true && b["suggested"] != true)
+        .filter(|b| !multi_source_value("match", b))
         .collect();
     live.sort_by(|a, b| {
         a["priority"]
@@ -271,7 +284,9 @@ mod tests {
     fn bucket_covers_source_is_strict_empty_matches_nothing() {
         assert!(!bucket_covers_source::<&str>(&[], "A"));
         assert!(!bucket_covers_source::<&str>(&[], ""));
-        assert!(bucket_covers_source(&["A", "B"], "B"));
+        assert!(bucket_covers_source(&["B"], "B"));
+        // A bucket belongs to exactly one inbox: a list of several covers nothing.
+        assert!(!bucket_covers_source(&["A", "B"], "B"));
         assert!(!bucket_covers_source(&["A"], "B"));
         assert!(!bucket_covers_source(&["A"], ""));
     }

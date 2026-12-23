@@ -1,0 +1,1 @@
+I run several agents at once. One in Claude Code, another in Codex. From the outside, I couldn't tell which were still working and which had stopped, so I kept opening each one to check. Freddy's Virtual Office shows every thread at a glance. Running, or idle.

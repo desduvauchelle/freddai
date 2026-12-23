@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { Eye, EyeOff, Pause, Play, Volume2, VolumeX, X } from "lucide-react";
+import { Eye, EyeOff, Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { formatProjectName } from "../projectName";
 import { officeModel, type OfficeAgent, type OfficeModel } from "../office/officeModel";
@@ -7,6 +7,7 @@ import type { OfficeProps } from "../office/index";
 import { createOfficeSound, readSoundEnabled, writeSoundEnabled, type OfficeSound, type SoundKind } from "../officeShared/sound";
 import { OfficeMenu } from "../officeShared/OfficeMenu";
 import { OfficeVersionPicker } from "../officeShared/OfficeVersionPicker";
+import { OfficeExitButton, useEscapeToExit } from "../officeShared/OfficeExitButton";
 import { agentSummary, buildWorkspaceGroups, type CreativeWorkspace } from "./workspaceGroups";
 import { TowersScene, type CreativeTip, type SceneCallbacks } from "./TowersScene";
 import { TransitScene } from "./TransitScene";
@@ -165,8 +166,8 @@ function Overlay({
     return () => { previous?.focus?.(); };
   }, []);
 
+  useEscapeToExit(onClose);
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); onClose(); return; }
     if ((e.target as HTMLElement).tagName === "SELECT" && e.key !== "Tab") return;
     if (e.key !== "Tab" || !root.current) return;
     const items = [...root.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
@@ -213,10 +214,8 @@ function Overlay({
           {motionPaused ? <Play size={13} aria-hidden="true" /> : <Pause size={13} aria-hidden="true" />}
         </button>
         <OfficeVersionPicker />
-        <button ref={close} type="button" className="office-btn" aria-label="Close office" title="Close (Esc)" onClick={onClose}>
-          <X size={13} aria-hidden="true" />
-        </button>
       </footer>
+      <OfficeExitButton buttonRef={close} onClick={onClose} />
     </div>,
     document.body,
   );
@@ -237,7 +236,6 @@ export function OfficeCreative({
   onExpand,
   onClose,
   renderTaskControls,
-  proposals,
 }: OfficeProps & { style: CreativeStyle }) {
   const allProjects = useMemo(
     () => sourceProjects.map(p => ({ ...p, name: formatProjectName(p.name, projectNameUppercase) })),
@@ -261,8 +259,8 @@ export function OfficeCreative({
   }, [allProjects, visibleProjects]);
 
   const model = useMemo(
-    () => officeModel(sessions, modelProjects, clock, schedules, queuedThreadIds, proposals),
-    [sessions, modelProjects, clock, schedules, queuedThreadIds, proposals],
+    () => officeModel(sessions, modelProjects, clock, schedules, queuedThreadIds),
+    [sessions, modelProjects, clock, schedules, queuedThreadIds],
   );
   const groups = useMemo(
     () => buildWorkspaceGroups(visibleProjects, workspaces, model),

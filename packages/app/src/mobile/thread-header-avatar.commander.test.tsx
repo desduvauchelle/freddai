@@ -18,10 +18,10 @@ it('iOS: the Master Chief chat keeps its header avatar (the only chat that does)
   const header = await screen.findByRole('banner', { name: 'Master Chief header' });
   expect(header.querySelector('.companion-fh-avatar-wrap')).not.toBeNull();
   expect(header.querySelector('[data-avatarless]')).toBeNull();
-  expect(await within(header).findByRole('button', { name: /open Needs you, Board, Activity, Threads and Notes/ })).toBeTruthy();
+  expect(await within(header).findByRole('button', { name: /open Board, Activity, Threads and Notes/ })).toBeTruthy();
 });
 
-// The Master Chief context is managed automatically: no usage ring in its chat. Managers and normal threads keep it.
+// The Master Chief context is managed automatically: no usage ring in its chat (nor in project manager chats, which share `isChiefChat`). Normal threads keep it.
 const usage = { context_tokens: 250, context_window: 1000, input_tokens: 250, cached_input_tokens: null };
 const withUsage = (client: ReturnType<typeof createFixtureClient>) => ({
   ...client,

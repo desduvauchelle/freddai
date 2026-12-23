@@ -55,6 +55,8 @@ export interface ScoutTopBarProps {
   onOpenActivity?: () => void;
   /** Opens the Feed view (summaries of auto-archived mail): the second segment of the view switcher. */
   onOpenFeed?: () => void;
+  /** Unread Feed posts: a count pill on the Feed segment, like Inflow's. */
+  feedUnread?: number;
   /** Opens the Automation threads view. Undefined where the host passes no sessions: the menu item is then not shown. */
   onOpenConversations?: () => void;
   conversationCount?: number;
@@ -102,7 +104,7 @@ export function ScoutTopBar(p: ScoutTopBarProps) {
           <button type="button" className={seg("inflow")} data-testid="open-inflow" aria-current={cur("inflow") ? "page" : undefined} disabled={noPull} title={noPull ? "No agent account is set up to run the inflow" : undefined} onClick={p.onOpenInflow}>
             Inflow{checkCount > 0 && <span className="sov-inflow-count" data-testid="inflow-pill">{checkCount}</span>}
           </button>
-          {p.onOpenFeed && <button type="button" className={seg("feed")} data-testid="open-feed" aria-current={cur("feed") ? "page" : undefined} onClick={p.onOpenFeed}>Feed</button>}
+          {p.onOpenFeed && <button type="button" className={seg("feed")} data-testid="open-feed" aria-current={cur("feed") ? "page" : undefined} onClick={p.onOpenFeed}>Feed{(p.feedUnread ?? 0) > 0 && <span className="sov-inflow-count" data-testid="feed-unread-pill">{p.feedUnread}</span>}</button>}
           <button type="button" className={seg("overview")} data-testid="open-overview" aria-current={cur("overview") ? "page" : undefined} onClick={p.onOpenHome}>Overview</button>
         </div>
         {!endSlot && actions}

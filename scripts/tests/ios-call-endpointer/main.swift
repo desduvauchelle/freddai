@@ -114,7 +114,7 @@ func build() {
   do { // 5: click 500 ms into the trailing silence
     var b = Builder(); b.noise(0.0008, 1); b.speech(peak: 0.08, noise: 0.0008, 2); let end = b.seconds
     b.noise(0.0008, 0.5); b.click(0.05, 0.08); b.noise(0.0008, 3)
-    add("5 80 ms click does not extend the endpoint", b, speechEnd: end) { endsBySilence($0, $1, within: 1.0 + 0.15 + 0.04) }
+    add("5 80 ms click does not extend the endpoint", b, speechEnd: end) { endsBySilence($0, $1, within: CallEndpointer.silenceSeconds + 0.15 + 0.04) }
   }
   do { // 6
     var b = Builder(); b.noise(0.0008, 1); b.steady(0.06, 3); let end = b.seconds; b.noise(0.0008, 3)
@@ -129,9 +129,12 @@ func build() {
     add("8 noise only 0.006, no speech", b, speechEnd: 0) { o, _ in o.starts.isEmpty ? nil : "false speech-start at \(o.starts)" }
   }
   do { // 9
-    var b = Builder(); b.noise(0.0008, 1); b.steady(0.06, 22)
-    add("9 never-ending speech hits the 20 s limit", b, speechEnd: 23) { o, _ in
-      o.ends.first.map { $0.reason == "limit" && abs($0.time - 20) < 0.1 ? nil : "ended \($0.reason) at \($0.time)" } ?? "no end"
+    let limit = CallEndpointer.maxUtteranceSeconds
+    var b = Builder(); b.noise(0.0008, 1); b.steady(0.06, limit + 2)
+    add("9 never-ending speech hits the \(Int(limit)) s limit, counted from speech start", b, speechEnd: limit + 3) { o, _ in
+      // The limit counts from speech start (not from the recording start).
+      guard let start = o.starts.first else { return "no speech-start" }
+      return o.ends.first.map { $0.reason == "limit" && abs($0.time - (start + limit)) < 0.1 ? nil : "ended \($0.reason) at \($0.time)" } ?? "no end"
     }
   }
 
@@ -151,7 +154,12 @@ func build() {
     add("14 12 s of continuous speech with short pauses is not cut early", b, speechEnd: end) { endsBySilence($0, $1) }
   }
 
-
+  // 15-16: noise begins right after the turn ends (within the 0.6 s tail / just after it): must not read as a new utterance.
+  for (name, gap, n) in [("15 noise 0.006 begins 0.3 s after speech ends", 0.3, 0.006), ("16 noise 0.004 begins right at speech end", 0.0, 0.004)] {
+    var b = Builder(); b.noise(0.0008, 1); b.speech(peak: 0.08, noise: 0.0008, 2); let end = b.seconds
+    b.noise(0.0008, gap); b.noise(n, 5)
+    add(name, b, speechEnd: end) { endsBySilence($0, $1) }
+  }
 }
 build()
 
@@ -178,7 +186,11 @@ var seedFailures: [String: Int] = [:]
 for seed in 1...200 {
   currentSeed = UInt64(seed); scenarios = []; build()
   for s in scenarios where !s.name.hasPrefix("8") || true {
-    if s.check(runNew(s.samples), s.speechEnd) != nil { seedFailures[s.name, default: 0] += 1 }
+    let outcome = runNew(s.samples)
+    if let why = s.check(outcome, s.speechEnd) {
+      if seedFailures[s.name] == nil { print("  first failure of \(s.name): seed \(seed): \(why) [starts=\(outcome.starts) ends=\(outcome.ends.map { "\($0.time)(\($0.reason))" })]") }
+      seedFailures[s.name, default: 0] += 1
+    }
   }
 }
 for (name, n) in seedFailures.sorted(by: { $0.key < $1.key }) { print("  FAIL \(name): \(n)/200 seeds") }
@@ -203,5 +215,49 @@ do {
   var b = Builder(); b.noise(0.0008, 1); b.speech(peak: 0.08, noise: 0.0008, 3); b.noise(0.0008, 3)
   check("speechStart emitted exactly once per utterance", runNew(b.samples).starts.count == 1)
 }
+check("route: receiver forces speaker", CallRoutePolicy.shouldForceSpeaker(outputs: ["Receiver"], preferSpeaker: true))
+check("route: speaker already, no override", !CallRoutePolicy.shouldForceSpeaker(outputs: ["Speaker"], preferSpeaker: true))
+check("route: bluetooth kept", !CallRoutePolicy.shouldForceSpeaker(outputs: ["BluetoothA2DPOutput"], preferSpeaker: true))
+check("route: headphones kept", !CallRoutePolicy.shouldForceSpeaker(outputs: ["Headphones"], preferSpeaker: true))
+check("route: earpiece preference held", !CallRoutePolicy.shouldForceSpeaker(outputs: ["Receiver"], preferSpeaker: false))
+check("route: no outputs, no override", !CallRoutePolicy.shouldForceSpeaker(outputs: [], preferSpeaker: true))
+// 40 ms meter replay. A brief dip in cabin noise precedes a passing burst.
+do {
+  func replay(_ hfp: Bool, _ room: Double, _ burst: Int) -> Outcome {
+    var e = CallEndpointer(), out = Outcome()
+    e.reset(handsFree: hfp)
+    var t = 0.0, origin = 0.0
+    func feed(_ level: Double, _ count: Int) {
+      for _ in 0..<count {
+        t += tick
+        switch e.tick(amplitude: level, elapsed: t - origin) {
+        case .speechStart: out.starts.append(t)
+        case .endOfTurn(let reason):
+          out.ends.append((t, reason.rawValue)); origin = t; e.reset(handsFree: hfp)
+        case .none: break
+        }
+      }
+    }
+    feed(room, 45); feed(0.09, 20); feed(room, 11) // 440 ms pause
+    feed(0.018, 8); feed(room, 40) // softer final word
+    feed(room / 2, 7); feed(room, 14); feed(room * 3, burst); feed(room, 45)
+    return out
+  }
+  let baseline = replay(false, 0.004, 3), cabin = replay(true, 0.004, 3)
+  let quiet = replay(true, 0.0004, 0)
+  for (name, result) in [("baseline", baseline), ("cabin", cabin), ("quiet", quiet)] {
+    print(name, result.starts, result.ends)
+    check("\(name) preserves pause and final word", result.ends.first.map { abs($0.0 - 3.96) < 0.05 } == true)
+  }
+  check("control reproduces reopening", baseline.starts.count == 2)
+  check("HFP rejects short surge", cabin.starts.count == 1 && quiet.starts.count == 1)
+  check("HFP accepts sustained soft continuation", replay(true, 0.004, 8).starts.count == 2)
+}
+failed += runBargeInTests()
+failed += runChimeTests()
+failed += runStartCueTests()
+failed += runKeepAliveTests()
+failed += runInputGateTests()
+failed += runStandbyTests()
 print(failed == 0 ? "ALL NEW-ENDPOINTER CHECKS PASSED" : "\(failed) CHECK(S) FAILED")
 exit(failed == 0 ? 0 : 1)

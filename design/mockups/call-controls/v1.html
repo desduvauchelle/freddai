@@ -1,0 +1,59 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Call controls · Orb</title><link rel="stylesheet" href="common.css">
+<style>
+.v1 .row{display:grid;grid-template-columns:1fr 140px 1fr;align-items:center;height:112px}
+.v1 .orb{position:relative;width:140px;height:112px}
+.v1 .orb canvas{position:absolute;left:50%;top:50%;width:360px;height:260px;transform:translate(-50%,-50%);pointer-events:none;z-index:0}
+.v1 .side{position:relative;z-index:1}
+.v1 .side{display:flex;align-items:center;font-size:15px}
+.v1 .side.l{justify-content:flex-end;padding-right:6px}
+.v1 .side.r{justify-content:flex-start;padding-left:6px}
+.v1 .lbl{font-weight:600;letter-spacing:-.005em;min-width:104px;justify-items:end;text-align:right;transition:color .4s}
+.v1 .lbl>*{text-align:right}
+.v1 .time{color:var(--muted);font-size:15px;min-width:112px;text-align:left}
+.v1 .sec{margin:0 0 14px}
+.v1 .compact .row,.v1.compact .row{grid-template-columns:1fr 112px 1fr;height:96px}
+.v1.compact .orb{width:112px;height:96px}
+.v1.compact .orb canvas{width:300px;height:240px}
+.v1.compact .lbl,.v1.compact .time{min-width:0;width:96px}
+.v1.compact .lbl{justify-items:end}
+.v1.compact .side{font-size:14px}
+</style></head><body><div id="app"></div>
+<script src="common.js"></script>
+<script>
+const {H,fit,rgba}=CallDemo;
+CallDemo.page({id:1,title:"Orb",blurb:"A soft, glowing blob is the centrepiece. Three noisy layers swell with the voice and shift colour per state; the label sits left of it and the timer mirrors it on the right.",
+html:ctx=>`<div class="row"><div class="side l">${H.label()}</div><div class="orb"><canvas></canvas></div><div class="side r">${H.time()}</div></div>${H.secondary()}<div style="height:12px"></div>${H.buttons(ctx)}`,
+setup(root,ctx){
+  const cv=fit(root.querySelector("canvas"));
+  const layers=[{k:3,sp:.9,ph:0,amp:.2,a:.5,c:"c1"},{k:4,sp:-.7,ph:2,amp:.26,a:.42,c:"c2"},{k:2,sp:.55,ph:4,amp:.18,a:.3,c:"mix"}];
+  return f=>{
+    const {ctx:g,w,h}=cv; g.clearRect(0,0,w,h);
+    const cx=w/2,cy=h/2,L=f.sig.level,t=f.t,R=(ctx.compact?29:33)*(1+L*.16+(f.state==="listening"?.03*Math.sin(t*1.6):0));
+    const muted=f.state==="muted", c1=f.col.c1,c2=f.col.c2;
+    // ambient glow
+    let gr=g.createRadialGradient(cx,cy,R*.3,cx,cy,R*3.4); gr.addColorStop(0,rgba(c1,(muted?.1:.28)+L*.3)); gr.addColorStop(1,rgba(c1,0));
+    g.fillStyle=gr; g.fillRect(0,0,w,h);
+    // ripple ring
+    g.lineWidth=1.2; g.strokeStyle=rgba(c1,(muted?.12:.18+L*.3)); g.beginPath(); g.arc(cx,cy,R*(1.34+L*.2),0,7); g.stroke();
+    g.globalCompositeOperation="lighter";
+    const wob=muted?.02:(.22+L*1.05);
+    for(const ly of layers){
+      const c=ly.c==="mix"?f.mix:f.col[ly.c];
+      g.beginPath();
+      for(let i=0;i<=96;i++){
+        const a=i/96*Math.PI*2;
+        const r=R*(1+ly.amp*wob*(Math.sin(ly.k*a+t*ly.sp+ly.ph)*.6+Math.sin((ly.k+2)*a-t*ly.sp*1.3+ly.ph)*.4));
+        const x=cx+Math.cos(a)*r,y=cy+Math.sin(a)*r; i?g.lineTo(x,y):g.moveTo(x,y);
+      }
+      g.closePath();
+      const gg=g.createRadialGradient(cx-R*.3,cy-R*.35,R*.1,cx,cy,R*1.35); gg.addColorStop(0,rgba(c,ly.a*(muted?.5:1))); gg.addColorStop(1,rgba(c,ly.a*.25*(muted?.5:1)));
+      g.fillStyle=gg; g.fill();
+    }
+    g.globalCompositeOperation="source-over";
+    // glassy core highlight
+    gr=g.createRadialGradient(cx-R*.32,cy-R*.4,0,cx-R*.2,cy-R*.25,R*.95); gr.addColorStop(0,`rgba(255,255,255,${muted?.1:.26})`); gr.addColorStop(1,"rgba(255,255,255,0)");
+    g.fillStyle=gr; g.beginPath(); g.arc(cx,cy,R*.98,0,7); g.fill();
+  };
+}});
+</script></body></html>

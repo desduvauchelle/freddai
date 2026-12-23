@@ -23,7 +23,7 @@
 .act-step { padding: 1px 8px; border-radius: 10px; background: var(--muted); color: var(--muted-foreground); font-size: 11px; }
 .act-step[data-state="done"] { background: color-mix(in srgb, var(--sov-green) 14%, transparent); color: var(--sov-green); }
 .act-step[data-state="failed"] { background: color-mix(in srgb, var(--sov-red) 14%, transparent); color: var(--sov-red); font-weight: 600; }
-.act-step[data-state="pending"], .act-step[data-state="approved"], .act-step[data-state="running"] { background: color-mix(in srgb, var(--sov-amber) 16%, transparent); color: var(--sov-amber); }
+.act-step[data-state="pending"], .act-step[data-state="approved"], .act-step[data-state="running"], .act-step[data-state="waiting_read"] { background: color-mix(in srgb, var(--sov-amber) 16%, transparent); color: var(--sov-amber); }
 .act-err { display: flex; flex-direction: column; gap: 6px; }
 .sov .act-err-toggle { display: flex; align-items: baseline; gap: 8px; text-align: left; border: 0; background: transparent; padding: 0; color: var(--sov-red); min-width: 0; }
 .act-err-first { color: var(--sov-red); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

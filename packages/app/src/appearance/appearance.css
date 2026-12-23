@@ -79,9 +79,11 @@ html[data-freddai-appearance="light"] :is(.companion-state[data-status="waiting"
 html[data-freddai-appearance="light"] :is(.inline-error, .thread-menu-error) { background: #fff1f2; color: #9f1239; border-color: #fecdd3; }
 html[data-freddai-appearance="light"] .approval-card { background: #fffbeb; border-color: #d5ae58; }
 html[data-freddai-appearance="light"] .approval-card > strong { color: #78500d; }
-html[data-freddai-appearance="light"] .state-In-progress { background: #356cac; color: #356cac; }
-html[data-freddai-appearance="light"] .state-Needs-you { background: #985c17; color: #985c17; }
-html[data-freddai-appearance="light"] .state-Done { background: #28724c; color: #28724c; }
+html[data-freddai-appearance="light"] .state-In-progress { background: #8b8f99; color: #8b8f99; }
+html[data-freddai-appearance="light"] .state-Needs-you { background: #d97706; color: #d97706; }
+html[data-freddai-appearance="light"] .state-Unread { background: #2563eb; color: #2563eb; }
+html[data-freddai-appearance="light"] .state-Done { background: transparent; color: #28724c; }
+html[data-freddai-appearance="light"] .state-Quiet { background: transparent; }
 @media (prefers-color-scheme: dark) {
   html:not([data-freddai-appearance]) { --background: #18191c; --foreground: #dedee3; background: #18191c; color-scheme: dark; }
 }

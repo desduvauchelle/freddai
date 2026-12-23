@@ -19,12 +19,16 @@ const partialH1 = () => makeProposal({ id: "p-h1", item_id: "h1", bucket_id: "b-
 
 /** A cold start: the host lists proposals by state and nothing was touched this session. */
 function api(byState: Partial<Record<string, ProposalView[]>>) {
+  // `done`: ids the host has re-run successfully; a reload (Retry all refreshes the list once) must see them as executed, like the real host.
+  const done = new Set<string>();
+  const all = () => [...Object.values(byState).flat()].filter((p): p is ProposalView => !!p);
   return {
     isAvailable: () => true,
-    proposals: vi.fn(async (o?: { state?: string }) => ({ proposals: byState[o?.state ?? ""] ?? [] })),
-    respond: vi.fn(async (id: string) => ({ retried: true, proposal: { ...[...Object.values(byState).flat()].find(p => p?.id === id)!, state: "executed" as const, results: [] } })),
+    done,
+    proposals: vi.fn(async (o?: { state?: string }) => ({ proposals: [...(byState[o?.state ?? ""] ?? []).filter(p => !done.has(p.id)), ...(o?.state === "executed" ? all().filter(p => done.has(p.id)).map(p => ({ ...p, state: "executed" as const, results: [] })) : [])] })),
+    respond: vi.fn(async (id: string) => { done.add(id); return { retried: true, proposal: { ...all().find(p => p.id === id)!, state: "executed" as const, results: [] } }; }),
     issueAction: vi.fn(), runStatus: vi.fn(),
-  } as unknown as ProposalsApi & { respond: ReturnType<typeof vi.fn> };
+  } as unknown as ProposalsApi & { respond: ReturnType<typeof vi.fn>; done: Set<string> };
 }
 
 describe("Retry after an app restart", () => {
@@ -103,7 +107,7 @@ describe("Retry after an app restart", () => {
     fireEvent.click(box.getByRole("button", { name: "Retry all (2)" }));
     await flush();
     expect(a.respond).toHaveBeenCalledTimes(2);
-    expect(box.getByTestId("failed-actions-banner").textContent).toMatch(/^Retried 0 of 2, 2 failed: .*\. Reason: Gmail 403$/);
+    expect(box.getByTestId("failed-actions-banner").textContent).toMatch(/^Retried 0 of 2, 2 still failing: .*\. Reason: Gmail 403$/);
   });
 
   const inbox = (a: ReturnType<typeof api>, st = testState, now = NOW) => {
@@ -145,7 +149,7 @@ describe("Retry after an app restart", () => {
   it("everything retried: lines and count update, no 'did not finish' text, and the box and the failed-today notice go", async () => {
     const mk = (id: string, item: string) => makeProposal({ id, item_id: item, bucket_id: "b-news", state: "failed", created_at: NOW - 60_000, decided_at: NOW - 60_000, results: [{ claim_id: null, step_id: "s1", state: "failed", error: "jev: boom" }] });
     const a = api({ failed: [mk("p-a", "h1"), mk("p-b", "gone-9")] });
-    a.respond.mockImplementation(async (id: string) => ({ retried: true, proposal: { ...mk(id, id === "p-a" ? "h1" : "gone-9"), state: "executed", results: [] } }));
+    a.respond.mockImplementation(async (id: string) => { a.done.add(id); return { retried: true, proposal: { ...mk(id, id === "p-a" ? "h1" : "gone-9"), state: "executed", results: [] } }; });
     render(inbox(a));
     flatAllView();
     await flush();
@@ -170,3 +174,25 @@ describe("Retry after an app restart", () => {
   });
 });
 
+
+describe("byItem prefers the proposal of the item's current owning bucket", () => {
+  it("a stale pending proposal of another bucket is not the row's chain; the failed current-bucket proposal is, and the row is retryable", async () => {
+    const otherBucketPending = makeProposal({ id: "p-other", item_id: "c1", bucket_id: "b-bug", state: "pending", created_at: NOW - 5 * 60_000 });
+    const a = api({ pending: [otherBucketPending], failed: [failedC1()] });
+    let seen: { owned?: string; legacy?: string; other?: string } = {};
+    function H() {
+      const pc = useProposals({ api: a, now: () => NOW });
+      seen = { owned: pc.byItem("c1", "b-client")?.id, legacy: pc.byItem("c1")?.id, other: pc.byItem("c1", "b-bug")?.id };
+      return <InflowInbox state={testState} now={NOW} check={testCheck} proposals={pc} onOpenItem={noop} onDecision={noop} onFinish={noop} onCreateBucket={noop} onMoveItem={async () => undefined} />;
+    }
+    render(<H />);
+    flatAllView();
+    await flush();
+    expect(seen.owned).toBe("p-f1");
+    expect(seen.other).toBe("p-other");
+    fireEvent.click(screen.getByRole("switch", { name: "Group by bucket" }));
+    const sec = within(screen.getByTestId("inbox-section-b-client"));
+    expect(sec.getByText("label not found")).toBeTruthy();
+    expect((sec.getByRole("button", { name: "Approve (2)" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});

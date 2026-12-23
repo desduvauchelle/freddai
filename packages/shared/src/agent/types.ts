@@ -1,8 +1,9 @@
+import { sameAsProvider } from "./model-display";
 export const providerName = (provider: string) => ({ollama:"Ollama",codex:"Codex",claude:"Claude Code",antigravity:"Antigravity CLI",gemini:"Gemini CLI (legacy)",grok:"Grok",opencode:"OpenCode",cursor:"Cursor CLI",copilot:"Copilot CLI"}[provider] || provider);
 /** User-facing identity: coding agent first, followed by the user's connection name. */
 export function agentDisplayName(agent: { provider: string; name: string }): string {
   const provider = ({ claude: "Claude", gemini: "Gemini", antigravity: "Antigravity", cursor: "Cursor", copilot: "Copilot" } as Record<string, string>)[agent.provider] || providerName(agent.provider);
-  return agent.name.trim() ? `${provider} · ${agent.name}` : provider;
+  return agent.name.trim() && !sameAsProvider(agent.name, provider) ? `${provider} · ${agent.name}` : provider;
 }
 export type Account = {
   id: string;
@@ -10,6 +11,7 @@ export type Account = {
   provider: "codex" | "claude" | "gemini" | "antigravity" | "grok" | "opencode" | "cursor" | "copilot" | "ollama" | "openrouter";
   config_home?: string;
   /** Host-computed: an independent Claude login copied from Terminal by an older version. Informational only. */
+  disabled?: boolean;
   imported_login?: boolean;
   color: string;
 };
@@ -47,6 +49,8 @@ export type DevServerConfig = { command: string; cwd?: string | null; port: numb
 export type Workspace = { id: string; name: string; color: string; projects: string[]; /** Same contract as `Project.email_accounts`; its projects inherit these accounts. */ email_accounts?: string[] };
 export type Preferences = {
   model_configuration?: ModelConfiguration;
+  /** Experimental thread to-do card, one setting for the whole Mac host (synced to every companion). Missing = off. */
+  thread_todo_card?: boolean;
   /** Per task category: which agent runs it and at what difficulty. Missing key = project agent, auto. */
   task_routing?: TaskRouting;
   workspaces?: Workspace[];
@@ -57,13 +61,24 @@ export type Preferences = {
 };
 export type Attachment = { id: string; name: string; bytes: number; mime: string; sha256: string };
 export type PermissionMode = "ask" | "bypass";
-export type LaunchOptions = { agent?: string | null; permission_mode?: PermissionMode | null; scheduled?: boolean; update_agent_controls?: boolean; worktree?: boolean; model?: string | null; effort?: string | null; speed?: string | null; attachments?: string[]; request_id?: string; /** The message this reply quotes. */ quote?: Quote };
+/** How a message sent into a busy thread was routed. */
+export type QueueDispatch = { state: "deciding" | "decided" | "failed"; choice?: "queue" | "steer" | "interrupt"; reason?: string; error?: string };
+/** Set on a transcript user message that arrived by steering or interrupting. */
+export type MessageDispatch = { choice: "steer" | "interrupt"; reason?: string };
+export type LaunchOptions = { /** Board this thread is about: the host injects the board's current content, scope and permissions into every turn. */ board?: string | null; /** Busy thread: queue now, the backend picks queue, steer or interrupt. */ auto_dispatch?: boolean; agent?: string | null; permission_mode?: PermissionMode | null; scheduled?: boolean; update_agent_controls?: boolean; worktree?: boolean; model?: string | null; effort?: string | null; speed?: string | null; attachments?: string[]; request_id?: string; /** The message this reply quotes. */ quote?: Quote; /** New-thread composer: the agent is the automatic recommendation and the picker was untouched; the host re-picks from fresh usage. */ auto_agent?: boolean; /** New-thread composer: the user picked the agent by hand; never rerouted. */ agent_manual?: boolean; /** Private thread: never listed, searched, synced or summarised; purged for good when closed. Only valid on a brand-new user thread. */ private?: boolean };
+/** `recommended_agent`: the agent a new thread in a project should start on, and why. */
+export type RecommendedAgent = { account: string; default_account: string; reason: string; auto: boolean };
 export type BackgroundTask = { activity?: string[]; id: string; tool_use_id?: string | null; description: string; kind?: string | null; status: "running" | "completed" | "failed" | "stopped" | string; summary?: string | null };
-export type AssistantDigest = { status?: string | null; decide?: string | null; you_check?: string | null; tldr?: string | null };
+export type AssistantDigest = { status?: string | null; decide?: string | null; you_check?: string | null; tldr?: string | null; proof?: string | null };
 export type ThreadSummary = { message_count: number; user_message_count: number; first_user_text: string | null; last_assistant_text: string | null; last_assistant_digest?: AssistantDigest | null; last_message_at: number | null };
 /** A reply's reference to an earlier message: `id` is the quoted Message.id, `author` its role, `excerpt` plain text up to 280 chars. */
 export type Quote = { id: string; author: string; excerpt: string };
-export type Message = { /** Messages this one quotes (an agent report may quote several). */ quotes?: Quote[]; toolTextBytes?: number; toolTextHash?: string; /** false = the full tool text is known to be gone (retention); the reader replies with the expired shape. */ fullAvailable?: boolean; delivery?: string; /** Creation time, epoch ms (absent on old records). */ at?: number; id: string; role: string; text: string; attachments?: Attachment[] };
+export type ReportBackMeta = { kind: 'report_back'; thread: string; todo: string; mode: 'result' | 'status' | string; state: 'done' | 'failed' | 'interrupted' | 'stopped' | 'blocked' | 'waiting' | 'missing' | 'expired' | string; /** The review verdict this host message announces (the final card after an accepted review). */ review?: { outcome: string; outcome_line?: string; user_question?: string } };
+export type CompletionCallback = {
+  id: string;
+  targets: { thread: string; title: string; state: string; trigger?: Quote; /** Short request line (the to-do title), never the user's raw message. */ subject?: string; /** The worker thread's last digest, snapshotted when the notice was built. */ card?: AssistantDigest | null }[];
+};
+export type Message = { callback?: CompletionCallback; /** Who composed a user message: "user" or "host" (wake cards, report-back messages). */ origin?: string; /** Set on the assistant message the host appended to report a worker's result, status or blocker. */ report_back?: ReportBackMeta; dispatch?: MessageDispatch; /** Messages this one quotes (an agent report may quote several). */ quotes?: Quote[]; toolTextBytes?: number; toolTextHash?: string; /** false = the full tool text is known to be gone (retention); the reader replies with the expired shape. */ fullAvailable?: boolean; delivery?: string; /** Creation time, epoch ms (absent on old records). */ at?: number; id: string; role: string; text: string; attachments?: Attachment[] };
 export type Pending = {
   id?: string | number;
   method?: string;
@@ -75,7 +90,7 @@ export type Pending = {
     input: Record<string, unknown>;
   };
   /** Host bookkeeping: when the card was first shown, and set when it outlived a host restart. */
-  freddai?: { asked_at?: number; carried_over?: { at: number }; session_scope_unavailable?: string | null; safeguard?: { title: string; details: string } };
+  freddai?: { asked_at?: number; carried_over?: { at: number }; session_scope_unavailable?: string | null; schedule_scope?: boolean; safeguard?: { title: string; details: string } };
 };
 /** A request asked before Freddai restarted: the agent process is gone; answering resumes it. */
 export function isCarriedOver(pending: unknown): boolean {
@@ -86,6 +101,10 @@ export type Session = {
   archived?: boolean;
   pinned?: boolean;
   deleted_at?: number | null;
+  /** Private thread: excluded from every list, search, brief and sync; purged when closed. */
+  private?: boolean;
+  /** Companion device that started a private thread; null or absent means this Mac's own UI. */
+  private_owner?: string | null;
   execution_project?: string | null;
   usage?: ConversationUsage | null;
   id: string;
@@ -93,20 +112,28 @@ export type Session = {
   account: string;
   title: string;
   schedule_id?: string | null;
+  /** Id of the board this thread was started from (Chat on a board); absent otherwise. */
+  board?: string | null;
   status: string;
   updated: number;
   last_user_message_at?: number | null;
   turn_started_at?: number | null;
   /** Host-stored read cursor shared with the iPhone: the `updated` value last seen. */
   read_at?: number | null;
+  /** Ids of Master Chief update cards the user dismissed on any paired device (host-stored, shared with the iPhone). */
+  dismissed_callbacks?: string[];
   provider_id: string | null;
   agent_history?: [string, string | null][];
   working_dir?: string | null;
-  options?: LaunchOptions;
+  options?: LaunchOptions & { routine_turn?: boolean };
+  /** Turn receipts the host serialises once a turn has run; `request_model` is the id actually dispatched (a level alias resolved). */
+  executions?: { request_model?: string | null }[];
   messages: Message[];
   /** Host digest for threads whose messages are not loaded (texts clipped by the host). */
   summary?: ThreadSummary;
   transcriptLoaded?: boolean;
+  /** Set when an open thread holds only its newest messages: the id `thread_history` pages older ones from. */
+  historyBefore?: string | null;
   /** Background sub-agents launched by this thread; the thread stays running until all report back. */
   tasks?: BackgroundTask[];
   pending: Pending | null;
@@ -116,8 +143,9 @@ export type Session = {
 };
 /** One entry of a schedule's model sequence: the first is primary, later ones are used while the ones above are running low on usage. */
 export type ScheduleModel = { reserve_percent?: number; account: string; model?: string | null; effort?: string | null; speed?: string | null };
-export type Schedule = { models?: ScheduleModel[]; id: string; name: string; project: string; account: string; routing: string; cron: string; timezone: string; end_date?: string | null; max_runs?: number | null; new_chat?: boolean; thread?: string | null; notifications?: "off" | "important" | "all" | null; prompt: string; enabled: boolean; options: LaunchOptions; next_due: number; runs: {id: string; due: number; state: string; session: string | null; reason: string | null; note?: string | null}[] };
-export type ThreadQueue = { session: string; paused: boolean; /** Why it is paused (`turn_failed`, `user_stop`, ...). */ pause_reason?: string | null; error: string | null; messages: { id: string; prompt: string; options: LaunchOptions }[] };
+export type ScheduleProblem = { kind: "agent_missing" | "model_unavailable"; message: string; entry?: number | null; detected_at?: number };
+export type Schedule = { /** The primary agent or model no longer exists; a fallback entry may still run. */ problem?: ScheduleProblem | null; models?: ScheduleModel[]; id: string; name: string; project: string; account: string; routing: string; cron: string; timezone: string; end_date?: string | null; max_runs?: number | null; new_chat?: boolean; thread?: string | null; notifications?: "off" | "important" | "all" | null; prompt: string; enabled: boolean; options: LaunchOptions; next_due: number; runs: {id: string; due: number; state: string; session: string | null; reason: string | null; note?: string | null}[] };
+export type ThreadQueue = { session: string; paused: boolean; /** Why it is paused (`turn_failed`, `user_stop`, ...). */ pause_reason?: string | null; /** Advice shown above the composer without holding anything: a message went out past a usage reserve. Cleared by the host. */ notice?: string | null; error: string | null; messages: { id: string; prompt: string; options: LaunchOptions; dispatch?: QueueDispatch }[] };
 /** An agent is blocked on a CAPTCHA / 2FA / login wall and waits for the user (waiting handoffs only; created_at is epoch ms). */
 export type HandoffReason = "captcha" | "two_factor" | "login" | "other";
 export type HandoffSummary = {
@@ -135,8 +163,9 @@ export type Database = {
   queues?: ThreadQueue[];
   host_update_pending?: boolean;
   /** Capabilities from the host hello that gate UI. Absent = not offered. */
-  host_capabilities?: { schedule_model_sequence?: boolean; task_routing?: number };
+  host_capabilities?: { schedule_model_sequence?: boolean; task_routing?: number; thread_todo_card?: boolean };
   schedules?: Schedule[];
+  disabledAccounts?: Account[];
   accounts: Account[];
   projects: Project[];
   sessions: Session[];
@@ -151,12 +180,12 @@ export const empty: Database = {
 export const busy = (s?: Session) =>
   !!s && ["starting", "running", "waiting"].includes(s.status);
 export function resolveAccount(db: Database, project?: Project): string {
-  const exists = (id?: string | null): id is string => !!id && db.accounts.some((a) => a.id === id);
+  const exists = (id?: string | null): id is string => !!id && (db.accounts.some(a => a.id === id) || !!db.disabledAccounts?.some(a => a.id === id));
   const global = (): string => {
     const { last_selected, last } = db.preferences;
     if (exists(last_selected)) return last_selected;
     if (exists(last)) return last;
-    return db.accounts[0]?.id || "";
+    return db.accounts.find(a => !a.disabled)?.id || "";
   };
   const policy = db.preferences.new_thread_policy;
   if (policy !== "project" && exists(db.preferences.last_selected)) return db.preferences.last_selected;
@@ -168,6 +197,8 @@ export function resolveAccount(db: Database, project?: Project): string {
 }
 
 export function accountLabel(db: Database, id: string): string {
+  const disabled = db.disabledAccounts?.find(a => a.id === id);
+  if (disabled) return agentDisplayName(disabled) + " (disabled)";
   const account = db.accounts.find((a) => a.id === id);
   return account
     ? agentDisplayName(account)
@@ -202,21 +233,24 @@ export function threadListStatus(thread: Pick<Session, "id" | "status" | "update
 
 /**
  * Status rule for the live (top) section of a project's thread list. A thread is live when any holds:
- * running/starting/waiting, a pending approval/input request, queued follow-ups, an unread completed reply,
+ * running/starting/waiting, a pending approval/input request, queued follow-ups,
  * a failed run whose latest update has not been viewed, or it is the selected thread (list bucketing uses `bucketThreads`, which ignores selection).
+ * An unread completed reply is a reading state, not live: it sits in its normal place and keeps its unread dot.
  * Everything else is non-live: the first N (setting `freddai.recentFinished`, default 5) stay visible under the live rows
  * via `splitOlderThreads`; the rest go under "Show older threads". Read cursors (`read[id] >= updated`) record viewing.
  */
 export function threadIsLive(thread: Pick<Session, "id" | "status" | "updated"> & { pending?: unknown }, read: Record<string, number>, selected: string, queued = 0): boolean {
   return selected === thread.id || ["starting", "running", "waiting"].includes(thread.status) || !!thread.pending || queued > 0 ||
-    threadListStatus(thread, read) === "unread" || (thread.status === "failed" && (read[thread.id] ?? -1) < thread.updated);
+    (thread.status === "failed" && (read[thread.id] ?? -1) < thread.updated);
 }
 
 export function threadInActiveList(thread: Pick<Session, "id" | "status" | "updated"> & { pending?: unknown }, read: Record<string, number>, selected: string, hideRead: boolean, filter: string, queued = 0): boolean {
-  return !hideRead || ["done", "failed", "archived", "deleted"].includes(filter) || threadIsLive(thread, read, selected, queued);
+  // Unread replies are not live (they never count as needing attention) but hiding read threads must not hide them.
+  return !hideRead || ["done", "failed", "archived", "deleted"].includes(filter) || threadIsLive(thread, read, selected, queued) ||
+    threadListStatus(thread, read) === "unread";
 }
 
-/** Number of threads that need attention (running, waiting on you, unread, or an unviewed failure); selection is ignored. */
+/** Number of threads that need attention (running, waiting on you, queued follow-ups, or an unviewed failure; unread replies are excluded); selection is ignored. */
 export function attentionCount<T extends Pick<Session, "id" | "status" | "updated"> & { pending?: unknown }>(threads: T[], read: Record<string, number>, queued: (thread: T) => number = () => 0): number {
   return threads.filter(t => !["archived", "deleted"].includes(t.status) && threadIsLive(t, read, "", queued(t))).length;
 }
@@ -313,3 +347,12 @@ export type ConversationUsage = {
   input_tokens: number | null;
   cached_input_tokens: number | null;
 };
+
+/** Fixed title of a private thread: no model is ever asked to title it. */
+export const PRIVATE_THREAD_TITLE = "Private thread";
+export const PRIVATE_THREAD_HINT = "Not saved. Deleted when you close it. Files the agent writes to your project are kept.";
+/** Providers whose own transcript files Freddai can find and delete, so a private thread can really be removed. */
+export const PRIVATE_THREAD_PROVIDERS: readonly string[] = ["claude", "ollama", "openrouter", "codex"];
+export function supportsPrivateThread(provider: string | null | undefined): boolean {
+  return !!provider && PRIVATE_THREAD_PROVIDERS.includes(provider);
+}

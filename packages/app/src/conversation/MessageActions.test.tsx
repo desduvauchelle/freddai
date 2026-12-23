@@ -30,12 +30,18 @@ describe("assistant message actions", () => {
     expect(screen.queryByRole("button", { name: "Read aloud" })).toBeNull();
   });
 
-  it("keeps quote and copy when onQuote is passed, and leaves no empty actions row without it", () => {
+  it("has no hover toolbar; right-click offers Quote and Copy only when onQuote is passed", async () => {
     coarse(false);
     const { container, rerender } = render(<ThreadTranscript messages={messages} onQuote={() => {}} />);
-    expect(screen.getAllByRole("button", { name: "Quote message" }).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole("button", { name: "Copy message" }).length).toBeGreaterThan(0);
-    rerender(<ThreadTranscript messages={messages} />);
     expect(container.querySelector(".message-actions")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Quote message" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy message" })).toBeNull();
+    fireEvent.contextMenu(screen.getByLabelText("Your message"));
+    expect(await screen.findByRole("menuitem", { name: "Quote" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Copy" })).toBeTruthy();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    rerender(<ThreadTranscript messages={messages} />);
+    fireEvent.contextMenu(screen.getByLabelText("Your message"));
+    expect(screen.queryByRole("menuitem")).toBeNull();
   });
 });

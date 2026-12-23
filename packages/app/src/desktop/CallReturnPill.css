@@ -1,0 +1,8 @@
+.call-return-pill { display: inline-flex; flex: none; align-items: center; gap: 4px; padding: 3px; border: 1px solid var(--border, #666); border-radius: 999px; background: var(--background, #222); color: var(--foreground, #fff); -webkit-app-region: no-drag; }
+.call-return-pill[data-floating] { position: fixed; inset-block-start: max(8px, env(safe-area-inset-top)); inset-inline-end: 8px; z-index: 60; }
+.call-return-pill button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 30px; border: 0; border-radius: 999px; padding: 0 9px; background: transparent; color: inherit; font: 600 13px/1.2 system-ui, sans-serif; cursor: pointer; }
+.call-return-pill .call-return-open svg { color: #40ac76; }
+.call-return-pill .call-return-end { min-width: 32px; padding: 0 6px; background: #b83143; color: white; }
+.call-return-pill[data-floating] button { min-height: 38px; }
+.call-return-pill button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.thread-sheet-call-return { display: flex; justify-content: flex-end; padding: 4px 10px; }

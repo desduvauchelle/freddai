@@ -3,7 +3,7 @@ import { useState } from "react";
 import { ProjectPill } from "../../ProjectPill";
 import { ArrowUpRight, Check, CircleAlert, Pencil, X } from "lucide-react";
 import { commanderApi, type Proposal } from "./api";
-import { formatProposalResult } from "./formatResult";
+import { formatProposalResult } from "../../conversation/proposalResult";
 
 const promptOf = (p: Proposal) => typeof p.arguments?.prompt === "string" ? p.arguments.prompt : "";
 

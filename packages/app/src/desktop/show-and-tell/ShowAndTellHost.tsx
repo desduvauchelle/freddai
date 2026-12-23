@@ -1,43 +1,32 @@
-import { useEffect, useMemo, useRef, useSyncExternalStore, type MutableRefObject } from "react";
+import { useEffect, useRef } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { CircleAlert, X } from "lucide-react";
 import { Button } from "@freddai/ui/components/button";
-import { toast } from "@freddai/ui/components/sonner";
+import { Toaster, toast } from "@freddai/ui/components/sonner";
 import type { Database, PermissionMode } from "../types";
-import { ThreadLinksProvider } from "../../conversation/ThreadLinksContext";
-import { showAndTell, formatClock, isShowAndTellMode, permissionProblem, useShowAndTell, type ShowAndTellStore } from "./showAndTell";
+import { showAndTell, formatClock, orphanStartedAtMs, isShowAndTellMode, permissionProblem, useShowAndTell, type ShowAndTellStore } from "./showAndTell";
 import { closePill, openPill } from "./pillWindow";
-import { RecordingCard } from "./RecordingCard";
-import { ProgressCard } from "./ProgressCard";
 import { SendSheet } from "./SendSheet";
+import { MICROPHONE_SETTINGS_URL } from "../systemSettings";
 import "./show-and-tell.css";
 
-const SETTINGS_URL = { "screen-recording": "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture", microphone: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone" } as const;
+const SETTINGS_URL = { "screen-recording": "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture", microphone: MICROPHONE_SETTINGS_URL } as const;
 
-/** Interactions with the show-and-tell toasts (rendered by the Toaster, outside any dialog) must not dismiss a modal sheet: pass as Radix `onInteractOutside`. */
-export const ignoreShowAndTellDock = (e: { target: EventTarget | null; preventDefault: () => void }) => { if (e.target instanceof Element && e.target.closest(".show-and-tell-card, .show-and-tell-banner, [data-sonner-toaster]")) e.preventDefault(); };
+/** Interactions with the show-and-tell toasts and the header recording pill (outside any dialog) must not dismiss a modal sheet: pass as Radix `onInteractOutside`. */
+export const ignoreShowAndTellDock = (e: { target: EventTarget | null; preventDefault: () => void }) => { if (e.target instanceof Element && e.target.closest(".show-and-tell-card, .show-and-tell-banner, .show-and-tell-header-pill, .show-and-tell-chip, .show-and-tell-popover, [data-sonner-toaster]")) e.preventDefault(); };
 
-const RECORDING_ID = "show-and-tell-recording", START_ERROR_ID = "show-and-tell-start-error", ORPHAN_ID = "show-and-tell-orphan", PILL_ERROR_ID = "show-and-tell-pill-error", JOB_PREFIX = "show-and-tell-job-";
-type Latest = MutableRefObject<{ accounts: { id: string; name: string; provider: string }[]; onOpenThread: (sessionId: string) => void }>;
-type ThreadLists = { sessions: Database["sessions"]; projects: Database["projects"] };
-/** Toasts render in the Toaster's portal, outside the app's thread-links context, so the host feeds them the live thread and project lists. A new thread's title (placeholder first, auto-title after its first turn) updates the finished card in place. */
-function createThreadLists() {
-  let value: ThreadLists = { sessions: [], projects: [] };
-  const subs = new Set<() => void>();
-  return {
-    set(next: ThreadLists) { if (next.sessions === value.sessions && next.projects === value.projects) return; value = next; subs.forEach(f => f()); },
-    get: () => value,
-    subscribe(f: () => void) { subs.add(f); return () => { subs.delete(f); }; },
-  };
+/** Id of the dedicated Toaster for show-and-tell notices (start error, orphan, pill error). Processing jobs are not toasts: they live in the titlebar chip (TitlebarProcessing). */
+export const SHOW_AND_TELL_TOASTER_ID = "show-and-tell";
+/** Bottom-left stack BELOW the sheet layer (sheets are z-50), so an open right-hand panel is never covered, including panels opened mid-flow. Mount once next to the app Toaster. */
+export function ShowAndTellToaster() {
+  return <Toaster id={SHOW_AND_TELL_TOASTER_ID} position="bottom-left" offset={{ bottom: 16, left: 16 }} style={{ zIndex: 40 }} />;
 }
-type ThreadListsStore = ReturnType<typeof createThreadLists>;
 
-/** Body of one show-and-tell toast. Subscribes to the store itself so live content (clock, meter, steps) updates in place. */
-function ShowAndTellToastBody({ id, store, latest, lists }: { id: string; store: ShowAndTellStore; latest: Latest; lists: ThreadListsStore }) {
-  const { walk, jobs, orphans, startError, pillError } = useShowAndTell(store);
-  const { sessions, projects } = useSyncExternalStore(lists.subscribe, lists.get);
+const START_ERROR_ID = "show-and-tell-start-error", ORPHAN_ID = "show-and-tell-orphan", PILL_ERROR_ID = "show-and-tell-pill-error";
+/** Body of one show-and-tell notice toast (start error, orphan, pill error). Subscribes to the store itself so it updates in place. */
+function ShowAndTellToastBody({ id, store }: { id: string; store: ShowAndTellStore }) {
+  const { walk, orphans, startError, pillError } = useShowAndTell(store);
   if (id === PILL_ERROR_ID) return pillError ? <div className="show-and-tell-banner" role="alert">Floating Stop button unavailable: {pillError}</div> : null;
-  if (id === RECORDING_ID) return walk && (walk.phase === "recording" || walk.phase === "selecting") ? <RecordingCard walk={walk} store={store} /> : null;
   if (id === START_ERROR_ID) {
     if (!startError) return null;
     const problem = permissionProblem(startError);
@@ -52,26 +41,22 @@ function ShowAndTellToastBody({ id, store, latest, lists }: { id: string; store:
     const orphan = !walk ? orphans[0] : undefined;
     if (!orphan) return null;
     return <section className="show-and-tell-card" data-state="orphan" role="status" aria-label="Unfinished show and tell">
-      <header><strong>Unfinished show and tell from {new Date(orphan.started_at).toLocaleString([], { dateStyle: "short", timeStyle: "short" })} ({formatClock(orphan.duration_s)})</strong></header>
+      <header><strong>Unfinished show and tell from {new Date(orphanStartedAtMs(orphan)).toLocaleString([], { dateStyle: "short", timeStyle: "short" })} ({formatClock(orphan.duration_s)})</strong></header>
       <div className="show-and-tell-actions">
         <Button type="button" variant="ghost" size="sm" onClick={() => void store.discardOrphan(orphan.id)}>Discard</Button>
         <Button type="button" size="sm" onClick={() => store.openOrphan(orphan)}>Send</Button>
       </div>
     </section>;
   }
-  const job = jobs.find(j => JOB_PREFIX + j.id === id);
-  if (!job) return null;
-  return <ThreadLinksProvider threads={sessions} projects={projects} onOpen={sid => { latest.current.onOpenThread(sid); store.dismiss(job.id); }}>
-    <ProgressCard walk={job} store={store} accounts={latest.current.accounts} />
-  </ThreadLinksProvider>;
+  return null;
 }
 
-/** Mounted once in the main window: owns the event subscription, the pill window, the send sheet, and the toast cards (recording, progress, errors). */
+/** Mounted once in the main window: owns the event subscription, the pill window, the send sheet and the notice toasts (errors, orphan). The recording indicator and processing jobs live in the app header (TitlebarRecording, TitlebarProcessing). */
 export function ShowAndTellHost({ enabled, db, defaultPermission, sheetOpen = true, onOpenThread, onOpenVoiceSettings, store = showAndTell }: {
   enabled: boolean; db: Pick<Database, "accounts" | "projects" | "sessions" | "preferences">; defaultPermission: PermissionMode; sheetOpen?: boolean;
   onOpenThread: (sessionId: string) => void; onOpenVoiceSettings: () => void; store?: ShowAndTellStore;
 }) {
-  const { walk, jobs, orphans, startError, pillError } = useShowAndTell(store);
+  const { walk, orphans, startError, pillError } = useShowAndTell(store);
   useEffect(() => {
     if (!enabled) return;
     let off = () => {}, gone = false;
@@ -91,31 +76,25 @@ export function ShowAndTellHost({ enabled, db, defaultPermission, sheetOpen = tr
   }, [enabled, recording]); // eslint-disable-line react-hooks/exhaustive-deps
   const orphan = !walk ? orphans[0] : undefined;
   const showRecording = !!walk && (walk.phase === "recording" || walk.phase === "selecting");
-  // Cards are sonner toasts (same Toaster as every other app notification). Each has a stable id; the toast body
-  // subscribes to the store itself, so clock/meter/stepper update without re-calling toast.custom.
+  // Notices are sonner toasts in the dedicated ShowAndTellToaster. Each has a stable id; the toast body
+  // subscribes to the store itself, so it updates without re-calling toast.custom.
   const want: string[] = [];
   if (enabled) {
     if (pillError && showRecording) want.push(PILL_ERROR_ID);
-    if (showRecording && walk) want.push(RECORDING_ID);
     if (startError) want.push(START_ERROR_ID);
     if (orphan) want.push(ORPHAN_ID);
-    for (const job of jobs) want.push(JOB_PREFIX + job.id);
   }
   const wantKey = want.join("\n");
-  const latest = useRef({ accounts: db.accounts, onOpenThread });
-  latest.current = { accounts: db.accounts, onOpenThread };
-  const lists = useMemo(createThreadLists, []);
-  useEffect(() => { lists.set({ sessions: db.sessions, projects: db.projects }); }, [lists, db.sessions, db.projects]);
   const shown = useRef(new Set<string>());
   useEffect(() => {
     const ids = wantKey ? wantKey.split("\n") : [];
     for (const id of ids) {
       if (shown.current.has(id)) continue;
       shown.current.add(id);
-      toast.custom(() => <ShowAndTellToastBody id={id} store={store} latest={latest} lists={lists} />, { id, duration: Infinity, dismissible: false });
+      toast.custom(() => <ShowAndTellToastBody id={id} store={store} />, { id, toasterId: SHOW_AND_TELL_TOASTER_ID, duration: Infinity, dismissible: false });
     }
     for (const id of [...shown.current]) if (!ids.includes(id)) { shown.current.delete(id); toast.dismiss(id); }
-  }, [wantKey, store, lists]);
+  }, [wantKey, store]);
   useEffect(() => () => { for (const id of shown.current) toast.dismiss(id); shown.current.clear(); }, [store]);
   if (!enabled) return null;
   return <>

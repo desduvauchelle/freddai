@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Project, Session } from "../desktop/types";
 import { Office7 } from "./index";
@@ -44,6 +44,34 @@ it("the options menu lists hidden toggle, sound, view and fullscreen, and Fullsc
   fireEvent.click(screen.getByRole("menuitem", { name: "Fullscreen" }));
   expect(onExpand).toHaveBeenCalled();
   expect(screen.queryByRole("menu")).toBeNull();
+});
+
+const openCampus = (onClose = vi.fn()) => {
+  render(<Office7 variant="mini" sessions={sessions} projects={projects} now={NOW} onOpenThread={vi.fn()} onClose={onClose} />);
+  fireEvent.click(screen.getByRole("button", { name: "Workspace options" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Fullscreen" }));
+  return onClose;
+};
+
+it("full overlay has one Exit full screen button, focused on open, that closes it and calls onClose", () => {
+  const onClose = openCampus();
+  const dialog = screen.getByRole("dialog", { name: "Office" });
+  const exit = within(dialog).getAllByRole("button", { name: "Exit full screen" });
+  expect(exit).toHaveLength(1);
+  expect(document.activeElement).toBe(exit[0]);
+  expect(dialog.querySelector(".office-bar button[title^='Exit']")).toBeNull();
+  fireEvent.click(exit[0]!);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it("Escape exits full screen when focus is on the body after a background click, once", () => {
+  const onClose = openCampus();
+  (document.activeElement as HTMLElement | null)?.blur();
+  expect(document.activeElement).toBe(document.body);
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(onClose).toHaveBeenCalledTimes(1);
 });
 
 it("opens the thread from the agent list", () => {

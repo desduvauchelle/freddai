@@ -263,10 +263,10 @@ fn query_rpc(
                                 .into(),
                         );
                     }
-                    return Err(
-                        "The Codex request failed. Refresh usage and check account sign-in before retrying."
-                            .into(),
-                    );
+                    // Not an auth failure: carry the real reason and never point the user at sign-in.
+                    return Err(check_failed_copy(
+                        v["error"]["message"].as_str().unwrap_or(""),
+                    ));
                 }
                 return Ok(v["result"].clone());
             }
@@ -317,6 +317,30 @@ fn last_stderr(tail: &StderrTail) -> String {
 }
 fn redact(text: &str) -> String {
     crate::redact::redact_patterns(text)
+}
+/// Prefix of the user-facing copy for a failed non-auth check (the UI keys on it to offer a retry, not a re-login).
+pub const CHECK_FAILED_PREFIX: &str = "Couldn't check this account";
+/// User-facing copy for a provider error that is NOT an auth failure: the real reason, redacted, single line,
+/// about 160 chars. The sign-in itself is untouched, so the copy says so.
+pub fn check_failed_copy(raw: &str) -> String {
+    let lower = raw.to_ascii_lowercase();
+    let reason = if lower.contains("failed to synchronize managed preferences")
+        || lower.contains("failed to load configuration")
+    {
+        "Codex could not load its configuration (macOS preferences unavailable)".to_string()
+    } else {
+        let one_line = redact(raw).split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut short: String = one_line.chars().take(160).collect();
+        if one_line.chars().count() > 160 {
+            short.push('…');
+        }
+        if short.is_empty() {
+            "the provider returned an error".to_string()
+        } else {
+            short.trim_end_matches('.').to_string()
+        }
+    };
+    format!("{CHECK_FAILED_PREFIX}: {reason}. Your sign-in was not changed.")
 }
 /// Stable user-facing copy for an expired provider sign-in. The UI matches on `sign-in needed`
 /// (see `isAuthError` in packages/app/src/desktop/reconnect.ts) and shows a Reconnect button.
@@ -583,15 +607,54 @@ assert sys.stdin.readline()==''
     }
 }
 
-/// Read Claude's structured local /usage report. This command does not ask the model to work.
-pub fn read_claude(mut cmd: Command) -> Result<AccountUsage, String> {
+#[derive(Debug)]
+pub struct ClaudeReadError {
+    pub message: String,
+    pub block: Option<(u16, Option<u64>)>,
+}
+
+/// The structured report omits the HTTP error. Capture only the status and retry
+/// delay from this same invocation. Never retry /usage just to learn why it failed.
+pub fn read_claude(cmd: Command) -> Result<AccountUsage, ClaudeReadError> {
+    let log = std::env::temp_dir().join(format!("freddai-claude-usage-{}.txt", uuid::Uuid::new_v4()));
+    let mut open = std::fs::OpenOptions::new();
+    open.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+    open.open(&log).map_err(|e| ClaudeReadError {
+        message: format!("Cannot create private Claude usage diagnostics: {e}"),
+        block: None,
+    })?;
+    let result = run_claude_usage(cmd, &log).map_err(|message| {
+        let block = match std::fs::read(&log) {
+            Ok(bytes) => parse_claude_block(&String::from_utf8_lossy(&bytes)),
+            Err(e) => return ClaudeReadError {
+                message: format!("{message}. Cannot read Claude usage diagnostics: {e}"),
+                block: None,
+            },
+        };
+        ClaudeReadError { message, block }
+    });
+    if let Err(e) = std::fs::remove_file(log) {
+        eprintln!("ev=usage.claude_diagnostic_cleanup_failed error={e}");
+        return Err(ClaudeReadError {
+            message: format!("Could not remove private Claude usage diagnostics: {e}"),
+            block: None,
+        });
+    }
+    result
+}
+
+fn run_claude_usage(mut cmd: Command, log: &std::path::Path) -> Result<AccountUsage, String> {
     cmd.args([
         "-p",
         "/usage",
         "--verbose",
         "--output-format",
         "stream-json",
+        "--debug-file",
     ])
+    .arg(log)
     .stdin(Stdio::null())
     .stdout(Stdio::piped())
     .stderr(Stdio::piped());
@@ -648,6 +711,137 @@ pub fn read_claude(mut cmd: Command) -> Result<AccountUsage, String> {
         );
     }
     result
+}
+
+/// What `parse_claude` returns when the CLI's report has no plan usage at all. The CLI gives no reason in the report.
+pub const CLAUDE_NOT_REPORTED: &str = "Claude did not report plan usage";
+fn parse_claude_block(log: &str) -> Option<(u16, Option<u64>)> {
+    let number = |line: &str, after: &str| {
+        let rest = &line[line.find(after)? + after.len()..];
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        digits.parse::<u64>().ok()
+    };
+    let status = log
+        .lines()
+        .filter(|l| l.contains("Failed to load usage data"))
+        .find_map(|l| number(l, "status code "))?;
+    let wait = log
+        .lines()
+        .filter(|l| l.contains("fetchUtilization"))
+        .find_map(|l| number(l, "not asking again for "));
+    Some((u16::try_from(status).ok()?, wait))
+}
+/// User-facing copy for a blocked usage check. `again` is the local time at which it can work again.
+/// None for statuses that say nothing certain (a 401 here must not be reported as a lost sign-in).
+pub fn claude_block_copy(status: u16, again: Option<&str>) -> Option<String> {
+    match status {
+        429 => Some(format!(
+            "Claude is limiting how often usage can be checked (HTTP 429). This is not your plan limit, and the agent can still be used.{}",
+            again.map_or(String::new(), |t| format!(" Freddai can check again after {t}."))
+        )),
+        500..=599 => Some(format!(
+            "Claude's usage service returned an error (HTTP {status}). The agent can still be used; Freddai keeps checking."
+        )),
+        _ => None,
+    }
+}
+
+/// Decides when Claude's usage may be read again, for every reader of an account together (footer, Settings, phones, routing).
+///
+/// Claude limits usage checks per sign-in. Host logs of December 18-22, 2026: one account answered two polls, then 429 for
+/// about 470 minutes, over and over, while polling went on every 2 minutes from several readers.
+/// - A good reading is shared for `SHARE`. After a 429 the next good ones are spaced wider, doubling with each new 429.
+/// - Respect the CLI cooldown. Only probe after ten minutes when it supplied no duration.
+/// - A reading is never kept past a reset of one of its windows.
+/// The reading keeps the time it was taken: sharing it never makes it look fresher to routing.
+#[derive(Default)]
+pub struct ClaudeGate {
+    last: Option<(Instant, Result<AccountUsage, String>)>,
+    next: Option<Instant>,
+    /// Times the account went from readable to limited, and when it last did.
+    limited: u32,
+    limited_at: Option<Instant>,
+}
+impl ClaudeGate {
+    /// Share across two 120 s UI polls, within the five-minute routing freshness limit.
+    const SHARE: Duration = Duration::from_secs(240);
+    const SPACED: Duration = Duration::from_secs(300);
+    const SPACED_MAX: Duration = Duration::from_secs(1800);
+    const PROBE: Duration = Duration::from_secs(600);
+    const FORGET: Duration = Duration::from_secs(24 * 3600);
+
+    /// After a host swap the monotonic clock origin is different. Reconstitute
+    /// only the remaining wait, never a reading or a new provider response.
+    pub(crate) fn restore_cooldown(
+        &mut self,
+        path: &std::path::Path,
+        wall_ms: u64,
+        at: Instant,
+    ) -> Result<Option<u64>, String> {
+        if self.last.is_some() {
+            return Ok(None);
+        }
+        let deadline = match std::fs::read_to_string(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(format!("Cannot read Claude usage cooldown: {e}")),
+            Ok(raw) => raw.trim().parse::<u64>().map_err(|_| {
+                "Invalid Claude usage cooldown timestamp. Usage checks paused.".to_string()
+            })?,
+        };
+        if deadline <= wall_ms {
+            return Ok(None);
+        }
+        let until = i64::try_from(deadline).ok()
+            .and_then(chrono::DateTime::from_timestamp_millis)
+            .ok_or("Claude usage cooldown timestamp is out of range")?;
+        let again = until.with_timezone(&chrono::Local).format("%H:%M:%S").to_string();
+        let reason = claude_block_copy(429, Some(&again)).expect("429 has a usage message");
+        self.next = Some(at + Duration::from_millis(deadline - wall_ms));
+        self.last = Some((at, Err(reason)));
+        self.limited = 1;
+        self.limited_at = Some(at);
+        Ok(Some(deadline))
+    }
+
+    /// What to answer without starting the CLI, or None when a read is due.
+    pub fn held(&self, now: Instant) -> Option<(Instant, Result<AccountUsage, String>)> {
+        let (at, result) = self.last.as_ref()?;
+        (now < self.next?).then(|| (if result.is_ok() { *at } else { now }, result.clone()))
+    }
+    /// Records a read that just finished. `limited`: Claude answered 429, with the seconds the CLI will not ask again for.
+    pub fn record(&mut self, now: Instant, now_s: i64, result: Result<AccountUsage, String>, limited: Option<Option<u64>>) -> Duration {
+        if self.limited_at.is_some_and(|at| now.saturating_duration_since(at) > Self::FORGET) {
+            self.limited = 0;
+        }
+        let wait = match (&result, limited) {
+            (Ok(usage), _) => {
+                let spaced = match self.limited {
+                    0 => Self::SHARE,
+                    n => (Self::SPACED * 2u32.pow((n - 1).min(4))).min(Self::SPACED_MAX),
+                };
+                let reset = usage.windows.iter().filter_map(|w| w.resets_at).filter(|at| *at > now_s).min();
+                reset.map_or(spaced, |at| spaced.min(Duration::from_secs((at - now_s) as u64 + 5)))
+            }
+            (Err(_), Some(wait)) => {
+                if !matches!(self.last, Some((_, Err(_)))) || self.limited == 0 {
+                    self.limited += 1;
+                }
+                self.limited_at = Some(now);
+                wait.map_or(Self::PROBE, |s| Duration::from_secs(s.min(6 * 3600) + 1))
+            }
+            (Err(_), None) => Duration::from_secs(2),
+        };
+        self.last = Some((now, result));
+        self.next = Some(now + wait);
+        wait
+    }
+    #[cfg(test)]
+    pub fn age_by(&mut self, by: Duration) {
+        let back = |at: &mut Instant| *at -= by;
+        self.last.iter_mut().for_each(|(at, _)| back(at));
+        self.next.iter_mut().for_each(back);
+        self.limited_at.iter_mut().for_each(back);
+    }
 }
 
 /// Read Antigravity's structured `/usage` report (`agy -p /usage`). No model turn is made.
@@ -874,7 +1068,7 @@ pub fn parse_copilot(v: &Value) -> Result<AccountUsage, String> {
 pub fn parse_claude(report: &Value) -> Result<AccountUsage, String> {
     let rows = report["rate_limits"]["limits"]
         .as_array()
-        .ok_or("Claude did not report plan usage")?;
+        .ok_or(CLAUDE_NOT_REPORTED)?;
     let windows = rows
         .iter()
         .filter_map(|r| {
@@ -930,6 +1124,57 @@ pub fn parse_claude(report: &Value) -> Result<AccountUsage, String> {
 mod claude_tests {
     use super::*;
     #[test]
+    fn a_blocked_usage_check_is_told_apart_from_a_plan_limit_and_from_sign_in() {
+        // Lines as Claude Code 2.1.354 writes them.
+        let log = "2026-12-22T15:07:42.183Z [DEBUG] fetchUtilization: GET /api/oauth/usage (attempt 1)\n2026-12-22T15:07:42.275Z [DEBUG] fetchUtilization: 429 remembered for this bearer; not asking again for 2719s\n2026-12-22T15:07:42.275Z [ERROR] Failed to load usage data: Request failed with status code 429\n";
+        assert_eq!(parse_claude_block(log), Some((429, Some(2719))));
+        assert_eq!(parse_claude_block("[ERROR] Failed to load usage data: Request failed with status code 503"), Some((503, None)));
+        assert_eq!(parse_claude_block("[ERROR] something else, status code 429"), None);
+        let copy = claude_block_copy(429, Some("07:53")).unwrap();
+        assert!(copy.contains("not your plan limit") && copy.ends_with("after 07:53."), "{copy}");
+        assert!(!is_auth_error(&copy) && !is_auth_error(&claude_block_copy(503, None).unwrap()));
+        assert_eq!(claude_block_copy(401, None), None);
+    }
+    #[test]
+    fn claude_reads_are_shared_spaced_after_a_429_and_probed_slowly_while_limited() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let usage = |resets_at: Option<i64>| Ok(AccountUsage {
+            windows: vec![UsageWindow { label: "All models".into(), window: "weekly".into(), used_percent: 76.0, resets_at }],
+            plan: None, checked_at: 0, reset_credits: None,
+        });
+        let limited = || Err(claude_block_copy(429, None).unwrap());
+        let mut g = ClaudeGate::default();
+        assert!(g.held(t0).is_none());
+        // Healthy: shared between readers for two polls, with the time it was really taken.
+        g.record(t0, 0, usage(None), None);
+        assert_eq!(g.held(at(239)).unwrap().0, t0);
+        assert!(g.held(at(240)).is_none());
+        // Limited: at most one CLI start per 10 minutes, sooner when the cooldown ends sooner.
+        g.record(at(240), 0, limited(), Some(Some(2719)));
+        assert!(g.held(at(240 + 2719)).unwrap().1.is_err() && g.held(at(240 + 2720)).is_none());
+        g.record(at(2960), 0, limited(), Some(Some(90)));
+        assert!(g.held(at(2960 + 90)).is_some() && g.held(at(2960 + 91)).is_none());
+        // Recovered: 5 minutes apart, not back to every poll. Another 429 doubles it, up to 30 minutes.
+        let mut now = 3200;
+        for spaced in [300, 600, 1200, 1800, 1800] {
+            g.record(at(now), 0, usage(None), None);
+            assert!(g.held(at(now + spaced - 1)).is_some() && g.held(at(now + spaced)).is_none(), "{spaced}");
+            now += spaced;
+            g.record(at(now), 0, limited(), Some(None));
+            now += 600;
+        }
+        // Never kept past a reset, and back to normal a day after the last 429.
+        g.record(at(now), 1_000, usage(Some(1_060)), None);
+        assert!(g.held(at(now + 64)).is_some() && g.held(at(now + 65)).is_none());
+        now += 25 * 3600;
+        g.record(at(now), 0, usage(None), None);
+        assert!(g.held(at(now + 240)).is_none());
+        // Any other failure is only shared for a moment.
+        g.record(at(now), 0, Err("offline".into()), None);
+        assert!(g.held(at(now + 2)).is_none());
+    }
+    #[test]
     fn preserves_actual_windows_and_unknown_resets() {
         let u=parse_claude(&json!({"rate_limits":{"limits":[{"kind":"session","percent":0,"resets_at":null},{"kind":"weekly_scoped","percent":91,"resets_at":"2026-11-04T00:00:00Z","scope":{"model":{"display_name":"Opus"}}}]}})).unwrap();
         assert_eq!(u.windows.len(), 2);
@@ -956,10 +1201,53 @@ mod claude_tests {
         assert_eq!(a.windows[1].label, "Fable only");
     }
     #[test]
+    fn restored_cooldown_expires_at_the_original_deadline() {
+        let path = std::env::temp_dir().join(format!("usage-{}", uuid::Uuid::new_v4()));
+        let mut gate = ClaudeGate::default();
+        let now = Instant::now();
+        std::fs::write(&path, "invalid").unwrap();
+        assert!(gate.restore_cooldown(&path, 0, now).is_err());
+        std::fs::write(&path, "1797993994000").unwrap();
+        assert_eq!(gate.restore_cooldown(&path, 1797991144367, now).unwrap(), Some(1797993994000));
+        assert!(gate.held(now + Duration::from_millis(2849632)).is_some());
+        assert!(gate.held(now + Duration::from_millis(2849633)).is_none());
+        let mut other = ClaudeGate::default();
+        assert_eq!(other.restore_cooldown(&path, 1797993994000, now).unwrap(), None);
+        assert!(other.held(now).is_none());
+        std::fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn claude_gate_respects_the_full_reported_cooldown() {
+        let mut gate = ClaudeGate::default();
+        let now = Instant::now();
+        gate.record(now, 0, Err("HTTP 429".into()), Some(Some(3598)));
+        assert!(gate.held(now + Duration::from_secs(3598)).is_some());
+        assert!(gate.held(now + Duration::from_secs(3599)).is_none());
+    }
+    #[test]
+    fn empty_report_uses_its_own_http_error_and_discards_the_private_log() {
+        let mut cmd = Command::new("python3");
+        cmd.args(["-c", r#"import sys,json
+assert sys.argv[-2] == '--debug-file'
+with open(sys.argv[-1], 'w') as f:
+    print('fetchUtilization: 429 remembered for this bearer; not asking again for 745s',file=f)
+    print('Failed to load usage data: Request failed with status code 429',file=f)
+print(json.dumps({'usage_report':{'rate_limits':None}}),flush=True)
+"#]);
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            cmd.process_group(0);
+        }
+        let error = read_claude(cmd).unwrap_err();
+        assert_eq!(error.block, Some((429, Some(745))));
+        assert_eq!(error.message, CLAUDE_NOT_REPORTED);
+    }
+    #[test]
     fn only_local_usage_command_is_requested() {
         let mut cmd = Command::new("python3");
         cmd.args(["-c",r#"import sys,json
-assert sys.argv[1:] == ['-p','/usage','--verbose','--output-format','stream-json']
+assert sys.argv[1:-1] == ['-p','/usage','--verbose','--output-format','stream-json','--debug-file']
 print(json.dumps({'type':'assistant','usage_report':{'rate_limits':{'limits':[{'kind':'session','percent':33,'resets_at':None}]}}}),flush=True)
 "#]);
         #[cfg(unix)]
@@ -1006,6 +1294,42 @@ mod antigravity_tests {
         assert_eq!(u.windows[2].used_percent, 75.0);
         assert_eq!(u.windows[1].resets_at, Some(1794392184));
         assert!(parse_antigravity(&json!({"groups":[]})).is_err());
+    }
+    #[test]
+    fn non_auth_failure_carries_the_reason_and_is_unverified() {
+        let msg = check_failed_copy("rate limits\nunavailable:   disk full");
+        assert_eq!(
+            msg,
+            "Couldn't check this account: rate limits unavailable: disk full. Your sign-in was not changed."
+        );
+        assert!(!is_auth_error(&msg));
+        assert!(matches!(
+            classify_validation::<()>(&Err(msg)),
+            AuthState::Unverified { .. }
+        ));
+        let long = check_failed_copy(&"disk is full and nothing works. ".repeat(20));
+        assert!(long.chars().count() < 160 + 80 && long.contains('…'));
+        let secret = check_failed_copy("bad header Bearer abc.def token=xyz");
+        assert!(!secret.contains("abc.def") && !secret.contains("xyz"));
+    }
+    #[test]
+    fn managed_preferences_failure_gets_the_friendly_reason() {
+        let raw = "failed to load configuration: Failed to synchronize managed preferences";
+        assert_eq!(
+            check_failed_copy(raw),
+            "Couldn't check this account: Codex could not load its configuration (macOS preferences unavailable). Your sign-in was not changed."
+        );
+        assert!(!is_auth_error(&check_failed_copy(raw)));
+    }
+    #[test]
+    fn auth_failures_keep_their_copy() {
+        let r: Result<(), String> = Err(AUTH_EXPIRED_COPY.into());
+        assert_eq!(
+            classify_validation(&r),
+            AuthState::Expired {
+                error: "Codex sign-in needed. Reconnect this account.".into()
+            }
+        );
     }
     #[test]
     fn redaction_hides_credentials() {

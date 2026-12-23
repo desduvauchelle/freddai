@@ -13,3 +13,10 @@ button:active .pin-glyph, [role="button"]:active > .pin-glyph { transform: scale
 .pin-control.row-pin .pin-glyph[data-pinned="false"] { color: var(--muted-foreground); opacity: .6; }
 .pin-control.row-pin:hover .pin-glyph[data-pinned="false"] { opacity: 1; }
 .pin-control.row-pin .pin-glyph[data-pinned="true"] { box-shadow: 0 0 0 2px #facc1533; }
+/* Unpinned row pins stay out of sight (space reserved) until the row is hovered or the pin is keyboard-focused. Touch keeps them visible. */
+@media (hover: hover) {
+  .pin-control.row-pin .pin-glyph[data-pinned="false"] { opacity: 0; transition: opacity 120ms ease, color 180ms ease; }
+  *:has(> .thread-row-pin):hover .pin-control.row-pin .pin-glyph[data-pinned="false"] { opacity: .6; }
+  *:has(> .thread-row-pin):hover .pin-control.row-pin:hover .pin-glyph[data-pinned="false"],
+  .pin-control.row-pin:focus-visible .pin-glyph[data-pinned="false"] { opacity: 1; }
+}

@@ -1,43 +1,9 @@
-import { productUsageCards, type ProductUsageCard } from "./product-usage";
 import { isCarriedOver, threadListStatus } from '../desktop/types';
-import type { CompanionSnapshot, CompanionThread, ThreadFilter } from './companion';
-import { COMPANION_RECENT_PAGING, asThreadNavView, selectRecentThreads, type ThreadNavView } from '../recentThreads';
+import type { CompanionThread } from './companion';
 import type { Outgoing } from './outbox';
-import { formatProjectName } from '../projectName';
-import { companionStatusRead, groupCompanionThreads, selectThreads, scopeCompanion } from './companion';
 
-/** Compact, serializable model pushed to the native thread drawer (`set_threads`). JS stays the source of truth. */
-export type NativeThread = { scheduled?: boolean; pinned?: boolean; id: string; title: string; status: string; unread: boolean; faded: boolean; updatedAt: number };
-export type NativeThreadGroup = { project: string; label: string; color: string; canStart: boolean; kind?: 'commander'; threads: NativeThread[]; olderRemaining: number; olderLabel: string; olderExpanded: boolean };
-/** A flat "Recent" row: the usual thread row plus the owning project's name/colour for the small tag. */
-export type NativeRecentThread = NativeThread & { projectLabel: string; projectColor: string };
-export type NativeRecent = { threads: NativeRecentThread[]; remaining: number; expanded: boolean };
-export type NativeOption = { id: string; label: string };
-export type NativeThreadsModel = {
-  productUsage?: ProductUsageCard[];
-  groups: NativeThreadGroup[];
-  /** Commander nav tile target. Taken from the unfiltered, unscoped snapshot, so it is present whatever workspace/project/status/search filters are active; absent when no commander project exists. */
-  commander?: { id: string; name: string };
-  canReorderProjects?: boolean;
-  /** Which list the drawer shows; owned by JS (`freddai.companion.threadNavView`) and echoed back via `setView`. */
-  view: ThreadNavView;
-  /** Computed with the shared `selectRecentThreads` helper so Swift/Kotlin never re-implement ordering or paging. */
-  recent: NativeRecent;
-  /** Always-visible "Recent" section at the bottom of the Projects view (5, +10), independent of `recent`. */
-  recentSection: NativeRecent;
-  selectedId: string;
-  filters: { workspace?: string; project: string; status: ThreadFilter; query: string };
-  workspaceOptions?: NativeOption[];
-  projectOptions: NativeOption[];
-  statusOptions: NativeOption[];
-};
-
-export const STATUS_OPTIONS: NativeOption[] = [
-  { id: 'all', label: 'All threads' }, { id: 'attention', label: 'Needs you' }, { id: 'running', label: 'Running' }, { id: 'done', label: 'Finished' },
-];
-
-const FILTER_IDS = new Set<string>(STATUS_OPTIONS.map(o => o.id));
-export const asThreadFilter = (value: unknown): ThreadFilter => (typeof value === 'string' && FILTER_IDS.has(value) ? value as ThreadFilter : 'all');
+/** Compact, serializable thread row shared by the native dashboard model (`set_dashboard`). JS stays the source of truth. */
+export type NativeThread = { scheduled?: boolean; pinned?: boolean; id: string; title: string; status: string; unread: boolean; faded: boolean; updatedAt: number; };
 
 export function companionThreadFaded(thread: CompanionThread, read: Record<string, number>): boolean {
   return threadListStatus(thread, read) === 'done' && !thread.pending && thread.queued === 0;
@@ -74,94 +40,65 @@ export function pendingThreads(project: string, outbox: Outgoing[], snapshotIds:
     });
 }
 
-const isCommanderGroup = (group: { project?: { kind?: string | null } }) => group.project?.kind === 'commander';
-
-/** Builds the drawer model with the same selection, grouping and paging logic as the web list. */
-export function buildThreadsModel(input: {
-  workspace?: string; canManageWorkspaces?: boolean; data: CompanionSnapshot; read: Record<string, number>; selected: string; project: string; query: string; filter: ThreadFilter; olderPages: Record<string, number>; view?: ThreadNavView; recentPages?: number; sectionPages?: number;
-}): NativeThreadsModel {
-  const { selected, project, query, filter, olderPages } = input;
-  const data = scopeCompanion(input.data, input.workspace || "");
-  const read = companionStatusRead(data, input.read);
-  const projectName = (name: string | null | undefined) => formatProjectName(name, input.data.threadList?.projectNameUppercase);
-  const threads = selectThreads(data, project, query, filter, 'recent', read);
-  const groups = groupCompanionThreads(data, threads, { read, selected, filter, pages: olderPages, includeEmpty: !query.trim() && filter === 'all', project });
-  const recentRows = (pick: ReturnType<typeof selectRecentThreads<CompanionThread>>): NativeRecent => ({
-    threads: pick.threads.map(t => {
-      const owner = data.projects.find(p => p.id === t.project);
-      return { ...nativeThread(t, read), projectLabel: projectName(owner?.name) || 'Project', projectColor: owner?.color || '' };
-    }),
-    remaining: pick.remaining,
-    expanded: pick.expanded,
-  });
-  const commanderProject = input.data.projects.find(p => p.kind === 'commander');
-  return {
-    productUsage: productUsageCards(input.data.productUsage),
-    ...(commanderProject ? { commander: { id: commanderProject.id, name: commanderProject.name } } : {}),
-    view: input.view ?? 'projects',
-    recent: recentRows(selectRecentThreads(threads, input.recentPages ?? 0, COMPANION_RECENT_PAGING)),
-    recentSection: recentRows(selectRecentThreads(threads, input.sectionPages ?? 0)),
-    groups: [...groups].sort((a, b) => Number(isCommanderGroup(b)) - Number(isCommanderGroup(a))).map(group => ({
-      project: group.id,
-      label: projectName(group.project?.name) || 'Project',
-      color: group.project?.color || '',
-      canStart: !!group.project?.canStart,
-      ...(group.project && 'kind' in group.project && group.project.kind === 'commander' ? { kind: 'commander' as const } : {}),
-      threads: [...group.active, ...group.older].map(t => nativeThread(t, read)),
-      olderRemaining: group.remaining,
-      olderLabel: group.pageCount ? `Show more (${group.remaining})` : `Show older threads (${group.remaining})`,
-      olderExpanded: group.pageCount > 0,
-    })),
-    selectedId: selected,
-    filters: { ...(input.workspace !== undefined ? { workspace: input.workspace } : {}), project, status: filter, query },
-    workspaceOptions: [{ id: "", label: "All workspaces" }, ...(data.workspaces || []).map(w => ({ id: w.id, label: w.name })), ...(input.canManageWorkspaces ? [{ id: "__manage_workspaces", label: "Manage workspaces…" }] : [])],
-    projectOptions: [{ id: '', label: 'All projects' }, ...data.projects.map(p => ({ id: p.id, label: projectName(p.name) }))],
-    statusOptions: data.threadList?.ignoreUnread ? STATUS_OPTIONS.map(option => ({ ...option, label: option.id === "running" ? "Working" : option.id === "done" ? "Done" : option.label })) : STATUS_OPTIONS,
-  };
-}
-
-/** Wraps a sender so the 1 s snapshot poll only crosses the IPC bridge when the serialized value changed. */
-export function createChangeSender<T>(send: (value: T) => Promise<void>): (value: T) => Promise<boolean> {
+/**
+ * Wraps a sender so the 1 s snapshot poll only crosses the IPC bridge when the serialized value changed.
+ * `onSend` runs synchronously, in send order, for every value that passes the dedupe (before the bridge call resolves):
+ * bridge calls can resolve out of order, so anything that diffs consecutive pushes must hang off this, not off the returned promise.
+ */
+export function createChangeSender<T>(send: (value: T) => Promise<void>, onSend?: (value: T) => void): (value: T) => Promise<boolean> {
   let last: string | null = null;
   return async value => {
     const serialized = JSON.stringify(value);
     if (serialized === last) return false;
     last = serialized;
+    onSend?.(value);
     try { await send(value); return true; }
     catch (e) { if (last === serialized) last = null; throw e; }
   };
 }
 
-export const bumpOlderPage = (pages: Record<string, number>, project: string): Record<string, number> => ({ ...pages, [project]: (pages[project] || 0) + 1 });
+/**
+ * Dedupe for the native `set_mode` command, which the call UI used to re-send 3-4x/s with identical payloads (each a ~300 ms bridge round trip).
+ * Skips a payload identical to the last one handed to `send`; a rejected send clears the key so the next identical call goes out again.
+ * `force` always sends (callers that re-assert native state). `reset()` forgets the last payload (shell not attached yet / reattached).
+ * `trace` gets one line per actual send only: `mode.send n=<sends> skipped=<skipped since last send> changed=<top-level keys that differ>`.
+ */
+export function createModeSender<T extends object>(send: (value: T) => Promise<void>, trace?: (line: string) => void) {
+  let last: string | null = null, lastFields: Record<string, string> = {}, sends = 0, skipped = 0;
+  const sender = async (value: T, options: { force?: boolean } = {}): Promise<boolean> => {
+    const serialized = JSON.stringify(value);
+    if (!options.force && serialized === last) { skipped++; return false; }
+    last = serialized;
+    const fields = fieldFingerprint(value);
+    sends++;
+    trace?.(`mode.send n=${sends} skipped=${skipped} changed=${changedFields(lastFields, fields)}`);
+    lastFields = fields; skipped = 0;
+    try { await send(value); return true; }
+    catch (e) { if (last === serialized) last = null; throw e; }
+  };
+  sender.reset = () => { last = null; };
+  return sender;
+}
+
+/** Per-top-level-field serialization of a pushed model (names are traced, never content). */
+export function fieldFingerprint(model: object): Record<string, string> {
+  return Object.fromEntries(Object.entries(model).map(([key, value]) => [key, JSON.stringify(value) ?? '']));
+}
+/** Which top-level fields differ between two fingerprints (`none` when only key order/undefined-ness differs). */
+export function changedFields(prev: Record<string, string>, next: Record<string, string>): string {
+  const keys = new Set([...Object.keys(prev), ...Object.keys(next)]);
+  return [...keys].filter(key => prev[key] !== next[key]).join(',') || 'none';
+}
 
 export type ThreadEventActions = {
   selectThread(id: string): void;
-  setQuery(query: string): void;
-  setWorkspace?(workspace: string): void;
-  workspace?: string;
-  setFilters(project: string, status: ThreadFilter): void;
   newThread(project: string): void;
-  showOlder(project: string): void;
-  showLess?(project: string): void;
-  setView?(view: ThreadNavView): void;
-  recentPage?(action: 'more' | 'less', section?: boolean): void;
 };
 /** Maps raw native event payloads onto state changes, tolerating malformed payloads. */
 export function createThreadEventHandlers(actions: ThreadEventActions) {
   return {
     selectThread: (payload: { id?: unknown }) => { if (typeof payload?.id === 'string' && payload.id) actions.selectThread(payload.id); },
-    search: (payload: { query?: unknown }) => actions.setQuery(typeof payload?.query === 'string' ? payload.query : ''),
-    setFilter: (payload: { workspace?: unknown; project?: unknown; status?: unknown }) => {
-      if (typeof payload?.workspace === 'string') {
-        actions.setWorkspace?.(payload.workspace); return;
-      }
-      actions.setFilters(typeof payload?.project === 'string' ? payload.project : '', asThreadFilter(payload?.status));
-    },
     newThread: (payload: { project?: unknown }) => actions.newThread(typeof payload?.project === 'string' ? payload.project : ''),
-    showOlder: (payload: { project?: unknown }) => { if (typeof payload?.project === 'string') actions.showOlder(payload.project); },
-    showLess: (payload: { project?: unknown }) => { if (typeof payload?.project === 'string') actions.showLess?.(payload.project); },
-    setView: (payload: { view?: unknown }) => actions.setView?.(asThreadNavView(payload?.view)),
-    recentPage: (payload: { action?: unknown; section?: unknown }) => { if (payload?.action === 'more' || payload?.action === 'less') actions.recentPage?.(payload.action, payload.section === 'bottom'); },
   };
 }
 

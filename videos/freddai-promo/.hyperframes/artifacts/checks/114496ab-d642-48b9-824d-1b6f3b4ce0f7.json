@@ -1,0 +1,1863 @@
+{
+  "ok": true,
+  "strict": false,
+  "browserSkipped": false,
+  "lint": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 8,
+    "infoCount": 0,
+    "findings": [
+      {
+        "code": "timeline_track_too_dense",
+        "severity": "warning",
+        "message": "This HTML file has 5 timed elements. Smaller sub-compositions keep timelines easier to read, iterate on, and diff.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "/Users/denisduvauchelle/Documents/code/freddai/videos/freddai-promo/compositions/s01.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move coherent scene groups into smaller .html files and mount them from the parent with data-composition-src so the timeline stays easier to inspect, revise, and validate."
+      },
+      {
+        "code": "timeline_track_too_dense",
+        "severity": "warning",
+        "message": "This HTML file has 5 timed elements. Smaller sub-compositions keep timelines easier to read, iterate on, and diff.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "/Users/denisduvauchelle/Documents/code/freddai/videos/freddai-promo/compositions/s03.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move coherent scene groups into smaller .html files and mount them from the parent with data-composition-src so the timeline stays easier to inspect, revise, and validate."
+      },
+      {
+        "code": "timeline_track_too_dense",
+        "severity": "warning",
+        "message": "This HTML file has 5 timed elements. Smaller sub-compositions keep timelines easier to read, iterate on, and diff.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "/Users/denisduvauchelle/Documents/code/freddai/videos/freddai-promo/compositions/s04.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move coherent scene groups into smaller .html files and mount them from the parent with data-composition-src so the timeline stays easier to inspect, revise, and validate."
+      },
+      {
+        "code": "timeline_track_too_dense",
+        "severity": "warning",
+        "message": "This HTML file has 6 timed elements. Smaller sub-compositions keep timelines easier to read, iterate on, and diff.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "/Users/denisduvauchelle/Documents/code/freddai/videos/freddai-promo/compositions/s05.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move coherent scene groups into smaller .html files and mount them from the parent with data-composition-src so the timeline stays easier to inspect, revise, and validate."
+      },
+      {
+        "code": "timeline_track_too_dense",
+        "severity": "warning",
+        "message": "This HTML file has 5 timed elements. Smaller sub-compositions keep timelines easier to read, iterate on, and diff.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "/Users/denisduvauchelle/Documents/code/freddai/videos/freddai-promo/compositions/s06.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move coherent scene groups into smaller .html files and mount them from the parent with data-composition-src so the timeline stays easier to inspect, revise, and validate."
+      },
+      {
+        "code": "timeline_track_too_dense",
+        "severity": "warning",
+        "message": "This HTML file has 4 timed elements. Smaller sub-compositions keep timelines easier to read, iterate on, and diff.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "/Users/denisduvauchelle/Documents/code/freddai/videos/freddai-promo/compositions/s07.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move coherent scene groups into smaller .html files and mount them from the parent with data-composition-src so the timeline stays easier to inspect, revise, and validate."
+      },
+      {
+        "code": "timeline_track_too_dense",
+        "severity": "warning",
+        "message": "This HTML file has 4 timed elements. Smaller sub-compositions keep timelines easier to read, iterate on, and diff.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "/Users/denisduvauchelle/Documents/code/freddai/videos/freddai-promo/compositions/s08.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move coherent scene groups into smaller .html files and mount them from the parent with data-composition-src so the timeline stays easier to inspect, revise, and validate."
+      },
+      {
+        "code": "timeline_track_too_dense",
+        "severity": "warning",
+        "message": "This HTML file has 4 timed elements. Smaller sub-compositions keep timelines easier to read, iterate on, and diff.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "/Users/denisduvauchelle/Documents/code/freddai/videos/freddai-promo/compositions/s09.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move coherent scene groups into smaller .html files and mount them from the parent with data-composition-src so the timeline stays easier to inspect, revise, and validate."
+      }
+    ],
+    "filesScanned": 11
+  },
+  "runtime": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": []
+  },
+  "layout": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 1,
+    "infoCount": 24,
+    "findings": [
+      {
+        "code": "text_over_line",
+        "severity": "warning",
+        "time": 112.017,
+        "selector": "#s07-bt2",
+        "message": "Visible SVG stroke crosses through readable text.",
+        "rect": {
+          "left": 1239.3,
+          "top": 476,
+          "right": 1466.69,
+          "bottom": 529,
+          "width": 227.39,
+          "height": 53
+        },
+        "containerSelector": "#s07-cursvg > path:nth-of-type(1)",
+        "text": "Switching…",
+        "fixHint": "Offset the label clear of the stroke, place the label on an opaque pill above the SVG, or mark intentional overlays with data-layout-allow-occlusion.",
+        "containerRect": {
+          "left": 1349.67,
+          "top": 499.83,
+          "right": 1383.96,
+          "bottom": 556.21,
+          "width": 34.29,
+          "height": 56.38
+        },
+        "lifetime": {
+          "start": 99.8,
+          "end": 118.69999999999999
+        },
+        "dataAttributes": {},
+        "sourceFile": "compositions/s07.html",
+        "bbox": {
+          "x": 1239.3,
+          "y": 476,
+          "width": 227.39,
+          "height": 53
+        },
+        "firstSeen": 112.017,
+        "lastSeen": 112.017,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          112.017
+        ]
+      },
+      {
+        "code": "container_overflow",
+        "severity": "info",
+        "time": 43.083,
+        "selector": "#s03-blade",
+        "message": "Element extends outside a clipping layout container.",
+        "rect": {
+          "left": -100,
+          "top": 0,
+          "right": -60,
+          "bottom": 1080,
+          "width": 40,
+          "height": 1080
+        },
+        "containerSelector": "#s03-bladelayer",
+        "fixHint": "Resize/reposition the child or container, or mark intentional overflow with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 100
+        },
+        "dataAttributes": {},
+        "sourceFile": "compositions/s03.html",
+        "bbox": {
+          "x": -100,
+          "y": 0,
+          "width": 40,
+          "height": 1080
+        },
+        "firstSeen": 43.083,
+        "lastSeen": 43.083,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          43.083
+        ]
+      },
+      {
+        "code": "escaped_container",
+        "severity": "info",
+        "time": 43.083,
+        "selector": "#s03-blade",
+        "message": "Positioned element renders far outside its offset parent — its coordinates were likely computed in a different frame (canvas/viewport pixels).",
+        "rect": {
+          "left": -100,
+          "top": 0,
+          "right": -60,
+          "bottom": 1080,
+          "width": 40,
+          "height": 1080
+        },
+        "containerSelector": "#s03-bladelayer",
+        "text": "",
+        "fixHint": "Compute left/top in the offset parent's frame (subtract its rect), or mark intentional placement with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "dataAttributes": {},
+        "sourceFile": "compositions/s03.html",
+        "bbox": {
+          "x": -100,
+          "y": 0,
+          "width": 40,
+          "height": 1080
+        },
+        "firstSeen": 43.083,
+        "lastSeen": 43.083,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          43.083
+        ]
+      },
+      {
+        "code": "panel_out_of_canvas",
+        "severity": "info",
+        "time": 43.083,
+        "selector": "#s03-wash > div:nth-of-type(3)",
+        "message": "Painted panel extends outside the composition canvas.",
+        "rect": {
+          "left": 685,
+          "top": -100,
+          "right": 2005,
+          "bottom": 1220,
+          "width": 1320,
+          "height": 1320
+        },
+        "containerSelector": "#root",
+        "text": "",
+        "fixHint": "Move the panel inward, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "right": 85,
+          "top": 100,
+          "bottom": 140
+        },
+        "dataAttributes": {},
+        "sourceFile": "compositions/s03.html",
+        "bbox": {
+          "x": 685,
+          "y": -100,
+          "width": 1320,
+          "height": 1320
+        },
+        "firstSeen": 43.083,
+        "lastSeen": 43.083,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          43.083
+        ]
+      },
+      {
+        "code": "content_overlap",
+        "severity": "info",
+        "time": 53.722,
+        "selector": "#s04-m2 > small:nth-of-type(1)",
+        "message": "Two text blocks overlap and may render unreadable.",
+        "rect": {
+          "left": 1149.4,
+          "top": 421.01,
+          "right": 1380.41,
+          "bottom": 464.62,
+          "width": 231.01,
+          "height": 43.61
+        },
+        "containerSelector": "#s04-pholder > div:nth-of-type(1) > b:nth-of-type(1)",
+        "text": "SCREENSHOT 2",
+        "fixHint": "Give each block its own zone, or put data-layout-allow-overlap on the text or on a container inside the scene. A marker on the scene root does not apply. Decoration nobody needs to read can take data-layout-ignore.",
+        "dataAttributes": {},
+        "sourceFile": "compositions/s04.html",
+        "bbox": {
+          "x": 1149.4,
+          "y": 421.01,
+          "width": 231.01,
+          "height": 43.61
+        },
+        "firstSeen": 53.722,
+        "lastSeen": 53.722,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          53.722
+        ]
+      },
+      {
+        "code": "content_overlap",
+        "severity": "info",
+        "time": 53.722,
+        "selector": "#s04-m2 > p:nth-of-type(1) > i:nth-of-type(1)",
+        "message": "Two text blocks overlap and may render unreadable.",
+        "rect": {
+          "left": 1148.25,
+          "top": 465,
+          "right": 1179.63,
+          "bottom": 534.47,
+          "width": 31.38,
+          "height": 69.47
+        },
+        "containerSelector": "#s04-pholder > div:nth-of-type(1) > b:nth-of-type(1)",
+        "text": "S",
+        "fixHint": "Give each block its own zone, or put data-layout-allow-overlap on the text or on a container inside the scene. A marker on the scene root does not apply. Decoration nobody needs to read can take data-layout-ignore.",
+        "dataAttributes": {},
+        "sourceFile": "compositions/s04.html",
+        "bbox": {
+          "x": 1148.25,
+          "y": 465,
+          "width": 31.38,
+          "height": 69.47
+        },
+        "firstSeen": 53.722,
+        "lastSeen": 53.722,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          53.722
+        ]
+      },
+      {
+        "code": "content_overlap",
+        "severity": "info",
+        "time": 53.722,
+        "selector": "#s04-m2 > p:nth-of-type(1) > i:nth-of-type(2)",
+        "message": "Two text blocks overlap and may render unreadable.",
+        "rect": {
+          "left": 1178.55,
+          "top": 465.48,
+          "right": 1210.47,
+          "bottom": 534.95,
+          "width": 31.92,
+          "height": 69.47
+        },
+        "containerSelector": "#s04-pholder > div:nth-of-type(1) > b:nth-of-type(1)",
+        "text": "h",
+        "fixHint": "Give each block its own zone, or put data-layout-allow-overlap on the text or on a container inside the scene. A marker on the scene root does not apply. Decoration nobody needs to read can take data-layout-ignore.",
+        "dataAttributes": {},
+        "sourceFile": "compositions/s04.html",
+        "bbox": {
+          "x": 1178.55,
+          "y": 465.48,
+          "width": 31.92,
+          "height": 69.47
+        },
+        "firstSeen": 53.722,
+        "lastSeen": 53.722,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          53.722
+        ]
+      },
+      {
+        "code": "content_overlap",
+        "severity": "info",
+        "time": 53.722,
+        "selector": "#s04-m2 > p:nth-of-type(1) > i:nth-of-type(3)",
+        "message": "Two text blocks overlap and may render unreadable.",
+        "rect": {
+          "left": 1209.39,
+          "top": 465.96,
+          "right": 1241.09,
+          "bottom": 535.44,
+          "width": 31.7,
+          "height": 69.48
+        },
+        "containerSelector": "#s04-pholder > div:nth-of-type(1) > b:nth-of-type(1)",
+        "text": "o",
+        "fixHint": "Give each block its own zone, or put data-layout-allow-overlap on the text or on a container inside the scene. A marker on the scene root does not apply. Decoration nobody needs to read can take data-layout-ignore.",
+        "dataAttributes": {},
+        "sourceFile": "compositions/s04.html",
+        "bbox": {
+          "x": 1209.39,
+          "y": 465.96,
+          "width": 31.7,
+          "height": 69.48
+        },
+        "firstSeen": 53.722,
+        "lastSeen": 53.722,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          53.722
+        ]
+      },
+      {
+        "code": "content_overlap",
+        "severity": "info",
+        "time": 53.722,
+        "selector": "#s04-m2 > p:nth-of-type(1) > i:nth-of-type(4)",
+        "message": "Two text blocks overlap and may render unreadable.",
+        "rect": {
+          "left": 1240.01,
+          "top": 466.44,
+          "right": 1260.06,
+          "bottom": 535.73,
+          "width": 20.05,
+          "height": 69.29
+        },
+        "containerSelector": "#s04-pholder > div:nth-of-type(1) > b:nth-of-type(1)",
+        "text": "r",
+        "fixHint": "Give each block its own zone, or put data-layout-allow-overlap on the text or on a container inside the scene. A marker on the scene root does not apply. Decoration nobody needs to read can take data-layout-ignore.",
+        "dataAttributes": {},
+        "sourceFile": "compositions/s04.html",
+        "bbox": {
+          "x": 1240.01,
+          "y": 466.44,
+          "width": 20.05,
+          "height": 69.29
+        },
+        "firstSeen": 53.722,
+        "lastSeen": 53.722,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          53.722
+        ]
+      },
+      {
+        "code": "content_overlap",
+        "severity": "info",
+        "time": 53.722,
+        "selector": "#s04-m2 > p:nth-of-type(1) > i:nth-of-type(5)",
+        "message": "Two text blocks overlap and may render unreadable.",
+        "rect": {
+          "left": 1258.97,
+          "top": 466.74,
+          "right": 1281.29,
+          "bottom": 536.07,
+          "width": 22.32,
+          "height": 69.33
+        },
+        "containerSelector": "#s04-pholder > div:nth-of-type(1) > b:nth-of-type(1)",
+        "text": "t",
+        "fixHint": "Give each block its own zone, or put data-layout-allow-overlap on the text or on a container inside the scene. A marker on the scene root does not apply. Decoration nobody needs to read can take data-layout-ignore.",
+        "dataAttributes": {},
+        "sourceFile": "compositions/s04.html",
+        "bbox": {
+          "x": 1258.97,
+          "y": 466.74,
+          "width": 22.32,
+          "height": 69.33
+        },
+        "firstSeen": 53.722,
+        "lastSeen": 53.722,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          53.722
+        ]
+      },
+      {
+        "code": "content_overlap",
+        "severity": "info",
+        "time": 53.722,
+        "selector": "#s04-m2 > p:nth-of-type(1) > i:nth-of-type(6)",
+        "message": "Two text blocks overlap and may render unreadable.",
+        "rect": {
+          "left": 1280.21,
+          "top": 467.08,
+          "right": 1310.02,
+          "bottom": 536.52,
+          "width": 29.81,
+          "height": 69.44
+        },
+        "containerSelector": "#s04-pholder > div:nth-of-type(1) > b:nth-of-type(1)",
+        "text": "e",
+        "fixHint": "Give each block its own zone, or put data-layout-allow-overlap on the text or on a container inside the scene. A marker on the scene root does not apply. Decoration nobody needs to read can take data-layout-ignore.",
+        "dataAttributes": {},
+        "sourceFile": "compositions/s04.html",
+        "bbox": {
+          "x": 1280.21,
+          "y": 467.08,
+          "width": 29.81,
+          "height": 69.44
+        },
+        "firstSeen": 53.722,
+        "lastSeen": 53.722,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          53.722
+        ]
+      },
+      {
+        "code": "content_overlap",
+        "severity": "info",
+        "time": 53.722,
+        "selector": "#s04-m2 > p:nth-of-type(1) > i:nth-of-type(7)",
+        "message": "Two text blocks overlap and may render unreadable.",
+        "rect": {
+          "left": 1308.94,
+          "top": 467.53,
+          "right": 1340.86,
+          "bottom": 537,
+          "width": 31.92,
+          "height": 69.47
+        },
+        "containerSelector": "#s04-pholder > div:nth-of-type(1) > b:nth-of-type(1)",
+        "text": "n",
+        "fixHint": "Give each block its own zone, or put data-layout-allow-overlap on the text or on a container inside the scene. A marker on the scene root does not apply. Decoration nobody needs to read can take data-layout-ignore.",
+        "dataAttributes": {},
+        "sourceFile": "compositions/s04.html",
+        "bbox": {
+          "x": 1308.94,
+          "y": 467.53,
+          "width": 31.92,
+          "height": 69.47
+        },
+        "firstSeen": 53.722,
+        "lastSeen": 53.722,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          53.722
+        ]
+      },
+      {
+        "code": "content_overlap",
+        "severity": "info",
+        "time": 53.722,
+        "selector": "#s04-m2 > p:nth-of-type(1) > i:nth-of-type(9)",
+        "message": "Two text blocks overlap and may render unreadable.",
+        "rect": {
+          "left": 1351.07,
+          "top": 468.19,
+          "right": 1374.36,
+          "bottom": 537.53,
+          "width": 23.29,
+          "height": 69.34
+        },
+        "containerSelector": "#s04-pholder > div:nth-of-type(1) > b:nth-of-type(1)",
+        "text": "t",
+        "fixHint": "Give each block its own zone, or put data-layout-allow-overlap on the text or on a container inside the scene. A marker on the scene root does not apply. Decoration nobody needs to read can take data-layout-ignore.",
+        "dataAttributes": {},
+        "sourceFile": "compositions/s04.html",
+        "bbox": {
+          "x": 1351.07,
+          "y": 468.19,
+          "width": 23.29,
+          "height": 69.34
+        },
+        "firstSeen": 53.722,
+        "lastSeen": 53.722,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          53.722
+        ]
+      },
+      {
+        "code": "content_overlap",
+        "severity": "info",
+        "time": 53.722,
+        "selector": "#s04-m2 > p:nth-of-type(1) > i:nth-of-type(10)",
+        "message": "Two text blocks overlap and may render unreadable.",
+        "rect": {
+          "left": 1373.27,
+          "top": 468.54,
+          "right": 1405.2,
+          "bottom": 538.01,
+          "width": 31.93,
+          "height": 69.47
+        },
+        "containerSelector": "#s04-pholder > div:nth-of-type(1) > b:nth-of-type(1)",
+        "text": "h",
+        "fixHint": "Give each block its own zone, or put data-layout-allow-overlap on the text or on a container inside the scene. A marker on the scene root does not apply. Decoration nobody needs to read can take data-layout-ignore.",
+        "dataAttributes": {},
+        "sourceFile": "compositions/s04.html",
+        "bbox": {
+          "x": 1373.27,
+          "y": 468.54,
+          "width": 31.93,
+          "height": 69.47
+        },
+        "firstSeen": 53.722,
+        "lastSeen": 53.722,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          53.722
+        ]
+      },
+      {
+        "code": "panel_out_of_canvas",
+        "severity": "info",
+        "time": 60.317,
+        "selector": "#s04-wash > div:nth-of-type(3)",
+        "message": "Painted panel extends outside the composition canvas.",
+        "rect": {
+          "left": 690,
+          "top": -100,
+          "right": 2010,
+          "bottom": 1220,
+          "width": 1320,
+          "height": 1320
+        },
+        "containerSelector": "#root",
+        "text": "",
+        "fixHint": "Move the panel inward, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "right": 90,
+          "top": 100,
+          "bottom": 140
+        },
+        "dataAttributes": {},
+        "sourceFile": "compositions/s04.html",
+        "bbox": {
+          "x": 690,
+          "y": -100,
+          "width": 1320,
+          "height": 1320
+        },
+        "firstSeen": 60.317,
+        "lastSeen": 60.317,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          60.317
+        ]
+      },
+      {
+        "code": "panel_out_of_canvas",
+        "severity": "info",
+        "time": 77.55,
+        "selector": "#s05-wash > div:nth-of-type(3)",
+        "message": "Painted panel extends outside the composition canvas.",
+        "rect": {
+          "left": 700,
+          "top": -120,
+          "right": 2000,
+          "bottom": 1180,
+          "width": 1300,
+          "height": 1300
+        },
+        "containerSelector": "#root",
+        "text": "",
+        "fixHint": "Move the panel inward, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "right": 80,
+          "top": 120,
+          "bottom": 100
+        },
+        "dataAttributes": {},
+        "sourceFile": "compositions/s05.html",
+        "bbox": {
+          "x": 700,
+          "y": -120,
+          "width": 1300,
+          "height": 1300
+        },
+        "firstSeen": 77.55,
+        "lastSeen": 77.55,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          77.55
+        ]
+      },
+      {
+        "code": "content_overlap",
+        "severity": "info",
+        "time": 90.98,
+        "selector": "#s06-lr9",
+        "message": "Two text blocks overlap and may render unreadable.",
+        "rect": {
+          "left": 996,
+          "top": 568.76,
+          "right": 1304.25,
+          "bottom": 616.76,
+          "width": 308.25,
+          "height": 48
+        },
+        "containerSelector": "#s06-stamp",
+        "text": "New conversation",
+        "fixHint": "Give each block its own zone, or put data-layout-allow-overlap on the text or on a container inside the scene. A marker on the scene root does not apply. Decoration nobody needs to read can take data-layout-ignore.",
+        "dataAttributes": {},
+        "sourceFile": "compositions/s06.html",
+        "bbox": {
+          "x": 996,
+          "y": 568.76,
+          "width": 308.25,
+          "height": 48
+        },
+        "firstSeen": 90.98,
+        "lastSeen": 90.98,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          90.98
+        ]
+      },
+      {
+        "code": "content_overlap",
+        "severity": "info",
+        "time": 91.847,
+        "selector": "#s06-lr10",
+        "message": "Two text blocks overlap and may render unreadable.",
+        "rect": {
+          "left": 996,
+          "top": 573,
+          "right": 1304.25,
+          "bottom": 621,
+          "width": 308.25,
+          "height": 48
+        },
+        "containerSelector": "#s06-stamp",
+        "text": "New conversation",
+        "fixHint": "Give each block its own zone, or put data-layout-allow-overlap on the text or on a container inside the scene. A marker on the scene root does not apply. Decoration nobody needs to read can take data-layout-ignore.",
+        "dataAttributes": {},
+        "sourceFile": "compositions/s06.html",
+        "bbox": {
+          "x": 996,
+          "y": 573,
+          "width": 308.25,
+          "height": 48
+        },
+        "firstSeen": 91.847,
+        "lastSeen": 91.847,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          91.847
+        ]
+      },
+      {
+        "code": "panel_out_of_canvas",
+        "severity": "info",
+        "time": 94.783,
+        "selector": "#s06-push > div:nth-of-type(3)",
+        "message": "Painted panel extends outside the composition canvas.",
+        "rect": {
+          "left": 700,
+          "top": -120,
+          "right": 2000,
+          "bottom": 1180,
+          "width": 1300,
+          "height": 1300
+        },
+        "containerSelector": "#root",
+        "text": "",
+        "fixHint": "Move the panel inward, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "right": 80,
+          "top": 120,
+          "bottom": 100
+        },
+        "dataAttributes": {},
+        "sourceFile": "compositions/s06.html",
+        "bbox": {
+          "x": 700,
+          "y": -120,
+          "width": 1300,
+          "height": 1300
+        },
+        "firstSeen": 94.783,
+        "lastSeen": 94.783,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          94.783
+        ]
+      },
+      {
+        "code": "container_overflow",
+        "severity": "info",
+        "time": 112.017,
+        "selector": "#s07-afterbg > div:nth-of-type(3)",
+        "message": "Element extends outside a clipping layout container.",
+        "rect": {
+          "left": 700,
+          "top": -120,
+          "right": 2000,
+          "bottom": 1180,
+          "width": 1300,
+          "height": 1300
+        },
+        "containerSelector": "#s07-afterbg",
+        "fixHint": "Resize/reposition the child or container, or mark intentional overflow with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "right": 80,
+          "top": 120,
+          "bottom": 100
+        },
+        "dataAttributes": {},
+        "sourceFile": "compositions/s07.html",
+        "bbox": {
+          "x": 700,
+          "y": -120,
+          "width": 1300,
+          "height": 1300
+        },
+        "firstSeen": 112.017,
+        "lastSeen": 112.017,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          112.017
+        ]
+      },
+      {
+        "code": "panel_out_of_canvas",
+        "severity": "info",
+        "time": 112.017,
+        "selector": "#s07-afterbg > div:nth-of-type(3)",
+        "message": "Painted panel extends outside the composition canvas.",
+        "rect": {
+          "left": 700,
+          "top": -120,
+          "right": 2000,
+          "bottom": 1180,
+          "width": 1300,
+          "height": 1300
+        },
+        "containerSelector": "#root",
+        "text": "",
+        "fixHint": "Move the panel inward, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "right": 80,
+          "top": 120,
+          "bottom": 100
+        },
+        "dataAttributes": {},
+        "sourceFile": "compositions/s07.html",
+        "bbox": {
+          "x": 700,
+          "y": -120,
+          "width": 1300,
+          "height": 1300
+        },
+        "firstSeen": 112.017,
+        "lastSeen": 112.017,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          112.017
+        ]
+      },
+      {
+        "code": "container_overflow",
+        "severity": "info",
+        "time": 129.25,
+        "selector": "#s08-afterbg > div:nth-of-type(3)",
+        "message": "Element extends outside a clipping layout container.",
+        "rect": {
+          "left": 700,
+          "top": -120,
+          "right": 2000,
+          "bottom": 1180,
+          "width": 1300,
+          "height": 1300
+        },
+        "containerSelector": "#s08-afterbg",
+        "fixHint": "Resize/reposition the child or container, or mark intentional overflow with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "right": 80,
+          "top": 120,
+          "bottom": 100
+        },
+        "dataAttributes": {},
+        "sourceFile": "compositions/s08.html",
+        "bbox": {
+          "x": 700,
+          "y": -120,
+          "width": 1300,
+          "height": 1300
+        },
+        "firstSeen": 129.25,
+        "lastSeen": 129.25,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          129.25
+        ]
+      },
+      {
+        "code": "container_overflow",
+        "severity": "info",
+        "time": 129.25,
+        "selector": "#s08-cur",
+        "message": "Element extends outside a clipping layout container.",
+        "rect": {
+          "left": 2000,
+          "top": 980,
+          "right": 2070,
+          "bottom": 1050,
+          "width": 70,
+          "height": 70
+        },
+        "containerSelector": "#s08-cursor",
+        "fixHint": "Resize/reposition the child or container, or mark intentional overflow with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "right": 150
+        },
+        "dataAttributes": {},
+        "sourceFile": "compositions/s08.html",
+        "bbox": {
+          "x": 2000,
+          "y": 980,
+          "width": 70,
+          "height": 70
+        },
+        "firstSeen": 129.25,
+        "lastSeen": 129.25,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          129.25
+        ]
+      },
+      {
+        "code": "escaped_container",
+        "severity": "info",
+        "time": 129.25,
+        "selector": "#s08-cur",
+        "message": "Positioned element renders far outside its offset parent — its coordinates were likely computed in a different frame (canvas/viewport pixels).",
+        "rect": {
+          "left": 2000,
+          "top": 980,
+          "right": 2070,
+          "bottom": 1050,
+          "width": 70,
+          "height": 70
+        },
+        "containerSelector": "#s08-cursor",
+        "text": "",
+        "fixHint": "Compute left/top in the offset parent's frame (subtract its rect), or mark intentional placement with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "dataAttributes": {},
+        "sourceFile": "compositions/s08.html",
+        "bbox": {
+          "x": 2000,
+          "y": 980,
+          "width": 70,
+          "height": 70
+        },
+        "firstSeen": 129.25,
+        "lastSeen": 129.25,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          129.25
+        ]
+      },
+      {
+        "code": "panel_out_of_canvas",
+        "severity": "info",
+        "time": 129.25,
+        "selector": "#s08-afterbg > div:nth-of-type(3)",
+        "message": "Painted panel extends outside the composition canvas.",
+        "rect": {
+          "left": 700,
+          "top": -120,
+          "right": 2000,
+          "bottom": 1180,
+          "width": 1300,
+          "height": 1300
+        },
+        "containerSelector": "#root",
+        "text": "",
+        "fixHint": "Move the panel inward, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "right": 80,
+          "top": 120,
+          "bottom": 100
+        },
+        "dataAttributes": {},
+        "sourceFile": "compositions/s08.html",
+        "bbox": {
+          "x": 700,
+          "y": -120,
+          "width": 1300,
+          "height": 1300
+        },
+        "firstSeen": 129.25,
+        "lastSeen": 129.25,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          129.25
+        ]
+      }
+    ],
+    "duration": 155.1,
+    "samples": [
+      8.617,
+      25.85,
+      43.083,
+      60.317,
+      77.55,
+      94.783,
+      112.017,
+      129.25,
+      146.483,
+      155.067
+    ],
+    "transitionSamples": [],
+    "transitionSamplesDropped": 0,
+    "tolerance": 2,
+    "totalIssueCount": 25,
+    "truncated": false,
+    "faceCheck": {
+      "ran": true,
+      "candidates": 0,
+      "faces": 0
+    }
+  },
+  "motion": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": [],
+    "enabled": false,
+    "samples": 0
+  },
+  "contrast": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": [],
+    "enabled": true,
+    "samples": [
+      8.617,
+      43.083,
+      77.55,
+      112.017,
+      146.483
+    ],
+    "checked": 43,
+    "passed": 43
+  },
+  "craft": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 12,
+    "infoCount": 0,
+    "findings": [
+      {
+        "code": "line_unread",
+        "severity": "warning",
+        "message": "\"3 FIXES = 3 SCREENSHOTS + 3 MESSAGES\" (6 words) is on screen 1.63 s (±0.01 s), under its 1.72 s floor: hold it about 0.5 s + 0.3 s a word (2.30 s here) before it leaves or changes; see references/motion.md.",
+        "text": "3 FIXES = 3 SCREENSHOTS + 3 MESSAGES",
+        "selector": "#s04-stamp",
+        "dataAttributes": {},
+        "sourceFile": "compositions/s04.html",
+        "bbox": {
+          "x": 1028.15,
+          "y": 822.28,
+          "width": 626.0900000000001,
+          "height": 123.16999999999996
+        },
+        "time": 52.336,
+        "words": 6,
+        "seconds": 1.635,
+        "floorSeconds": 1.725,
+        "measured": [
+          {
+            "time": 51.786,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 52.045,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 52.304,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 52.563,
+            "opacity": 1,
+            "heightPx": 123
+          },
+          {
+            "time": 52.822,
+            "opacity": 1,
+            "heightPx": 123
+          },
+          {
+            "time": 53.081,
+            "opacity": 1,
+            "heightPx": 123
+          },
+          {
+            "time": 53.34,
+            "opacity": 1,
+            "heightPx": 123
+          },
+          {
+            "time": 53.599,
+            "opacity": 1,
+            "heightPx": 123
+          },
+          {
+            "time": 53.858,
+            "opacity": 1,
+            "heightPx": 123
+          },
+          {
+            "time": 54.117,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 54.376,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 54.635,
+            "opacity": null,
+            "heightPx": null
+          }
+        ]
+      },
+      {
+        "code": "text_below_floor",
+        "severity": "warning",
+        "message": "Type floor is 28 px (2.6% of the 1080 px short side, what a phone can read) and 3 text elements stay under it for 0.5 s or more, the smallest \"Me and my agent\" at 4 px: set reading text to at least 28 px, or put data-layout-ignore on text that is texture rather than reading; see references/look.md.",
+        "text": "Me and my agent",
+        "selector": "#s06-chat > div:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "compositions/s06.html",
+        "bbox": {
+          "x": 972.64,
+          "y": 289.28,
+          "width": 261.12,
+          "height": 34.91
+        },
+        "time": 87.778,
+        "times": [
+          87.778,
+          87.778,
+          87.778
+        ],
+        "fontPx": 4.45,
+        "floorPx": 28,
+        "seconds": 0.518,
+        "elements": [
+          {
+            "selector": "#s06-chat > div:nth-of-type(1)",
+            "text": "Me and my agent",
+            "fontPx": 4.45,
+            "time": 87.778,
+            "seconds": 0.518
+          },
+          {
+            "selector": "#s06-w1",
+            "text": "ME",
+            "fontPx": 4.45,
+            "time": 87.778,
+            "seconds": 0.518
+          },
+          {
+            "selector": "#s06-w2",
+            "text": "AGENT",
+            "fontPx": 4.45,
+            "time": 87.778,
+            "seconds": 0.518
+          }
+        ]
+      },
+      {
+        "code": "text_below_floor",
+        "severity": "warning",
+        "message": "Type floor is 28 px (2.6% of the 1080 px short side, what a phone can read) and \"Each switch starts a fresh session. Profile-s...\" renders at 26 px for 8.03 s: set reading text to at least 28 px, or put data-layout-ignore on text that is texture rather than reading; see references/look.md.",
+        "text": "Each switch starts a fresh session. Profile-specific tools may need setup or sign-in.",
+        "selector": "#s07-fine",
+        "dataAttributes": {},
+        "sourceFile": "compositions/s07.html",
+        "bbox": {
+          "x": 110,
+          "y": 970,
+          "width": 1046.36,
+          "height": 34
+        },
+        "time": 110.823,
+        "times": [
+          110.823
+        ],
+        "fontPx": 26,
+        "floorPx": 28,
+        "seconds": 8.027,
+        "elements": [
+          {
+            "selector": "#s07-fine",
+            "text": "Each switch starts a fresh session. Profile-specific tools may need setup or sign-in.",
+            "fontPx": 26,
+            "time": 110.823,
+            "seconds": 8.027
+          }
+        ]
+      },
+      {
+        "code": "line_unread",
+        "severity": "warning",
+        "message": "\"And the proposals?\" (3 words) is on screen 0.92 s (±0.01 s), under its 1.05 s floor: hold it about 0.5 s + 0.3 s a word (1.40 s here) before it leaves or changes; see references/motion.md.",
+        "text": "And the proposals?",
+        "selector": "#s08-b3 > span:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "compositions/s08.html",
+        "bbox": {
+          "x": 1152.47,
+          "y": 604,
+          "width": 343.25,
+          "height": 48
+        },
+        "time": 122.782,
+        "words": 3,
+        "seconds": 0.922,
+        "floorSeconds": 1.05,
+        "measured": [
+          {
+            "time": 122.216,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 122.475,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 122.734,
+            "opacity": 0.29,
+            "heightPx": 48
+          },
+          {
+            "time": 122.992,
+            "opacity": 0.99,
+            "heightPx": 48
+          },
+          {
+            "time": 123.251,
+            "opacity": 1,
+            "heightPx": 48
+          },
+          {
+            "time": 123.51,
+            "opacity": 1,
+            "heightPx": 48
+          },
+          {
+            "time": 123.769,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 124.028,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 124.287,
+            "opacity": null,
+            "heightPx": null
+          }
+        ]
+      },
+      {
+        "code": "line_unread",
+        "severity": "warning",
+        "message": "\"I’m already signed in. On my Mac.\" (7 words) is on screen 1.80 s (±0.01 s), under its 1.95 s floor: hold it about 0.5 s + 0.3 s a word (2.60 s here) before it leaves or changes; see references/motion.md.",
+        "text": "I’m already signed in. On my Mac.",
+        "selector": "div.s09-hook",
+        "dataAttributes": {},
+        "sourceFile": "compositions/s09.html",
+        "bbox": {
+          "x": 120,
+          "y": 154,
+          "width": 707.73,
+          "height": 335.81
+        },
+        "time": 131.116,
+        "words": 7,
+        "seconds": 1.797,
+        "floorSeconds": 1.95,
+        "measured": [
+          {
+            "time": 130.502,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 130.76,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 131.019,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 131.278,
+            "opacity": 1,
+            "heightPx": 336
+          },
+          {
+            "time": 131.537,
+            "opacity": 1,
+            "heightPx": 336
+          },
+          {
+            "time": 131.796,
+            "opacity": 1,
+            "heightPx": 336
+          },
+          {
+            "time": 132.055,
+            "opacity": 1,
+            "heightPx": 336
+          },
+          {
+            "time": 132.314,
+            "opacity": 1,
+            "heightPx": 336
+          },
+          {
+            "time": 132.573,
+            "opacity": 1,
+            "heightPx": 336
+          },
+          {
+            "time": 132.832,
+            "opacity": 1,
+            "heightPx": 336
+          },
+          {
+            "time": 133.091,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 133.35,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 133.609,
+            "opacity": null,
+            "heightPx": null
+          }
+        ]
+      },
+      {
+        "code": "text_below_floor",
+        "severity": "warning",
+        "message": "Type floor is 28 px (2.6% of the 1080 px short side, what a phone can read) and 3 text elements stay under it for 0.5 s or more, the smallest \"Before\" at 26 px: set reading text to at least 28 px, or put data-layout-ignore on text that is texture rather than reading; see references/look.md.",
+        "text": "Before",
+        "selector": "div.s09-tag.s09-tag-before",
+        "dataAttributes": {},
+        "sourceFile": "compositions/s09.html",
+        "bbox": {
+          "x": 138,
+          "y": 101,
+          "width": 103.75,
+          "height": 35
+        },
+        "time": 131.278,
+        "times": [
+          131.278,
+          132.832,
+          133.609
+        ],
+        "fontPx": 26,
+        "floorPx": 28,
+        "seconds": 1.813,
+        "elements": [
+          {
+            "selector": "div.s09-tag.s09-tag-before",
+            "text": "Before",
+            "fontPx": 26,
+            "time": 131.278,
+            "seconds": 1.813
+          },
+          {
+            "selector": "#s09-atag",
+            "text": "With Freddai",
+            "fontPx": 26,
+            "time": 132.832,
+            "seconds": 5.179
+          },
+          {
+            "selector": "#s09-fine",
+            "text": "Remote access needs relay setup. Keep the Mac awake and connected.",
+            "fontPx": 26,
+            "time": 133.609,
+            "seconds": 4.402
+          }
+        ]
+      },
+      {
+        "code": "line_unread",
+        "severity": "warning",
+        "message": "\"The intro runs a little long.\" (6 words) is on screen 1.04 s (±0.01 s), under its 1.72 s floor: hold it about 0.5 s + 0.3 s a word (2.30 s here) before it leaves or changes; see references/motion.md.",
+        "text": "The intro runs a little long.",
+        "selector": "#s09-pt1",
+        "dataAttributes": {},
+        "sourceFile": "compositions/s09.html",
+        "bbox": {
+          "x": 1471.12,
+          "y": 455,
+          "width": 287.5899999999999,
+          "height": 95.5
+        },
+        "time": 135.712,
+        "words": 6,
+        "seconds": 1.036,
+        "floorSeconds": 1.725,
+        "measured": [
+          {
+            "time": 135.162,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 135.421,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 135.68,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 135.939,
+            "opacity": 1,
+            "heightPx": 96
+          },
+          {
+            "time": 136.198,
+            "opacity": 1,
+            "heightPx": 96
+          },
+          {
+            "time": 136.457,
+            "opacity": 1,
+            "heightPx": 96
+          },
+          {
+            "time": 136.716,
+            "opacity": 1,
+            "heightPx": 96
+          },
+          {
+            "time": 136.975,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 137.234,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 137.493,
+            "opacity": null,
+            "heightPx": null
+          }
+        ]
+      },
+      {
+        "code": "line_unread",
+        "severity": "warning",
+        "message": "\"“Trim the intro by 3s.”\" (5 words) is on screen 1.17 s (±0.01 s), under its 1.50 s floor: hold it about 0.5 s + 0.3 s a word (2.00 s here) before it leaves or changes; see references/motion.md.",
+        "text": "“Trim the intro by 3s.”",
+        "selector": "#s09-pt2",
+        "dataAttributes": {},
+        "sourceFile": "compositions/s09.html",
+        "bbox": {
+          "x": 1436,
+          "y": 455,
+          "width": 321.52,
+          "height": 95.5
+        },
+        "time": 136.748,
+        "words": 5,
+        "seconds": 1.166,
+        "floorSeconds": 1.5,
+        "measured": [
+          {
+            "time": 136.198,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 136.457,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 136.716,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 136.975,
+            "opacity": 1,
+            "heightPx": 96
+          },
+          {
+            "time": 137.234,
+            "opacity": 1,
+            "heightPx": 96
+          },
+          {
+            "time": 137.493,
+            "opacity": 1,
+            "heightPx": 96
+          },
+          {
+            "time": 137.752,
+            "opacity": 1,
+            "heightPx": 96
+          },
+          {
+            "time": 138.011,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 138.269,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 138.528,
+            "opacity": null,
+            "heightPx": null
+          }
+        ]
+      },
+      {
+        "code": "dead_stretch",
+        "severity": "warning",
+        "message": "Nothing on screen changes for 8.80 s (138.01–146.81 s): start the next move within 3 s, or put data-hold on the element whose stillness is deliberate; see references/motion.md.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 138.011,
+        "seconds": 8.803,
+        "floorSeconds": 3,
+        "until": 146.814
+      },
+      {
+        "code": "blank_span",
+        "severity": "warning",
+        "message": "Nothing is visible from 138.01 s to 146.81 s, between two hard cuts: check the data-start and data-duration of what should show here and its entrance and exit tweens, or mark a deliberate blank with data-layout-allow-blank.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 138.011,
+        "timeRange": [
+          138.011,
+          146.814
+        ],
+        "seconds": 8.803,
+        "floorSeconds": 0.5
+      },
+      {
+        "code": "text_below_floor",
+        "severity": "warning",
+        "message": "Type floor is 28 px (2.6% of the 1080 px short side, what a phone can read) and 2 text elements stay under it for 0.5 s or more, the smallest \"Works with\" at 26 px: set reading text to at least 28 px, or put data-layout-ignore on text that is texture rather than reading; see references/look.md.",
+        "text": "Works with",
+        "selector": "#s10-works > span:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "compositions/s10.html",
+        "bbox": {
+          "x": 576.38,
+          "y": 564.5,
+          "width": 172.9,
+          "height": 35
+        },
+        "time": 149.404,
+        "times": [
+          149.404,
+          152.511
+        ],
+        "fontPx": 26,
+        "floorPx": 28,
+        "seconds": 5.696,
+        "elements": [
+          {
+            "selector": "#s10-works > span:nth-of-type(1)",
+            "text": "Works with",
+            "fontPx": 26,
+            "time": 149.404,
+            "seconds": 5.696
+          },
+          {
+            "selector": "#s10-foot",
+            "text": "Claude, ChatGPT and Codex are trademarks of their owners. Freddai is not affiliated with Anthropic or OpenAI.",
+            "fontPx": 26,
+            "time": 152.511,
+            "seconds": 2.589
+          }
+        ]
+      },
+      {
+        "code": "line_unread",
+        "severity": "warning",
+        "message": "The film's last line \"Claude, ChatGPT and Codex are trademarks of their owners....\" (17 words) is on screen 2.84 s (±0.01 s), under the 4.20 s a closing line needs: hold it about 0.5 s + 0.3 s a word and at least 2 s before the film ends; see references/motion.md.",
+        "text": "Claude, ChatGPT and Codex are trademarks of their owners. Freddai is not affiliated with Anthropic or OpenAI.",
+        "selector": "#s10-foot",
+        "dataAttributes": {},
+        "sourceFile": "compositions/s10.html",
+        "bbox": {
+          "x": 276.72,
+          "y": 976,
+          "width": 1366.55,
+          "height": 34
+        },
+        "time": 152.268,
+        "words": 17,
+        "seconds": 2.84,
+        "floorSeconds": 4.2,
+        "measured": [
+          {
+            "time": 151.734,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 151.993,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 152.252,
+            "opacity": 0.42,
+            "heightPx": 34
+          },
+          {
+            "time": 152.511,
+            "opacity": 1,
+            "heightPx": 34
+          },
+          {
+            "time": 152.77,
+            "opacity": 1,
+            "heightPx": 34
+          },
+          {
+            "time": 153.029,
+            "opacity": 1,
+            "heightPx": 34
+          },
+          {
+            "time": 153.287,
+            "opacity": 1,
+            "heightPx": 34
+          },
+          {
+            "time": 154.064,
+            "opacity": 1,
+            "heightPx": 34
+          },
+          {
+            "time": 154.323,
+            "opacity": 1,
+            "heightPx": 34
+          },
+          {
+            "time": 154.582,
+            "opacity": 1,
+            "heightPx": 34
+          },
+          {
+            "time": 154.841,
+            "opacity": 1,
+            "heightPx": 34
+          }
+        ]
+      }
+    ],
+    "enabled": true,
+    "step": 0.25900000000000034,
+    "samples": 599
+  },
+  "audio": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": []
+  },
+  "hdr": {
+    "autoPromotion": null,
+    "inspection": "available"
+  },
+  "snapshots": {
+    "enabled": false,
+    "files": [],
+    "times": [],
+    "findingFiles": []
+  }
+}

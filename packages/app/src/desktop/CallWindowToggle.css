@@ -1,0 +1,34 @@
+.call-window-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.35;
+  margin: 4px 0 8px;
+  pointer-events: auto;
+}
+.call-window-toggle button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.call-window-toggle button[aria-pressed="true"] {
+  background: #ffca70;
+  color: #331e06;
+  border-color: #d89126;
+}
+.dashboard-call-pill-wrap > .call-window-toggle {
+  max-width: 350px;
+  margin-left: auto;
+  background: var(--background, #222);
+  padding: 4px;
+  border-radius: 16px;
+}

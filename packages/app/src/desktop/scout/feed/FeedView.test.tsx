@@ -12,18 +12,17 @@ const mk = (id: string, ago: number, bucketId: string, over: Partial<FeedEntry> 
   id, itemId: `i-${id}`, account: "a@x.example", threadId: `t-${id}`, messageId: `m-${id}`, bucketId, bucketName: bucketId === "bank" ? "Bank" : "News", fromName: "Ann Lee", fromEmail: "ann@acme.example",
   subject: `Subject ${id}`, summary: `Summary ${id}`, highlights: ["Due Friday"], receivedAt: new Date(NOW - ago).toISOString(), createdAt: new Date(NOW - ago).toISOString(), ...over,
 });
-const api = (pages: Array<{ entries: FeedEntry[]; nextBefore?: string } | Error>): FeedApi => {
+const api = (pages: Array<{ entries: FeedEntry[]; nextBefore?: string; unread?: number } | Error>): FeedApi => {
   let i = 0;
-  return { list: vi.fn(async () => { const p = pages[Math.min(i++, pages.length - 1)]!; if (p instanceof Error) throw p; return p; }) };
+  return { list: vi.fn(async () => { const p = pages[Math.min(i++, pages.length - 1)]!; if (p instanceof Error) throw p; return p; }), markRead: vi.fn(async () => ({ marked: 1 })) };
 };
 const show = (a: FeedApi, over: Partial<Parameters<typeof FeedView>[0]> = {}) => render(<FeedView api={a} now={NOW} onOpenEntry={vi.fn()} onOpenRules={vi.fn()} {...over} />);
 
 describe("FeedView", () => {
-  it("renders posts with sender, domain, bucket chip, summary and highlights under a date divider", async () => {
+  it("renders posts with sender, bucket, headline-or-subject, summary and a capped chip under a date divider", async () => {
     show(api([{ entries: [mk("a", 3_600_000, "news"), mk("b", 86_400_000, "bank")] }]));
     const post = await screen.findByTestId("feed-post-a");
     expect(post.textContent).toContain("Ann Lee");
-    expect(post.textContent).toContain("acme.example");
     expect(post.textContent).toContain("1h");
     expect(post.textContent).toContain("Summary a");
     expect(post.textContent).toContain("Due Friday");
@@ -93,5 +92,73 @@ describe("FeedView", () => {
     show(a, { sampleEntries: [mk("s", 3_600_000, "news")] });
     expect(screen.getByTestId("feed-post-s")).toBeTruthy();
     expect(a.list).not.toHaveBeenCalled();
+  });
+
+  it("leads with the headline, shows at most two short chips and never the restating ones", async () => {
+    const e = mk("a", 3_600_000, "news", { headline: "Build failed on main", highlights: ["Company: recursive-solutions-ai (GitHub org)", "Project: freddai", "Run link: https://github.com/x/y/actions/runs/1", "lint job", "3m 12s", "third"], link: { label: "View run", url: "https://github.com/x/y/actions/runs/1" } });
+    show(api([{ entries: [e] }]));
+    const post = await screen.findByTestId("feed-post-a");
+    expect(within(post).getByTestId("feed-title").textContent).toContain("Build failed on main");
+    expect(post.textContent).not.toContain("Company:");
+    expect(post.textContent).not.toContain("https://");
+    const chips = post.querySelectorAll(".fd-hl");
+    expect([...chips].map(c => c.textContent)).toEqual(["lint job", "3m 12s"]);
+    const link = screen.getByRole("link", { name: "View run" });
+    expect(link.getAttribute("href")).toBe("https://github.com/x/y/actions/runs/1");
+    expect(post.contains(link)).toBe(false); // a link button never nests inside the open-email button
+  });
+
+  it("shows what was ordered, its price, status and arrival date, and hides a zero or missing total", async () => {
+    const order = { status: "delivered" as const, items: [{ name: "Anker 7-in-1 USB-C hub", qty: 1, price: 29.99 }, { name: "Lens cleaning kit", qty: 2 }], total: 46.99, currency: "USD", orderNumber: "113-1", arrival: "2026-12-11" };
+    const zero = { status: "ordered" as const, items: [], total: 0, currency: "USD", orderNumber: "111-2" };
+    show(api([{ entries: [mk("o", 3_600_000, "ship", { subject: "Delivered 1 item: Camera Accessories", order }), mk("z", 7_200_000, "ship", { subject: "Ordered 1 item: Personal Care", order: zero })] }]));
+    const o = await screen.findByTestId("feed-post-o");
+    expect(o.textContent).toContain("Anker 7-in-1 USB-C hub");
+    expect(o.textContent).toContain("$29.99");
+    expect(o.textContent).toContain("2 × Lens cleaning kit");
+    expect(o.textContent).toContain("Delivered");
+    expect(o.textContent).toContain("Dec 11");
+    expect(o.textContent).toContain("Total $46.99");
+    const z = screen.getByTestId("feed-post-z");
+    expect(z.textContent).toContain("1 item · Personal Care");
+    expect(z.textContent).toContain("Ordered");
+    expect(z.textContent).not.toMatch(/0\.00|Total/);
+  });
+
+  it("unread posts are bold with a dot; opening one marks it read on the host", async () => {
+    const onOpenEntry = vi.fn(); const a = api([{ entries: [mk("a", 3_600_000, "news"), mk("b", 7_200_000, "news", { read: true })] }]);
+    show(a, { onOpenEntry });
+    const post = await screen.findByTestId("feed-post-a");
+    expect(within(post).getByTestId("feed-unread-dot")).toBeTruthy();
+    expect(within(screen.getByTestId("feed-post-b")).queryByTestId("feed-unread-dot")).toBeNull();
+    fireEvent.click(post);
+    expect(onOpenEntry).toHaveBeenCalled();
+    expect(a.markRead).toHaveBeenCalledWith({ ids: ["a"] });
+    await waitFor(() => expect(within(screen.getByTestId("feed-post-a")).queryByTestId("feed-unread-dot")).toBeNull());
+  });
+
+  it("Mark all as read is scoped to the active bucket filter and reports the unread count", async () => {
+    const onUnreadChange = vi.fn();
+    const a = api([{ entries: [mk("a", 3_600_000, "news"), mk("b", 7_200_000, "bank"), mk("c", 8_000_000, "bank")], unread: 3 }]);
+    show(a, { onUnreadChange });
+    await screen.findByTestId("feed-post-a");
+    expect(onUnreadChange).toHaveBeenLastCalledWith(3);
+    fireEvent.click(within(screen.getByRole("group", { name: "Filter by bucket" })).getByRole("button", { name: "Bank" }));
+    fireEvent.click(screen.getByTestId("feed-mark-all-read"));
+    expect(a.markRead).toHaveBeenCalledWith({ bucketId: "bank" });
+    await waitFor(() => expect(within(screen.getByTestId("feed-post-b")).queryByTestId("feed-unread-dot")).toBeNull());
+    expect(onUnreadChange).toHaveBeenLastCalledWith(1);
+    fireEvent.click(within(screen.getByRole("group", { name: "Filter by bucket" })).getByRole("button", { name: "All" }));
+    expect(within(screen.getByTestId("feed-post-a")).getByTestId("feed-unread-dot")).toBeTruthy();
+    expect((screen.getByTestId("feed-mark-all-read") as HTMLButtonElement).textContent).toContain("(1)");
+  });
+
+  it("a failed mark-read puts the dot back and says so", async () => {
+    const a = api([{ entries: [mk("a", 3_600_000, "news")] }]);
+    (a.markRead as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("disk full"));
+    show(a);
+    fireEvent.click(await screen.findByTestId("feed-post-a"));
+    expect((await screen.findByTestId("feed-read-error")).textContent).toContain("disk full");
+    expect(within(screen.getByTestId("feed-post-a")).getByTestId("feed-unread-dot")).toBeTruthy();
   });
 });

@@ -19,12 +19,12 @@ vi.mock("@freddai/ui/components/sonner", async (orig) => {
 const alpha = { id: "Alpha", name: "Alpha project", path: "/fixture/Alpha", color: "#888", policy: "inherit", account: null, last: null };
 let saveResult: () => Promise<unknown>;
 beforeEach(() => {
-  localStorage.clear(); localStorage.setItem('freddai.home.layout', 'classic');
+  localStorage.clear();
   invokeMock.mockReset();
   toastWarning.mockReset();
   saveResult = async () => alpha;
   invokeMock.mockImplementation(async (command: string) => {
-    if (command === "snapshot_since") return { ...empty, full: true, revision: 1, projects: [alpha],
+    if (command === "snapshot_since") return { ...empty, full: true, revision: 1, accounts: [{ id: "unit-agent", name: "Unit agent", provider: "claude", color: "#777" }], projects: [alpha],
       sessions: [{ id: "t1", title: "Thread one", project: "Alpha", account: "", status: "done", updated: 100, messages: [], pending: null, error: null }] };
     if (command === "updater_state") return { state: "idle" };
     if (command === "save_project") return saveResult();
@@ -91,17 +91,20 @@ it("surfaces move_warnings and never sends them back on a later save", async () 
 it("keeps the folder read-only for a new project", async () => {
   invokeMock.mockImplementation(async (command: string) => command === "snapshot_since" ? { ...empty, full: true, revision: 1, projects: [], sessions: [] } : command === "updater_state" ? { state: "idle" } : null);
   render(<DesktopApp />);
-  fireEvent.click(await screen.findByRole("button", { name: "Add project" }));
+  // Home's View options menu is where a project is added from the main window.
+  (await screen.findByRole("button", { name: "View options" })).focus();
+  await userEvent.keyboard("{Enter}");
+  await userEvent.click(await screen.findByRole("menuitem", { name: /Add project/ }));
   const input = (await screen.findByLabelText("Local folder")) as HTMLInputElement;
   expect(input.readOnly).toBe(true);
   expect(screen.queryByText(/Threads come along/)).toBeNull();
 });
 
-it("opens project settings in the side panel with a workspace field and a close control, not the Settings page", async () => {
+it("opens project settings from the dashboard card in a sheet over the dashboard, with a workspace field and a close control", async () => {
   await openSettings();
-  expect(screen.getByRole("region", { name: "Project settings" })).toBeTruthy();
+  expect(screen.getByRole("dialog", { name: "Project settings" })).toBeTruthy();
   expect(screen.getByRole("combobox", { name: "Workspace" })).toBeTruthy();
   expect(screen.queryByLabelText("Settings navigation")).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Close project settings" }));
-  expect(screen.queryByRole("region", { name: "Project settings" })).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Project settings" })).toBeNull());
 });

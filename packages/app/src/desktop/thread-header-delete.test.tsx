@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { empty } from "./types";
+import { openThreadFromHome } from './home-test-helpers';
 import { DesktopApp } from "./DesktopApp";
 
 const fixture = vi.hoisted(() => ({ count: 20, commander: true, hostPending: false, pendingDelete: null as Promise<null> | null }));
@@ -28,7 +29,7 @@ vi.mock("./Dormouse", () => ({ Dormouse: () => null }));
 beforeEach(() => {
   vi.stubGlobal("PointerEvent", MouseEvent);
 
-  localStorage.clear(); localStorage.setItem('freddai.home.layout', 'classic'); fixture.count = 20; fixture.commander = true; fixture.hostPending = false; fixture.pendingDelete = null;
+  localStorage.clear(); fixture.count = 20; fixture.commander = true; fixture.hostPending = false; fixture.pendingDelete = null;
   HTMLElement.prototype.scrollIntoView = vi.fn();
   HTMLElement.prototype.hasPointerCapture = () => false;
   vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
@@ -39,7 +40,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 it("offers Delete in an existing conversation header and opens confirmation without deleting", async () => {
   render(<DesktopApp />);
-  await userEvent.click(await within(screen.getByLabelText("Thread list")).findByText("Thread 19"));
+  await openThreadFromHome("Thread 19");
   fireEvent.keyDown(await screen.findByRole("button", { name: "Thread actions" }), { key: "ArrowDown" });
   await userEvent.click(await screen.findByRole("menuitem", { name: "Delete…" }));
   expect(await screen.findByRole("dialog", { name: "Delete thread" })).toBeTruthy();
@@ -48,7 +49,7 @@ it("offers Delete in an existing conversation header and opens confirmation with
 
 it("returns to the dashboard after deleting a conversation", async () => {
   render(<DesktopApp />);
-  await userEvent.click(await within(screen.getByLabelText("Thread list")).findByText("Thread 19"));
+  await openThreadFromHome("Thread 19");
   fireEvent.keyDown(await screen.findByRole("button", { name: "Thread actions" }), { key: "ArrowDown" });
   await userEvent.click(await screen.findByRole("menuitem", { name: "Delete…" }));
   await userEvent.click(await screen.findByRole("button", { name: "Delete permanently" }));
@@ -58,7 +59,7 @@ it("returns to the dashboard after deleting a conversation", async () => {
 it("keeps Delete enabled in the header for an interrupted thread while a host update is pending", async () => {
   fixture.hostPending = true;
   render(<DesktopApp />);
-  await userEvent.click(await within(screen.getByLabelText("Thread list")).findByText("Interrupted thread"));
+  await openThreadFromHome("Interrupted thread");
   fireEvent.keyDown(await screen.findByRole("button", { name: "Thread actions" }), { key: "ArrowDown" });
   const item = await screen.findByRole("menuitem", { name: "Delete…" });
   expect(item.getAttribute("aria-disabled")).not.toBe("true");
@@ -69,7 +70,7 @@ it("shows a pending state in the delete dialog while the host is slow, then clos
   let finish!: () => void;
   fixture.pendingDelete = new Promise<null>(resolve => { finish = () => resolve(null); });
   render(<DesktopApp />);
-  await userEvent.click(await within(screen.getByLabelText("Thread list")).findByText("Thread 19"));
+  await openThreadFromHome("Thread 19");
   fireEvent.keyDown(await screen.findByRole("button", { name: "Thread actions" }), { key: "ArrowDown" });
   await userEvent.click(await screen.findByRole("menuitem", { name: "Delete…" }));
   await userEvent.click(await screen.findByRole("button", { name: "Delete permanently" }));

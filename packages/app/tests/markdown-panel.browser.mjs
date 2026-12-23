@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const out = process.env.FREDDAI_LAYOUT_SCREENSHOTS || '/tmp/freddai-md-demo/shots';
 mkdirSync(out, { recursive: true });
-const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
 try {
   const page = await browser.newPage({ viewport: { width: 900, height: 820 } });
   const fixture = fileURLToPath(new URL('./fixtures/markdown-panel.html', import.meta.url));

@@ -6,7 +6,7 @@ const out = process.env.FREDDAI_LAYOUT_SCREENSHOTS || fileURLToPath(new URL('../
 mkdirSync(out, { recursive: true });
 const base = process.env.FREDDAI_PREVIEW_URL || 'http://127.0.0.1:1420';
 const fixture = fileURLToPath(new URL('./fixtures/website-logins.html', import.meta.url));
-const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' });
+const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
 const logs = [];
 const open = async (query, viewport = { width: 1440, height: 900 }) => {
   const page = await browser.newPage({ viewport });

@@ -2,8 +2,10 @@ import type { ReactNode } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { InflowInbox } from "./InflowInbox";
-import type { ArchiveMail } from "./archived";
+import type { ArchiveMail, MarkReadMail } from "./archived";
 import { flatAllView } from "./test-view";
+import { makeProposal } from "../fixture-proposals";
+import { approveRequestId } from "./approve-item";
 import { Overview } from "../overview/Overview";
 import { makeTestState, TEST_NOW } from "../overview/test-state";
 import { NOW, testCheck, testState } from "./test-state";
@@ -107,8 +109,10 @@ describe("InflowInbox", () => {
     expect(sections[sections.length - 1]).toBe("inbox-section-none");
     expect(sections).toEqual(["inbox-section-b-bug", "inbox-section-b-client", "inbox-section-none"]);
     expect(within(screen.getByTestId("inbox-section-b-bug")).queryByText("Baby monitor")).toBeNull();
-    expect(within(screen.getByTestId("inbox-section-b-client")).getByText("2 workspaces")).toBeTruthy();
-    expect(within(screen.getByTestId("inbox-section-b-bug")).getByText("LiveCase")).toBeTruthy();
+    // A bucket belongs to exactly one inbox: its header names that inbox (never "N workspaces").
+    expect(within(screen.getByTestId("inbox-section-b-client")).queryByText(/\d workspaces/)).toBeNull();
+    expect(within(screen.getByTestId("inbox-section-b-client")).getByTestId("group-inbox-b-client").textContent).toContain("Gmail · LiveCase");
+    expect(within(screen.getByTestId("inbox-section-b-bug")).getByTestId("group-inbox-b-bug").textContent).toBe("LiveCase › Gmail · LiveCase");
     expect(within(screen.getByTestId("inbox-section-none")).getAllByTestId(/^inbox-row-/).length).toBeGreaterThanOrEqual(3);
     // collapsible
     const none = screen.getByTestId("inbox-section-none");
@@ -128,6 +132,111 @@ describe("InflowInbox", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Group by bucket" }));
     fireEvent.click(within(screen.getByTestId("inbox-section-b-bug")).getByRole("button", { name: "Approve (2)" }));
     await waitFor(() => expect(screen.getByTestId("bulk-progress").textContent).toMatch(/Approved 0 of 2 \(.*\), 1 still running, 1 failed: .*\. Reason: Gmail 403$/));
+  });
+  describe("Approve on a row whose host proposal is stale or pending", () => {
+    const run = async (propState: string, refuseAsStale = false) => {
+      const prop = makeProposal({ id: "sp1", item_id: "c1", bucket_id: "b-client", state: propState as never, actions: [{ step_id: "s1", kind: "archive", tool: "Gmail", support: "enforced", account: "a", destination: null, args: {}, args_hash: "h" }] });
+      const pc = {
+        sample: false, available: true, loading: false, retrying: false, loaded: true, proposals: [prop], history: [], pendingCount: 0,
+        byItem: (id: string) => (id === "c1" ? prop : undefined), card: () => ({ busy: false, stale: false, polling: false }), batch: () => undefined,
+        approve: vi.fn(async () => !refuseAsStale), result: () => (refuseAsStale ? { error: "Bucket changed since this was proposed; review the current rule" } : undefined), ignore: vi.fn(async () => true), notNow: vi.fn(async () => true), approveAll: vi.fn(async () => {}), undo: vi.fn(),
+        reload: vi.fn(async () => {}),
+      };
+      const buckets = state.buckets.buckets.map(b => (b.id === "b-client" ? { ...b, steps: [{ id: "s1", kind: "archive" as const, label: "Archive" }] } : b));
+      const runState = { ...state, sample: false, buckets: { ...state.buckets, buckets } };
+      const runItem = vi.fn(async () => ({ proposal: { id: "p2", state: "executed", results: [{ step_id: "s1", state: "executed" }] } }));
+      const runApi = { state: vi.fn(async () => ({ buckets: [{ bucket_id: "b-client", current_revision: "r1" }] })), runItem } as never;
+      const p = setup({ state: runState, runApi, proposals: pc as never });
+      fireEvent.click(within(screen.getByTestId("inbox-row-c1")).getByRole("button", { name: /^Approve: / }));
+      return { pc, runItem, p };
+    };
+    it("stale proposal: Approve runs the bucket's current steps for this email (user_approved, stable request id) and never calls pc.approve", async () => {
+      const { pc, runItem, p } = await run("stale");
+      await waitFor(() => expect(p.onDecision).toHaveBeenCalledWith("c1", "approve"));
+      expect(runItem).toHaveBeenCalledExactlyOnceWith({ bucket_id: "b-client", revision: "r1", item_id: "c1", request_id: approveRequestId("b-client", "c1"), user_approved: true });
+      expect(pc.approve).not.toHaveBeenCalled();
+    });
+    it("a pending proposal the host refuses as stale: Approve runs the bucket's current steps for this email", async () => {
+      const { pc, runItem, p } = await run("pending", true);
+      await waitFor(() => expect(p.onDecision).toHaveBeenCalledWith("c1", "approve"));
+      expect(pc.approve).toHaveBeenCalledWith("sp1");
+      expect(runItem).toHaveBeenCalledExactlyOnceWith({ bucket_id: "b-client", revision: "r1", item_id: "c1", request_id: approveRequestId("b-client", "c1"), user_approved: true });
+    });
+    it("pending proposal: Approve still goes through pc.approve", async () => {
+      const { pc, runItem } = await run("pending");
+      await waitFor(() => expect(pc.approve).toHaveBeenCalledWith("sp1"));
+      expect(runItem).not.toHaveBeenCalled();
+    });
+  });
+  describe("Retry on a failed or partial row", () => {
+    const act = (kind: string, step_id: string) => ({ step_id, kind, tool: "Gmail", support: "enforced" as const, account: "a", destination: null, args: {}, args_hash: `h-${step_id}` });
+    const retry = async (propState: "failed" | "partial", proposalRevision: string) => {
+      const prop = makeProposal({ id: "sp1", item_id: "c1", bucket_id: "b-client", bucket_revision: proposalRevision, state: propState,
+        actions: [act("unsubscribe", "s1"), act("archive", "s2")],
+        results: propState === "partial"
+          ? [{ step_id: "s1", claim_id: null, state: "failed", error: "No unsubscribe link in this email" }, { step_id: "s2", claim_id: "c", state: "executed" }]
+          : [{ step_id: "s1", claim_id: null, state: "failed", error: "No unsubscribe link in this email" }, { step_id: "s2", claim_id: null, state: "skipped" }] });
+      const pc = {
+        sample: false, available: true, loading: false, retrying: false, loaded: true, proposals: [prop], history: [prop], pendingCount: 0,
+        byItem: (id: string) => (id === "c1" ? prop : undefined), card: () => ({ busy: false, stale: false, polling: false }), batch: () => undefined,
+        approve: vi.fn(async () => true), result: () => undefined, ignore: vi.fn(async () => true), notNow: vi.fn(async () => true), approveAll: vi.fn(async () => {}), undo: vi.fn(),
+        reload: vi.fn(async () => {}),
+      };
+      const buckets = state.buckets.buckets.map(b => (b.id === "b-client" ? { ...b, steps: [{ id: "s1", kind: "unsubscribe" as const, label: "Unsubscribe" }, { id: "s2", kind: "archive" as const, label: "Archive" }] } : b));
+      const runState = { ...state, sample: false, buckets: { ...state.buckets, buckets } };
+      const runItem = vi.fn(async () => ({ proposal: { id: "p2", state: "executed", results: [{ step_id: "s1", state: "executed" }] } }));
+      const runApi = { state: vi.fn(async () => ({ buckets: [{ bucket_id: "b-client", current_revision: "r-now" }] })), runItem } as never;
+      const p = setup({ state: runState, runApi, proposals: pc as never });
+      fireEvent.click(within(screen.getByTestId("inbox-row-c1")).getByRole("button", { name: /^Retry: / }));
+      return { pc, runItem, p };
+    };
+    it("at an old bucket revision: Retry runs the bucket's current steps (runItem with user_approved) and never calls pc.approve", async () => {
+      const { pc, runItem, p } = await retry("failed", "r-old");
+      await waitFor(() => expect(p.onDecision).toHaveBeenCalledWith("c1", "approve"));
+      expect(runItem).toHaveBeenCalledExactlyOnceWith({ bucket_id: "b-client", revision: "r-now", item_id: "c1", request_id: approveRequestId("b-client", "c1"), user_approved: true });
+      expect(pc.approve).not.toHaveBeenCalled();
+    });
+    it("at the current revision: Retry goes through pc.approve (the host re-runs only the unfinished steps) and not runItem", async () => {
+      const { pc, runItem } = await retry("partial", "r-now");
+      await waitFor(() => expect(pc.approve).toHaveBeenCalledExactlyOnceWith("sp1"));
+      expect(runItem).not.toHaveBeenCalled();
+    });
+    it("a partial row says what happened: Archived, and the exact unsubscribe reason", () => {
+      const prop = makeProposal({ id: "sp1", item_id: "c1", bucket_id: "b-client", state: "partial", actions: [act("unsubscribe", "s1"), act("archive", "s2")],
+        results: [{ step_id: "s1", claim_id: null, state: "failed", error: "No unsubscribe link in this email" }, { step_id: "s2", claim_id: "c", state: "executed" }] });
+      const pc = { sample: false, available: true, loading: false, retrying: false, loaded: true, proposals: [prop], history: [prop], pendingCount: 0, byItem: (id: string) => (id === "c1" ? prop : undefined), card: () => ({ busy: false, stale: false, polling: false }), batch: () => undefined, approve: vi.fn(), result: () => undefined, ignore: vi.fn(), notNow: vi.fn(), approveAll: vi.fn(), undo: vi.fn(), reload: vi.fn(async () => {}) };
+      setup({ proposals: pc as never });
+      const text = within(screen.getByTestId("inbox-row-c1")).getByText(/^Archived · Unsubscribe failed/).textContent!;
+      expect(text).toContain("Archived · Unsubscribe failed: No unsubscribe link in this email");
+      expect(text).not.toContain("Done, some steps need you");
+    });
+  });
+  it("Approve on one bucket shows only that bucket as loading; another bucket's Approve stays enabled and can run at the same time", async () => {
+    const archiveBuckets = state.buckets.buckets.map(b => (b.id === "b-bug" ? { ...b, steps: [{ id: "s1", kind: "archive" as const, label: "Archive" }] } : b));
+    const runState = { ...state, sample: false, buckets: { ...state.buckets, buckets: archiveBuckets } };
+    const release: Array<() => void> = [];
+    const runItem = vi.fn(() => new Promise(res => { release.push(() => res({ proposal: { id: "p", state: "done", results: [{ step_id: "s1", state: "done" }] } })); }));
+    const runApi = { state: vi.fn(async () => ({ buckets: [{ bucket_id: "b-bug", current_revision: "r1" }] })), runItem } as never;
+    const p = setup({ state: runState, runApi });
+    fireEvent.click(screen.getByRole("switch", { name: "Group by bucket" }));
+    const bug = screen.getByTestId("inbox-section-b-bug");
+    const client = screen.getByTestId("inbox-section-b-client");
+    fireEvent.click(within(bug).getByRole("button", { name: "Approve (2)" }));
+    const bugBtn = await waitFor(() => { const b = bug.querySelector<HTMLButtonElement>("button.inb-approve")!; expect(b.getAttribute("aria-busy")).toBe("true"); return b; });
+    expect(bugBtn.textContent).toContain("Approving 1 of 2");
+    expect(bugBtn.disabled).toBe(true);
+    // The other bucket is untouched: enabled, not loading, and it runs while bug reports is still working.
+    const clientBtn = client.querySelector<HTMLButtonElement>("button.inb-approve")!;
+    expect(clientBtn.disabled).toBe(false);
+    expect(clientBtn.getAttribute("aria-busy")).toBeNull();
+    fireEvent.click(clientBtn);
+    await waitFor(() => expect(p.onDecision.mock.calls.map(c => c.join(":")).sort()).toEqual(["c1:approve", "c2:approve"]));
+    // Both runs show their own progress line.
+    await waitFor(() => expect(screen.getAllByTestId("bulk-progress").length).toBe(2));
+    expect(bug.querySelector<HTMLButtonElement>("button.inb-approve")!.disabled).toBe(true);
+    // Let the bug run finish.
+    for (let n = 0; n < 2; n++) { await waitFor(() => expect(release.length).toBeGreaterThan(n)); release[n]!(); }
+    await waitFor(() => expect(bug.querySelector<HTMLButtonElement>("button.inb-approve")!.getAttribute("aria-busy")).toBeNull());
   });
   it("Approve bucket decides only the open emails of that bucket, and shows progress", async () => {
     const p = setup();
@@ -255,19 +364,18 @@ describe("InflowInbox", () => {
   });
 
   it("Assign to bucket moves every selected email (with its own old bucket) and names failures loudly", async () => {
-    const onMoveItem = vi.fn(async (id: string) => (id === "u2" ? "disk full" : undefined));
+    const onMoveItem = vi.fn(async (id: string) => (id === "u1" ? "disk full" : undefined));
     setup({ onMoveItem });
-    check("Subject u1"); check("Subject u2"); check("Login loop on Safari");
+    check("Subject u1"); check("Login loop on Safari");
     fireEvent.click(screen.getByRole("button", { name: "Assign to bucket" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Assign to bucket" })).getByRole("button", { name: /Newsletters/ }));
-    await waitFor(() => expect(screen.getByTestId("bulk-progress").textContent).toContain("Moved 2 of 3 to Newsletters"));
+    await waitFor(() => expect(screen.getByTestId("bulk-progress").textContent).toContain("Moved 1 of 2 to Newsletters"));
     expect(onMoveItem).toHaveBeenCalledWith("u1", "", "b-news");
     expect(onMoveItem).toHaveBeenCalledWith("g2", "b-bug", "b-news");
-    expect(onMoveItem).toHaveBeenCalledWith("u2", "", "b-news");
     const note = screen.getByTestId("bulk-progress");
     expect(note.getAttribute("role")).toBe("alert");
-    expect(note.textContent).toContain("1 failed: Subject u2");
-    expect(within(screen.getByTestId("inbox-row-u2")).getByRole("alert").textContent).toContain("disk full");
+    expect(note.textContent).toContain("1 failed: Subject u1");
+    expect(within(screen.getByTestId("inbox-row-u1")).getByRole("alert").textContent).toContain("disk full");
   });
 
   it("Remove from bucket moves only the selected bucketed emails to No bucket, skips No-bucket ones, and says what happened", async () => {
@@ -378,10 +486,26 @@ describe("InflowInbox", () => {
 
   it("Create bucket from these passes the selected emails in list order", () => {
     const p = setup();
-    check("Subject u3"); check("Subject u1");
+    check("Subject u3"); check("Subject u2");
     fireEvent.click(screen.getByRole("button", { name: "Create bucket from these" }));
     expect(p.onCreateBucket).toHaveBeenCalledTimes(1);
-    expect(p.onCreateBucket.mock.calls[0]![0].map((i: Item) => i.id)).toEqual(["u1", "u3"]);
+    expect(p.onCreateBucket.mock.calls[0]![0].map((i: Item) => i.id)).toEqual(["u2", "u3"]);
+  });
+
+  it("a selection spanning two inboxes disables Create bucket and Assign to bucket and says why", () => {
+    const p = setup();
+    check("Subject u1"); check("Subject u2"); // u1 is Gmail · LiveCase, u2 is the PA inbox
+    expect(screen.getByTestId("pill-multi-inbox").textContent).toBe("Select emails from one inbox");
+    const create = screen.getByRole("button", { name: "Create bucket from these" }) as HTMLButtonElement;
+    const assign = screen.getByRole("button", { name: "Assign to bucket" }) as HTMLButtonElement;
+    expect(create.disabled).toBe(true); expect(assign.disabled).toBe(true);
+    expect(create.title).toBe("Select emails from one inbox");
+    fireEvent.click(create);
+    expect(p.onCreateBucket).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog", { name: "Assign to bucket" })).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Subject u1" })); // back to one inbox
+    expect(screen.queryByTestId("pill-multi-inbox")).toBeNull();
+    expect((screen.getByRole("button", { name: "Create bucket from these" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("phone: the avatar checkbox selects, the selection bar and action bar render, touch Approve/Skip on rows stay reachable", () => {
@@ -584,7 +708,7 @@ describe("InflowInbox: checkbox hit area", () => {
     const head = within(screen.getByTestId("inbox-section-b-bug"));
     fireEvent.click(head.getAllByTestId("check-cell")[0]!);
     expect(screen.getByRole("checkbox", { name: "Select all in Bug reports" })).toHaveProperty("checked", true);
-    expect(screen.queryByTestId("inbox-pill")).toBeNull(); // bucketed rows: the bucket header owns the actions
+    expect(screen.getByTestId("inbox-pill")).toBeTruthy(); // bucketed rows get the pill too (the header keeps Remove / Approve)
     expect(p.onOpenItem).not.toHaveBeenCalled();
   });
 });
@@ -791,32 +915,31 @@ describe("InflowInbox: show-and-tell defaults and the bottom bar", () => {
     expect(bug.queryByText(/Approve bucket/)).toBeNull();
   });
 
-  it("selecting only bucketed rows shows no bottom bar", () => {
+  it("selecting only bucketed rows still shows the bottom bar", () => {
     mount();
     check("Login loop on Safari"); check("Steven Hyde wants pilot pricing");
-    expect(screen.queryByTestId("inbox-pill")).toBeNull();
+    expect(within(screen.getByTestId("inbox-pill")).getByText("2 selected")).toBeTruthy();
   });
 
-  it("a mixed selection shows the bar for the no-bucket rows only, with no Skip, Remove or Approve", async () => {
+  it("a mixed selection shows the bar for every selected row, with no Skip, Remove or Approve in grouped mode", async () => {
     const p = mount();
     check("Subject u1"); check("Login loop on Safari");
     const pill = within(screen.getByTestId("inbox-pill"));
-    expect(pill.getByText("1 selected")).toBeTruthy();
-    expect(pill.getAllByRole("button").map(b => b.getAttribute("aria-label"))).toEqual(["Assign to bucket", "Create bucket from these", "Archive", "Clear selection"]);
+    expect(pill.getByText("2 selected")).toBeTruthy();
     expect(pill.queryByText(/Skip|Approve|Remove/)).toBeNull();
     fireEvent.click(pill.getByRole("button", { name: "Create bucket from these" }));
-    expect(p.onCreateBucket.mock.calls[0]![0].map((i: Item) => i.id)).toEqual(["u1"]);
+    expect(p.onCreateBucket.mock.calls[0]![0]).toHaveLength(2);
     fireEvent.click(pill.getByRole("button", { name: "Assign to bucket" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Assign to bucket" })).getByRole("button", { name: /Newsletters/ }));
     await waitFor(() => expect(p.onMoveItem).toHaveBeenCalledWith("u1", "", "b-news"));
-    expect(p.onMoveItem).toHaveBeenCalledTimes(1); // the bucketed row is left to its bucket header
+    expect(p.onMoveItem).toHaveBeenCalledTimes(2); // the bucketed row moves too
   });
 
   it("bar buttons have tooltips text as aria-label; an approved row shows a check, not the word", () => {
     mount();
     check("Subject u1");
     const pill = within(screen.getByTestId("inbox-pill"));
-    for (const name of ["Assign to bucket", "Create bucket from these", "Archive"]) expect(pill.getByRole("button", { name }).textContent).toBe("");
+    for (const name of ["Assign to bucket", "Create bucket from these", "Mark as read", "Mark as read and archive", "Archive"]) expect(pill.getByRole("button", { name }).textContent).toBe("");
     fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
     // approving a bucketed row marks it with the check
     fireEvent.click(screen.getByRole("button", { name: "Approve: Review fix — Login loop on Safari" }));
@@ -831,12 +954,29 @@ describe("InflowInbox: Archive in the bottom bar", () => {
   const st: ScoutState = { ...testState, items: { ...testState.items, items: [...testState.items.items, gm("u1", "18f0a1", "s-gmail-lc"), gm("u2", "18f0b2", "s-gmail-pa"), gm("u3", "18f0c3", "s-gmail-pa")] } };
   const mountAll = (archive: ArchiveMail) => setup({ state: st, archiveMail: archive });
 
-  it("is present by accessible name for no-bucket rows and absent for bucketed ones", () => {
+  it("is present by accessible name for bucketed and no-bucket rows alike", () => {
     mountAll(vi.fn(async () => ({})));
     check("Login loop on Safari");
-    expect(screen.queryByRole("button", { name: "Archive" })).toBeNull();
-    check("Login loop on Safari"); check("Subject u1");
     expect(within(screen.getByTestId("inbox-pill")).getByRole("button", { name: "Archive" })).toBeTruthy();
+    check("Subject u1");
+    expect(within(screen.getByTestId("inbox-pill")).getByRole("button", { name: "Archive" })).toBeTruthy();
+  });
+
+  it("Group by bucket: ticking a row inside a bucket shows the pill, and Archive archives it through the same path and removes the row", async () => {
+    const archive = vi.fn(async () => ({}));
+    const bucketed = { ...st, items: { ...st.items, items: st.items.items.map(i => i.id === "c1" ? { ...i, externalId: "18f0c1", sourceId: "s-gmail-lc" } : i) } };
+    setup({ state: bucketed, archiveMail: archive });
+    fireEvent.click(screen.getByRole("switch", { name: "Group by bucket" }));
+    expect(screen.getByTestId("inbox-section-b-client").contains(screen.getByTestId("inbox-row-c1"))).toBe(true);
+    check("Steven Hyde wants pilot pricing");
+    const pill = within(screen.getByTestId("inbox-pill"));
+    expect(pill.getByText("1 selected")).toBeTruthy();
+    expect(pill.getByRole("button", { name: "Assign to bucket" })).toBeTruthy();
+    expect(pill.getByRole("button", { name: "Create bucket from these" })).toBeTruthy();
+    fireEvent.click(pill.getByRole("button", { name: "Archive" }));
+    await waitFor(() => expect(rowIds()).not.toContain("c1"));
+    expect(archive).toHaveBeenCalledWith("you@livecase.example", ["18f0c1"]);
+    expect(screen.queryByTestId("inbox-pill")).toBeNull();
   });
 
   it("archives per account with the Gmail message ids, then removes the rows and clears the selection", async () => {
@@ -919,6 +1059,107 @@ describe("InflowInbox: Archive in the bottom bar", () => {
     expect(archive).toHaveBeenCalledTimes(1);
   });
 
+  describe("Mark as read and Mark as read and archive", () => {
+    // Waiting rows are not open check items, so "bold" here means the Gmail UNREAD label (an open row is bold because it needs a decision).
+    const wt = (id: string, ext: string, sourceId: string) => mail(id, { externalId: ext, sourceId, status: "waiting", labels: ["INBOX", "UNREAD"] });
+    const stw: ScoutState = { ...testState, items: { ...testState.items, items: [...testState.items.items, wt("u1", "18f0a1", "s-gmail-lc"), wt("u2", "18f0b2", "s-gmail-pa"), wt("u3", "18f0c3", "s-gmail-pa")] } };
+    const mountMark = (markRead: MarkReadMail, archive: ArchiveMail = vi.fn(async () => ({}))) => setup({ state: stw, markReadMail: markRead, archiveMail: archive });
+    const unread = (id: string) => screen.getByTestId(`inbox-row-${id}`).getAttribute("data-unread");
+
+    it("lists Mark as read, Mark as read and archive, then Archive in the bar, in that order", () => {
+      mountMark(vi.fn(async () => ({})));
+      check("Subject u1");
+      const names = within(screen.getByTestId("inbox-pill")).getAllByRole("button").map(b => b.getAttribute("aria-label"));
+      expect(names.slice(names.indexOf("Mark as read"), names.indexOf("Archive") + 1)).toEqual(["Mark as read", "Mark as read and archive", "Archive"]);
+    });
+
+    it("Mark as read sends archive:false per account, keeps the rows, and renders them read", async () => {
+      const markRead = vi.fn(async (_a: string, ids: string[], _x: boolean) => ({ done: ids, failed: [] }));
+      const archive = vi.fn(async () => ({}));
+      mountMark(markRead, archive);
+      expect(unread("u1")).toBe("true");
+      check("Subject u1"); check("Subject u2"); check("Subject u3");
+      fireEvent.click(screen.getByRole("button", { name: "Mark as read" }));
+      await waitFor(() => expect(unread("u1")).toBeNull());
+      expect(markRead).toHaveBeenCalledTimes(2);
+      expect(markRead).toHaveBeenCalledWith("you@livecase.example", ["18f0a1"], false);
+      expect(markRead).toHaveBeenCalledWith("you@pa.example", ["18f0b2", "18f0c3"], false);
+      expect(archive).not.toHaveBeenCalled();
+      expect(rowIds()).toEqual(expect.arrayContaining(["u1", "u2", "u3"]));
+      expect(unread("u2")).toBeNull();
+      expect(unread("u3")).toBeNull();
+      expect(screen.queryByTestId("inbox-pill")).toBeNull();
+      await waitFor(() => expect(screen.getByTestId("archive-progress").textContent).toBe("Marked 3 emails as read"));
+      expect(screen.queryByTestId("archived-note")).toBeNull();
+    });
+
+    it("Mark as read also works on a bucketed row", async () => {
+      const markRead = vi.fn(async (_a: string, ids: string[], _x: boolean) => ({ done: ids, failed: [] }));
+      const bucketed = mail("g9", { externalId: "18f0d4", sourceId: "s-gmail-lc", ownerBucketId: "b-news" });
+      setup({ state: { ...st, items: { ...st.items, items: [...st.items.items, bucketed] } }, markReadMail: markRead });
+      check("Subject g9");
+      fireEvent.click(screen.getByRole("button", { name: "Mark as read" }));
+      await waitFor(() => expect(markRead).toHaveBeenCalledWith("you@livecase.example", ["18f0d4"], false));
+    });
+
+    it("Mark as read and archive sends archive:true per account and removes the rows", async () => {
+      const markRead = vi.fn(async (_a: string, ids: string[], _x: boolean) => ({ done: ids, failed: [] }));
+      const archive = vi.fn(async () => ({}));
+      mountMark(markRead, archive);
+      check("Subject u1"); check("Subject u2"); check("Subject u3");
+      fireEvent.click(screen.getByRole("button", { name: "Mark as read and archive" }));
+      await waitFor(() => expect(rowIds()).not.toContain("u1"));
+      expect(markRead).toHaveBeenCalledWith("you@livecase.example", ["18f0a1"], true);
+      expect(markRead).toHaveBeenCalledWith("you@pa.example", ["18f0b2", "18f0c3"], true);
+      expect(archive).not.toHaveBeenCalled();
+      expect(rowIds()).not.toContain("u2");
+      expect(rowIds()).not.toContain("u3");
+      expect(screen.queryByTestId("inbox-pill")).toBeNull();
+      await waitFor(() => expect(screen.getByTestId("archive-progress").textContent).toBe("Marked 3 emails as read and archived"));
+    });
+
+    it("a partial failure puts back only the failed row, re-selected, with the host error; a retry sends only that row", async () => {
+      const markRead = vi.fn(async (_a: string, _ids: string[], _x: boolean): Promise<{ done: string[]; failed: { id: string; error: string }[] }> => ({ done: ["18f0b2"], failed: [{ id: "18f0c3", error: "Gmail quota exceeded" }] }));
+      mountMark(markRead);
+      check("Subject u2"); check("Subject u3");
+      fireEvent.click(screen.getByRole("button", { name: "Mark as read and archive" }));
+      const note = await screen.findByTestId("archived-note");
+      expect(note.textContent).toBe("Marked 1 of 2 as read and archived; 1 failed: you@pa.example: Gmail quota exceeded (still selected, try again)");
+      expect(note.getAttribute("role")).toBe("alert");
+      expect(rowIds()).not.toContain("u2");
+      expect(rowIds()).toContain("u3");
+      expect(within(screen.getByTestId("inbox-pill")).getByText("1 selected")).toBeTruthy();
+      markRead.mockClear();
+      markRead.mockImplementation(async (_a, ids) => ({ done: ids, failed: [] }));
+      fireEvent.click(screen.getByRole("button", { name: "Mark as read and archive" }));
+      await waitFor(() => expect(rowIds()).not.toContain("u3"));
+      expect(markRead).toHaveBeenCalledTimes(1);
+      expect(markRead).toHaveBeenCalledWith("you@pa.example", ["18f0c3"], true);
+    });
+
+    it("a mark-read failure makes the failed row bold again and says what failed", async () => {
+      const markRead = vi.fn(async (_a: string, _ids: string[], _x: boolean): Promise<never> => { throw "Mark as read failed for you@livecase.example: Gmail 403"; });
+      mountMark(markRead);
+      check("Subject u1");
+      fireEvent.click(screen.getByRole("button", { name: "Mark as read" }));
+      const note = await screen.findByTestId("archived-note");
+      expect(note.textContent).toBe("Marked 0 of 1 as read; 1 failed: you@livecase.example: Mark as read failed for you@livecase.example: Gmail 403 (still selected, try again)");
+      expect(unread("u1")).toBe("true");
+      expect(within(screen.getByTestId("inbox-pill")).getByText("1 selected")).toBeTruthy();
+    });
+
+    it("Archive still calls archiveMail and not the mark-read host command", async () => {
+      const markRead = vi.fn(async () => ({}));
+      const archive = vi.fn(async () => ({}));
+      mountMark(markRead, archive);
+      check("Subject u1");
+      fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+      await waitFor(() => expect(rowIds()).not.toContain("u1"));
+      expect(archive).toHaveBeenCalledWith("you@livecase.example", ["18f0a1"]);
+      expect(markRead).not.toHaveBeenCalled();
+    });
+  });
+
   it("Find new suggestions renders on the inflow page and calls the handler; a failure shows on the page", async () => {
     const find = vi.fn(async () => { throw new Error("agent offline"); });
     setup({ state: testState, onFindSuggestions: find });
@@ -958,14 +1199,13 @@ describe("InflowInbox: Archive in the bottom bar", () => {
       expect(d.queryByRole("button", { name: /LC only bucket/ })).toBeTruthy();
       expect(d.queryByRole("button", { name: /PA only bucket/ })).toBeNull();
     });
-    it("a selection spanning two accounts has no common scoped bucket to assign to", async () => {
+    it("a selection spanning two accounts has no common bucket: Assign to bucket is disabled with the reason", async () => {
       setup({ state: two });
       fireEvent.click(screen.getByRole("radio", { name: "All inboxes" }));
       check("Subject u1"); check("Subject u2");
-      fireEvent.click(screen.getByRole("button", { name: "Assign to bucket" }));
-      const d = within(screen.getByRole("dialog", { name: "Assign to bucket" }));
-      expect(d.queryByRole("button", { name: /LC only bucket/ })).toBeNull();
-      expect(d.queryByRole("button", { name: /PA only bucket/ })).toBeNull();
+      expect((screen.getByRole("button", { name: "Assign to bucket" }) as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getByTestId("pill-multi-inbox").textContent).toBe("Select emails from one inbox");
+      expect(screen.queryByRole("dialog", { name: "Assign to bucket" })).toBeNull();
     });
   });
 });
@@ -992,4 +1232,61 @@ describe("InflowInbox: suggested buckets strip", () => {
     fireEvent.click(screen.getByRole("radio", { name: /Gmail · Parent Association|pa\.example|Parent/i }));
     expect(screen.queryByRole("region", { name: "Suggested buckets" })).toBeNull();
   });
+});
+
+describe("Desktop intake", () => {
+  it("limits approval to selected rows and removes only successful decisions", async () => {
+    const p = setup({ intakeActive: true });
+    expect(rowIds()).toContain("g1");
+    fireEvent.change(screen.getByLabelText("Item type"), { target: { value: "email" } });
+    expect(rowIds()).not.toContain("g1");
+    fireEvent.click(screen.getByRole("switch", { name: "Group by bucket" }));
+    check("Steven Hyde wants pilot pricing");
+    const clients = screen.getByTestId("inbox-section-b-client");
+    fireEvent.click(within(clients).getByRole("button", { name: "Approve (1)" }));
+    await waitFor(() => expect(rowIds()).not.toContain("c1"));
+    expect(rowIds()).toContain("c2");
+    expect(p.onDecision).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves an item through Scout's move handler without approving", async () => {
+    const p = setup({ intakeActive: true });
+    fireEvent.click(screen.getByRole("switch", { name: "Group by bucket" }));
+    const dataTransfer = { setData: vi.fn(), getData: () => "c1" };
+    fireEvent.dragStart(screen.getByTestId("inbox-row-c1"), { dataTransfer });
+    fireEvent.drop(screen.getByTestId("inbox-section-b-bug"), { dataTransfer });
+    await waitFor(() => expect(p.onMoveItem).toHaveBeenCalledWith("c1", "b-client", "b-bug"));
+    expect(p.onDecision).not.toHaveBeenCalled();
+  });
+});
+
+describe("InflowInbox: group Approve count is scoped to its own group", () => {
+  const approveLabel = (id: string) => within(screen.getByTestId(`inbox-section-${id}`)).getByRole("button", { name: /^(Approve|Retry) \(\d+\)$/ }).textContent;
+  it("a selection in another group does not change this group's Approve count; a selection in this group narrows it", () => {
+    setup({ intakeActive: true });
+    fireEvent.change(screen.getByLabelText("Item type"), { target: { value: "email" } });
+    fireEvent.click(screen.getByRole("switch", { name: "Group by bucket" }));
+    const before = approveLabel("b-client");
+    expect(before).not.toBe("Approve (0)");
+    const other = state.items.items.find(i => i.ownerBucketId === "b-bug" && rowIds().includes(i.id))!;
+    check(other.title);
+    expect(approveLabel("b-client")).toBe(before);
+    check(other.title);
+    check("Steven Hyde wants pilot pricing");
+    expect(approveLabel("b-client")).toBe("Approve (1)");
+  });
+});
+
+it("keeps failed Intake actions in review when the host refuses an archive", async () => {
+  const buckets = state.buckets.buckets.map(b => b.id === "b-client"
+    ? { ...b, steps: [{ id: "archive", kind: "archive" as const, label: "Archive" }] } : b);
+  const runApi = {
+    state: async () => ({ buckets: [{ bucket_id: "b-client", current_revision: "r1" }] }),
+    runItem: async () => ({ proposal: { id: "p", state: "failed", results: [{ step_id: "archive", state: "failed", error: "Archive denied" }] } }),
+  };
+  const p = setup({ intakeActive: true, state: { ...state, sample: false, buckets: { ...state.buckets, buckets } }, runApi: runApi as never });
+  const row = screen.getByTestId("inbox-row-c1");
+  fireEvent.click(within(row).getByRole("button", { name: /^Approve: / }));
+  await waitFor(() => expect(screen.getByTestId("inbox-row-c1").textContent).toContain("Archive denied"));
+  expect(p.onDecision).not.toHaveBeenCalled();
 });

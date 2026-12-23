@@ -1,0 +1,1379 @@
+{
+  "capture" : {
+    "capturedFps" : 21.187735035761403,
+    "captureError" : null,
+    "captureFailures" : 0,
+    "captureIntervalMs" : 33,
+    "captureMsMax" : 25.598125066608191,
+    "captureMsP50" : 7.4028329690918326,
+    "method" : "CGWindowListCreateImage (this window id only, composited by WindowServer, nominal resolution)",
+    "perScroller" : [
+      {
+        "baselineBlank" : 0,
+        "frames" : 222,
+        "framesBlankOver10pct" : 0,
+        "framesBlankOver25pct" : 0,
+        "framesExceedingBaselineBy10pct" : 0,
+        "maxBlank" : 0,
+        "maxBlankDuringOverscroll(legit bounce)" : 0,
+        "maxBlankMinusBaseline" : 0,
+        "maxLongestBandPts" : 0,
+        "overscrollFramesExcluded" : 0,
+        "selector" : ".studio-chief-thread .chat-transcript"
+      },
+      {
+        "baselineBlank" : 0,
+        "frames" : 0,
+        "framesBlankOver10pct" : 0,
+        "framesBlankOver25pct" : 0,
+        "framesExceedingBaselineBy10pct" : 0,
+        "maxBlank" : 0,
+        "maxBlankDuringOverscroll(legit bounce)" : 0,
+        "maxBlankMinusBaseline" : 0,
+        "maxLongestBandPts" : 0,
+        "overscrollFramesExcluded" : 0,
+        "selector" : ".studio-right"
+      }
+    ],
+    "series" : [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0.11267075000796467,
+        0,
+        0
+      ],
+      [
+        0.20586683298461139,
+        0,
+        0
+      ],
+      [
+        0.30156283301766962,
+        0,
+        0
+      ],
+      [
+        0.39721379207912832,
+        0,
+        0
+      ],
+      [
+        0.48550479207187891,
+        0,
+        0
+      ],
+      [
+        0.58365158305969089,
+        0,
+        0
+      ],
+      [
+        0.67790337500628084,
+        0,
+        0
+      ],
+      [
+        0.76449950004462153,
+        0,
+        0
+      ],
+      [
+        0.86729920806828886,
+        0,
+        0
+      ],
+      [
+        0.96523945801891387,
+        0,
+        0
+      ],
+      [
+        1.0588389580370858,
+        0,
+        0
+      ],
+      [
+        1.1492115830769762,
+        0,
+        0
+      ],
+      [
+        1.2352919580880553,
+        0,
+        0
+      ],
+      [
+        1.3322313750395551,
+        0,
+        0
+      ],
+      [
+        1.4170268750749528,
+        0,
+        0
+      ],
+      [
+        1.5139581250259653,
+        0,
+        0
+      ],
+      [
+        1.6050318750785664,
+        0,
+        0
+      ],
+      [
+        1.7033897920046002,
+        0,
+        0
+      ],
+      [
+        1.7954623750410974,
+        0,
+        0
+      ],
+      [
+        1.8922322080470622,
+        0,
+        0
+      ],
+      [
+        1.9883704170351848,
+        0,
+        0
+      ],
+      [
+        2.0875421670498326,
+        0,
+        0
+      ],
+      [
+        2.1803257920546457,
+        0,
+        0
+      ],
+      [
+        2.2694705000612885,
+        0,
+        0
+      ],
+      [
+        2.3678858330240473,
+        0,
+        0
+      ],
+      [
+        2.456721542053856,
+        0,
+        0
+      ],
+      [
+        2.5506285420851782,
+        0,
+        0
+      ],
+      [
+        2.6479450829792768,
+        0,
+        0
+      ],
+      [
+        2.7377970829838887,
+        0,
+        0
+      ],
+      [
+        2.8390865830006078,
+        0,
+        0
+      ],
+      [
+        2.9402918750420213,
+        0,
+        0
+      ],
+      [
+        3.031566624995321,
+        0,
+        0
+      ],
+      [
+        3.1255170829826966,
+        0,
+        0
+      ],
+      [
+        3.212646208005026,
+        0,
+        0
+      ],
+      [
+        3.3073092920240015,
+        0,
+        0
+      ],
+      [
+        3.4094250419875607,
+        0,
+        0
+      ],
+      [
+        3.5072284999769181,
+        0,
+        0
+      ],
+      [
+        3.6049497920321301,
+        0,
+        0
+      ],
+      [
+        3.6977713750675321,
+        0,
+        0
+      ],
+      [
+        3.7991195829818025,
+        0,
+        0
+      ],
+      [
+        3.8996670830529183,
+        0,
+        0
+      ],
+      [
+        3.998061333084479,
+        0,
+        0
+      ],
+      [
+        4.0889693329809234,
+        0,
+        0
+      ],
+      [
+        4.1796876670559868,
+        0,
+        0
+      ],
+      [
+        4.2777280000736937,
+        0,
+        0
+      ],
+      [
+        4.3762044999748468,
+        0,
+        0
+      ],
+      [
+        4.4665304999798536,
+        0,
+        0
+      ],
+      [
+        4.5640744580887258,
+        0,
+        0
+      ],
+      [
+        4.6614071669755504,
+        0,
+        0
+      ],
+      [
+        4.7567068750504404,
+        0,
+        0
+      ],
+      [
+        4.856366208055988,
+        0,
+        0
+      ],
+      [
+        4.9459896250627935,
+        0,
+        0
+      ],
+      [
+        5.0462285419926047,
+        0,
+        0
+      ],
+      [
+        5.1475098329829052,
+        0,
+        0
+      ],
+      [
+        5.2501765420893207,
+        0,
+        0
+      ],
+      [
+        5.3412627080688253,
+        0,
+        0
+      ],
+      [
+        5.4418024170445278,
+        0,
+        0
+      ],
+      [
+        5.5416530420770869,
+        0,
+        0
+      ],
+      [
+        5.6345861250301823,
+        0,
+        0
+      ],
+      [
+        5.7306794170290232,
+        0,
+        0
+      ],
+      [
+        5.8215765830827877,
+        0,
+        0
+      ],
+      [
+        5.9064397920155898,
+        0,
+        0
+      ],
+      [
+        5.9953780830837786,
+        0,
+        0
+      ],
+      [
+        6.0975975419860333,
+        0,
+        0
+      ],
+      [
+        6.1987738329917192,
+        0,
+        0
+      ],
+      [
+        6.2991084579844028,
+        0,
+        0
+      ],
+      [
+        6.4012303750496358,
+        0,
+        0
+      ],
+      [
+        6.4940473750466481,
+        0,
+        0
+      ],
+      [
+        6.5770780000602826,
+        0,
+        0
+      ],
+      [
+        6.662713999976404,
+        0,
+        0
+      ],
+      [
+        6.7485260830726475,
+        0,
+        0
+      ],
+      [
+        6.8344619170529768,
+        0,
+        0
+      ],
+      [
+        6.9244141250383109,
+        0,
+        0
+      ],
+      [
+        7.0258352080127224,
+        0,
+        0
+      ],
+      [
+        7.1113207500893623,
+        0,
+        0
+      ],
+      [
+        7.2014054170576856,
+        0,
+        0
+      ],
+      [
+        7.2992796670878306,
+        0,
+        0
+      ],
+      [
+        7.3986630829749629,
+        0,
+        0
+      ],
+      [
+        7.4984867500606924,
+        0,
+        0
+      ],
+      [
+        7.5899980419781059,
+        0,
+        0
+      ],
+      [
+        7.6890830830670893,
+        0,
+        0
+      ],
+      [
+        7.7724055420840159,
+        0,
+        0
+      ],
+      [
+        7.8743650830583647,
+        0,
+        0
+      ],
+      [
+        7.9653580000158399,
+        0,
+        0
+      ],
+      [
+        8.0678002500208095,
+        0,
+        0
+      ],
+      [
+        8.1538762080017477,
+        0,
+        0
+      ],
+      [
+        8.2506011250661686,
+        0,
+        0
+      ],
+      [
+        8.3443456670502201,
+        0,
+        0
+      ],
+      [
+        8.435113542014733,
+        0,
+        0
+      ],
+      [
+        8.5284770419821143,
+        0,
+        0
+      ],
+      [
+        8.6248987499857321,
+        0,
+        0
+      ],
+      [
+        8.7177440420491621,
+        0,
+        0
+      ],
+      [
+        8.8198238330660388,
+        0,
+        0
+      ],
+      [
+        8.913010917021893,
+        0,
+        0
+      ],
+      [
+        8.9962520420085639,
+        0,
+        0
+      ],
+      [
+        9.0870226670522243,
+        0,
+        0
+      ],
+      [
+        9.1836894580628723,
+        0,
+        0
+      ],
+      [
+        9.2830849579768255,
+        0,
+        0
+      ],
+      [
+        9.384292000089772,
+        0,
+        0
+      ],
+      [
+        9.4817327080527321,
+        0,
+        0
+      ],
+      [
+        9.5731689999811351,
+        0,
+        0
+      ],
+      [
+        9.6681380830705166,
+        0,
+        0
+      ],
+      [
+        9.7612218330614269,
+        0,
+        0
+      ],
+      [
+        9.8565608330536634,
+        0,
+        0
+      ],
+      [
+        9.9534956670831889,
+        0,
+        0
+      ],
+      [
+        10.052386000053957,
+        0,
+        0
+      ],
+      [
+        10.150431792018935,
+        0,
+        0
+      ],
+      [
+        10.244256000034511,
+        0,
+        0
+      ],
+      [
+        10.342161417007446,
+        0,
+        0
+      ],
+      [
+        10.432113792048767,
+        0,
+        0
+      ]
+    ],
+    "totalFrames" : 222,
+    "wholeWindowWhiteoutsExcluded" : 0,
+    "worstFramePngs" : [
+      {
+        "blank" : 0,
+        "path" : "\/Users\/denisduvauchelle\/Documents\/code\/freddai\/scripts\/tests\/scroll-repro\/out\/png\/B2-idle-call0-r3-worst1-s0-0pct.png",
+        "scroller" : 0
+      },
+      {
+        "blank" : 0,
+        "path" : "\/Users\/denisduvauchelle\/Documents\/code\/freddai\/scripts\/tests\/scroll-repro\/out\/png\/B2-idle-call0-r3-worst2-s0-0pct.png",
+        "scroller" : 0
+      },
+      {
+        "blank" : 0,
+        "path" : "\/Users\/denisduvauchelle\/Documents\/code\/freddai\/scripts\/tests\/scroll-repro\/out\/png\/B2-idle-call0-r3-worst3-s0-0pct.png",
+        "scroller" : 0
+      },
+      {
+        "blank" : 0,
+        "path" : "\/Users\/denisduvauchelle\/Documents\/code\/freddai\/scripts\/tests\/scroll-repro\/out\/png\/B2-idle-call0-r3-worst4-s0-0pct.png",
+        "scroller" : 0
+      },
+      {
+        "blank" : 0,
+        "path" : "\/Users\/denisduvauchelle\/Documents\/code\/freddai\/scripts\/tests\/scroll-repro\/out\/png\/B2-idle-call0-r3-worst5-s0-0pct.png",
+        "scroller" : 0
+      }
+    ]
+  },
+  "config" : {
+    "capture" : true,
+    "flicks" : 5,
+    "scrollers" : [
+      ".studio-chief-thread .chat-transcript",
+      ".studio-right"
+    ],
+    "size" : [
+      1440,
+      900
+    ],
+    "tickHz" : 120,
+    "url" : "http:\/\/127.0.0.1:14731\/@fs\/Users\/denisduvauchelle\/Documents\/code\/freddai\/scripts\/tests\/scroll-repro\/fixture.html?view=home&call=0&scale=live"
+  },
+  "eventDiagnostics" : [
+
+  ],
+  "eventsDelivered" : 0,
+  "occlusionDetection" : "disabled",
+  "page" : {
+    "dpr" : 1,
+    "errors" : [
+
+    ],
+    "fixture" : {
+      "call" : false,
+      "errors" : [
+
+      ],
+      "msgsN" : 1200,
+      "projectsN" : 72,
+      "stage" : "ready",
+      "view" : "home"
+    },
+    "hasFocus" : false,
+    "unmockedIpc" : {
+      "account_usage" : 1,
+      "boards_list" : 4,
+      "call_focus_clear" : 1,
+      "call_presence_threads" : 1,
+      "companion_devices" : 6,
+      "dashboard_take_recovery" : 1,
+      "deep_link_take" : 1,
+      "load_project_order" : 8,
+      "notifications_settings" : 1,
+      "perf_probe_enabled" : 1,
+      "perf_probe_log" : 25,
+      "plugin:window|get_all_windows" : 1,
+      "satellite_mode" : 1,
+      "save_thread_list" : 1,
+      "scout_file_read" : 1,
+      "set_drag_regions" : 1,
+      "show_and_tell_orphans" : 1,
+      "show_and_tell_settings_get" : 1,
+      "storage_start_failure" : 15,
+      "storage_upgrade_status" : 15,
+      "view_cache_identity" : 1,
+      "voice_local_status" : 3
+    },
+    "viewport" : [
+      1440,
+      900
+    ],
+    "visibility" : "visible",
+    "warnings" : [
+
+    ]
+  },
+  "probe" : {
+    "animations" : {
+      "atEnd" : 142,
+      "atStart" : 140,
+      "infiniteElements" : 69
+    },
+    "census" : {
+      "canvas" : 2,
+      "inbCheck" : 0,
+      "inbRows" : 0,
+      "scoutElements" : 14,
+      "svg" : 677,
+      "total" : 16689
+    },
+    "domElements" : 16689,
+    "durationMs" : 10600,
+    "frames" : {
+      "max" : 150,
+      "n" : 1491,
+      "over50" : 2,
+      "over100" : 1,
+      "p50" : 6,
+      "p95" : 12,
+      "p99" : 33
+    },
+    "ipcCounts" : {
+      "account_usage" : 1,
+      "boards_list" : 4,
+      "call_focus_clear" : 1,
+      "call_focus_current" : 1,
+      "call_focus_report" : 1,
+      "call_presence_threads" : 1,
+      "commander_proposals" : 6,
+      "commander_state" : 6,
+      "companion_devices" : 6,
+      "dashboard_take_recovery" : 1,
+      "day_summary" : 3,
+      "deep_link_take" : 1,
+      "load_project_order" : 8,
+      "notifications_settings" : 1,
+      "perf_probe_enabled" : 1,
+      "perf_probe_log" : 25,
+      "plugin:event|listen" : 21,
+      "plugin:event|unlisten" : 4,
+      "plugin:window|get_all_windows" : 1,
+      "satellite_mode" : 1,
+      "save_thread_list" : 1,
+      "scout_auto_proposals" : 6,
+      "scout_file_read" : 1,
+      "set_drag_regions" : 1,
+      "show_and_tell_orphans" : 1,
+      "show_and_tell_settings_get" : 1,
+      "snapshot_since" : 21,
+      "storage_start_failure" : 15,
+      "storage_upgrade_status" : 15,
+      "updater_state" : 1,
+      "vanity_stats" : 1,
+      "view_cache_identity" : 1,
+      "voice_local_status" : 3,
+      "voice_status" : 1,
+      "whatsapp_control" : 4
+    },
+    "mutations" : {
+      "attrNames" : {
+
+      },
+      "byTarget" : {
+        "canvas.office7-canvas:attributes:aria-label" : 1,
+        "header.app-titlebar:attributes:data-density" : 14,
+        "span:characterData" : 7,
+        "span.office7-sr:characterData" : 1,
+        "span.studio-panel-note:characterData" : 1,
+        "ul.home-recent:childList" : 2,
+        "ul.office7-sr:childList" : 8,
+        "ul.studio-feed:childList" : 1
+      },
+      "inbCheck" : 0,
+      "scout" : 0,
+      "scoutAttr" : 0,
+      "total" : 35,
+      "transcript" : 0
+    },
+    "rafBySite" : {
+      "@rive-app_react-canvas.js:427:50" : {
+        "calls" : 1491,
+        "callsPerSec" : 140.69999999999999,
+        "msPerSec" : 32.299999999999997
+      },
+      "native-drag-regions.ts:97:43" : {
+        "calls" : 8,
+        "callsPerSec" : 0.80000000000000004,
+        "msPerSec" : 3.3999999999999999
+      },
+      "useCampus.ts:189:34" : {
+        "calls" : 1491,
+        "callsPerSec" : 140.69999999999999,
+        "msPerSec" : 100.90000000000001
+      },
+      "useTitlebarDensity.ts:39:40" : {
+        "calls" : 7,
+        "callsPerSec" : 0.69999999999999996,
+        "msPerSec" : 0
+      }
+    },
+    "rafCallers" : {
+      "@rive-app_react-canvas.js:427:50" : 1492,
+      "native-drag-regions.ts:97:43" : 8,
+      "useCampus.ts:189:34" : 1492,
+      "useTitlebarDensity.ts:39:40" : 7
+    },
+    "react" : {
+      "commits" : 25,
+      "commitsPerSec" : 2.3599999999999999,
+      "namedExecPerSec" : {
+        "ConversationPane" : 1.23,
+        "DashboardCall" : 1.23,
+        "DesktopWorkspace" : 1.23,
+        "HomeView" : 1.23,
+        "HomeViewInner" : 1.23,
+        "HomeViewMenu" : 1.23,
+        "MessageComposer" : 1.23,
+        "MessageInput" : 1.23,
+        "ProjectTile2" : 0.93999999999999995,
+        "ScoutApp" : 0.93999999999999995,
+        "ScoutPane2" : 0.93999999999999995,
+        "StudioHome" : 1.23,
+        "ThreadCard" : 29.43,
+        "ThreadTranscript" : 1.23,
+        "ThreadTranscriptView" : 1.23
+      },
+      "namedPerSec" : {
+        "ConversationPane" : 1.23,
+        "DashboardCall" : 1.23,
+        "DesktopApp" : 2.3599999999999999,
+        "DesktopWorkspace" : 2.3599999999999999,
+        "HomeView" : 2.0800000000000001,
+        "HomeViewInner" : 2.0800000000000001,
+        "HomeViewMenu" : 1.23,
+        "MessageComposer" : 1.23,
+        "MessageInput" : 1.23,
+        "MessageSquare" : 29.43,
+        "ProjectTile2" : 1.79,
+        "ScoutApp" : 0.93999999999999995,
+        "ScoutPane2" : 1.23,
+        "StudioHome" : 2.0800000000000001,
+        "ThreadCard" : 29.43,
+        "ThreadTranscript" : 1.23,
+        "ThreadTranscriptView" : 1.23,
+        "ToolActivity" : 26.98
+      },
+      "renderedFibersPerSec" : 1603.0999999999999,
+      "sanity" : {
+        "nowMs" : 5613,
+        "rootActualDuration" : 18,
+        "sampleActualStartTime" : 5590,
+        "seenComposites" : 18632
+      },
+      "topExecPerSec" : [
+        [
+          "Button",
+          82.170000000000002
+        ],
+        [
+          "PinControl",
+          63.68
+        ],
+        [
+          "ThreadRowPin",
+          62.450000000000003
+        ],
+        [
+          "ThreadRow",
+          59.619999999999997
+        ],
+        [
+          "BackgroundTasks",
+          55.189999999999998
+        ],
+        [
+          "Presence",
+          42.450000000000003
+        ],
+        [
+          "ThreadCard",
+          29.43
+        ],
+        [
+          "anon",
+          28.489999999999998
+        ],
+        [
+          "MenuProvider",
+          23.579999999999998
+        ],
+        [
+          "Dialog",
+          23.300000000000001
+        ],
+        [
+          "DialogPortal",
+          23.300000000000001
+        ],
+        [
+          "Primitive.div",
+          21.510000000000002
+        ]
+      ],
+      "topPerSec" : [
+        [
+          "TranscriptRow2",
+          186.41999999999999
+        ],
+        [
+          "TileView",
+          90.939999999999998
+        ],
+        [
+          "Button",
+          83.019999999999996
+        ],
+        [
+          "PinControl",
+          63.68
+        ],
+        [
+          "PinIcon",
+          63.68
+        ],
+        [
+          "Dot",
+          62.450000000000003
+        ],
+        [
+          "ThreadRowPin",
+          62.450000000000003
+        ],
+        [
+          "ThreadRow",
+          59.619999999999997
+        ],
+        [
+          "ProjectPill",
+          59.619999999999997
+        ],
+        [
+          "BackgroundTasks",
+          55.189999999999998
+        ],
+        [
+          "Presence",
+          42.549999999999997
+        ],
+        [
+          "ThreadCard",
+          29.43
+        ]
+      ],
+      "walkCostMs" : {
+        "max" : 2,
+        "n" : 25,
+        "over50" : 0,
+        "over100" : 0,
+        "p50" : 1,
+        "p95" : 2,
+        "p99" : 2
+      }
+    },
+    "round2" : {
+      "busy" : {
+        "longGapCount100" : 1,
+        "rafGapSumOver20msExcess" : 690,
+        "rafGapSumOver50ms" : 232
+      },
+      "changedByComponent" : {
+        "ConversationPane" : {
+          "hooks" : {
+            "3:useCallback:object{tag,create,deps,inst}" : 13,
+            "6:useSyncExternalStore:object{tag,create,deps,inst}" : 13,
+            "8:useSyncExternalStore:object{tag,create,deps,inst}" : 13,
+            "9:useSyncExternalStore:object{tag,create,deps,inst}" : 13,
+            "11:useState:object{tag,create,deps,inst}" : 13,
+            "27:useCallback:object{tag,create,deps,inst}" : 13
+          },
+          "props" : {
+            "attachments" : 13,
+            "chiefHistory" : 13,
+            "onAttachments" : 13,
+            "onPermission" : 13,
+            "onSelection" : 13,
+            "onStartCall" : 13,
+            "onToggleSplit" : 13,
+            "selection" : 13
+          },
+          "renders" : 13
+        },
+        "DesktopWorkspace" : {
+          "hooks" : {
+            "87:useMemo:object{tag,create,deps,inst}" : 13,
+            "90:useMemo:object{tag,create,deps,inst}" : 13,
+            "96:useState:object{tag,create,deps,inst}" : 13,
+            "99:useState:object{tag,create,deps,inst}" : 13,
+            "107:useState:object{tag,create,deps,inst}" : 13,
+            "111:useMemo:object{tag,create,deps,inst}" : 13,
+            "115:useMemo:array(2)" : 13,
+            "121:useMemo:object{tag,create,deps,inst}" : 13
+          },
+          "props" : {
+
+          },
+          "renders" : 13
+        },
+        "HomeView" : {
+          "hooks" : {
+
+          },
+          "props" : {
+            "boards" : 13,
+            "git" : 13,
+            "onOpenProjectSettings" : 13,
+            "onSetProjectHidden" : 13,
+            "onSetProjectPinned" : 13,
+            "projectServer" : 13,
+            "queuedThreadIds" : 13,
+            "sessions" : 13
+          },
+          "renders" : 13
+        },
+        "ScoutApp" : {
+          "hooks" : {
+            "201:useMemo:array(2)" : 10
+          },
+          "props" : {
+            "sessions" : 10
+          },
+          "renders" : 10
+        },
+        "StudioHome" : {
+          "hooks" : {
+            "3:useCallback:object{tag,create,deps,inst}" : 13,
+            "7:useState:object{tag,create,deps,inst}" : 13,
+            "11:useState:object{tag,create,deps,inst}" : 13,
+            "17:useSyncExternalStore:object{tag,create,deps,inst}" : 13,
+            "20:useMemo:object{tag,create,deps,inst}" : 13,
+            "22:useMemo:array(2)" : 10,
+            "23:useMemo:array(2)" : 10,
+            "34:useState:array(2)" : 13
+          },
+          "props" : {
+            "boards" : 13,
+            "commanderNode" : 13,
+            "modelPicker" : 13,
+            "now" : 13,
+            "office" : 13,
+            "onOpenThread" : 13,
+            "onShowHiddenChange" : 13,
+            "onTogglePin" : 13
+          },
+          "renders" : 13
+        },
+        "ThreadTranscript" : {
+          "hooks" : {
+
+          },
+          "props" : {
+            "fetchMessage" : 13,
+            "onDismissCallbacks" : 13,
+            "onQuote" : 13,
+            "readGeneratedFile" : 13,
+            "readToolText" : 13,
+            "renderAttachment" : 13,
+            "renderAttachmentImage" : 13,
+            "resolveLocalPage" : 13
+          },
+          "renders" : 13
+        }
+      },
+      "commitRenderMs" : {
+        "max" : 26,
+        "n" : 25,
+        "p50" : 15,
+        "p95" : 24
+      },
+      "commitTriggers" : {
+        "ipc-done:boards_list" : 2,
+        "ipc-done:perf_probe_log" : 15,
+        "ipc-done:storage_start_failure" : 1,
+        "raf-cb:@rive-app_react-canvas.js:427:50" : 4,
+        "raf-cb:useCampus.ts:189:34" : 3
+      },
+      "gaps" : [
+        {
+          "biggest" : [
+            "raf-cb useCampus.ts:189:34 6ms"
+          ],
+          "explainedMs" : 6,
+          "gapMs" : 150,
+          "kinds" : {
+            "raf-cb" : 6
+          },
+          "nearbyIpcEmit" : [
+
+          ],
+          "startMs" : 11303
+        }
+      ],
+      "gapSummary" : {
+        "coincide" : {
+          "commit" : 0,
+          "layout" : 0,
+          "mo" : 0,
+          "raf-cb" : 1,
+          "ro" : 0,
+          "timer" : 0
+        },
+        "count" : 1,
+        "medianExplainedFraction" : 4,
+        "medianOverlapMs" : {
+          "commit" : null,
+          "layout" : null,
+          "mo" : null,
+          "raf-cb" : 6,
+          "ro" : null,
+          "timer" : null
+        },
+        "primary" : {
+          "unattributed(<30% of gap in JS: style\/layout\/paint\/compositor\/IPC)" : 1
+        },
+        "unattributed" : 1
+      },
+      "layout" : {
+        "byApi" : {
+          "clientHeight" : {
+            "ms" : 0,
+            "n" : 2984
+          },
+          "clientWidth" : {
+            "ms" : 0,
+            "n" : 7
+          },
+          "getBoundingClientRect" : {
+            "ms" : 24,
+            "n" : 10454
+          },
+          "scrollHeight" : {
+            "ms" : 1,
+            "n" : 5968
+          },
+          "scrollTop(get)" : {
+            "ms" : 2289,
+            "n" : 2984
+          },
+          "scrollWidth" : {
+            "ms" : 0,
+            "n" : 7
+          }
+        },
+        "calls" : 22404,
+        "slowReads" : 1516,
+        "topSites" : {
+          "gBCR @native-drag-regions.ts:7:37" : {
+            "ms" : 24,
+            "n" : 24
+          },
+          "scrollHeight ?" : {
+            "ms" : 1,
+            "n" : 1
+          },
+          "scrollTop(get) ?" : {
+            "ms" : 2289,
+            "n" : 1491
+          }
+        },
+        "totalMs" : 2314
+      },
+      "longGapsAbs" : [
+        [
+          11303,
+          11453
+        ]
+      ],
+      "observers" : {
+        "mo @native-drag-regions.ts:116:41" : {
+          "ms" : 6,
+          "n" : 15,
+          "records" : 26
+        },
+        "mo @useTitlebarDensity.ts:48:96" : {
+          "ms" : 0,
+          "n" : 7,
+          "records" : 7
+        }
+      },
+      "renderMsPerSec" : 24.5,
+      "tilesPerHomeViewRender" : 0,
+      "timers" : {
+        "setInterval @boards-api.ts:139:30" : {
+          "delay" : 5000,
+          "ms" : 1,
+          "n" : 3
+        },
+        "setInterval @scroll-repro.tsx:646:16" : {
+          "delay" : 666.66666666666663,
+          "ms" : 0,
+          "n" : 15
+        },
+        "setInterval @useNotificationEngine.ts:169:30" : {
+          "delay" : 3000,
+          "ms" : 0,
+          "n" : 4
+        },
+        "setTimeout @DesktopApp.tsx:6074:25" : {
+          "delay" : 5000,
+          "ms" : 0,
+          "n" : 3
+        },
+        "setTimeout @storage-upgrade.ts:48:29" : {
+          "delay" : 1000,
+          "ms" : 0,
+          "n" : 11
+        },
+        "setTimeout @storage-upgrade.ts:86:40" : {
+          "delay" : 1000,
+          "ms" : 0,
+          "n" : 11
+        },
+        "setTimeout @useCallFocus.ts:79:31" : {
+          "delay" : 50,
+          "ms" : 0,
+          "n" : 10
+        },
+        "setTimeout @useCommander.ts:174:27" : {
+          "delay" : 3000,
+          "ms" : 0,
+          "n" : 4
+        }
+      }
+    },
+    "scrollers" : {
+      ".studio-chief-thread .chat-transcript" : {
+        "clientHeight" : 674,
+        "end" : 66852,
+        "last" : 66852,
+        "max" : 66852,
+        "min" : 66852,
+        "scrollEvents" : 0,
+        "scrollHeight" : 67526,
+        "scrollHeightEnd" : 67526,
+        "sel" : ".studio-chief-thread .chat-transcript",
+        "start" : 66852,
+        "travel" : 0
+      },
+      ".studio-right" : {
+        "clientHeight" : 806,
+        "end" : 0,
+        "last" : 0,
+        "max" : 0,
+        "min" : 0,
+        "scrollEvents" : 0,
+        "scrollHeight" : 5423,
+        "scrollHeightEnd" : 5423,
+        "sel" : ".studio-right",
+        "start" : 0,
+        "travel" : 0
+      }
+    },
+    "scrollEventTargets" : {
+      "div.size-full" : 1
+    },
+    "scrollWrites" : {
+      "blocked" : 0,
+      "byTarget" : {
+
+      },
+      "stacks" : {
+
+      },
+      "total" : 0
+    },
+    "stalls" : {
+      "count" : 12,
+      "list" : [
+        {
+          "at" : 6218,
+          "gap" : 67
+        },
+        {
+          "at" : 6859,
+          "gap" : 47
+        },
+        {
+          "at" : 8196,
+          "gap" : 48
+        },
+        {
+          "at" : 8864,
+          "gap" : 44
+        },
+        {
+          "at" : 10210,
+          "gap" : 49
+        },
+        {
+          "at" : 11466,
+          "gap" : 169
+        },
+        {
+          "at" : 12221,
+          "gap" : 47
+        },
+        {
+          "at" : 12915,
+          "gap" : 68
+        },
+        {
+          "at" : 13695,
+          "gap" : 89
+        },
+        {
+          "at" : 14237,
+          "gap" : 60
+        },
+        {
+          "at" : 14905,
+          "gap" : 62
+        },
+        {
+          "at" : 15656,
+          "gap" : 53
+        }
+      ],
+      "max" : 169
+    },
+    "svgElements" : 677,
+    "switches" : {
+      "noAnimations" : false,
+      "noRafCanvas" : false,
+      "noScrollWrites" : false
+    },
+    "threadHistoryCalls" : 0,
+    "wheel" : {
+      "defaultPrevented" : 0,
+      "preventDefaultCalls" : {
+
+      },
+      "seen" : 0,
+      "targets" : {
+
+      }
+    }
+  },
+  "responsiveness" : {
+    "appActivePings" : 0,
+    "failedPings" : 0,
+    "max" : 105.71450006682426,
+    "over250ms" : 0,
+    "p95" : 12.250541942194104,
+    "pings" : 106,
+    "roundTripMsP50" : 2.023375011049211,
+    "windowNotVisiblePings" : 0,
+    "windowOccludedPings" : 106
+  },
+  "snapshotSpotChecks" : {
+    "count" : 0,
+    "errors" : 0,
+    "flat" : 0
+  },
+  "throttleCheck" : {
+    "hasFocus" : false,
+    "hidden" : false,
+    "rafHz" : 157.59999999999999,
+    "visibilityState" : "visible"
+  },
+  "whiteouts" : {
+    "baselineShareOfAllFramesNearLongGap" : 0.040540540540540543,
+    "episodes" : 0,
+    "firstAtSec" : null,
+    "frames" : 0,
+    "framesNearHeartbeatOver250ms" : 0,
+    "framesNearLongRafGap(<=150ms)" : 0,
+    "framesWhileWindowNotVisibleOrOccluded" : 0,
+    "longRafGapsInRun" : 1
+  },
+  "windowOcclusionVisible" : false,
+  "worstFrameVerification" : [
+
+  ]
+}

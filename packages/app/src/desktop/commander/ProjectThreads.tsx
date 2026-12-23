@@ -5,7 +5,7 @@ import type { SubThread } from "./SubThreads";
 
 export const PROJECT_THREADS_INITIAL = 30;
 const ACTIVE = ["starting", "running"];
-const STATUS_LABELS: Record<string, string> = { running: "Running", starting: "Starting", waiting: "Needs you", done: "Done", failed: "Failed" };
+const STATUS_LABELS: Record<string, string> = { running: "Running", starting: "Starting", waiting: "Waiting for answer", done: "Done", failed: "Failed" };
 const statusLabel = (s: string) => STATUS_LABELS[s] ?? (s ? s.charAt(0).toUpperCase() + s.slice(1) : "Unknown");
 
 type Listed = SubThread & { archived?: boolean; deleted_at?: number | null };

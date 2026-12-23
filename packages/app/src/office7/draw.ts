@@ -487,7 +487,8 @@ export function drawScene(c: Ctx, s: SceneInput): SceneOut {
     } });
 
     // status badge pinned on the wall's top-right corner (screen space, above the cap)
-    const badge = needs ? `!${needs}` : reviews ? `R${reviews}` : working ? String(working) : "";
+    // Waiting / review are a plain glyph (no count); only the running count is a number.
+    const badge = needs ? "!" : reviews ? "R" : working ? String(working) : "";
     if (badge) plates.push(() => {
       const [ex, ey] = P(g.x1, g.y0, g.H);
       c.font = `800 12px ${FONT}`; const bw = Math.max(20, c.measureText(badge).width + 10), bx = ex - bw + 4, by = ey - 13;

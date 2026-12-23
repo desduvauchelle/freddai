@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { empty, type Pending } from "./types";
 import { DesktopApp } from "./DesktopApp";
+import { openThreadFromHome } from "./home-test-helpers";
 
 const push = vi.hoisted(() => ({ handlers: new Map<string, (e: { payload: unknown }) => void>(), changed(revision = 1) { push.handlers.get("host://changed")?.({ payload: { revision } }); } }));
 const fixture = vi.hoisted(() => ({ status: "running", calls: [] as string[], pending: null as Pending | null, replies: [] as unknown[] }));
@@ -21,7 +22,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(async () => null) }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ onDragDropEvent: vi.fn(async () => () => {}) }) }));
 vi.mock("./Dormouse", () => ({ Dormouse: () => null }));
 beforeEach(() => {
-  localStorage.clear(); localStorage.setItem('freddai.home.layout', 'classic'); fixture.status = "running"; fixture.calls = []; fixture.pending = null; fixture.replies = [];
+  localStorage.clear(); fixture.status = "running"; fixture.calls = []; fixture.pending = null; fixture.replies = [];
   HTMLElement.prototype.scrollIntoView = vi.fn();
   HTMLElement.prototype.hasPointerCapture = () => false;
   vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
@@ -31,7 +32,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 async function open() {
   render(<DesktopApp />);
-  await userEvent.click(await within(screen.getByLabelText("Thread list")).findByText("Pending thread"));
+  await openThreadFromHome("Pending thread");
 }
 
 it("Stop shows Stopping… at once, ignores repeat clicks, and clears when the thread leaves running", async () => {
@@ -74,8 +75,9 @@ it("forwards the session scope from a Codex MCP approval Review", async () => {
     },
   };
   render(<DesktopApp />);
-  const row = await within(screen.getByLabelText("Thread list")).findByText("Pending thread");
-  fireEvent.contextMenu(row);
+  // The thread's context menu lives on its project-card row (the radar rows have none).
+  const card = await screen.findByRole("article", { name: "Project Alpha project", hidden: true });
+  fireEvent.contextMenu(await within(card).findByText("Pending thread"));
   await userEvent.click(await screen.findByRole("menuitem", { name: "Review decision…" }));
   const dialog = await screen.findByRole("dialog");
   await userEvent.click(within(dialog).getByRole("button", { name: "Allow for this session" }));

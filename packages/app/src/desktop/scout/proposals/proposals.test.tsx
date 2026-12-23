@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InflowCheck } from "../inflow/InflowCheck";
 import { NOW, testCheck, testState } from "../inflow/test-state";
 import { makeProposal } from "../fixture-proposals";
-import { ACTION_LABEL, actionChain, actionLine, noteSummary, primaryLabel, snoozeUntil, STALE_BANNER, type ProposalView } from "./proposals-model";
+import { ACTION_LABEL, ARCHIVED_ONLY, actionChain, actionLine, noteSummary, outcomeSummary, primaryLabel, snoozeUntil, STALE_BANNER, type ProposalView } from "./proposals-model";
 import { testProposals } from "./test-proposals";
-import { ProposalCall } from "./ProposalParts";
+import { ProposalCall, ProposalRow } from "./ProposalParts";
 import { useProposals, type ProposalsApi } from "./useProposals";
 
 const noop = () => {};
@@ -191,7 +191,7 @@ describe("training rows, outcomes and undo", () => {
     const executed = { ...mailProposals()[0]!, state: "executed" as const, undoable: true, results: [{ step_id: "s1", claim_id: "c", state: "executed" }, { step_id: "s2", claim_id: "d", state: "executed" }] };
     const undo = vi.fn(async () => ({ proposal: { ...executed, state: "undone" as const, undone_at: NOW }, undone: ["s2"], irreversible: ["s1"] }));
     await approveWith(mockApi(mailProposals(), { respond: vi.fn(async () => ({ proposal: executed })) as never, undo }));
-    expect(row().getByText(/Done ·/)).toBeTruthy();
+    expect(row().getByText(/Unsubscribed · Archived ·/)).toBeTruthy();
     const btn = row().getByRole("button", { name: "Undo" });
     expect(btn.hasAttribute("disabled")).toBe(false);
     fireEvent.click(btn);
@@ -214,6 +214,15 @@ describe("training rows, outcomes and undo", () => {
     expect(row().getByText("Failed")).toBeTruthy();
     expect(row().getByRole("alert").textContent).toBe("No unsubscribe link in the headers");
     expect(row().queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("shows a failed row's error once even when the row-level error wraps the step error", () => {
+    const e = "Page did not confirm unsubscribe. Email unsubscribe failed: composio: GMAIL_SEND_EMAIL -> HTTP 200";
+    const failed = { ...mailProposals()[0]!, state: "failed" as const, results: [{ step_id: "s1", claim_id: "c", state: "failed", error: e }] };
+    const controller = { card: () => ({ busy: false }), approve: vi.fn(), ignore: vi.fn() };
+    render(<ul><ProposalRow proposal={failed} controller={controller as never} title="t" error={`Unsubscribe failed: ${e}`} /></ul>);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    cleanup();
   });
 
   it("an undo the host refuses stays visible as an error", async () => {
@@ -270,5 +279,28 @@ describe("use_skill proposals", () => {
     render(<ProposalCall proposal={withResult("failed", { error: "skill crashed" })} card={card} />);
     expect(screen.getByRole("alert").textContent).toContain("skill crashed");
     expect(screen.getByTestId("skill-thread-id").textContent).toContain("th-1");
+  });
+  it("clamps a long failure reason to one line and keeps the full text in the tooltip", () => {
+    const long = "Page did not confirm unsubscribe or offer a single supported unsubscribe action (it asked for: Find concerts, Yes, unsubscribe me, Your Privacy Choices)";
+    render(<ProposalCall proposal={withResult("failed", { error: long })} card={card} />);
+    const el = screen.getByRole("alert");
+    expect(el.className).toContain("prp-error-clamp");
+    expect(el.getAttribute("title")).toBe(long);
+  });
+});
+
+describe("outcomeSummary", () => {
+  const acts = [{ step_id: "s1", kind: "unsubscribe" }, { step_id: "s2", kind: "archive" }] as never;
+  it("an executed run names every step that ran", () => {
+    expect(outcomeSummary({ actions: acts, results: [{ step_id: "s1", claim_id: "a", state: "executed" }, { step_id: "s2", claim_id: "b", state: "executed" }] })).toBe("Unsubscribed · Archived");
+  });
+  it("a partial run says what ran, then the exact reason of what failed", () => {
+    expect(outcomeSummary({ actions: acts, results: [{ step_id: "s1", claim_id: null, state: "failed", error: "No unsubscribe link in this email" }, { step_id: "s2", claim_id: "b", state: "executed" }] })).toBe("Archived · Unsubscribe failed: No unsubscribe link in this email");
+  });
+  it("an email with no unsubscribe link that was archived anyway reads as one calm line, not a failure", () => {
+    expect(outcomeSummary({ actions: acts, results: [{ step_id: "s1", claim_id: null, state: "skipped", error: ARCHIVED_ONLY }, { step_id: "s2", claim_id: "b", state: "executed" }] })).toBe("No unsubscribe link \u2014 archived only · Archived");
+  });
+  it("skipped and unsupported steps are not reported as done", () => {
+    expect(outcomeSummary({ actions: acts, results: [{ step_id: "s1", claim_id: null, state: "failed", error: "boom" }, { step_id: "s2", claim_id: null, state: "skipped" }] })).toBe("Unsubscribe failed: boom · Archive not run");
   });
 });

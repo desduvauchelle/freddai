@@ -111,6 +111,7 @@
 
 .inb-pill { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); width: max-content; z-index: 30; display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 16px; border-radius: 999px; background: var(--popover, var(--card)); border: 1px solid var(--border); box-shadow: 0 10px 30px rgb(0 0 0 / .22), 0 2px 6px rgb(0 0 0 / .12); max-width: calc(100vw - 24px); flex-wrap: wrap; justify-content: center; }
 .inb-pill-n { font-weight: 600; margin-right: 4px; white-space: nowrap; }
+.inb-pill-reason { font-size: 12px; color: var(--destructive, #b3261e); white-space: nowrap; }
 .inb-pill-x { width: 26px; height: 26px; border-radius: 50%; border: 0; background: var(--muted); color: var(--foreground); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 /* Bulk bar legibility: strong count + divider, readable disabled state, icons, focus ring. */
 .inb-pill { background: color-mix(in srgb, var(--popover, var(--card)) 92%, var(--foreground)); border-color: color-mix(in srgb, var(--border) 55%, var(--foreground)); }
@@ -263,6 +264,7 @@
 .inb-sugg-text strong { font-size: 13px; }
 .inb-sugg-reason { font-size: 12.5px; color: var(--muted-foreground); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46ch; }
 .inb-sugg-count { font-size: 11.5px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.inb-sugg-inbox { font-size: 11.5px; color: var(--muted-foreground); white-space: nowrap; }
 .inb-sugg-actions { display: flex; gap: 6px; flex: none; }
 .inb-sugg-add, .inb-sugg-dismiss, .inb-sugg-more { height: 28px; padding: 0 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; border: 1px solid var(--border); background: transparent; color: var(--foreground); }
 .inb-sugg-add { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
