@@ -113,6 +113,7 @@ mod tests {
         p
     }
 
+    #[cfg(unix)]
     #[test]
     fn written_files_are_private_and_leave_no_temp_files() {
         use std::os::unix::fs::PermissionsExt;
@@ -150,6 +151,7 @@ mod tests {
         assert!(v["path"]
             .as_str()
             .unwrap()
+            .replace('\\', "/")
             .contains(&format!("/{DATA_DIR}/scout-inbox.json")));
         assert_eq!(
             file_read(&root, "scout-mail-preview.json").unwrap()["exists"],

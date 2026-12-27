@@ -410,9 +410,12 @@ mod tests {
 
     fn tmp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!(
-            "freddai-gitact-{name}-{}-{:?}",
+            "freddai-gitact-{name}-{}-{}",
             std::process::id(),
-            std::time::Instant::now()
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
@@ -429,6 +432,7 @@ mod tests {
         sh(&work, &["config", "user.email", "t@example.com"]);
         sh(&work, &["config", "user.name", "T"]);
         sh(&work, &["config", "commit.gpgsign", "false"]);
+        sh(&work, &["config", "core.autocrlf", "false"]);
         sh(&work, &["remote", "add", "origin", bare.to_str().unwrap()]);
         (work, bare)
     }
