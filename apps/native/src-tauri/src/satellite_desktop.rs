@@ -105,6 +105,9 @@ local_commands![
     crate::native_drag::set_drag_regions,
     crate::deep_link::deep_link_take,
     startup_status,
+    storage_upgrade_status,
+    storage_start_failure,
+    host_session_restart_notice,
     set_start_at_login,
     crate::satellite::satellite_mode,
     crate::satellite::satellite_set_mode,
@@ -295,6 +298,20 @@ fn open_project_vscode(_project: String) -> Result<(), String> {
 #[tauri::command]
 fn startup_status() -> bool {
     crate::desktop::startup_status()
+}
+/// A satellite has no local host or storage to upgrade or restart. The window asks every second, so answer here
+/// instead of sending each question to the Mac.
+#[tauri::command]
+fn storage_upgrade_status() -> Option<Value> {
+    None
+}
+#[tauri::command]
+fn storage_start_failure() -> Option<Value> {
+    None
+}
+#[tauri::command]
+fn host_session_restart_notice() -> Option<Value> {
+    None
 }
 #[tauri::command]
 fn set_start_at_login(_enabled: bool) -> Result<(), String> {
@@ -766,6 +783,7 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             #[cfg(target_os = "macos")]
             install_dictionary_source(app.handle().clone());
             app.manage(SatelliteTerminals::default());
+            app.manage(crate::dashboard_home::DashboardHome::default());
             crate::call_focus::init(app.handle());
             crate::updater::start(app.handle());
             #[cfg(target_os = "macos")]
