@@ -4256,7 +4256,7 @@ function DesktopWorkspace() {
                   : dialog === "crm" ? "People you work with, and everything that happened with them: emails, meetings, notes and follow-ups."
                   : dialog === "import" ? "Bring Claude Code and Codex sessions started outside Freddai into your projects."
                   : dialog === "appearance" ? "Make Freddai feel at home with a workspace theme."
-                  : dialog === "companion" ? !satellite && /^Win/.test(navigator.platform) ? "Use this computer with Freddai on your Mac." : "Generate a six-digit code, then approve your phone to connect to this Mac."
+                  : dialog === "companion" ? satellite ? "This computer is a satellite app of your Mac. Pairing codes and devices below belong to that Mac." : /^Win/.test(navigator.platform) ? "Use this computer with Freddai on your Mac." : "Generate a six-digit code, then approve the device to connect to this Mac."
                   : dialog === "notifications" ? "Choose what Freddai tells you about and how long it stays on screen."
                   : dialog === "weblogins" ? "Saved site logins agents can use through a handle, without ever seeing the password."
                   : dialog === "voice" ? "Push-to-talk dictation, transcribed on this Mac."
