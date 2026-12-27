@@ -790,7 +790,7 @@ fn send_reply_and_forward() {
     let (key, mimetype) = g.upload_file("gmail", "GMAIL_SEND_EMAIL", &file).unwrap();
     assert_eq!(
         std::path::Path::new(&key),
-        std::fs::canonicalize(&file).unwrap()
+        crate::platform::canonicalize(&file).unwrap()
     );
     let files = vec![json!({"name": "notes.txt", "mimetype": mimetype, "s3key": key})];
 

@@ -362,7 +362,7 @@ fn io<T>(r: std::io::Result<T>, what: &str, p: &Path) -> Res<T> {
 
 /// Canonicalize the longest existing ancestor and re-append the rest.
 fn norm(p: &Path) -> PathBuf {
-    if let Ok(c) = fs::canonicalize(p) {
+    if let Ok(c) = crate::platform::canonicalize(p) {
         return c;
     }
     match (p.parent(), p.file_name()) {
@@ -2421,7 +2421,7 @@ mod tests {
     }
     impl Env {
         fn new() -> Env {
-            let base = fs::canonicalize(std::env::temp_dir())
+            let base = crate::platform::canonicalize(std::env::temp_dir())
                 .unwrap()
                 .join(format!("freddai-skills-{}", uuid::Uuid::new_v4().simple()));
             let (root, home, project) = (base.join("root"), base.join("home"), base.join("proj"));
@@ -2489,8 +2489,8 @@ mod tests {
             let t = fs::read_link(&link).unwrap();
             assert!(t.is_absolute(), "{link:?} not absolute");
             assert_eq!(
-                fs::canonicalize(&link).unwrap(),
-                fs::canonicalize(&store).unwrap()
+                crate::platform::canonicalize(&link).unwrap(),
+                crate::platform::canonicalize(&store).unwrap()
             );
         }
         assert_eq!(s["harnesses"]["claude"]["status"], "linked");
@@ -2562,8 +2562,8 @@ mod tests {
         assert!(e.root.join("skills/foo/extra.txt").is_file());
         assert!(is_symlink(&real));
         assert_eq!(
-            fs::canonicalize(&real).unwrap(),
-            fs::canonicalize(e.root.join("skills/foo")).unwrap()
+            crate::platform::canonicalize(&real).unwrap(),
+            crate::platform::canonicalize(e.root.join("skills/foo")).unwrap()
         );
         assert!(is_symlink(&e.home.join(".claude/skills/foo")));
         assert_eq!(s["harnesses"]["claude"]["status"], "linked");
@@ -2606,7 +2606,7 @@ mod tests {
         fs::create_dir_all(&d).unwrap();
         fs::write(d.join("SKILL.md"), "just text, no frontmatter\n").unwrap();
         let l = e.run_global(json!({"action":"list"})).unwrap();
-        let s = find(&l, &external_id(&fs::canonicalize(&d).unwrap()));
+        let s = find(&l, &external_id(&crate::platform::canonicalize(&d).unwrap()));
         assert!(!s["errors"].as_array().unwrap().is_empty());
         assert!(!l["errors"].as_array().unwrap().is_empty());
         assert_eq!(s["harnesses"]["gemini"]["status"], "native");

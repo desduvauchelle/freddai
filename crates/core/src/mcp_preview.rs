@@ -230,7 +230,7 @@ pub fn share(
     let port = match (p.port, p.cwd) {
         (Some(port), _) => port,
         (None, Some(cwd)) => {
-            let canon: PathBuf = std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
+            let canon: PathBuf = crate::platform::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
             pg::allocate_port(&root, &format!("{}#{}", canon.display(), p.name))?
         }
         (None, None) => return Err("cwd is required with command".into()),

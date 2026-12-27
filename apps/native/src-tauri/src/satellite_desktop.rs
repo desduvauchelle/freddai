@@ -1,4 +1,4 @@
-//! Satellite Mac GUI runtime: the full desktop UI, with the work running on the paired host Mac.
+//! Satellite GUI runtime (macOS, Windows, Linux): the full desktop UI, with the work running on the paired host Mac.
 //!
 //! The webview is the normal `DesktopApp`. Commands it invokes are either handled here (things that must
 //! stay on this Mac: voice, updater, windows, pairing, file staging) or forwarded verbatim to the host
@@ -20,12 +20,46 @@ use tauri::{
     Emitter, Manager, State,
 };
 
+/// Voice runs on this computer, never on the host: forwarding these would open the host Mac's microphone.
+#[cfg(target_os = "macos")]
+use crate::desktop as voice_commands;
+#[cfg(not(target_os = "macos"))]
+mod voice_commands {
+    const UNAVAILABLE: &str = "Voice isn't available in Freddai on this computer yet.";
+    macro_rules! unavailable {
+        ($($name:ident),+ $(,)?) => {$(
+            #[tauri::command]
+            pub(crate) fn $name() -> Result<(), String> {
+                Err(UNAVAILABLE.into())
+            }
+        )+};
+    }
+    unavailable!(
+        voice_connection,
+        voice_status,
+        voice_update_settings,
+        voice_download_model,
+        voice_cancel_download,
+        voice_delete_model,
+        voice_start_recording,
+        voice_stop_recording,
+        voice_cancel_recording,
+        voice_recording_level,
+        voice_call_start,
+        voice_call_stop,
+        voice_call_set_listening,
+        voice_speak,
+        voice_stop_speaking,
+        voice_list_voices,
+    );
+}
+
 const ROUTE: &str = "/v1/desktop";
 const PREVIEW_CHUNK: u64 = 192 * 1024;
 const PREVIEW_LIMIT: u64 = 64 * 1024 * 1024;
 const MAX_ATTACHMENTS: usize = 20;
 const SHOW_AND_TELL_UNAVAILABLE: &str =
-    "Show and tell from a satellite Mac isn't available yet; record on your original Mac.";
+    "Show and tell from a satellite app isn't available yet; record on your original Mac.";
 
 macro_rules! last_ident {
     ($i:ident) => { stringify!($i) };
@@ -97,22 +131,22 @@ local_commands![
     crate::mobile::companion_show_and_tell_status,
     crate::mobile::preview_open,
     crate::desktop::preview_port_listening,
-    crate::desktop::voice_connection,
-    crate::desktop::voice_status,
-    crate::desktop::voice_update_settings,
-    crate::desktop::voice_download_model,
-    crate::desktop::voice_cancel_download,
-    crate::desktop::voice_delete_model,
-    crate::desktop::voice_start_recording,
-    crate::desktop::voice_stop_recording,
-    crate::desktop::voice_cancel_recording,
-    crate::desktop::voice_recording_level,
-    crate::desktop::voice_call_start,
-    crate::desktop::voice_call_stop,
-    crate::desktop::voice_call_set_listening,
-    crate::desktop::voice_speak,
-    crate::desktop::voice_stop_speaking,
-    crate::desktop::voice_list_voices,
+    voice_commands::voice_connection,
+    voice_commands::voice_status,
+    voice_commands::voice_update_settings,
+    voice_commands::voice_download_model,
+    voice_commands::voice_cancel_download,
+    voice_commands::voice_delete_model,
+    voice_commands::voice_start_recording,
+    voice_commands::voice_stop_recording,
+    voice_commands::voice_cancel_recording,
+    voice_commands::voice_recording_level,
+    voice_commands::voice_call_start,
+    voice_commands::voice_call_stop,
+    voice_commands::voice_call_set_listening,
+    voice_commands::voice_speak,
+    voice_commands::voice_stop_speaking,
+    voice_commands::voice_list_voices,
     stage_attachments,
     stage_pasted_files,
     capture_screenshot,
@@ -674,6 +708,7 @@ async fn terminal_close(
 
 /// One voice dictionary per user: this Mac's transcription applies the host's rules, fetched through the same
 /// forwarding channel as every other host command (`voice_dictionary_list`) and cached briefly by `HostRules`.
+#[cfg(target_os = "macos")]
 fn install_dictionary_source(app: tauri::AppHandle) {
     crate::voice::transcribe::install_host_rules(Box::new(move |timeout| {
         let (tx, rx) = std::sync::mpsc::channel();
@@ -720,16 +755,20 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
                 .cloned()
                 .ok_or_else(|| std::io::Error::other("tauri.conf.json defines no window"))?;
             let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?;
+            #[cfg(target_os = "macos")]
             let builder = builder.with_webview_configuration(crate::writing_tools::configuration());
             let window = builder.build()?;
+            #[cfg(target_os = "macos")]
             crate::writing_tools::install(&window)?;
             crate::window_state::install(window, root.clone());
             app.manage(host);
             app.manage(crate::mobile::build_companion(app.handle()));
+            #[cfg(target_os = "macos")]
             install_dictionary_source(app.handle().clone());
             app.manage(SatelliteTerminals::default());
             crate::call_focus::init(app.handle());
             crate::updater::start(app.handle());
+            #[cfg(target_os = "macos")]
             crate::updater::install_menu(app)?;
             Ok(())
         })
@@ -737,6 +776,7 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
         .build(context)
         .expect("error building Freddai satellite")
         .run(|app, event| {
+            #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { urls } = &event {
                 crate::deep_link::on_opened(app, urls);
             }
@@ -748,6 +788,7 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
                         }
                     }
                 }
+                #[cfg(target_os = "macos")]
                 crate::voice::transcribe::unload_all();
             }
         });

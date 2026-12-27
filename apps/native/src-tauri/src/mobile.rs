@@ -58,11 +58,19 @@ pub(crate) struct Companion {
     /// Transport last reported by `note_transport` (`Transport::code`), so a change is logged once, not per request.
     last_transport: AtomicU8,
 }
-#[cfg(any(target_os = "ios", target_os = "macos"))]
 #[cfg(target_os = "ios")]
 const SERVICE: &str = "com.freddai.companion.pairing.v1";
-#[cfg(target_os = "macos")]
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 const SERVICE: &str = "com.freddai.desktop.satellite.pairing.v1";
+/// Windows / Linux satellite: the same owner-only secret store the other desktop secrets use.
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android")))]
+fn pairing_store(
+    app: &tauri::AppHandle,
+) -> Result<std::sync::Arc<dyn freddai_core::google::store::SecretStore>, String> {
+    use tauri::Manager;
+    let root = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    Ok(freddai_core::google::store::default_secret_store(&root))
+}
 fn save(h: &Companion, c: Credential) -> Result<(), String> {
     let data = serde_json::to_vec(&c).map_err(|e| e.to_string())?;
     #[cfg(any(target_os = "ios", target_os = "macos"))]
@@ -72,6 +80,11 @@ fn save(h: &Companion, c: Credential) -> Result<(), String> {
     #[cfg(any(target_os = "ios", target_os = "macos"))]
     security_framework::passwords::set_generic_password(SERVICE, "device", &data)
         .map_err(|_| "Cannot save paired device in Keychain")?;
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android")))]
+    pairing_store(&h.app)?.set(
+        SERVICE,
+        std::str::from_utf8(&data).map_err(|_| "Invalid credential encoding")?,
+    )?;
     #[cfg(target_os = "android")]
     tauri_plugin_native_shell::write_credential(
         &h.app,
@@ -104,9 +117,32 @@ pub(crate) fn companion_pairing_status(h: State<'_, Companion>) -> Result<bool, 
         .map_err(|_| "Device storage busy")?
         .is_some())
 }
+const PAIRING_CONNECT_ATTEMPTS: u32 = 3;
 async fn pairing_call(connection: &Connection, route: &str, body: Value) -> Result<Value, String> {
     let started = Instant::now();
-    let response=connection.local.post(format!("{}{route}",connection.provision.endpoint)).json(&body).send().await
+    // Finding a Mac by its `.local` name can miss once on a busy Wi-Fi network. A connect error means the Mac never
+    // saw the request, so repeating it cannot use up a code or an attempt.
+    let mut attempt = 1;
+    let sent = loop {
+        let sent = connection
+            .local
+            .post(format!("{}{route}", connection.provision.endpoint))
+            .json(&body)
+            .send()
+            .await;
+        match sent {
+            Err(e) if e.is_connect() && attempt < PAIRING_CONNECT_ATTEMPTS => {
+                eprintln!(
+                    "companion.pairing.connect_retry op={route} attempt={attempt} reason={:?}",
+                    error_chain(&e)
+                );
+                attempt += 1;
+                tokio::time::sleep(Duration::from_millis(400)).await;
+            }
+            sent => break sent,
+        }
+    };
+    let response = sent
         .map_err(|e|{log_client_error(route,"direct",&host_of(&connection.provision.endpoint),None,"",None,None,started,&error_chain(&e),"");"Cannot reach your Mac. Pair while both devices are on the same local network with Freddai open."})?;
     decode(
         read_json(
@@ -1088,7 +1124,7 @@ pub(crate) async fn companion_upload_path(
     progress: tauri::ipc::Channel<u32>,
 ) -> Result<Value, String> {
     let _ = mime; // The Mac derives the MIME type from the finished upload.
-    #[cfg(any(target_os = "ios", target_os = "macos"))]
+    #[cfg(not(target_os = "android"))]
     let cache = std::env::temp_dir();
     #[cfg(target_os = "android")]
     let cache = {
@@ -1172,7 +1208,7 @@ async fn companion_transcribe_path(
     progress: tauri::ipc::Channel<u32>,
     gate: Option<bool>,
 ) -> Result<Value, String> {
-    #[cfg(any(target_os = "ios", target_os = "macos"))]
+    #[cfg(not(target_os = "android"))]
     let cache = std::env::temp_dir();
     #[cfg(target_os = "android")]
     let cache = {
@@ -1256,7 +1292,7 @@ const SHOW_AND_TELL_CHUNK_RELAY: usize = 80 * 1024;
 /// Folders that hold show-and-tell videos. iOS writes them to Application Support (the OS purges tmp and Caches on its own, which would lose an
 /// undelivered walk); the tmp folder is still accepted for recordings made before that move. Android has no recorder, so its cache folder is only a stub.
 fn show_and_tell_video_dirs(app: &tauri::AppHandle) -> Vec<std::path::PathBuf> {
-    #[cfg(any(target_os = "ios", target_os = "macos"))]
+    #[cfg(not(target_os = "android"))]
     {
         let _ = app;
         // `freddai-bugwalk` is the folder name before the feature was renamed: recordings saved there by an older app version still wait to be delivered or swept.
@@ -1372,7 +1408,7 @@ pub(crate) async fn companion_show_and_tell_send(
     use tokio::io::{AsyncReadExt, AsyncSeekExt};
     let gone = "The screen recording is no longer available. Record or choose it again.";
     let file = std::fs::canonicalize(&path).map_err(|_| gone)?;
-    #[cfg(any(target_os = "ios", target_os = "macos"))]
+    #[cfg(not(target_os = "android"))]
     let attachments = std::fs::canonicalize(std::env::temp_dir().join("freddai-attachments")).ok();
     #[cfg(target_os = "android")]
     let attachments = {
@@ -1721,7 +1757,7 @@ fn legacy_provision() -> Option<Provision> {
         )))
         .ok()
     }
-    #[cfg(any(target_os = "android", target_os = "macos"))]
+    #[cfg(not(target_os = "ios"))]
     {
         None
     }
@@ -1758,6 +1794,16 @@ pub(crate) fn build_companion(app: &tauri::AppHandle) -> Companion {
             ),
         }
     };
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android")))]
+    let (credential, storage_error) =
+        match pairing_store(app).and_then(|store| store.get(SERVICE)) {
+            Ok(Some(data)) => match serde_json::from_str(&data) {
+                Ok(c) => (Some(c), None),
+                Err(_) => (None, Some("Cannot read saved pairing credentials".into())),
+            },
+            Ok(None) => (None, None),
+            Err(error) => (None, Some(error)),
+        };
     #[cfg(target_os = "android")]
     let (credential, storage_error) = match tauri_plugin_native_shell::read_credential(app) {
         Ok(Some(data)) => match serde_json::from_str(&data) {

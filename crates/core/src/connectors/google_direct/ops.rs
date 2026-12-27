@@ -193,7 +193,7 @@ pub fn upload(path: &Path) -> R<(String, String)> {
             meta.len()
         ));
     }
-    let abs = std::fs::canonicalize(path)
+    let abs = crate::platform::canonicalize(path)
         .map_err(|e| format!("google: cannot resolve {}: {e}", path.display()))?;
     Ok((
         abs.to_string_lossy().into_owned(),

@@ -1246,7 +1246,7 @@ fn attachments_are_passed_as_local_paths_and_prepare_attachments_uses_upload_fil
         attachments: vec![],
     };
     scout_mail::send(&e.root, ME, &o, &files).unwrap();
-    let canon = std::fs::canonicalize(&f).unwrap();
+    let canon = crate::platform::canonicalize(&f).unwrap();
     assert_eq!(
         e.fake.with(|s| s.sent[0]["attachments"].clone()),
         json!([canon.to_string_lossy()])

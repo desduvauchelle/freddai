@@ -85,8 +85,8 @@ pub fn read_skill(root: &Path, bucket_id: &str, skill: &str) -> R<SkillFiles> {
     }
     // The skill folder must really live under the bucket folder.
     let (base_c, dir_c) = (
-        fs::canonicalize(&bucket_dir).map_err(|e| format!("{}: {e}", bucket_dir.display()))?,
-        fs::canonicalize(&dir).map_err(|e| format!("{}: {e}", dir.display()))?,
+        crate::platform::canonicalize(&bucket_dir).map_err(|e| format!("{}: {e}", bucket_dir.display()))?,
+        crate::platform::canonicalize(&dir).map_err(|e| format!("{}: {e}", dir.display()))?,
     );
     if !dir_c.starts_with(&base_c) {
         return Err(format!(

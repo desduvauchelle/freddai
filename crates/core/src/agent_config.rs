@@ -142,7 +142,7 @@ pub(crate) fn read_toml(path: &Path) -> Res<DocumentMut> {
 /// Copy the current file (if any) into the backup dir, then atomically replace it.
 fn write_text(ctx: &Ctx, path: &Path, content: &str) -> Res<()> {
     let target = if path.exists() {
-        fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?
+        crate::platform::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?
     } else {
         path.to_path_buf()
     };

@@ -1,10 +1,26 @@
-//! Mac execution role. Switching never terminates detached agent hosts.
+//! Execution role of this desktop app: local, or a satellite of a host Mac. Switching never terminates detached agent hosts.
 use tauri::Manager;
 fn mode_path() -> Option<std::path::PathBuf> {
-    std::env::var_os("HOME").map(|home| {
-        std::path::PathBuf::from(home)
-            .join("Library/Application Support/com.freddai.desktop/satellite-mode")
-    })
+    // Read before Tauri exists, so this mirrors its `app_data_dir()` for our bundle identifier.
+    data_dir().map(|dir| dir.join("com.freddai.desktop").join("satellite-mode"))
+}
+#[cfg(target_os = "macos")]
+fn data_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("HOME")
+        .map(|home| std::path::PathBuf::from(home).join("Library/Application Support"))
+}
+#[cfg(windows)]
+fn data_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("APPDATA").map(std::path::PathBuf::from)
+}
+#[cfg(not(any(target_os = "macos", windows)))]
+fn data_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("XDG_DATA_HOME")
+        .map(std::path::PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".local/share"))
+        })
 }
 pub fn enabled() -> bool {
     mode_path().is_some_and(|path| path.is_file())

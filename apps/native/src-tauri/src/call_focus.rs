@@ -368,6 +368,7 @@ fn mono_ms() -> u64 {
 }
 
 /// `(bundle id, executable path)` of the frontmost application, via `NSWorkspace`.
+#[cfg(target_os = "macos")]
 fn frontmost_app() -> (Option<String>, Option<String>) {
     use objc2::{
         msg_send,
@@ -402,6 +403,12 @@ fn frontmost_app() -> (Option<String>, Option<String>) {
         (bundle, exe)
     }
 }
+/// Only macOS has helper apps that count as Freddai; elsewhere losing focus to another process is leaving.
+#[cfg(not(target_os = "macos"))]
+fn frontmost_is_own() -> bool {
+    false
+}
+#[cfg(target_os = "macos")]
 fn frontmost_is_own() -> bool {
     let (bundle, exe) = frontmost_app();
     let own = is_own_app(bundle.as_deref(), exe.as_deref());

@@ -13,10 +13,10 @@ export function RoleOnboarding({ onLocal }: { onLocal: () => void }) {
     } catch (e) { setError(String(e)); setBusy(false); }
   }
   return <main className="role-onboarding">
-    <h1>How will you use this Mac?</h1>
+    <h1>How will you use this computer?</h1>
     <p>Choose where your agents run. You can change this later in Settings.</p>
-    <section><h2>Original Mac</h2><p>Set up projects and coding agents here. Other devices can connect to this Mac.</p><Button disabled={busy} onClick={() => void choose(false)}>Set up this Mac</Button></section>
-    <section><h2>Satellite Mac</h2><p>Connect to an existing Freddai Mac. Use its projects and threads while your agents keep running there.</p><Button disabled={busy} onClick={() => void choose(true)}>Connect to my original Mac</Button></section>
+    <section><h2>On its own</h2><p>Set up projects and coding agents on this computer.</p><Button disabled={busy} onClick={() => void choose(false)}>Set up this computer</Button></section>
+    <section><h2>Satellite app</h2><p>Connect to an existing Freddai Mac. Use its projects and threads while your agents keep running there.</p><Button disabled={busy} onClick={() => void choose(true)}>Connect to my original Mac</Button></section>
     {error && <p role="alert">{error}</p>}
   </main>;
 }

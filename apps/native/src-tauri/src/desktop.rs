@@ -4241,7 +4241,6 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             let host = Host::new(root, binary);
             crate::storage_upgrade::set_app(app.handle().clone());
             crate::call_presence::start_ticker(app.handle().clone(), host.root.clone());
-            #[cfg(target_os = "macos")]
             crate::call_focus::init(app.handle());
             // Run on a worker so a long storage upgrade does not block the event loop (and the window).
             // Quick starts finish within the grace period and behave exactly as before.
@@ -4372,13 +4371,9 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             project_server_stop,
             project_servers_status,
             preview_port_listening,
-            #[cfg(target_os = "macos")]
             crate::satellite::satellite_onboarding_needed,
-            #[cfg(target_os = "macos")]
             crate::satellite::satellite_finish_onboarding,
-            #[cfg(target_os = "macos")]
             crate::satellite::satellite_mode,
-            #[cfg(target_os = "macos")]
             crate::satellite::satellite_set_mode,
             crate::browser::browser_view,
             crate::browser::vault_login_window,
@@ -4399,11 +4394,8 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             call_presence_threads,
             #[cfg(target_os = "macos")]
             crate::call_window::call_window,
-            #[cfg(target_os = "macos")]
             crate::call_focus::call_focus_report,
-            #[cfg(target_os = "macos")]
             crate::call_focus::call_focus_current,
-            #[cfg(target_os = "macos")]
             crate::call_focus::call_focus_clear,
             #[cfg(target_os = "macos")]
             companion_push_notify,

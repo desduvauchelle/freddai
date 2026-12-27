@@ -44,6 +44,7 @@ fn decode(value: &str) -> Option<String> {
 pub fn register(path: &Path) -> Result<String, String> {
     let path = path
         .canonicalize()
+        .map(freddai_core::platform::plain_path)
         .map_err(|_| "File unavailable on your Mac".to_string())?;
     let ext = path
         .extension()
@@ -115,6 +116,7 @@ fn resolve(request_path: &str) -> Result<PathBuf, StatusCode> {
     let file = root
         .join(&rest)
         .canonicalize()
+        .map(freddai_core::platform::plain_path)
         .map_err(|_| StatusCode::NOT_FOUND)?;
     let meta = file.metadata().map_err(|_| StatusCode::NOT_FOUND)?;
     if !file.starts_with(&root) || !meta.is_file() {

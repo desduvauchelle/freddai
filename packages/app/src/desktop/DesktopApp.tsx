@@ -2112,7 +2112,7 @@ function DesktopWorkspace() {
     if (paths) await stage(typeof paths === "string" ? [paths] : paths, target);
   }
   async function importProjects(paths: string[]) {
-    if (satellite) { setError("Folders can't be imported from a satellite Mac. Use Browse to pick a folder on your original Mac."); return; }
+    if (satellite) { setError("Folders can't be imported from a satellite app. Use Browse to pick a folder on your original Mac."); return; }
     if (importingProjects.current || !paths.length) return;
     importingProjects.current = true;
     setProjectImportBusy(true);
@@ -4256,7 +4256,7 @@ function DesktopWorkspace() {
                   : dialog === "crm" ? "People you work with, and everything that happened with them: emails, meetings, notes and follow-ups."
                   : dialog === "import" ? "Bring Claude Code and Codex sessions started outside Freddai into your projects."
                   : dialog === "appearance" ? "Make Freddai feel at home with a workspace theme."
-                  : dialog === "companion" ? "Generate a six-digit code, then approve your phone to connect to this Mac."
+                  : dialog === "companion" ? !satellite && /^Win/.test(navigator.platform) ? "Use this computer with Freddai on your Mac." : "Generate a six-digit code, then approve your phone to connect to this Mac."
                   : dialog === "notifications" ? "Choose what Freddai tells you about and how long it stays on screen."
                   : dialog === "weblogins" ? "Saved site logins agents can use through a handle, without ever seeing the password."
                   : dialog === "voice" ? "Push-to-talk dictation, transcribed on this Mac."

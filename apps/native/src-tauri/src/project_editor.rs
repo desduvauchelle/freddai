@@ -48,6 +48,7 @@ pub(crate) fn open(db: &Database, id: &str) -> Result<(), String> {
         .ok_or("Project unavailable")?;
     let folder = Path::new(&project.path)
         .canonicalize()
+        .map(freddai_core::platform::plain_path)
         .map_err(|_| "Project folder unavailable")?;
     if !folder.is_dir() {
         return Err("Project folder unavailable".into());

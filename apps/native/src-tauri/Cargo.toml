@@ -41,12 +41,14 @@ tauri-plugin-notification = "2"
 tauri-plugin-process = "2"
 tauri-plugin-updater = "2"
 portable-pty = "0.9"
+fs2 = "0.4"
+# Asks each network adapter for a paired Mac (src/companion_mdns.rs). Already in the lockfile via tokio.
+socket2 = "0.6"
 tokio = { version = "1", features = ["time", "rt"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"
 notify-rust = "4.18"
-fs2 = "0.4"
 tiny_http = { version = "0.12", features = ["ssl-rustls"] }
 subtle = "2"
 objc2 = "0.6"

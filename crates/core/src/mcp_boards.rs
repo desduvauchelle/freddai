@@ -438,7 +438,7 @@ fn read_html_file(rt: &Runtime, ctx: &Context, path: &str) -> R<String> {
             full.display()
         ));
     }
-    let real = std::fs::canonicalize(&full).map_err(|e| {
+    let real = crate::platform::canonicalize(&full).map_err(|e| {
         format!(
             "supply html_path as an existing file: {} cannot be read ({e})",
             full.display()

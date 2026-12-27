@@ -36,11 +36,13 @@ impl Provision {
             ..value
         })
     }
-    #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos", test))]
     pub fn client(&self) -> Result<reqwest::Client, String> {
         let cert = reqwest::Certificate::from_pem(self.certificate.as_bytes())
             .map_err(|_| "Invalid Mac certificate")?;
-        reqwest::Client::builder()
+        let client = reqwest::Client::builder();
+        #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android")))]
+        let client = client.dns_resolver(std::sync::Arc::new(crate::companion_mdns::Resolver));
+        client
             .tls_built_in_root_certs(false)
             .add_root_certificate(cert)
             .connect_timeout(std::time::Duration::from_secs(3))

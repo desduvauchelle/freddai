@@ -170,8 +170,8 @@ pub fn targets(
             // The user's own ~/.codex is also synced when it exists and is not the account home.
             let own = user_home.join(".codex");
             let same = match (
-                std::fs::canonicalize(&own),
-                std::fs::canonicalize(account_home),
+                crate::platform::canonicalize(&own),
+                crate::platform::canonicalize(account_home),
             ) {
                 (Ok(a), Ok(b)) => a == b,
                 _ => own == account_home,
@@ -226,7 +226,7 @@ pub fn sync(
         Some(t) if !t.is_empty() => Some(render_block(t)?),
         _ => None,
     };
-    let source_real = std::fs::canonicalize(&source).ok();
+    let source_real = crate::platform::canonicalize(&source).ok();
     let mut out = Vec::new();
     let mut errors = Vec::new();
     for path in list {
@@ -264,7 +264,7 @@ fn sync_one(
     backups: &Path,
     cap: Option<usize>,
 ) -> Result<(bool, bool), String> {
-    if let (Some(src), Ok(real)) = (source_real, std::fs::canonicalize(path)) {
+    if let (Some(src), Ok(real)) = (source_real, crate::platform::canonicalize(path)) {
         if real == src {
             return Ok((false, false));
         }

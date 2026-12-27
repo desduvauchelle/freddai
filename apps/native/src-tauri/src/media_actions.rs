@@ -10,6 +10,7 @@ fn source_file(path: &str) -> Result<PathBuf, String> {
     }
     let p = p
         .canonicalize()
+        .map(freddai_core::platform::plain_path)
         .map_err(|e| format!("{path} is not readable: {e}"))?;
     if !p.is_file() {
         return Err(format!("{} is not a file", p.display()));

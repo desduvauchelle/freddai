@@ -101,6 +101,7 @@ pub fn chunk(
     let meta = file.metadata().map_err(|e| e.to_string())?;
     let shown = path
         .canonicalize()
+        .map(crate::platform::plain_path)
         .unwrap_or_else(|_| path.clone())
         .to_string_lossy()
         .into_owned();
@@ -250,7 +251,7 @@ fn md_target(
             "markdown_not_allowed: {shown} is not a .md or .markdown file"
         ));
     }
-    let canon = match path.canonicalize() {
+    let canon = match crate::platform::canonicalize(&path) {
         Ok(c) => c,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return Err(format!(

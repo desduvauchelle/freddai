@@ -340,8 +340,8 @@ pub fn load_manifest(root: &Path, bucket_id: &str, skill: &str) -> R<Manifest> {
     }
     let base = root.join("scout-v6/scout-skills").join(bucket_id);
     let (base_c, file_c) = (
-        std::fs::canonicalize(&base).map_err(|e| format!("{}: {e}", base.display()))?,
-        std::fs::canonicalize(&path).map_err(|e| format!("{}: {e}", path.display()))?,
+        crate::platform::canonicalize(&base).map_err(|e| format!("{}: {e}", base.display()))?,
+        crate::platform::canonicalize(&path).map_err(|e| format!("{}: {e}", path.display()))?,
     );
     if !file_c.starts_with(&base_c) {
         return Err(format!(

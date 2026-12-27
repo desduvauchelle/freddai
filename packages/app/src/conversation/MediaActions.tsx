@@ -86,7 +86,7 @@ export function useMediaActions(source: MediaActionSource, report?: (note: strin
         if (isTauri()) await openUrl(s.src); else window.open(s.src, '_blank', 'noopener,noreferrer');
         show('Opened the link so you can save it', false);
       } else if (satellite) {
-        throw new Error('This file is on your original Mac. Download it there; satellite Macs cannot save it yet.');
+        throw new Error('This file is on your original Mac. Download it there; satellite apps cannot save it yet.');
       } else if (desktopFile()) {
         const saved = await invoke<string>('save_media_to_downloads', { path: s.path });
         show(`Saved to Downloads: ${saved.split('/').pop()}`, false, saved);

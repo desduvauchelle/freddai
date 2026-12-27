@@ -56,7 +56,7 @@ mod deep_link;
 mod board_frame;
 // Encrypted, bounded on-disk cache of last-known screen content; compiled everywhere.
 mod companion_crypto;
-#[cfg(target_os = "macos")]
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod native_drag;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod perf_probe;
@@ -76,9 +76,9 @@ mod awake;
 mod board_restore;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod board_windows;
-#[cfg(target_os = "macos")]
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod call_focus;
-#[cfg(target_os = "macos")]
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod call_presence;
 #[cfg(target_os = "macos")]
 mod call_window;
@@ -87,6 +87,8 @@ mod client_diag;
 #[cfg(target_os = "macos")]
 mod companion_cloudpush;
 mod companion_enrollment;
+#[cfg(any(all(test, target_os = "macos"), not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+mod companion_mdns;
 #[cfg(target_os = "macos")]
 mod companion_pairing;
 #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android")))]
@@ -98,7 +100,6 @@ mod companion_push;
 mod companion_relay;
 #[cfg(target_os = "macos")]
 mod companion_server;
-#[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
 mod companion_tailscale;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod dashboard_home;
@@ -116,23 +117,20 @@ mod git_actions;
 mod git_history;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod host_changes;
-#[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
 mod mobile;
 mod notifications;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod pasted_files;
-#[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
 mod preview_device;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod preview_host;
 #[allow(dead_code)]
 mod preview_tunnel;
 mod preview_url;
-#[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
 mod relay_long_poll;
-#[cfg(target_os = "macos")]
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod satellite;
-#[cfg(target_os = "macos")]
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod satellite_desktop;
 /// Satellite Mac: host-side command dispatcher (`/v1/desktop`) and the satellite GUI runtime.
 #[cfg(target_os = "macos")]
@@ -167,7 +165,7 @@ pub fn run() {
     let context = tauri::generate_context!();
     #[cfg(target_os = "macos")]
     refuse_host_cache_gui();
-    #[cfg(target_os = "macos")]
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     if satellite::enabled() {
         satellite_desktop::run(context);
         return;

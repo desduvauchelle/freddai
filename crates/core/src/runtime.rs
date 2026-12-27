@@ -2910,7 +2910,7 @@ fn local_account_from_env(
         .clone()
         .or_else(|| crate::platform::home_from_env(&get_env).map(|h| h.join(folder)))
         .ok_or("Cannot locate CLI configuration")?;
-    let resolved = fs::canonicalize(&home).map_err(|_| "No existing CLI configuration found")?;
+    let resolved = crate::platform::canonicalize(&home).map_err(|_| "No existing CLI configuration found")?;
     if !resolved.is_dir() {
         return Err("CLI configuration is not a directory".into());
     }
@@ -3643,6 +3643,12 @@ impl Runtime {
         // empty workspace.
         crate::scout_log::set_root(&root);
         let (mut db, storage) = crate::workspace_store::open(&root)?;
+        // Earlier Windows builds saved folders as `\\?\C:\...`, which cmd-based agent launchers cannot start in.
+        for project in &mut db.projects {
+            project.path = crate::platform::plain_path(PathBuf::from(&project.path))
+                .to_string_lossy()
+                .into_owned();
+        }
         // A private thread closed just before a crash or a failed deletion: finish removing its provider files.
         crate::private_thread::retry_pending(&root);
         let mut restart_interrupted: Vec<String> = vec![];
@@ -4674,7 +4680,7 @@ impl Runtime {
                 dir.display()
             )
         })?;
-        let path = fs::canonicalize(&dir).map_err(|e| {
+        let path = crate::platform::canonicalize(&dir).map_err(|e| {
             format!(
                 "Cannot open the Scout workspace folder {}: {e}",
                 dir.display()
@@ -5065,7 +5071,7 @@ impl Runtime {
     }
     pub fn import_project(&self, path: &str, color: String) -> Result<Project> {
         let path =
-            fs::canonicalize(path).map_err(|e| format!("Cannot open project folder: {e}"))?;
+            crate::platform::canonicalize(path).map_err(|e| format!("Cannot open project folder: {e}"))?;
         if !path.is_dir() {
             return Err("Drop a project folder, rather than a file.".into());
         }
@@ -5125,7 +5131,7 @@ impl Runtime {
         p.move_warnings.clear();
         let move_from = p.move_from.take();
         if p.id.is_empty() {
-            let path = fs::canonicalize(&p.path).map_err(|e| e.to_string())?;
+            let path = crate::platform::canonicalize(&p.path).map_err(|e| e.to_string())?;
             if !path.is_dir() {
                 return Err("Select a project folder".into());
             }
@@ -5266,7 +5272,7 @@ impl Runtime {
         color: &str,
     ) -> Result<Project> {
         let canonical =
-            fs::canonicalize(path).map_err(|e| format!("Cannot open Master Chief folder: {e}"))?;
+            crate::platform::canonicalize(path).map_err(|e| format!("Cannot open Master Chief folder: {e}"))?;
         let canonical = canonical.to_string_lossy().into_owned();
         let mut i = self.0.lock().unwrap();
         // Managers live in sub-folders of this folder but are never the commander: keep them out of adoption and dedupe.
@@ -5402,7 +5408,7 @@ impl Runtime {
     /// manager is returned (its name and color follow the managed project). A new manager copies the account,
     /// policy and model of Master Chief's project as they are now.
     pub fn register_manager_project(&self, managed: &str, path: &Path) -> Result<Project> {
-        let canonical = fs::canonicalize(path)
+        let canonical = crate::platform::canonicalize(path)
             .map_err(|e| format!("Cannot open manager folder: {e}"))?
             .to_string_lossy()
             .into_owned();
@@ -15689,9 +15695,9 @@ fn shared_user_home(root: &Path) -> Option<PathBuf> {
     {
         let home = crate::platform::home_dir()?;
         let ok = match (
-            fs::canonicalize(root),
-            fs::canonicalize(&home),
-            fs::canonicalize(std::env::temp_dir()),
+            crate::platform::canonicalize(root),
+            crate::platform::canonicalize(&home),
+            crate::platform::canonicalize(std::env::temp_dir()),
         ) {
             (Ok(r), Ok(h), Ok(t)) => root_allows_home_sync(&r, &h, &t),
             _ => false,
@@ -15814,13 +15820,13 @@ fn preflight_project_move(i: &Inner, idx: usize, new_path: &str) -> Result<()> {
     if project.kind.is_some() {
         return Err("This project's folder is managed by Freddai and can't be moved.".into());
     }
-    let new_canonical = fs::canonicalize(new_path).ok();
+    let new_canonical = crate::platform::canonicalize(new_path).ok();
     if i.db.projects.iter().enumerate().any(|(n, x)| {
         n != idx
             && (x.path == new_path
                 || new_canonical
                     .as_ref()
-                    .is_some_and(|c| fs::canonicalize(&x.path).ok().as_ref() == Some(c)))
+                    .is_some_and(|c| crate::platform::canonicalize(&x.path).ok().as_ref() == Some(c)))
     }) {
         return Err("This folder already has a project.".into());
     }
@@ -16029,7 +16035,7 @@ impl Runtime {
         let roots: Vec<_> = roots
             .into_iter()
             .filter(|r| {
-                fs::canonicalize(&r.home)
+                crate::platform::canonicalize(&r.home)
                     .map(|h| seen.insert((r.provider.clone(), h)))
                     .unwrap_or(false)
             })
@@ -16038,7 +16044,7 @@ impl Runtime {
         found.retain(|c| !owned.contains(&c.session_id));
         for c in &mut found {
             if let Some(cwd) = &c.cwd {
-                let canonical = fs::canonicalize(cwd)
+                let canonical = crate::platform::canonicalize(cwd)
                     .ok()
                     .map(|p| p.to_string_lossy().into_owned());
                 c.cwd_exists = canonical.is_some();
@@ -16116,7 +16122,7 @@ impl Runtime {
             .cwd
             .clone()
             .ok_or("This session does not record its working folder.")?;
-        let canonical = fs::canonicalize(&cwd)
+        let canonical = crate::platform::canonicalize(&cwd)
             .map_err(|_| format!("The session's folder no longer exists: {cwd}"))?;
         if !canonical.is_dir() {
             return Err(format!("The session's folder is not a directory: {cwd}"));
@@ -16243,7 +16249,7 @@ mod tests {
             .collect();
         assert_eq!(ws.len(), 1);
         assert!(ws[0].dashboard_hidden);
-        let dir = std::fs::canonicalize(
+        let dir = crate::platform::canonicalize(
             root.join(crate::scout_auto::DATA_DIR)
                 .join("scout-workspace"),
         )
@@ -17182,7 +17188,7 @@ mod tests {
         assert_eq!(imported.name, "My project");
         assert_eq!(
             imported.path,
-            fs::canonicalize(&folder).unwrap().to_string_lossy()
+            crate::platform::canonicalize(&folder).unwrap().to_string_lossy()
         );
         assert_eq!(imported.policy, "inherit");
         assert!(imported.account.is_none() && imported.last.is_none());
@@ -27356,7 +27362,7 @@ mod tests {
         let _ = fs::remove_dir_all(root);
     }
     fn move_fixture(tag: &str) -> (PathBuf, Runtime, Project, PathBuf) {
-        let root = fs::canonicalize(std::env::temp_dir())
+        let root = crate::platform::canonicalize(std::env::temp_dir())
             .unwrap()
             .join(format!("project-move-{tag}-{}", uuid::Uuid::new_v4()));
         let a = root.join("a");
@@ -27718,7 +27724,7 @@ mod tests {
     }
     #[test]
     fn project_folder_case_only_rename_changes_the_on_disk_name() {
-        let root = fs::canonicalize(std::env::temp_dir())
+        let root = crate::platform::canonicalize(std::env::temp_dir())
             .unwrap()
             .join(format!("project-case-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(root.join("Probe")).unwrap();

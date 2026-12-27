@@ -10,11 +10,11 @@ function rotateScope() {
   localStorage.setItem(OUTBOX_SCOPE_KEY, crypto.randomUUID());
   void clearLocalCompanionData({ scope: old, keepViewScope: currentViewScope() }).catch(e => console.error('[pairing] clearing the old pairing data failed', e));
 }
-export function Pairing({ children, footer, deviceKind = "Phone" }: { footer?: ReactNode; deviceKind?: "Phone" | "Mac"; children: (pairAgain: () => void) => ReactNode }) {
-  const [paired, setPaired] = useState<boolean>(), [code, setCode] = useState(''), [name, setName] = useState(deviceKind === 'Mac' ? 'My satellite Mac' : /Android/i.test(navigator.userAgent) ? 'My Android' : 'My iPhone');
+export function Pairing({ children, footer, deviceKind = "Phone" }: { footer?: ReactNode; deviceKind?: "Phone" | "Desktop"; children: (pairAgain: () => void) => ReactNode }) {
+  const [paired, setPaired] = useState<boolean>(), [code, setCode] = useState(''), [name, setName] = useState(deviceKind === 'Desktop' ? (/Windows/i.test(navigator.userAgent) ? 'My Windows PC' : /Mac/i.test(navigator.userAgent) ? 'My satellite Mac' : 'My computer') : /Android/i.test(navigator.userAgent) ? 'My Android' : 'My iPhone');
   const [setup, setSetup] = useState(''), [waiting, setWaiting] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('');
   useEffect(() => {
-    if (deviceKind !== 'Mac') return;
+    if (deviceKind !== 'Desktop') return;
     const reconnect = () => { setPaired(false); setWaiting(false); setCode(''); setSetup(''); setError(''); };
     window.addEventListener('freddai:satellite-pair', reconnect);
     return () => window.removeEventListener('freddai:satellite-pair', reconnect);
@@ -36,7 +36,7 @@ export function Pairing({ children, footer, deviceKind = "Phone" }: { footer?: R
     <p>For this first connection, keep both devices on the same local network.</p>
     <form onSubmit={async e => { e.preventDefault(); setBusy(true); setError(''); try { await invoke('companion_pair', { code, name, setup: setup || null }); setWaiting(true); } catch (e) { setError(String(e)); } finally { setBusy(false); } }}>
 
-      <label htmlFor="pair-device-name">{deviceKind === 'Mac' ? 'Satellite Mac name' : 'Device name'}</label><Input id="pair-device-name" maxLength={80} value={name} onChange={e => setName(e.target.value)} disabled={busy || waiting} />
+      <label htmlFor="pair-device-name">{deviceKind === 'Desktop' ? 'Satellite app name' : 'Device name'}</label><Input id="pair-device-name" maxLength={80} value={name} onChange={e => setName(e.target.value)} disabled={busy || waiting} />
       <label htmlFor="pair-device-code">Pairing code</label><Input id="pair-device-code" inputMode="numeric" pattern="[0-9]{6}" autoComplete="one-time-code" maxLength={6} value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} disabled={busy || waiting} />
       <label htmlFor="pair-mac-setup">Mac setup</label><textarea id="pair-mac-setup" aria-describedby="pair-mac-help" rows={3} value={setup} onChange={e => setSetup(e.target.value)} disabled={busy || waiting} placeholder="Paste Mac setup" autoCapitalize="off" autoCorrect="off" spellCheck={false} /><p id="pair-mac-help">First connection only: this tells Freddai where your original Mac is and verifies its identity securely. Copy it from that Mac’s Devices & satellite settings. Leave blank when reconnecting to the same Mac.</p>
       <Button type="submit" disabled={paired === undefined || code.length !== 6 || !name.trim() || busy || waiting}>{busy ? 'Connecting…' : 'Connect'}</Button>

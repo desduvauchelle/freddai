@@ -21,7 +21,7 @@ fn entries(p: &Path) -> io::Result<Vec<PathBuf>> {
 }
 fn identity(p: &Path) -> io::Result<Option<String>> {
     let m = fs::symlink_metadata(p)?;
-    if !m.is_file() || m.nlink() != 1 || m.len() == 0 || fs::canonicalize(p)? != p {
+    if !m.is_file() || m.nlink() != 1 || m.len() == 0 || crate::platform::canonicalize(p)? != p {
         return Ok(None);
     }
     Ok(Some(format!(

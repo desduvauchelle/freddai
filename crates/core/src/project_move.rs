@@ -61,7 +61,7 @@ pub fn same_folder(a: &str, b: &str) -> bool {
     if a == b {
         return true;
     }
-    match (fs::canonicalize(a), fs::canonicalize(b)) {
+    match (crate::platform::canonicalize(a), crate::platform::canonicalize(b)) {
         (Ok(x), Ok(y)) => x == y,
         _ => false,
     }
@@ -80,12 +80,12 @@ pub fn plan(old: &str, incoming: &str) -> Result<Option<Plan>, String> {
     let old_dir = Path::new(old).is_dir();
     let new = Path::new(incoming);
     let plan = if new.exists() {
-        let canonical = fs::canonicalize(new).map_err(|e| e.to_string())?;
+        let canonical = crate::platform::canonicalize(new).map_err(|e| e.to_string())?;
         if !canonical.is_dir() {
             return Err("Select a project folder".into());
         }
         let canonical = canonical.to_string_lossy().into_owned();
-        if canonical == old || fs::canonicalize(old).is_ok_and(|o| o.to_string_lossy() == canonical)
+        if canonical == old || crate::platform::canonicalize(old).is_ok_and(|o| o.to_string_lossy() == canonical)
         {
             // Same folder on disk. On a case-insensitive disk a change of letter case in the final component
             // is still a real rename (the stored spelling changes).
@@ -99,7 +99,7 @@ pub fn plan(old: &str, incoming: &str) -> Result<Option<Plan>, String> {
                 new.parent().filter(|p| !p.as_os_str().is_empty()),
             ) {
                 if typed != stored && typed.to_lowercase() == stored.to_lowercase() {
-                    let parent = fs::canonicalize(parent).map_err(|e| e.to_string())?;
+                    let parent = crate::platform::canonicalize(parent).map_err(|e| e.to_string())?;
                     return Ok(Some(Plan {
                         mode: Mode::Move,
                         new_path: parent.join(typed).to_string_lossy().into_owned(),
@@ -128,13 +128,13 @@ pub fn plan(old: &str, incoming: &str) -> Result<Option<Plan>, String> {
         if !old_dir {
             return Err("That folder does not exist, and the current project folder is missing too, so there is nothing to move.".into());
         }
-        let parent = fs::canonicalize(parent).map_err(|e| e.to_string())?;
+        let parent = crate::platform::canonicalize(parent).map_err(|e| e.to_string())?;
         Plan {
             mode: Mode::Move,
             new_path: parent.join(name).to_string_lossy().into_owned(),
         }
     };
-    let old_canonical = fs::canonicalize(old)
+    let old_canonical = crate::platform::canonicalize(old)
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| old.to_string());
     for o in [old, old_canonical.as_str()] {
@@ -171,9 +171,9 @@ pub fn migrate_session_dirs(homes: &[PathBuf], old: &str, new: &str) -> Vec<Stri
         }
         // On a case-insensitive disk a case-only rename makes both keys the same directory: rename it in place.
         let same_dir = dst.exists()
-            && fs::canonicalize(&src)
+            && crate::platform::canonicalize(&src)
                 .ok()
-                .zip(fs::canonicalize(&dst).ok())
+                .zip(crate::platform::canonicalize(&dst).ok())
                 .is_some_and(|(a, b)| a == b);
         if same_dir || !dst.exists() {
             if let Err(e) = fs::rename(&src, &dst) {
@@ -305,7 +305,7 @@ mod tests {
     use super::*;
 
     fn tmp() -> PathBuf {
-        let d = fs::canonicalize(std::env::temp_dir())
+        let d = crate::platform::canonicalize(std::env::temp_dir())
             .unwrap()
             .join(format!("project-move-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&d).unwrap();

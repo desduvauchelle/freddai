@@ -74,6 +74,31 @@ pub(crate) fn is_executable(p: &Path) -> bool {
     }
 }
 
+/// `fs::canonicalize`, but without the `\\?\` prefix Windows adds. cmd.exe (and so every npm `.cmd` agent
+/// launcher) cannot use a prefixed folder as its working directory, and users should not see it. Identical elsewhere.
+pub fn canonicalize(path: impl AsRef<Path>) -> std::io::Result<PathBuf> {
+    std::fs::canonicalize(path).map(plain_path)
+}
+/// `\\?\C:\x` -> `C:\x` and `\\?\UNC\server\x` -> `\\server\x`. Paths too long for the plain form keep the prefix.
+pub fn plain_path(path: PathBuf) -> PathBuf {
+    if !cfg!(windows) {
+        return path;
+    }
+    path.to_str()
+        .and_then(strip_verbatim)
+        .map(PathBuf::from)
+        .unwrap_or(path)
+}
+fn strip_verbatim(path: &str) -> Option<String> {
+    let rest = path.strip_prefix(r"\\?\")?;
+    let plain = match rest.strip_prefix(r"UNC\") {
+        Some(share) => format!(r"\\{share}"),
+        None if rest.as_bytes().get(1) == Some(&b':') => rest.to_owned(),
+        None => return None,
+    };
+    (plain.len() < 248).then_some(plain)
+}
+
 pub fn quiet_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     let mut command = Command::new(program);
     hide_console(&mut command);
@@ -134,6 +159,40 @@ pub(crate) fn interactive_login(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn verbatim_windows_paths_become_plain() {
+        assert_eq!(
+            strip_verbatim(r"\\?\C:\Users\a b").as_deref(),
+            Some(r"C:\Users\a b")
+        );
+        assert_eq!(
+            strip_verbatim(r"\\?\UNC\nas\work").as_deref(),
+            Some(r"\\nas\work")
+        );
+        assert_eq!(strip_verbatim(r"C:\Users"), None);
+        assert_eq!(strip_verbatim(r"\\?\Volume{1}\x"), None);
+        assert_eq!(
+            strip_verbatim(&format!(r"\\?\C:\{}", "x".repeat(300))),
+            None
+        );
+    }
+    #[test]
+    fn canonical_folder_is_usable_as_a_shell_working_directory() {
+        let dir = canonicalize(std::env::temp_dir()).unwrap();
+        assert!(!dir.to_string_lossy().starts_with(r"\\?\"));
+        #[cfg(windows)]
+        {
+            let out = quiet_command("cmd")
+                .args(["/c", "cd"])
+                .current_dir(&dir)
+                .output()
+                .unwrap();
+            assert_eq!(
+                String::from_utf8_lossy(&out.stdout).trim().to_lowercase(),
+                dir.to_string_lossy().trim_end_matches('\\').to_lowercase()
+            );
+        }
+    }
     #[test]
     fn discovery_uses_platform_extensions_and_skips_directories() {
         let root = std::env::temp_dir().join(format!("freddai-discovery-{}", uuid::Uuid::new_v4()));

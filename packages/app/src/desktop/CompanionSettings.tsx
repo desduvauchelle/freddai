@@ -11,40 +11,51 @@ import { clearLocalViewState } from './launch-cache';
 type Devices = { setup?: string | null; code: string | null; expires: number | null; pending: { id: string; name: string } | null; devices: { id: string; name: string; pairedAt: number }[]; relay: string | null; tailscale?: boolean };
 export function CompanionSettings({ native }: { native: boolean }) {
   const satellite = useSatelliteMode();
-  const [state, setState] = useState<Devices>(), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  // Pairing is served by the Mac app. A Windows satellite shows its host Mac's devices; Windows on its own has none.
+  const windowsHost = native && satellite !== true && /^Win/.test(navigator.platform);
+  const [state, setState] = useState<Devices>(), [error, setError] = useState(''), [busy, setBusy] = useState(false), [roleError, setRoleError] = useState('');
   const [relay, setRelay] = useState(''), [loaded, setLoaded] = useState(false), [tick, setTick] = useState(Date.now());
   const refreshDevices = useRef<() => void>(() => {});
   useEffect(() => {
-    if (!native) return;
+    if (!native || windowsHost) return;
     let active = true;
     refreshDevices.current = () => { void invoke<Devices>('companion_devices').then(value => { if (active) { setState(value); setTick(Date.now()); } }).catch(e => { if (active) setError(String(e)); }); };
     refreshDevices.current();
     return () => { active = false; refreshDevices.current = () => {}; };
-  }, [native]);
-  useVisiblePoll(() => refreshDevices.current(), 2000, { enabled: native });
+  }, [native, windowsHost]);
+  useVisiblePoll(() => refreshDevices.current(), 2000, { enabled: native && !windowsHost });
   useEffect(() => { if (state && !loaded) { setRelay(state.relay || ''); setLoaded(true); } }, [state, loaded]);
   async function action(action: string, id = '') {
     setBusy(true); setError('');
     try { setState(await invoke<Devices>('companion_device_action', { action, id })); }
     catch (e) { setError(String(e)); } finally { setBusy(false); }
   }
+  // Success restarts the app, so only a failure returns here; it shows next to the button that caused it.
+  async function setSatellite(enabled: boolean) {
+    setBusy(true); setRoleError('');
+    try { await clearLocalViewState(invoke); await invoke('satellite_set_mode', { enabled }); }
+    catch (e) { setRoleError(String(e)); setBusy(false); }
+  }
   const seconds = Math.max(0, (state?.expires || 0) - Math.floor(tick / 1000));
   return <section aria-label="Devices & satellite settings">
-    {native && satellite === false && <section className="rounded-xl border p-5 space-y-3" aria-label="Mac satellite setup">
-      <h2>Use this Mac as a satellite</h2>
-      <p>Connect to Freddai on another Mac. Its projects, accounts, and coding agents stay there. The host Mac must remain awake and online. This Mac’s existing local work is preserved; background agents keep running.</p>
+    {native && satellite === false && <section className="rounded-xl border p-5 space-y-3" aria-label="Satellite app setup">
+      <h2>Use this computer as a satellite app</h2>
+      <p>Connect to Freddai on your original Mac. Its projects, accounts, and coding agents stay there. The host Mac must remain awake and online. This computer’s existing local work is preserved; background agents keep running.</p>
       <p>The app restarts into satellite setup. Pair using the host Mac’s Devices & satellite settings. You can return to local mode from the satellite Settings.</p>
-      <Button disabled={busy} onClick={async () => { setBusy(true); setError(''); try { await clearLocalViewState(invoke); await invoke('satellite_set_mode', { enabled: true }); } catch (e) { setError(String(e)); setBusy(false); } }}>Set up Mac satellite (restarts app)</Button>
+      <Button disabled={busy} onClick={() => void setSatellite(true)}>Set up satellite app (restarts app)</Button>
+      {roleError && <p role="alert" className="text-sm text-destructive">{roleError}</p>}
     </section>}
-    {native && satellite === true && <section className="rounded-xl border p-5 space-y-3" aria-label="Mac satellite">
-      <h2>This Mac is a satellite</h2>
-      <p>This Mac is a satellite. Work runs on your original Mac.</p>
+    {native && satellite === true && <section className="rounded-xl border p-5 space-y-3" aria-label="Satellite app">
+      <h2>Satellite app</h2>
+      <p>This computer is a satellite. Work runs on your original Mac.</p>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" disabled={busy} onClick={() => window.dispatchEvent(new Event('freddai:satellite-pair'))}>Connect to another Mac</Button>
-        <Button variant="outline" disabled={busy} onClick={async () => { setBusy(true); setError(''); try { await clearLocalViewState(invoke); await invoke('satellite_set_mode', { enabled: false }); } catch (e) { setError(String(e)); setBusy(false); } }}>Use this Mac locally (restarts app)</Button>
+        <Button variant="outline" disabled={busy} onClick={() => void setSatellite(false)}>Use this computer locally (restarts app)</Button>
       </div>
+      {roleError && <p role="alert" className="text-sm text-destructive">{roleError}</p>}
     </section>}
     {!native && <p className="rounded-lg border bg-muted/40 p-4 text-sm text-muted-foreground">Phone pairing is available in the Mac app.</p>}
+    {windowsHost ? <p className="rounded-lg border bg-muted/40 p-4 text-sm text-muted-foreground">Phones and tablets pair with Freddai on a Mac, not with this computer.</p> : <>
     <section aria-labelledby="companion-settings-heading" className="overflow-hidden rounded-xl border bg-card text-card-foreground shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-4 p-5">
         <div className="flex items-start gap-3">
@@ -86,6 +97,7 @@ export function CompanionSettings({ native }: { native: boolean }) {
       </form>
       <div className="flex items-start gap-3 border-t p-5"><input id="companion-tailscale" type="checkbox" className="mt-1 size-4" checked={!!state?.tailscale} disabled={!native || busy || !state} onChange={e => void action('tailscale', e.target.checked ? 'on' : 'off')} aria-describedby="companion-tailscale-help" /><div className="space-y-1"><label htmlFor="companion-tailscale" className="text-sm font-medium">Reach this Mac over Tailscale</label><p id="companion-tailscale-help" className="text-xs leading-relaxed text-muted-foreground">Paired phones connect straight to this Mac over your tailnet when away from home, before falling back to the relay. Needs Tailscale on this Mac and the phone. Takes up to a minute to apply; connect your phone locally once to save it.</p></div></div>
     </section>
+    </>}
     {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{error}</p>}
   </section>;
 }

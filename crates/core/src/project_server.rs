@@ -221,7 +221,7 @@ pub fn capture_from_share(
     port: u16,
     path: Option<&str>,
 ) -> Option<String> {
-    let canonical = std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
+    let canonical = crate::platform::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
     let project = rt.with_db(|db| {
         db.projects
             .iter()

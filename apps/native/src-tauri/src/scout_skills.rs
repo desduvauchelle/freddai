@@ -72,8 +72,8 @@ pub(crate) fn resolve(root: &Path, bucket_id: &str, rel: &str) -> R<PathBuf> {
             .parent()
             .ok_or_else(|| format!("{rel:?} has no existing parent"))?;
     }
-    if let Ok(base_c) = fs::canonicalize(&base) {
-        let anc_c = fs::canonicalize(anc).map_err(|e| format!("{}: {e}", anc.display()))?;
+    if let Ok(base_c) = freddai_core::platform::canonicalize(&base) {
+        let anc_c = freddai_core::platform::canonicalize(anc).map_err(|e| format!("{}: {e}", anc.display()))?;
         if !anc_c.starts_with(&base_c) {
             return Err(format!(
                 "path {rel:?} resolves outside the bucket's skill folder"
