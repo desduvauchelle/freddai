@@ -8,11 +8,15 @@ use std::{
 };
 /// ACP has no system instruction field on a prompt. Keep host guidance in its own
 /// wire-only text block, after the user's text and attachments.
-pub(crate) fn conversation_prompt(session: &str, mut content: Vec<Value>) -> Value {
+pub(crate) fn conversation_prompt(
+    session: &str,
+    mut content: Vec<Value>,
+    role: crate::protocol::ChatRole,
+) -> Value {
     let text = format!(
         "<freddai-conversation>{}\n\n{}</freddai-conversation>",
         crate::protocol::CONVERSATIONAL_IDENTITY,
-        crate::commander::STATUS_CARD_INSTRUCTION
+        role.reply_format()
     );
     content.push(json!({"type":"text","text":text}));
     json!({"sessionId":session,"prompt":content})

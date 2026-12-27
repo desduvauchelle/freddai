@@ -10,7 +10,9 @@ export function decisionNotesOf(answered: readonly Proposal[], threadId: string 
   for (const p of byId.values()) {
     const at = p.decided_at ? Date.parse(p.decided_at) : NaN;
     if (!threadId || p.caller_thread !== threadId || Number.isNaN(at)) continue;
-    const status = p.status === "approved" ? "approved" : p.status === "failed" ? "failed" : "declined";
+    // Replaced by a newer version of the same question: the newer one tells the story.
+    if (p.status === "superseded") continue;
+    const status = p.status === "approved" ? "approved" : p.status === "failed" ? "failed" : p.status === "expired" ? "expired" : "declined";
     const result = status === "approved" ? formatProposalResult(p.result) : undefined;
     notes.push({ id: `decision:${p.id}`, at, status, summary: p.summary, error: p.error, ...(result && result !== "Approved." ? { result } : {}) });
   }

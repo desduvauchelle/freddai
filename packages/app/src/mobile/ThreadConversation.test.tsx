@@ -40,8 +40,20 @@ it('sends a reply into the outbox for that thread, with the thread options', asy
   await userEvent.type(screen.getByRole('textbox', { name: 'Reply' }), 'and the review column?');
   await userEvent.click(screen.getByRole('button', { name: 'Send reply' }));
   expect(enqueued).toHaveLength(1);
-  expect(enqueued[0]).toMatchObject({ thread: 't1', project: 'p1', prompt: 'and the review column?', startsTurn: true, acknowledged: false, options: { model: 'opus', effort: 'high', permission_mode: 'ask' } });
+  expect(enqueued[0]).toMatchObject({ thread: 't1', project: 'p1', prompt: 'and the review column?', startsTurn: true, acknowledged: false, options: { model: 'opus', effort: 'high' } });
+  // The mode the composer displays is never re-sent: an echo of a stale value is what used to undo the owner's choice.
+  expect(enqueued[0].options?.permission_mode).toBeUndefined();
   expect((screen.getByRole('textbox', { name: 'Reply' }) as HTMLTextAreaElement).value).toBe('');
+});
+
+it('carries an access pick the Mac has not received with the reply, once', async () => {
+  const onPermissionSent = vi.fn();
+  const { ui, enqueued } = setup(thread({ options: { permission_mode: 'ask' } }), {}, { permission: 'bypass', sendPermission: 'bypass', onPermissionSent });
+  render(ui);
+  await userEvent.type(screen.getByRole('textbox', { name: 'Reply' }), 'go');
+  await userEvent.click(screen.getByRole('button', { name: 'Send reply' }));
+  expect(enqueued[0].options?.permission_mode).toBe('bypass');
+  expect(onPermissionSent).toHaveBeenCalledTimes(1);
 });
 
 it('does not send while the Mac is disconnected', async () => {

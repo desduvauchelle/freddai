@@ -14,6 +14,14 @@ export type MobileComposerControls = {
   /** Model the host dispatched on the thread's latest turn (names a level alias on a provider without levels). */
   dispatchedModel?: string | null;
   permission: PermissionMode;
+  /** Full access is chosen but the thread's agent cannot give it now: shown as on hold. */
+  permissionHeld?: boolean;
+  /** Reply surfaces: the pick the Mac has not received yet, the only mode a reply carries (`replyPermission`). */
+  sendPermission?: PermissionMode;
+  /** The model was picked here for a Master Chief / manager chat: it wins over the level fixed in Settings (`composerOptions`). */
+  ownerPick?: boolean;
+  /** A reply carrying `sendPermission` was queued. */
+  onPermissionSent?: () => void;
   onPermissionChange: (mode: PermissionMode) => void;
   agentOptions: AssistantOption[];
   agent: string;
@@ -65,7 +73,7 @@ export type MobileComposerProps = MobileComposerControls & {
  */
 export function MobileComposer(props: MobileComposerProps) {
   const { mode, onSend, canSend, draft, onDraftChange, inputRef, rows = 2, ariaLabel, placeholder, busy = false, beforeInput, stop,
-    provider, dispatchedModel, permission, onPermissionChange, agentOptions, agent, agentMissing, onAgentChange, selection, onSelectionChange, modelConfiguration, nativeModels, loadModels,
+    provider, dispatchedModel, permission, permissionHeld, onPermissionChange, agentOptions, agent, agentMissing, onAgentChange, selection, onSelectionChange, modelConfiguration, nativeModels, loadModels,
     files, onRemoveFile, onAttach, onPasteFiles, attachDisabled, staging, controlsDisabled } = props;
   const fileInput = useRef<HTMLInputElement>(null), helpId = `${useId()}-composer-help`;
   return <MessageComposer className="companion-composer" toolsClassName="companion-composer-tools" onSend={onSend}
@@ -83,7 +91,7 @@ export function MobileComposer(props: MobileComposerProps) {
       value: draft, keyboard: 'adaptive', onPasteFiles, onValueChange: onDraftChange }}
     tools={<>
       <Button type="button" variant="ghost" size="icon" className="companion-attach" aria-label="Attach files" disabled={attachDisabled} onClick={() => fileInput.current?.click()}><Plus size={20} /></Button>
-      {provider && <PermissionSelect provider={provider} value={permission} onChange={onPermissionChange} disabled={controlsDisabled} />}
+      {provider && <PermissionSelect provider={provider} value={permission} held={permissionHeld} onChange={onPermissionChange} disabled={controlsDisabled} />}
       <span className="companion-composer-spacer" />
       <ComposerAgentPicker options={agentOptions} agent={agent} missing={agentMissing} onAgentChange={onAgentChange} native={nativeModels} provider={provider} dispatchedModel={dispatchedModel} modelConfiguration={modelConfiguration}
         loadModels={loadModels} value={selection} onChange={onSelectionChange} disabled={controlsDisabled} />

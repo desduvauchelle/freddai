@@ -1,4 +1,4 @@
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@freddai/ui/components/sheet';
+import { CompanionSheet } from '../../CompanionSheet';
 import type { CompanionClient } from '../../companion';
 import type { Proposal } from '../../../desktop/scout/auto-api';
 import { actionLine, isNoteProposal, noteProposalContent, OUTGOING_UNDO_TEXT, outgoingMail, stepSummary } from '../../../desktop/scout/proposals/proposals-model';
@@ -27,33 +27,29 @@ export type ItemSheetProps = {
 export function ItemSheet({ client, title, subtitle, mail, proposal, actions, fallbackText, onClose }: ItemSheetProps) {
   const sends = !!proposal && sendsMail(proposal) && ['pending', 'stale', 'failed', 'partial', 'approved', 'executing'].includes(proposal.state);
   const note = proposal && isNoteProposal(proposal) ? noteProposalContent(proposal) : undefined;
-  return <Sheet open onOpenChange={o => { if (!o) onClose(); }}>
-    <SheetContent side="bottom" className="companion-settings-sheet scout-sheet">
-      <div className="companion-settings-grabber" aria-hidden="true" />
-      <SheetHeader><SheetTitle className="scout-sheet-title">{title}</SheetTitle><SheetDescription>{subtitle ?? ' '}</SheetDescription></SheetHeader>
-      <div className="scout-sheet-body">
-        {proposal && sends && <OutgoingSection proposal={proposal} />}
-        {proposal && <section className="scout-section" aria-label="Proposed actions">
-          <h3>What Scout proposes</h3>
-          <ol className="scout-steps">
-            {proposal.actions.map(a => {
-              const result = proposal.results.find(r => r.step_id === a.step_id);
-              const line = stepSummary(a, result);
-              return <li key={a.step_id}>
-                <span>{phoneActionLine(a, actionLine(a))}{line && <span className="scout-muted"> · {line}</span>}</span>
-                {result?.error && <span className="scout-error" role="alert">{result.error}</span>}
-              </li>;
-            })}
-          </ol>
-          {proposal.stop_reason && <p className="scout-note">{sentence(proposal.stop_reason)}</p>}
-          {actions && <><ProposalStatus proposal={proposal} actions={actions} /><ProposalButtons proposal={proposal} actions={actions} /></>}
-        </section>}
-        {note?.markdown && <section className="scout-section"><h3>Proposed note</h3><MessageMarkdown text={note.markdown} /></section>}
-        {mail && <section className="scout-section"><h3>Email</h3><MailBody client={client} mail={mail} /></section>}
-        {!mail && !note && <p className="scout-muted">{fallbackText || 'This item has no email to show.'}</p>}
-      </div>
-    </SheetContent>
-  </Sheet>;
+  return <CompanionSheet open onOpenChange={o => { if (!o) onClose(); }} className="scout-sheet" titleClassName="scout-sheet-title" title={title} description={subtitle ?? ' '}>
+    <div className="scout-sheet-body">
+      {proposal && sends && <OutgoingSection proposal={proposal} />}
+      {proposal && <section className="scout-section" aria-label="Proposed actions">
+        <h3>What Scout proposes</h3>
+        <ol className="scout-steps">
+          {proposal.actions.map(a => {
+            const result = proposal.results.find(r => r.step_id === a.step_id);
+            const line = stepSummary(a, result);
+            return <li key={a.step_id}>
+              <span>{phoneActionLine(a, actionLine(a))}{line && <span className="scout-muted"> · {line}</span>}</span>
+              {result?.error && <span className="scout-error" role="alert">{result.error}</span>}
+            </li>;
+          })}
+        </ol>
+        {proposal.stop_reason && <p className="scout-note">{sentence(proposal.stop_reason)}</p>}
+        {actions && <><ProposalStatus proposal={proposal} actions={actions} /><ProposalButtons proposal={proposal} actions={actions} /></>}
+      </section>}
+      {note?.markdown && <section className="scout-section"><h3>Proposed note</h3><MessageMarkdown text={note.markdown} /></section>}
+      {mail && <section className="scout-section"><h3>Email</h3><MailBody client={client} mail={mail} /></section>}
+      {!mail && !note && <p className="scout-muted">{fallbackText || 'This item has no email to show.'}</p>}
+    </div>
+  </CompanionSheet>;
 }
 
 /** What will go out, spelled out before any send is approved: recipients, subject and the full text (or, for a forward, who gets it and the note added). */

@@ -40,6 +40,8 @@ final class MissingAgentUITests: XCTestCase {
     XCTAssertTrue(option.waitForExistence(timeout: 10), "the picker did not list the available connections")
     shoot("2-picker")
     option.tap()
+    let done = app.buttons["Done"].firstMatch
+    XCTAssertTrue(done.waitForExistence(timeout: 5)); done.tap()
 
     // Chosen: the normal pill is back with the agent and its level, and the notice is gone.
     let chosen = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Assistant and difficulty:", "Personal")).firstMatch

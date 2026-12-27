@@ -80,6 +80,7 @@ it('picking an agent by hand removes the marker, sticks, saves last_selected and
   fireEvent.click(within(picker).getByRole('button', { name: /Codex/ }));
   await waitFor(() => expect(screen.queryByTestId('composer-agent-auto')).toBeNull());
   fireEvent.click(within(picker).getByRole('button', { name: 'Normal' }));
+  fireEvent.click(within(picker).getByRole('button', { name: 'Done' }));
   await waitFor(() => expect(picker.isConnected).toBe(false));
   expect(within(trigger()).queryByTestId('composer-agent-auto')).toBeNull();
   expect(trigger().getAttribute('title')).toBeNull();

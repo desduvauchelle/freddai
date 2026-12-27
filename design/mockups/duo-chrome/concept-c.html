@@ -1,0 +1,28 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Concept C · Slim strip</title><link rel="stylesheet" href="common.css"><script src="../dashboard/kit/dormouse.js"></script><script src="common.js"></script></head><body>
+<nav class="nav"><a href="index.html">Overview</a><a href="concept-a.html">A · Compact icon rail</a><a href="concept-b.html">B · One menu button</a><a href="concept-c.html" class="on">C · Slim strip</a></nav>
+<h1>C · Slim strip that hides on scroll</h1>
+<p class="lede">Replace the header with a 28 pt strip that names the page. It slides away while you read and comes back when you scroll up or tap the top edge. Tapping it drops down the controls.</p>
+<div class="row"><div><h2>Small screen · portrait</h2><div class="dev small"><div class="statusbar"><span>3:41</span><span class="mini"></span></div>
+  <div class="strip" style="top:24px;width:466px;height:28px"><span class="dot"></span>Master Chief<span style="width:14px;height:14px;display:inline-grid;color:var(--muted)" data-i="chev"></span><span class="sp"></span></div>
+  <div class="chat" data-chat style="right:0;top:52px;padding-bottom:14px"><span data-composer></span></div>
+  <span class="tag" style="left:150px;top:30px">28 pt strip · hides when you scroll down</span>
+  <span class="tag" style="right:12px;top:80px">no side rail: chat and composer use all 466 pt</span>
+</div><p class="cap">Resting state. The app opts out of the side rail, so the clock moves to a normal status line and the chat gains 84 pt of width.</p></div><div><h2>Small screen · strip tapped</h2><div class="dev small"><div class="statusbar"><span>3:41</span><span class="mini"></span></div>
+  <div class="strip" style="top:24px;width:466px;height:28px"><span class="dot"></span>Master Chief<span style="width:14px;height:14px;display:inline-grid;color:var(--muted)" data-i="chev"></span><span class="sp"></span></div><div class="tray" style="top:52px;width:466px;height:52px"><span class="capsule h" style="padding:3px;gap:4px"><span class="av" style="width:34px;height:34px;box-shadow:0 0 0 2px var(--blue);"></span><span class="desk" style="width:30px;height:30px"></span></span><span class="sp"></span><span class="btn s36 green" data-i="phone" style=""></span><span class="btn s36 " data-i="wave" style=""></span><span class="btn s36 " data-i="dots" style=""></span></div>
+  <div class="chat" data-chat style="right:0;top:52px;padding-bottom:14px"><span data-composer></span></div>
+  <span class="tag" style="left:16px;top:112px">controls drop down · 36 pt each · tap away to close</span>
+</div><p class="cap">Tapping the strip (or scrolling to the very top) reveals the controls.</p></div></div><div class="row"><div><h2>Unfolded · split view</h2><div class="dev wide"><div class="statusbar"><span>3:41</span><span class="mini"></span></div>
+  <div class="strip" style="top:24px;width:418px;height:28px"><span class="dot"></span>Master Chief<span style="width:14px;height:14px;display:inline-grid;color:var(--muted)" data-i="chev"></span><span class="sp"></span></div><div class="tray" style="top:52px;width:418px;height:52px"><span class="capsule h" style="padding:3px;gap:4px"><span class="av" style="width:34px;height:34px;box-shadow:0 0 0 2px var(--blue);"></span><span class="desk" style="width:30px;height:30px"></span></span><span class="sp"></span><span class="btn s36 green" data-i="phone" style=""></span><span class="btn s36 " data-i="wave" style=""></span><span class="btn s36 sel" data-i="split" style="color:#fff"></span><span class="btn s36 " data-i="dots" style=""></span></div>
+  <div class="chat" data-chat style="width:418px;top:52px;padding-bottom:14px"><span data-composer></span></div>
+  <div class="strip" style="top:24px;left:418px;width:533px;height:28px;border-left:1px solid var(--border)">Workspace<span class="sp"></span><span style="width:16px;height:16px;display:inline-grid" data-i="split"></span></div>
+  <div class="pane" data-pane style="left:418px;top:52px"></div>
+  <span class="tag" style="left:530px;top:29px">pane header shrinks from 44 pt to 28 pt</span>
+</div><p class="cap" style="max-width:951px">Shown with the chat's strip tapped. Each pane has its own 28 pt strip; the split toggle is in the tray and on the pane's strip.</p></div></div>
+<div class="notes"><h3>What moves where</h3><ul>
+<li><b>Assistant / office:</b> the strip shows the current page; the toggle itself is in the drop-down tray (36 pt).</li>
+<li><b>Call:</b> 36 pt green button in the tray.</li>
+<li><b>Speech options:</b> 36 pt button in the tray; the composer's mic stays.</li>
+<li><b>Split toggle:</b> in the tray, and on the workspace pane's strip, on the unfolded screen only.</li>
+<li><b>Side rail (small screen):</b> switched off, so the clock sits in a normal status line and the chat and composer use the full 466 pt width instead of 382 pt.</li></ul>
+<h3>Trade-off</h3><p>The most reading room: header 64 pt to 28 pt and to 0 while scrolling, plus 84 pt more width on the small screen. The cost: a call is two taps (strip, then call), a hidden strip has to be brought back by gesture, and switching the system side rail off has so far only been run on the simulator's unfolded screen, not on the small screen or the real Duo.</p></div></body></html>

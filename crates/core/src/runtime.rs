@@ -167,6 +167,33 @@ pub(crate) fn effective_permission_mode(s: &Session) -> PermissionMode {
         mode => mode,
     }
 }
+/// The owner's Full access choice outlives an agent that cannot give it. Run once per turn, after the agent is final:
+/// a held choice comes back when every rule allows it on this agent (`check_permission_mode`, never a second rule set),
+/// and a Master Chief thread on a provider other than Claude asks, keeping the choice for later instead of dropping it.
+/// Returns what happened, for the log line.
+pub(crate) fn settle_full_access_hold(
+    db: &Database,
+    s: &mut Session,
+    chief: bool,
+    provider: &str,
+) -> Option<&'static str> {
+    if s.full_access_held && check_permission_mode(db, s, PermissionMode::Bypass).is_ok() {
+        s.options.permission_mode = Some(PermissionMode::Bypass);
+        s.full_access_held = false;
+        return Some("restored");
+    }
+    if chief && !is_claude_provider(provider) {
+        // Non-Claude chiefs stay in a read-only sandbox, so Full access would be a lie: keep Ask.
+        // Claude chiefs may use Full access; --disallowedTools and the Commander action gate still apply.
+        let chosen = s.options.permission_mode == Some(PermissionMode::Bypass);
+        s.options.permission_mode = Some(PermissionMode::Ask);
+        if chosen {
+            s.full_access_held = true;
+            return Some("held_chief_provider");
+        }
+    }
+    None
+}
 /// Token window Freddai gives the Claude CLI for Master Chief and project managers (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`).
 /// A chief conversation is long-lived, so its context is capped to keep it fast and so the user never
 /// manages context. The CLI clamps this to smaller model windows; native auto-compaction then fires around
@@ -211,13 +238,15 @@ pub(crate) fn apply_commander_compaction(
 
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn claude_args(s: &Session, commander: bool) -> Vec<String> {
-    claude_args_with_standing(s, commander, None)
+    let role = if commander { protocol::ChatRole::MasterChief } else { protocol::ChatRole::Thread };
+    claude_args_with_standing(s, role, None)
 }
 pub(crate) fn claude_args_with_standing(
     s: &Session,
-    commander: bool,
+    role: protocol::ChatRole,
     standing: Option<&str>,
 ) -> Vec<String> {
+    let commander = role != protocol::ChatRole::Thread;
     let mut args: Vec<String> = [
         "-p",
         "--verbose",
@@ -252,7 +281,7 @@ pub(crate) fn claude_args_with_standing(
     }
     args.extend([
         "--append-system-prompt".into(),
-        protocol::instructions_with_standing(commander, standing),
+        protocol::instructions_with_standing(role, standing),
     ]);
     if guarded {
         // No sub-agents and no computer control. Everything else asks: Freddai answers only the narrow reads itself.
@@ -281,7 +310,7 @@ fn apply_codex_speed(v: &mut Value, speed: Option<&str>) {
 fn id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -630,7 +659,8 @@ pub struct LaunchOptions {
     pub routine_turn: bool,
     #[serde(default)]
     pub update_agent_controls: bool,
-    /// An explicit owner selection for this Commander call turn, including while queued.
+    /// The owner picked this turn's model in a Master Chief or manager chat (typed or in a call), including while queued:
+    /// it wins over the level fixed in Settings (`task_routing.chief`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub call_model_override: bool,
     /// Host-internal; never accepted from a client or persisted with the options.
@@ -1163,6 +1193,12 @@ pub struct SessionBrief {
     /// Not archived or deleted.
     pub live: bool,
 }
+pub(crate) struct TurnReply {
+    pub project: String,
+    pub request: Option<String>,
+    pub text: String,
+    pub stopped_by_user: bool,
+}
 /// What the report-back bookkeeping needs to know about a chief turn that just ended (`Runtime::chief_turn_info`).
 pub(crate) struct ChiefTurn {
     /// The chief project the thread belongs to.
@@ -1185,6 +1221,11 @@ pub struct Session {
     /// The user switched this thread's agent by hand: routing never moves it again.
     #[serde(default)]
     pub agent_pinned: bool,
+    /// The owner chose Full access, but the agent the thread is on cannot give it (a Master Chief thread away from
+    /// Claude, a provider without Full access). The thread runs in Ask meanwhile (`options.permission_mode`); the choice
+    /// returns by itself on the first turn whose agent allows it (`settle_full_access_hold`). Cleared by an explicit Ask.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub full_access_held: bool,
     #[serde(default)]
     pub pinned: bool,
     #[serde(default)]
@@ -3044,8 +3085,18 @@ const USAGE_RETRY_MS: u64 = 60_000;
 const USAGE_CHECK_RETRY_MS: u64 = 2_000;
 /// How often `usage_notice_tick` looks again at a thread that shows usage advice.
 const USAGE_NOTICE_CHECK_SECS: u64 = 60;
+/// Master Chief's agents are read again in the background once their reading is this old (inside the five minutes a
+/// reading counts as verified).
+const CHIEF_USAGE_REFRESH_AGE: Duration = Duration::from_secs(240);
 /// A blocked routine run is tried again this often, at most `USAGE_RETRY_WINDOW_MS` after it was due.
 const ROUTINE_USAGE_RETRY_MS: u64 = 10 * 60_000;
+/// Error for the user's own message to Master Chief or a manager when no allowed agent can take a turn at all (used up,
+/// signed out). It is never a usage wait: the message is not replayed by the host, the user sends it again.
+pub(crate) fn not_sent(reason: &str) -> String {
+    format!("Not sent: {reason}. Nothing is sent automatically: send it again after the reset, or pick another agent.")
+}
+/// Recorded on a Master Chief message that went straight into the running turn (no classifier, never left queued).
+const CHIEF_DIRECT: &str = "Master Chief messages are sent right away";
 /// Error for a follow-up that has no agent with verified usage. The queue holds the message instead of failing it.
 fn usage_wait(reason: &str) -> String {
     format!("{USAGE_WAIT_PREFIX}{reason}. It is sent automatically once an allowed agent has room. Resume sends it now on this thread's own agent.")
@@ -3053,7 +3104,7 @@ fn usage_wait(reason: &str) -> String {
 const USAGE_CHECKING: &str = "Waiting for usage: checking how much this thread's agent has left.";
 /// A message the user typed themselves (composer, phone, voice call): not a wake, a trigger, a schedule, a host-composed
 /// follow-up or work another thread delegated. Only these treat soft usage reserves as advice (`advisory_agent`).
-fn sent_by_user(options: &LaunchOptions) -> bool {
+pub(crate) fn sent_by_user(options: &LaunchOptions) -> bool {
     !options.host_composed
         && !options.scheduled
         && !options.whatsapp_message
@@ -3063,6 +3114,21 @@ fn sent_by_user(options: &LaunchOptions) -> bool {
             !id.starts_with(crate::commander_autonomy::WAKE_ID_PREFIX)
                 && !id.starts_with(crate::google::triggers::REQUEST_PREFIX)
         })
+}
+/// A message Master Chief (or a manager) sent to an existing thread with `freddai_send_message`: an explicit
+/// follow-up the owner asked for through the chief. Like the owner's own chief messages it never waits for a soft
+/// reserve; a real limit still holds it.
+fn chief_follow_up(options: &LaunchOptions) -> bool {
+    options.host_composed
+        && options.request_id.as_deref().is_some_and(|id| id.starts_with(crate::commander::SEND_KEY_PREFIX))
+}
+/// A notice to a chief that threads it delegated have finished. Reviewing work the owner asked for is the tail of the
+/// owner's own request, not new automatic work: a reserve must not leave finished results unreviewed (a batch sat in
+/// Master Chief's chat as "Waiting for usage" from Dec 23 21:16 to Dec 24 09:20 at 17% left). It waits only for a real limit.
+fn chief_wake(options: &LaunchOptions) -> bool {
+    options.host_composed
+        && !options.scheduled
+        && options.request_id.as_deref().is_some_and(|id| id.starts_with("commander-wake-batch-"))
 }
 /// Whether an agent can still take a turn as far as its provider is concerned: signed in, allowed, and not at its real
 /// limit. Reserves, points held for other work and the age of the reading do not count. An unreadable account counts as
@@ -3361,7 +3427,7 @@ fn selected_turn_model(
     session: &Session,
     root: &Path,
 ) -> Option<String> {
-    if session.options.call_model_override && project.is_commander() {
+    if session.options.call_model_override && project.is_chief() {
         return session.options.model.clone();
     }
     chief_turn_model(routing, project, &session.id, root).or_else(|| session.options.model.clone())
@@ -3369,6 +3435,117 @@ fn selected_turn_model(
 // Historical identifier only. Never offer or dispatch this stored connection.
 pub(crate) const RETIRED_PROFILE: &str = "claude-api";
 
+/// Every check a schedule must pass before it is stored, and the host-owned fields derived on the way (`runs`, `next_due`,
+/// the primary account). Saving and asking the owner for approval use this same function, so a card is never shown for a
+/// schedule that cannot be saved.
+pub(crate) fn check_schedule(db: &Database, schedule: &mut crate::schedules::Schedule) -> Result<()> {
+    if schedule.options.schedule_permission_only {
+        schedule.validate_scoped_permission(db)?;
+    }
+    if schedule.prompt.trim().is_empty() || schedule.name.trim().is_empty() {
+        return Err("Enter a schedule name and prompt".into());
+    }
+    if !schedule.models.is_empty() {
+        if schedule.models.len() > crate::schedules::MAX_SCHEDULE_MODELS {
+            return Err(format!(
+                "Use at most {} models in a schedule's model sequence",
+                crate::schedules::MAX_SCHEDULE_MODELS
+            ));
+        }
+        for (n, entry) in schedule.models.iter().enumerate() {
+            let n = n + 1;
+            if entry.reserve_percent.is_some_and(|limit| limit > 100) {
+                return Err(format!(
+                    "Model {n}: remaining usage limit must be between 0 and 100%"
+                ));
+            }
+            let account =
+                db.accounts
+                    .iter()
+                    .find(|a| a.id == entry.account)
+                    .ok_or_else(|| format!("Model {n}: unknown account {:?}", entry.account))?;
+            crate::model_levels::level(entry.model.as_deref())
+                .map_err(|e| format!("Model {n}: {e}"))?;
+            if entry
+                .model
+                .as_ref()
+                .is_some_and(|m| m.trim().is_empty() || m.len() > 200)
+            {
+                return Err(format!("Model {n}: invalid model ID"));
+            }
+            if entry.effort.is_some() || entry.speed.as_deref().is_some_and(|v| !v.is_empty()) {
+                crate::provider_capabilities::resolve(&account.provider)
+                    .and_then(|c| {
+                        c.validate_controls(
+                            false,
+                            entry.effort.as_deref(),
+                            entry.speed.as_deref(),
+                        )
+                    })
+                    .map_err(|e| format!("Model {n}: {e}"))?;
+            }
+        }
+        // The primary entry defines the schedule's stable account; fallbacks only ever apply at fire time.
+        schedule.account = schedule.models[0].account.clone();
+        schedule.routing = "fixed".into();
+    }
+    if !db.projects.iter().any(|p| p.id == schedule.project)
+        || !db.accounts.iter().any(|a| a.id == schedule.account)
+    {
+        return Err("Choose an existing project and stable account".into());
+    }
+    if schedule.enabled {
+        check_enabled(db, &schedule.account)?;
+        for entry in &schedule.models {
+            check_enabled(db, &entry.account)?;
+        }
+    }
+    // Counts are host-owned. Never let stale or forged UI history reset a run limit.
+    schedule.runs = if schedule.id.is_empty() {
+        Vec::new()
+    } else {
+        db.schedules
+            .iter()
+            .find(|s| s.id == schedule.id)
+            .ok_or("Schedule not found")?
+            .runs
+            .clone()
+    };
+    for run in &mut schedule.runs {
+        if [
+            "done",
+            "failed",
+            "interrupted",
+            "stopped",
+            "blocked",
+            "skipped",
+            "missed",
+            "archived",
+        ]
+        .contains(&run.state.as_str())
+        {
+            run.finished = true;
+        }
+        if !matches!(schedule.notifications.as_deref(), Some("all" | "important")) {
+            for notice in &mut run.notices {
+                notice.delivered = true;
+                notice.phone_attempted = None;
+            }
+        }
+    }
+    schedule.validate_delivery(&db.sessions)?;
+    if schedule.new_chat {
+        schedule.thread = None;
+    }
+    schedule.next_due = schedule.next_automatic(now())?.unwrap_or(0);
+    if schedule.next_due == 0 {
+        schedule.enabled = false;
+    }
+    if !["fixed", "project"].contains(&schedule.routing.as_str()) {
+        return Err("Invalid schedule routing".into());
+    }
+    Ok(())
+}
 pub(crate) fn check_enabled(db: &Database, id: &str) -> Result<()> {
     if let Some(a) = db.accounts.iter().find(|a| a.id == id && a.disabled) {
         return Err(format!("{} is disabled. Enable it in Settings → Agents & accounts or choose another account.", a.name));
@@ -3927,6 +4104,7 @@ impl Runtime {
             .collect();
         let mut message_ids = HashMap::<String, Vec<String>>::new();
         let mut history_before = HashMap::<String, String>::new();
+        let mut card_requests = HashMap::<String, HashMap<String, String>>::new();
         let sessions: Vec<Session> = guard
             .db
             .sessions
@@ -3938,6 +4116,14 @@ impl Runtime {
             })
             .map(|s| {
                 let mut copy = with_fresh_summary(s);
+                if open.is_some_and(|ids| ids.contains(&s.id)) {
+                    let end = s.messages.len();
+                    let start = end.saturating_sub(crate::desktop_snapshot::OPEN_WINDOW);
+                    card_requests.insert(
+                        s.id.clone(),
+                        crate::desktop_snapshot::card_requests(&s.messages, start, end),
+                    );
+                }
                 // Open threads of a scoped desktop snapshot send only their newest messages;
                 // `historyBefore` is the cursor `thread_history` pages older ones from.
                 if open.is_some_and(|ids| ids.contains(&s.id))
@@ -3992,7 +4178,9 @@ impl Runtime {
                 Some(ids) => {
                     let loaded = ids.contains(&s.id);
                     let before = history_before.get(&s.id).cloned();
+                    let requests = card_requests.remove(&s.id).unwrap_or_default();
                     let mut value = crate::desktop_snapshot::session_value(s, loaded);
+                    crate::desktop_snapshot::attach_requests(&mut value["messages"], &requests);
                     value["historyBefore"] = json!(before);
                     value
                 }
@@ -5386,6 +5574,29 @@ impl Runtime {
             .sessions
             .push(serde_json::from_value(session).unwrap());
     }
+    /// The thread that was started, or continued, under this request id.
+    pub(crate) fn session_of_request(&self, request: &str) -> Option<String> {
+        let i = self.0.lock().unwrap();
+        i.db.sessions.iter().find(|s| s.requests.iter().any(|r| r == request)).map(|s| s.id.clone())
+    }
+    /// What a thread said in its latest turn, for `start_guard`.
+    pub(crate) fn turn_reply(&self, sid: &str) -> Option<TurnReply> {
+        let mut i = self.0.lock().unwrap();
+        i.load_transcript(sid).ok()?;
+        let s = i.db.sessions.iter().find(|s| s.id == sid)?;
+        let from = s.messages.iter().rposition(|m| m.role == "user").map_or(0, |n| n + 1);
+        Some(TurnReply {
+            project: s.project.clone(),
+            request: s.requests.last().cloned(),
+            text: s.messages[from..]
+                .iter()
+                .filter(|m| m.role == "assistant")
+                .map(|m| m.text.as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            stopped_by_user: s.executions.last().is_some_and(|a| a.stop_cause.as_deref() == Some("user")),
+        })
+    }
     /// A chief thread whose latest turn came from a host wake or report-check notice: how that turn went.
     /// `None` for any other thread or turn.
     pub(crate) fn chief_turn_info(&self, sid: &str) -> Option<ChiefTurn> {
@@ -6223,6 +6434,14 @@ impl Runtime {
                     resets_in_s,
                 );
                 candidate.age_s = age;
+                // The provider would not give a newer reading: the last good one still counts, with a margin for its age.
+                if let (true, Some(margin)) = (
+                    fell_back.contains_key(&entry.account) && !crate::routing::is_verified(age),
+                    age.and_then(crate::routing::last_good_margin),
+                ) {
+                    candidate.last_good = true;
+                    candidate.held += margin;
+                }
                 candidate.active = active.get(&entry.account).copied().unwrap_or(0);
                 candidate.ineligible = gone;
                 candidate
@@ -6563,117 +6782,14 @@ impl Runtime {
     ) -> Result<crate::schedules::Schedule> {
         let mut i = self.0.lock().unwrap();
         let mut schedule = build(&i.db)?;
-        if schedule.options.schedule_permission_only {
-            schedule.validate_scoped_permission(&i.db)?;
-        }
-        if schedule.prompt.trim().is_empty() || schedule.name.trim().is_empty() {
-            return Err("Enter a schedule name and prompt".into());
-        }
-        if !schedule.models.is_empty() {
-            if schedule.models.len() > crate::schedules::MAX_SCHEDULE_MODELS {
-                return Err(format!(
-                    "Use at most {} models in a schedule's model sequence",
-                    crate::schedules::MAX_SCHEDULE_MODELS
-                ));
-            }
-            for (n, entry) in schedule.models.iter().enumerate() {
-                let n = n + 1;
-                if entry.reserve_percent.is_some_and(|limit| limit > 100) {
-                    return Err(format!(
-                        "Model {n}: remaining usage limit must be between 0 and 100%"
-                    ));
-                }
-                let account =
-                    i.db.accounts
-                        .iter()
-                        .find(|a| a.id == entry.account)
-                        .ok_or_else(|| format!("Model {n}: unknown account {:?}", entry.account))?;
-                crate::model_levels::level(entry.model.as_deref())
-                    .map_err(|e| format!("Model {n}: {e}"))?;
-                if entry
-                    .model
-                    .as_ref()
-                    .is_some_and(|m| m.trim().is_empty() || m.len() > 200)
-                {
-                    return Err(format!("Model {n}: invalid model ID"));
-                }
-                if entry.effort.is_some() || entry.speed.as_deref().is_some_and(|v| !v.is_empty()) {
-                    crate::provider_capabilities::resolve(&account.provider)
-                        .and_then(|c| {
-                            c.validate_controls(
-                                false,
-                                entry.effort.as_deref(),
-                                entry.speed.as_deref(),
-                            )
-                        })
-                        .map_err(|e| format!("Model {n}: {e}"))?;
-                }
-            }
-            // The primary entry defines the schedule's stable account; fallbacks only ever apply at fire time.
-            schedule.account = schedule.models[0].account.clone();
-            schedule.routing = "fixed".into();
-        }
-        if !i.db.projects.iter().any(|p| p.id == schedule.project)
-            || !i.db.accounts.iter().any(|a| a.id == schedule.account)
-        {
-            return Err("Choose an existing project and stable account".into());
-        }
-        if schedule.enabled {
-            check_enabled(&i.db, &schedule.account)?;
-            for entry in &schedule.models {
-                check_enabled(&i.db, &entry.account)?;
-            }
-        }
-        // Counts are host-owned. Never let stale or forged UI history reset a run limit.
-        schedule.runs = if schedule.id.is_empty() {
-            Vec::new()
-        } else {
-            i.db.schedules
-                .iter()
-                .find(|s| s.id == schedule.id)
-                .ok_or("Schedule not found")?
-                .runs
-                .clone()
-        };
-        for run in &mut schedule.runs {
-            if [
-                "done",
-                "failed",
-                "interrupted",
-                "stopped",
-                "blocked",
-                "skipped",
-                "missed",
-                "archived",
-            ]
-            .contains(&run.state.as_str())
-            {
-                run.finished = true;
-            }
-            if !matches!(schedule.notifications.as_deref(), Some("all" | "important")) {
-                for notice in &mut run.notices {
-                    notice.delivered = true;
-                    notice.phone_attempted = None;
-                }
-            }
-        }
-        schedule.validate_delivery(&i.db.sessions)?;
-        if schedule.new_chat {
-            schedule.thread = None;
-        }
-        schedule.next_due = schedule.next_automatic(now())?.unwrap_or(0);
-        if schedule.next_due == 0 {
-            schedule.enabled = false;
-        }
-        if !["fixed", "project"].contains(&schedule.routing.as_str()) {
-            return Err("Invalid schedule routing".into());
-        }
+        check_schedule(&i.db, &mut schedule)?;
         schedule.options.scheduled = true;
         schedule.run_now = None;
         // `problem` is host-owned: whatever the client sent is dropped (accepted, never trusted), the stored
         // one is kept until re-validation below, so an unchanged problem keeps its detected_at.
         schedule.problem = None;
         schedule.approved_kinds.clear();
+        let previous = i.db.schedules.iter().find(|s| s.id == schedule.id).cloned();
         if schedule.id.is_empty() {
             schedule.id = id();
             schedule.runs.clear();
@@ -6699,7 +6815,19 @@ impl Runtime {
             *old = schedule.clone();
         }
         let saved_id = schedule.id.clone();
-        self.0.commit(i)?;
+        // An error means nothing was saved: undo the change, keeping runs recorded meanwhile.
+        self.0.commit_or(i, |i| {
+            let Some(at) = i.db.schedules.iter().position(|s| s.id == saved_id) else { return };
+            match previous {
+                Some(old) => {
+                    let runs = std::mem::take(&mut i.db.schedules[at].runs);
+                    i.db.schedules[at] = crate::schedules::Schedule { runs, ..old };
+                }
+                None => {
+                    i.db.schedules.remove(at);
+                }
+            }
+        })?;
         // Re-validate the saved primary (catalog read, no lock held): clears a fixed problem, re-sets a persisting one.
         self.refresh_schedule_problems(Some(&saved_id));
         Ok(self
@@ -8855,7 +8983,7 @@ impl Runtime {
         match (self.launch_routed(project_id, explicit, prompt, existing, options), held) {
             (Err(reason), Some((sid, prompt, options))) if is_usage_wait(&reason) => {
                 let _guard = QUEUE_LOCK.lock().unwrap();
-                self.queue_message_locked(&sid, prompt, options)?;
+                self.queue_message_locked(&sid, prompt, options, false)?;
                 let mut i = self.0.lock().unwrap();
                 let root = i.root.clone();
                 if let Some(q) = i.db.queues.iter_mut().find(|q| q.session == sid) {
@@ -8946,67 +9074,53 @@ impl Runtime {
         preferences_log(&i.root, &format!("ev=usage_notice.{} thread={sid}", if current.is_some() { "changed" } else { "shown" }));
         let _ = self.0.commit(i);
     }
+    /// Keeps the usage readings of Master Chief's allowed agents recent, in the background, so a message is routed on a
+    /// fresh snapshot without ever waiting for one. Only a reading older than four minutes is read again, at most once a
+    /// minute per workspace; provider read limits (`ClaudeGate`) still apply inside the read.
+    pub(crate) fn chief_usage_refresh_tick(&self) {
+        static LOOKED: std::sync::OnceLock<std::sync::Mutex<HashMap<PathBuf, std::time::Instant>>> = std::sync::OnceLock::new();
+        let root = self.root_dir();
+        {
+            let mut looked = LOOKED.get_or_init(Default::default).lock().unwrap();
+            if looked.get(&root).is_some_and(|at| at.elapsed() < Duration::from_secs(USAGE_NOTICE_CHECK_SECS)) {
+                return;
+            }
+            looked.insert(root, std::time::Instant::now());
+        }
+        let accounts: Vec<String> = {
+            let i = self.0.lock().unwrap();
+            if i.shutting_down {
+                return;
+            }
+            let enabled = |id: &String| i.db.accounts.iter().any(|a| &a.id == id && !a.disabled);
+            let mut ids: Vec<String> = i.db.preferences.task_routing.get("chief").map(|r| r.accounts.clone()).unwrap_or_default();
+            // With no list, Master Chief's threads run on their own agents.
+            for s in &i.db.sessions {
+                if !s.archived && s.deleted_at.is_none() && i.db.projects.iter().any(|p| p.id == s.project && p.is_commander()) {
+                    ids.push(s.account.clone());
+                }
+            }
+            ids.sort();
+            ids.dedup();
+            ids.into_iter().filter(enabled).collect()
+        };
+        let stale: Vec<String> = accounts
+            .into_iter()
+            .filter(|id| self.cached_usage(id).is_none_or(|(age, _)| age > CHIEF_USAGE_REFRESH_AGE) && self.usage_read_due(id))
+            .collect();
+        if !stale.is_empty() {
+            self.refresh_usage_in_background(stale);
+        }
+    }
     /// Clears usage advice that no longer holds: the thread's agent has a recent reading above its reserve again (or the
     /// thread or its agent is gone). Reads cached usage only; each thread is looked at once a minute.
     pub(crate) fn usage_notice_tick(&self) {
-        static CHECKED: std::sync::OnceLock<std::sync::Mutex<HashMap<(PathBuf, String), std::time::Instant>>> = std::sync::OnceLock::new();
-        let root = self.root_dir();
-        let due: Vec<(String, Option<(String, String)>)> = {
-            let i = self.0.lock().unwrap();
-            let mut checked = CHECKED.get_or_init(Default::default).lock().unwrap();
-            checked.retain(|(r, sid), _| r != &root || i.db.queues.iter().any(|q| &q.session == sid && q.notice.is_some()));
-            i.db.queues
-                .iter()
-                .filter(|q| q.notice.is_some() && !i.running.contains_key(&q.session))
-                .filter(|q| {
-                    let key = (root.clone(), q.session.clone());
-                    let wait = checked.get(&key).is_some_and(|at| at.elapsed() < Duration::from_secs(USAGE_NOTICE_CHECK_SECS));
-                    if !wait {
-                        checked.insert(key, std::time::Instant::now());
-                    }
-                    !wait
-                })
-                .map(|q| {
-                    let s = i.db.sessions.iter().find(|s| s.id == q.session && !s.archived && s.deleted_at.is_none());
-                    let level = s.map(|s| {
-                        crate::model_levels::chief_level(&i.db.preferences.task_routing)
-                            .map(str::to_owned)
-                            .or_else(|| crate::model_levels::level(s.options.model.as_deref()).ok().flatten().map(str::to_owned))
-                            .unwrap_or_else(|| "normal".into())
-                    });
-                    (q.session.clone(), s.map(|s| s.account.clone()).zip(level))
-                })
-                .collect()
-        };
-        for (sid, agent) in due {
-            let resolved = match agent {
-                None => true,
-                Some((account, level)) => {
-                    let db = {
-                        let i = self.0.lock().unwrap();
-                        Database {
-                            accounts: i.db.accounts.clone(),
-                            projects: i.db.projects.clone(),
-                            preferences: i.db.preferences.clone(),
-                            schedules: i.db.schedules.clone(),
-                            ..Default::default()
-                        }
-                    };
-                    let candidates = self.routing_candidates(
-                        &db,
-                        std::slice::from_ref(&account),
-                        Some(&format!("freddai-level:{level}")),
-                        crate::routing::Purpose::Interactive,
-                        false,
-                        Some(&sid),
-                    );
-                    !crate::task_agents::pick((now() / 1000) as i64, &candidates).blocked
-                }
-            };
-            if resolved {
-                preferences_log(&root, &format!("ev=usage_notice.resolved thread={sid}"));
-                self.set_usage_notice(&sid, None);
-            }
+        // Owner decision, December 23: no reserve warning in chat. Nothing sets a notice any more; one left on a
+        // thread by an earlier build is removed here.
+        let left: Vec<String> = self.0.lock().unwrap().db.queues.iter().filter(|q| q.notice.is_some()).map(|q| q.session.clone()).collect();
+        for sid in left {
+            preferences_log(&self.root_dir(), &format!("ev=usage_notice.resolved thread={sid}"));
+            self.set_usage_notice(&sid, None);
         }
     }
     /// A private (incognito) thread is only a brand-new, interactive, user-started thread on a provider whose
@@ -9508,7 +9622,9 @@ impl Runtime {
             (candidates, pick)
         };
         let (mut candidates, mut pick) = read(false);
-        if existing.is_none() && !own_may_stay && pick.blocked && pick.breakdown.iter().any(|b| b.unverified()) {
+        // The user's own message to Master Chief never waits for a usage read either: the newest reading is used as it is.
+        let waits_for_reading = !(chief && (sent_by_user(options) || chief_wake(options))) && !chief_follow_up(options);
+        if waits_for_reading && existing.is_none() && !own_may_stay && pick.blocked && pick.breakdown.iter().any(|b| b.unverified()) {
             (candidates, pick) = read(true);
         }
         if !pick.blocked {
@@ -9561,7 +9677,7 @@ impl Runtime {
             }
         }
         // The user's own message to Master Chief or a manager: reserves are advice, it never waits for them.
-        let direct = chief && sent_by_user(options);
+        let direct = chief && (sent_by_user(options) || chief_wake(options)) || chief_follow_up(options);
         // The own agent's reading is old and a new one is on its way: decide on that one, in a moment.
         let checking = !direct && existing.is_some() && own_due && own.is_some_and(|n| pick.breakdown[n].unverified());
         let hold = |why: &str, reason: String| -> Result<Option<String>> {
@@ -9603,7 +9719,9 @@ impl Runtime {
                 let Some(n) = advisory_agent(&pick.breakdown, own, &movable) else {
                     let reason = out_of_usage(&candidates, &pick.breakdown);
                     return match existing {
-                        Some(_) => hold("out_of_usage", usage_wait(&reason)),
+                        // (Master Chief's follow-up to a thread keeps waiting for the reset: nobody is there to send it again.)
+                        Some(_) if !sent_by_user(options) => hold("out_of_usage", usage_wait(&reason)),
+                        Some(_) => hold("out_of_usage", not_sent(&reason)),
                         None => hold("out_of_usage", refused_start(&reason)),
                     };
                 };
@@ -9613,10 +9731,18 @@ impl Runtime {
                         "ev=routing.reserve_advisory key={key} thread={} from={} to={} candidates={} reason={:?}",
                         existing.unwrap_or("new"), current.as_deref().unwrap_or("-"), list[n], pick.candidates_json(&list), pick.reason),
                 );
-                options.usage_notice = Some(Some(format!(
-                    "Low usage: {}. Sent anyway.",
-                    crate::task_agents::rejected(&candidates[n].label, &pick.breakdown[n])
-                )));
+                // A reading that is missing or old is not "low": say what is actually known.
+                let lead = if pick.breakdown[n].state == "known" { "Low usage" } else { "Usage not checked" };
+                // Owner decision, December 23: Master Chief chat shows no reserve warning at all. The reason is logged.
+                preferences_log(
+                    &root,
+                    &format!(
+                        "ev=routing.reserve_advisory.note thread={} text={:?}",
+                        existing.unwrap_or("new"),
+                        format!("{lead}: {}", crate::task_agents::rejected(&candidates[n].label, &pick.breakdown[n]))
+                    ),
+                );
+                options.usage_notice = Some(None);
                 if Some(n) == own {
                     return Ok(None);
                 }
@@ -9756,6 +9882,22 @@ impl Runtime {
             existing.as_deref(),
             &options,
         );
+        // A chief conversation's open to-dos and waiting decisions, read before the state lock (its store has its own lock).
+        // Only a fresh provider session in an existing conversation uses them (`chief_context`).
+        let chief_state = existing.as_ref().and_then(|_| {
+            let dir = {
+                let i = self.0.lock().unwrap();
+                i.db.projects
+                    .iter()
+                    .find(|p| p.id == project_id && p.is_chief())
+                    .map(|p| (p.path.clone(), i.root.clone()))
+            };
+            dir.map(|(dir, root)| {
+                crate::chief_context::state_block(&crate::commander::Store::new(dir)).map_err(|e| {
+                    preferences_log(&root, &format!("ev=context.seed_state_unreadable level=error project={project_id} error={e:?}"));
+                })
+            })
+        });
         let (session, a, p, root, rx, agent_prompt, codex_compact) = {
             let mut i = self.0.lock().unwrap();
             call_clock = CallClock::for_prompt(
@@ -9888,6 +10030,7 @@ impl Runtime {
                     agent_history: vec![],
                     // A hand-picked agent in the new-thread composer is never overridden later.
                     agent_pinned: options.agent_manual,
+                    full_access_held: false,
                     archived: false,
                     pinned: false,
                     deleted_at: None,
@@ -10006,7 +10149,7 @@ impl Runtime {
                 .is_ok_and(|c| c.bypass_permissions);
                 let before = s.options.permission_mode.unwrap_or_default();
                 let reason = crate::agent_handoff::change(&mut s, id, supports_bypass);
-                preferences_log(&i.root, &format!("ev=permission.resolved kind=handoff thread={} caller_mode={before:?} target_agent={id} target_supports_bypass={supports_bypass} resolved={:?} reason={reason}", s.id, s.options.permission_mode.unwrap_or_default()));
+                preferences_log(&i.root, &format!("ev=permission.resolved kind=handoff thread={} caller_mode={before:?} target_agent={id} target_supports_bypass={supports_bypass} resolved={:?} held={} reason={reason}", s.id, s.options.permission_mode.unwrap_or_default(), s.full_access_held));
             }
             if retry {
                 preferences_log(&i.root, &format!("ev=turn.retry_failed thread={} account={} switched_agent={switched_agent} had_provider_session={} dropped_failed_message={dropped_failed_message}", s.id, s.account, s.provider_id.is_some()));
@@ -10034,6 +10177,13 @@ impl Runtime {
                 }
             }
             if existing.is_some() {
+                // A message that carries Full access, or a schedule's own mode, replaces a held choice. A composer
+                // re-sending the Ask it displays while the choice is held is not a choice and leaves it held.
+                if options.permission_mode == Some(PermissionMode::Bypass)
+                    || (options.permission_mode.is_some() && options.scheduled)
+                {
+                    s.full_access_held = false;
+                }
                 s.options.update_controls(&options);
                 if options.scheduled && options.agent.is_some() {
                     // Model sequence: the chosen entry decides the model for a reused thread.
@@ -10061,10 +10211,8 @@ impl Runtime {
             if s.options.model.is_none() {
                 s.options.model = project_model.clone();
             }
-            if p.is_chief() && !is_claude_provider(&a.provider) {
-                // Non-Claude chiefs stay in a read-only sandbox, so Full access would be a lie: keep Ask.
-                // Claude chiefs may use Full access; --disallowedTools and the Commander action gate still apply.
-                s.options.permission_mode = Some(PermissionMode::Ask);
+            if let Some(outcome) = settle_full_access_hold(&i.db, &mut s, p.is_chief(), &a.provider) {
+                preferences_log(&i.root, &format!("ev=permission.hold thread={} provider={} outcome={outcome} mode={:?} held={}", s.id, a.provider, s.options.permission_mode.unwrap_or_default(), s.full_access_held));
             }
             if crate::scout_safeguard::is_guarded(&s) {
                 // Scout skills and chats read untrusted mail: refuse providers whose prompts Freddai cannot enforce, and never run in Full access.
@@ -10162,6 +10310,23 @@ impl Runtime {
             };
             // The provider sees the quote; the stored message text below stays what the user typed.
             let slash = a.provider == "codex" && agent_prompt.trim_start().starts_with('/');
+            // Master Chief and managers: once the last request filled the context budget, this turn starts a fresh
+            // provider session seeded by `chief_context` instead of growing (and compacting) the old one. Decided
+            // here, at the turn boundary, so a message never waits for it. The old handle stays in `agent_history`.
+            if existing.is_some()
+                && p.is_chief()
+                && s.provider_id.is_some()
+                && options.carried.is_none()
+                && !prompt.trim_start().starts_with('/')
+            {
+                if let Some((tokens, limit)) = crate::chief_context::over_limit(s.usage.as_ref()) {
+                    preferences_log(&i.root, &format!("ev=context.rollover thread={} provider={} context_tokens={tokens} limit={limit} previous_sessions={}", s.id, a.provider, s.agent_history.len()));
+                    s.agent_history.push((s.account.clone(), s.provider_id.take()));
+                    s.usage = None;
+                    // The fresh session has not seen the board this chat is about.
+                    s.board_preface_version = None;
+                }
+            }
             let agent_prompt = if codex_compact || slash {
                 agent_prompt
             } else {
@@ -10202,7 +10367,13 @@ impl Runtime {
                         );
                         Vec::new()
                     });
-                crate::agent_handoff::prompt_with_ledger(&s.messages, &agent_prompt, &done)
+                if p.is_chief() {
+                    let state = chief_state.as_ref().and_then(|state| state.as_deref().ok());
+                    preferences_log(&i.root, &format!("ev=context.seeded thread={} provider={} recent_limit={} state={}", s.id, a.provider, crate::chief_context::RECENT_MESSAGES, state.is_some()));
+                    crate::chief_context::prompt(&s.id, &s.messages, &agent_prompt, &done, state)
+                } else {
+                    crate::agent_handoff::prompt_with_ledger(&s.messages, &agent_prompt, &done)
+                }
             } else {
                 agent_prompt
             };
@@ -10330,7 +10501,7 @@ impl Runtime {
             // The stored thread carries neither the one-shot answer nor the scheduled turn's Full Access.
             let mut s = s;
             s.options.call_model_override = options.call_model_override
-                && p.is_commander()
+                && p.is_chief()
                 && options.update_agent_controls
                 && options.model.is_some();
             s.options.carried = options.carried.clone();
@@ -10882,22 +11053,57 @@ impl Runtime {
         crate::commander::on_turn_finished(self, sid);
         // A chief's wake turn ended: its owed reports are delivered by the chief, or posted by the host.
         crate::report_back::on_chief_turn_finished(self, sid);
+        // A task start that failed in this turn and was not mentioned goes back to the chief.
+        crate::start_guard::on_turn_finished(self, sid);
         // A Scout skill thread ended (resume its proposal) or a Scout triage run ended (close its record).
         crate::scout_auto::on_turn_finished(self, sid);
         // Handoff follows confirmed process cleanup, independent of the schedule timer or UI.
         self.queue_tick();
     }
     pub fn queue_message(&self, sid: &str, prompt: String, options: LaunchOptions) -> Result<()> {
+        // The user's own message to an idle Master Chief (a client that still believed a turn was running): it is a
+        // normal send, so a failure goes back to the composer instead of leaving a queue entry behind.
+        if let Some(project) = self.chief_direct_idle(sid, &prompt, &options) {
+            let options = LaunchOptions { queue_if_busy: true, auto_dispatch: false, ..options };
+            return self.launch_with(project, None, prompt, Some(sid.into()), options).map(|_| ());
+        }
         let _guard = QUEUE_LOCK.lock().unwrap();
-        self.queue_message_locked(sid, prompt, options)
+        self.queue_message_locked(sid, prompt, options, true)
     }
-    /// `queue_message` for a caller that already holds `QUEUE_LOCK`.
+    /// The chief project of `sid` when this is the user's own chat message to Master Chief or a manager (`sent_by_user`),
+    /// not a `/command` and not a call-model override. Such a message never waits in the queue behind a turn.
+    fn chief_direct_project(&self, sid: &str, prompt: &str, options: &LaunchOptions) -> Option<(String, bool)> {
+        if prompt.trim().is_empty() || prompt.trim_start().starts_with('/') || !sent_by_user(options) {
+            return None;
+        }
+        let i = self.0.lock().unwrap();
+        let session = i.db.sessions.iter().find(|s| s.id == sid)?;
+        if session.archived || session.deleted_at.is_some() || session.status == "archived" {
+            return None;
+        }
+        let project = i.db.projects.iter().find(|p| p.id == session.project && p.is_chief())?;
+        Some((project.id.clone(), i.running.contains_key(sid)))
+    }
+    fn chief_direct_idle(&self, sid: &str, prompt: &str, options: &LaunchOptions) -> Option<String> {
+        let key = options.request_id.as_ref();
+        let (project, running) = self.chief_direct_project(sid, prompt, options)?;
+        let i = self.0.lock().unwrap();
+        let queued = key.is_some_and(|k| i.db.queues.iter().any(|q| q.messages.iter().any(|m| &m.id == k)));
+        (!running && !queued).then_some(project)
+    }
+    /// `queue_message` for a caller that already holds `QUEUE_LOCK`. `direct`: a Master Chief message sent during a
+    /// running turn goes straight into it (`chief_direct_send`); false for a steer that is being handed back.
     fn queue_message_locked(
         &self,
         sid: &str,
         prompt: String,
         mut options: LaunchOptions,
+        direct: bool,
     ) -> Result<()> {
+        let direct = direct
+            && self
+                .chief_direct_project(sid, &prompt, &options)
+                .is_some_and(|(_, running)| running);
         crate::model_levels::level(options.model.as_deref())?;
         if let Some(f) = options.focus.as_mut() {
             f.stamp(now() as i64);
@@ -10980,13 +11186,18 @@ impl Runtime {
             queue.error = None;
         }
         // Only a user message sent while a turn is running gets a routing decision.
-        let deciding = auto_dispatch && !background_wake && !idle;
+        let direct = direct && !background_wake && !idle;
+        let deciding = auto_dispatch && !background_wake && !idle && !direct;
         let voice = prompt.contains("<voice-call>");
         queue.messages.push(QueuedMessage {
             id: key.clone(),
             prompt,
             options,
-            dispatch: deciding.then(QueueDispatch::deciding),
+            dispatch: if direct {
+                Some(QueueDispatch::decided("steer", Some(CHIEF_DIRECT.into())))
+            } else {
+                deciding.then(QueueDispatch::deciding)
+            },
         });
         if !background_wake {
             i.db.sessions
@@ -11002,7 +11213,121 @@ impl Runtime {
         if deciding {
             self.spawn_dispatch_decision(sid, &key);
         }
+        if direct {
+            preferences_log(&root, &format!("ev=chief_direct.start thread={sid} message={key}"));
+            let (rt, sid) = (self.clone(), sid.to_owned());
+            std::thread::spawn(move || rt.chief_direct_send(&sid, &key));
+        }
         Ok(())
+    }
+    /// Starts a turn with queue entry `queued` of an idle Master Chief thread, past whatever the queue is paused for
+    /// (a wake waiting for usage, older words waiting for the user): those keep their state. Caller holds `QUEUE_LOCK`.
+    /// A refusal leaves the entry, paused, with the reason.
+    fn chief_direct_launch(&self, sid: &str, queued: QueuedMessage) {
+        let (root, project) = {
+            let i = self.0.lock().unwrap();
+            (i.root.clone(), i.db.sessions.iter().find(|s| s.id == sid).map(|s| s.project.clone()))
+        };
+        let Some(project) = project else { return };
+        let entry = queued.id.clone();
+        let mut options = queued.options;
+        options.dispatch = None;
+        let result = self.launch_routed(project, None, queued.prompt, Some(sid.into()), options);
+        let mut i = self.0.lock().unwrap();
+        if let Some(q) = i.db.queues.iter_mut().find(|q| q.session == sid) {
+            match &result {
+                Ok(_) => q.messages.retain(|m| m.id != entry),
+                Err(error) => {
+                    if let Some(m) = q.messages.iter_mut().find(|m| m.id == entry) {
+                        m.dispatch = Some(QueueDispatch::failed(error.clone()));
+                    }
+                    q.pause(&root, "launch_error");
+                    q.error = Some(error.clone());
+                }
+            }
+        }
+        preferences_log(&root, &format!("ev=chief_direct.launched thread={sid} message={entry} ok={} error={:?}", result.is_ok(), result.as_ref().err()));
+        let _ = self.0.commit(i);
+    }
+    /// Sends queue entry `entry` (the user's own message to Master Chief, written while a turn runs) now: into the
+    /// running turn, or, when that turn cannot take it, by ending the turn for it. It is never left waiting behind the
+    /// turn. If neither works the entry stays, paused, with the reason: only the user sends it again.
+    fn chief_direct_send(&self, sid: &str, entry: &str) {
+        let cancelled = {
+            let _guard = QUEUE_LOCK.lock().unwrap();
+            let look = |rt: &Self| {
+                let i = rt.0.lock().unwrap();
+                let queue = i.db.queues.iter().find(|q| q.session == sid);
+                let ahead = queue.is_some_and(|q| {
+                    q.messages
+                        .iter()
+                        .take_while(|m| m.id != entry)
+                        .any(|m| !m.id.starts_with(crate::commander_autonomy::WAKE_ID_PREFIX))
+                });
+                (
+                    queue.and_then(|q| q.messages.iter().find(|m| m.id == entry)).cloned(),
+                    i.running.contains_key(sid),
+                    ahead,
+                    i.root.clone(),
+                )
+            };
+            let (Some(mut queued), live, _, root) = look(self) else { return };
+            if !live {
+                // No turn to join (it ended first): start the next one with this message, whatever the queue's own state.
+                self.chief_direct_launch(sid, queued);
+                return;
+            }
+            queued.options.dispatch = Some(MessageDispatch { choice: "steer".into(), reason: None });
+            let steered = self.send_steering(sid, queued);
+            let (left, running, ahead, _) = look(self);
+            let fail = |error: String| {
+                preferences_log(&root, &format!("ev=chief_direct.failed level=error thread={sid} message={entry} error={error:?}"));
+                let mut i = self.0.lock().unwrap();
+                if let Some(q) = i.db.queues.iter_mut().find(|q| q.session == sid) {
+                    if let Some(m) = q.messages.iter_mut().find(|m| m.id == entry) {
+                        m.dispatch = Some(QueueDispatch::failed(error.clone()));
+                        q.pause(&root, "launch_error");
+                        q.error = Some(format!("Not sent: {error}"));
+                    }
+                }
+                let _ = self.0.commit(i);
+            };
+            match steered {
+                _ if left.is_none() => {
+                    preferences_log(&root, &format!("ev=chief_direct.steered thread={sid} message={entry}"));
+                    true
+                }
+                // The turn ended meanwhile: the next one starts with it, now.
+                _ if !running => {
+                    if let Some(queued) = left {
+                        self.chief_direct_launch(sid, queued);
+                    }
+                    true
+                }
+                // It may still arrive in the turn: ending the turn now could deliver it twice.
+                Err(error) if error.starts_with("Steering confirmation timed out") => {
+                    fail(error);
+                    true
+                }
+                // An earlier message is already on its way out the same way: this one follows it, in order.
+                _ if ahead => true,
+                // Compacting, or already being ended: cutting that short would lose work (`requeue_steer`).
+                _ if left.as_ref().is_some_and(|m| m.dispatch.as_ref().is_some_and(|d| d.choice.as_deref() == Some("queue"))) => true,
+                other => {
+                    preferences_log(&root, &format!("ev=chief_direct.interrupt thread={sid} message={entry} why={:?}", other.err().unwrap_or_else(|| "turn could not take it".into())));
+                    match self.interrupt_locked(sid, entry, Some(CHIEF_DIRECT.into())) {
+                        Ok(cancelled) => cancelled,
+                        Err(error) => {
+                            fail(error);
+                            true
+                        }
+                    }
+                }
+            }
+        };
+        if !cancelled {
+            self.queue_tick();
+        }
     }
     /// `(paused, queued message ids)` for a thread's queue; `(false, [])` when it has none.
     pub fn queue_state(&self, sid: &str) -> (bool, Vec<String>) {
@@ -11228,8 +11553,22 @@ impl Runtime {
         let mut options = message.options;
         options.request_id = Some(message.id.clone());
         options.auto_dispatch = false;
-        match self.queue_message_locked(sid, message.prompt, options) {
+        match self.queue_message_locked(sid, message.prompt, options, false) {
             Ok(()) => {
+                // A turn busy with something that must not be cut short: the entry says why it waits (and
+                // `chief_direct_send` then leaves the turn alone).
+                let waits = match reason {
+                    "compacting" => Some("the conversation is being compacted"),
+                    "interrupting" => Some("the turn is already being ended for an earlier message"),
+                    _ => None,
+                };
+                if let Some(why) = waits {
+                    let mut i = self.0.lock().unwrap();
+                    if let Some(m) = i.db.queues.iter_mut().find(|q| q.session == sid).and_then(|q| q.messages.iter_mut().find(|m| m.id == message.id)) {
+                        m.dispatch = Some(QueueDispatch::decided("queue", Some(why.into())));
+                    }
+                    let _ = self.0.commit(i);
+                }
                 preferences_log(
                     &root,
                     &format!(
@@ -11240,7 +11579,12 @@ impl Runtime {
                 // If the turn is already gone nothing else will drain the queue: tick once the caller drops `QUEUE_LOCK`.
                 if !self.0.lock().unwrap().running.contains_key(sid) {
                     let rt = self.clone();
-                    std::thread::spawn(move || rt.queue_tick());
+                    let queued = self.0.lock().unwrap().db.queues.iter().find(|q| q.session == sid)
+                        .and_then(|q| q.messages.iter().find(|m| m.id == message.id))
+                        .cloned();
+                    let direct = queued.is_some_and(|m| self.chief_direct_project(sid, &m.prompt, &m.options).is_some());
+                    let (sid, entry) = (sid.to_owned(), message.id.clone());
+                    std::thread::spawn(move || if direct { rt.chief_direct_send(&sid, &entry) } else { rt.queue_tick() });
                 }
                 Ok(())
             }
@@ -12002,9 +12346,47 @@ impl Runtime {
     /// Switch a thread's access mode right now, even mid-turn. Persists the mode, then tells the
     /// running turn (if any) to apply it: approvals already pending are answered "allow" and later
     /// ones are auto-answered by the host (provider-agnostic), and Claude is also switched live.
+    /// Full access that only the thread's current agent stands in the way of is held for a later turn rather than
+    /// refused (`Session::full_access_held`); a restricted or Scout-guarded thread still refuses.
     pub fn set_permission_mode(&self, sid: &str, mode: PermissionMode) -> Result<()> {
+        if mode == PermissionMode::Bypass && self.hold_full_access(sid)? {
+            return Ok(());
+        }
         self.change_permission_mode(sid, mode, true, None)
             .map(|_| ())
+    }
+    /// The owner asked for Full access on a thread whose current agent cannot give it: remember the choice and keep
+    /// asking. `Ok(false)` when nothing is held (the change is allowed, or refused for a reason that is not the agent).
+    fn hold_full_access(&self, sid: &str) -> Result<bool> {
+        let mut i = self.0.lock().unwrap();
+        let root = i.root.clone();
+        let s =
+            i.db.sessions
+                .iter()
+                .find(|s| s.id == sid)
+                .ok_or("Thread not found")?;
+        let constraint = match check_permission_mode(&i.db, s, PermissionMode::Bypass) {
+            Err((Some(c @ (PermissionConstraint::ChiefProvider | PermissionConstraint::Provider)), _)) => c,
+            _ => return Ok(false),
+        };
+        let s = i.db.sessions.iter_mut().find(|s| s.id == sid).unwrap();
+        s.options.permission_mode = Some(PermissionMode::Ask);
+        s.full_access_held = true;
+        preferences_log(&root, &format!("ev=permission.hold thread={sid} outcome=held_owner_choice constraint={} mode=Ask held=true", constraint.as_str()));
+        self.0.commit(i)?;
+        Ok(true)
+    }
+    /// An explicit Ask ends a held Full access choice. Returns whether one was held.
+    pub fn release_full_access_hold(&self, sid: &str) -> Result<bool> {
+        let mut i = self.0.lock().unwrap();
+        let root = i.root.clone();
+        let Some(s) = i.db.sessions.iter_mut().find(|s| s.id == sid && s.full_access_held) else {
+            return Ok(false);
+        };
+        s.full_access_held = false;
+        preferences_log(&root, &format!("ev=permission.hold thread={sid} outcome=released mode=Ask held=false"));
+        self.0.commit(i)?;
+        Ok(true)
     }
     /// [`Self::set_permission_mode`] with the choice of whether the switch answers what is already waiting.
     /// `answer_pending = false` (an agent changing the mode at the owner's request) leaves the current prompt, the
@@ -12033,6 +12415,8 @@ impl Runtime {
         });
         let s = i.db.sessions.iter_mut().find(|s| s.id == sid).unwrap();
         s.options.permission_mode = Some(mode);
+        // Any explicit switch, in either direction, replaces a held choice.
+        s.full_access_held = false;
         preferences_log(&root, &format!(
             "ev=permission.live_change thread={sid} provider={provider} from={from:?} to={mode:?} running={}",
             running.map_or("no".to_string(), |ok| if ok { "yes".into() } else { "send_failed".into() })
@@ -12274,6 +12658,34 @@ impl Runtime {
         });
     }
 
+    /// A chief conversation that rolled over to a fresh provider session on the same account keeps its
+    /// "Allow for this session" grants: they were given to the conversation, not to the provider's handle.
+    fn carry_session_grants(&self, s: &Session, fresh: &str) {
+        let Some((account, Some(previous))) = s.agent_history.last() else {
+            return;
+        };
+        if account != &s.account {
+            return;
+        }
+        let mut i = self.0.lock().unwrap();
+        let chief = i.db.projects.iter().any(|p| p.id == s.project && p.is_chief());
+        let Some(grants) = i.session_allow.get_mut(&s.id).filter(|_| chief) else {
+            return;
+        };
+        let carried: Vec<SessionApproval> = grants
+            .iter()
+            .filter(|g| &g.provider_session == previous && g.account == s.account)
+            .map(|g| SessionApproval {
+                account: g.account.clone(),
+                provider_session: fresh.to_owned(),
+                kind: g.kind.clone(),
+            })
+            .collect();
+        if !carried.is_empty() {
+            preferences_log(&i.root, &format!("ev=approval.session_allow_carried thread={} grants={}", s.id, carried.len()));
+            i.session_allow.get_mut(&s.id).unwrap().extend(carried);
+        }
+    }
     /// Evaluate the current thread mode and the grants for its current provider session.
     pub(crate) fn auto_allow(
         &self,
@@ -12946,7 +13358,11 @@ impl Runtime {
             let standing = crate::commander_profile::standing_instructions_for(self, p)?;
             cmd.args(claude_args_with_standing(
                 s,
-                p.is_chief() || s.options.restricted,
+                match protocol::ChatRole::of(p) {
+                    // A restricted thread runs with the chief's locked tools but reports like any thread.
+                    protocol::ChatRole::Thread if s.options.restricted => protocol::ChatRole::Locked,
+                    role => role,
+                },
                 standing.as_deref(),
             ));
             if apply_commander_compaction(&mut cmd, true, p.is_chief()) {
@@ -13501,7 +13917,7 @@ impl Runtime {
                                     Ok(crate::acp::request(
                                         acp_prompt_id + 1000,
                                         "session/prompt",
-                                        crate::acp::conversation_prompt(&acp_session, content),
+                                        crate::acp::conversation_prompt(&acp_session, content, protocol::ChatRole::of(p)),
                                     ))
                                 } else {
                                     let session = self
@@ -13944,7 +14360,7 @@ impl Runtime {
                                     crate::acp::request(
                                         104,
                                         "session/prompt",
-                                        crate::acp::conversation_prompt(&acp_session, input),
+                                        crate::acp::conversation_prompt(&acp_session, input, protocol::ChatRole::of(p)),
                                     ),
                                 )?;
                                 ready = true;
@@ -14162,7 +14578,7 @@ impl Runtime {
                                     apply_codex_speed(&mut v, s.options.speed.as_deref());
                                     protocol::apply_developer_instructions(
                                         &mut v,
-                                        p.is_chief(),
+                                        protocol::ChatRole::of(p),
                                         crate::commander_profile::standing_instructions_for(
                                             self, p,
                                         )?
@@ -14187,6 +14603,9 @@ impl Runtime {
                                     .ok_or("Missing Codex session ID")?;
                                 codex_thread = tid.into();
                                 call_mark("codex.thread_resumed");
+                                if s.provider_id.is_none() {
+                                    self.carry_session_grants(&s, tid);
+                                }
                                 self.update(&s.id, |s| s.provider_id = Some(tid.into()));
                                 self.record_dispatch(&s.id, s.options.model.as_deref())?;
                                 call_mark("codex.dispatch_recorded");
@@ -14406,14 +14825,9 @@ impl Runtime {
                                     }
                                     "item/completed" if params["item"]["id"].is_string() => {
                                         codex_compaction = None;
+                                        // Routine housekeeping: logged, never a transcript notice. Only a compaction
+                                        // that does not finish is shown (below).
                                         preferences_log(&root, &format!("ev=context.auto_compact.completed thread={} provider=codex", s.id));
-                                        self.message(
-                                            &s.id,
-                                            format!("{turn_key}-auto-compact"),
-                                            "notice",
-                                            "Conversation compacted automatically.".into(),
-                                            false,
-                                        );
                                     }
                                     _ => {}
                                 }
@@ -14655,14 +15069,8 @@ impl Runtime {
                                 if v["subtype"] == "compact_boundary" {
                                     claude_compacting = false;
                                     if v["compact_metadata"]["trigger"] == "auto" {
+                                        // Routine housekeeping: logged, never a transcript notice.
                                         preferences_log(&root, &format!("ev=context.auto_compact.completed thread={} provider={}", s.id, a.provider));
-                                        self.message(
-                                            &s.id,
-                                            format!("{turn_key}-auto-compact"),
-                                            "notice",
-                                            "Conversation compacted automatically.".into(),
-                                            false,
-                                        );
                                     }
                                 }
                             }
@@ -19023,6 +19431,7 @@ mod tests {
                 executions: vec![],
                 agent_history: vec![],
                 agent_pinned: false,
+                full_access_held: false,
                 archived: false,
                 pinned: false,
                 deleted_at: None,
@@ -19583,6 +19992,7 @@ mod tests {
             executions: vec![],
             agent_history: vec![],
             agent_pinned: false,
+            full_access_held: false,
             archived: false,
             pinned: false,
             deleted_at: None,
@@ -19813,6 +20223,7 @@ mod tests {
             executions: vec![],
             agent_history: vec![],
             agent_pinned: false,
+            full_access_held: false,
             archived: false,
             pinned: false,
             deleted_at: None,
@@ -20975,6 +21386,12 @@ mod tests {
                         sid
                     );
                 };
+                // A message that waits for the running turn. (The owner's own chat message would join the turn instead:
+                // `chief_direct_send`. A host-composed one still queues.)
+                let queue_behind = |prompt: &str| {
+                    let options = LaunchOptions { request_id: Some(prompt.into()), host_composed: true, ..Default::default() };
+                    rt.queue_message(sid, prompt.into(), options).unwrap();
+                };
                 let wait_for_reply = |prompt: &str| {
                     let expected = format!("Same thread: {prompt}");
                     wait_for(prompt, || {
@@ -21001,7 +21418,7 @@ mod tests {
                     wait_for("high token usage", || {
                         session().usage.and_then(|u| u.context_tokens) == Some(950)
                     });
-                    submit("Follow up");
+                    queue_behind("Follow up");
                     assert_eq!(rt.queue_state(sid), (false, vec!["Follow up".into()]));
                     assert_eq!(notices(), 0);
                     fs::write(&release, "").unwrap();
@@ -21012,7 +21429,11 @@ mod tests {
                     wait_for_reply("Follow up");
                 }
                 let continued = session();
-                assert_eq!(notices(), 1);
+                // Routine compaction is logged, never shown.
+                assert_eq!(notices(), 0);
+                assert!(fs::read_to_string(rt.root_dir().join("logs/preferences.log"))
+                    .unwrap()
+                    .contains(&format!("ev=context.auto_compact.completed thread={sid} provider={provider}")));
                 assert_eq!(continued.project, project.id);
                 assert_eq!(continued.provider_id.as_deref(), Some("compact-thread"));
                 assert_eq!(continued.messages[0].text, "Keep visible history");
@@ -21044,7 +21465,7 @@ mod tests {
                     wait_for("second high token usage", || {
                         session().usage.and_then(|u| u.context_tokens) == Some(950)
                     });
-                    submit("Keep this queued");
+                    queue_behind("Keep this queued");
                     fs::write(&release, "").unwrap();
                     wait_for("queue paused after failure", || rt.queue_state(sid).0);
                     let failed = session();
@@ -21073,6 +21494,169 @@ mod tests {
                 cleanup(&root);
             }
         }
+    }
+    /// A long chief conversation: the turn after the context budget fills starts a fresh provider session seeded with
+    /// to-dos, waiting decisions and the last page of messages; nothing is deleted, nothing is shown, and a relaunch
+    /// resumes the fresh session without seeding again.
+    #[test]
+    fn chief_conversation_rolls_over_quietly_and_survives_a_relaunch() {
+        for provider in ["codex", "claude"] {
+            let (root, rt, _target, chief) = commander_fixture();
+            let sid = "chief-long";
+            let mut messages = Vec::new();
+            for n in 0..200 {
+                messages.push(json!({"id": format!("u{n}"), "role": "user", "text": format!("Old question {n} about the zebra-{n} plan")}));
+                messages.push(json!({"id": format!("t{n}"), "role": "tool", "text": format!("tool output {n}")}));
+                messages.push(json!({"id": format!("a{n}"), "role": "assistant", "text": format!("Old answer {n}")}));
+                if n % 60 == 59 {
+                    messages.push(json!({"id": format!("c{n}"), "role": "notice", "text": "Conversation compacted automatically."}));
+                }
+            }
+            let stored = messages.len();
+            {
+                let mut i = rt.0.lock().unwrap();
+                i.db.accounts[0].provider = provider.into();
+                i.db.accounts[0].config_home = Some(root.join(provider));
+                i.db.sessions.push(serde_json::from_value(json!({
+                    "id": sid, "project": chief.id, "account": "a", "title": "Master Chief",
+                    "title_manual": true, "status": "done", "updated": 0, "provider_id": "old-session",
+                    "messages": messages,
+                })).unwrap());
+            }
+            let store = crate::commander::Store::new(&chief.path);
+            store.todo_save(&json!({"title": "Renew the domain before Friday"}), "user").unwrap();
+            store.todo_save(&json!({"title": "Finished long ago", "status": "done"}), "user").unwrap();
+            store.proposal_add(serde_json::from_value(json!({
+                "id": "hold-1", "tool": "freddai_start_task", "summary": "Start: rebuild the pricing page",
+                "arguments": {}, "status": "pending",
+                "created_at": chrono::Utc::now().to_rfc3339(),
+            })).unwrap()).unwrap();
+            let state = root.join("fixture-state");
+            let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/rollover.py");
+            let arm = |rt: &Runtime| test_agent::set(&rt.root_dir(), &[fixture, provider, state.to_str().unwrap()]);
+            arm(&rt);
+            let session = |rt: &Runtime| rt.snapshot().sessions.into_iter().find(|s| s.id == sid).unwrap();
+            let turn = |rt: &Runtime, prompt: &str, reply: &str, tokens: u64| {
+                fs::create_dir_all(&state).unwrap();
+                fs::write(state.join("tokens"), tokens.to_string()).unwrap();
+                let started = std::time::Instant::now();
+                crate::host::dispatch(rt, "launch", json!({
+                    "project": chief.id, "existing": sid, "prompt": prompt,
+                    "options": {"queue_if_busy": true, "request_id": prompt},
+                })).unwrap();
+                // Housekeeping never holds a send: the message is accepted and visible at once.
+                assert!(started.elapsed() < Duration::from_secs(2), "{prompt} took {:?}", started.elapsed());
+                assert!(session(rt).messages.iter().any(|m| m.role == "user" && m.text == prompt));
+                wait_for(prompt, || {
+                    let s = session(rt);
+                    assert_ne!(s.status, "failed", "{:?}", s.error);
+                    s.status == "done"
+                        && s.messages.iter().any(|m| m.text == reply)
+                        && !rt.0.lock().unwrap().running.contains_key(sid)
+                });
+                let (launched, prepared) = test_agent::launches(&rt.root_dir()).pop().unwrap();
+                (launched, prepared)
+            };
+            let calls = || fs::read_to_string(state.join("calls.log")).unwrap_or_default();
+
+            // Below the budget: the stored provider session is resumed and the prompt is the message itself.
+            let (launched, prepared) = turn(&rt, "First", "Reply 1", 200);
+            assert_eq!(launched.provider_id.as_deref(), Some("old-session"));
+            assert!(prepared.starts_with("First") && !prepared.contains("Context note from Freddai"));
+            // This turn fills the budget; it still resumes the stored session (Claude reports a new id every turn).
+            let stored_session = session(&rt).provider_id;
+            let (launched, prepared) = turn(&rt, "Second, about the walrus invoice", "Reply 2", 160_000);
+            assert_eq!(launched.provider_id, stored_session);
+            let before_rollover = session(&rt).provider_id.unwrap();
+            assert!(!prepared.contains("Context note from Freddai"));
+            assert_eq!(session(&rt).usage.and_then(|u| u.context_tokens), Some(160_000));
+
+            // The next turn rolls over.
+            let (launched, prepared) = turn(&rt, "Third: what was that invoice about?", "Reply 3", 300);
+            assert_eq!(launched.provider_id, None, "{provider}: fresh provider session");
+            assert_eq!(launched.agent_history, vec![("a".to_string(), Some(before_rollover.clone()))]);
+            assert!(prepared.starts_with("Context note from Freddai (not a user message)."), "{prepared}");
+            assert!(prepared.contains(&format!("freddai_read_thread with thread {sid}")));
+            assert!(prepared.contains("Renew the domain before Friday") && !prepared.contains("Finished long ago"));
+            assert!(prepared.contains("Awaiting the user's approval: Start: rebuild the pricing page (proposal hold-1"));
+            // Recent references: the last page of said messages, newest included, tool output and older turns left out.
+            assert!(prepared.contains("user: Second, about the walrus invoice") && prepared.contains("assistant: Reply 2"));
+            assert!(prepared.contains("Old answer 199") && !prepared.contains("zebra-150") && !prepared.contains("tool output"));
+            let recent = prepared.split("<recent-messages>\n").nth(1).unwrap().split("\n</recent-messages>").next().unwrap();
+            assert_eq!(recent.split("\n\nuser: ").count() + recent.split("\n\nassistant: ").count() - 1, crate::chief_context::RECENT_MESSAGES);
+            assert!(prepared.contains("Current user message:\nThird: what was that invoice about?"));
+            let rolled = session(&rt);
+            let fresh = rolled.provider_id.clone().unwrap();
+            assert_ne!(fresh, before_rollover);
+            if provider == "codex" {
+                assert_eq!(fresh, "fresh-1");
+                assert_eq!(calls().lines().collect::<Vec<_>>(), ["resume old-session", "turn 1", "resume old-session", "turn 2", "start fresh-1", "turn 3"]);
+            }
+            // History is intact and the housekeeping is invisible: no new notice, the message is what the user typed.
+            assert_eq!(rolled.messages.len(), stored + 6);
+            assert_eq!(rolled.messages[0].text, "Old question 0 about the zebra-0 plan");
+            assert_eq!(rolled.messages.iter().filter(|m| m.role == "notice").count(), 3, "only the stored legacy notices");
+            assert!(rolled.messages.iter().any(|m| m.role == "user" && m.text == "Third: what was that invoice about?"));
+            assert!(rolled.messages.iter().all(|m| !m.text.as_str().contains("Context note from Freddai")));
+            let found = crate::mcp::dispatch(&rt, "freddai_search_history", json!({"query": "zebra-7"}), &crate::mcp::Context {
+                project: Some(chief.id.clone()), thread: Some(sid.into()),
+            }).unwrap();
+            assert!(found["items"].as_array().unwrap().iter().any(|i| i["thread"] == sid && i["message_id"] == "u7"), "{found}");
+            let log = fs::read_to_string(rt.root_dir().join("logs/preferences.log")).unwrap();
+            assert_eq!(log.matches(&format!("ev=context.rollover thread={sid} provider={provider} context_tokens=160000 limit=150000")).count(), 1, "{log}");
+
+            // Relaunch: the fresh session is the stored one; the next turn resumes it and is not seeded again.
+            drop(rt);
+            let rt = Runtime::open(root.join("state")).unwrap();
+            arm(&rt);
+            assert_eq!(session(&rt).provider_id.as_deref(), Some(fresh.as_str()));
+            let (launched, prepared) = turn(&rt, "Fourth", "Reply 4", 400);
+            assert_eq!(launched.provider_id.as_deref(), Some(fresh.as_str()));
+            assert!(prepared.starts_with("Fourth") && !prepared.contains("Context note from Freddai"));
+            if provider == "codex" {
+                assert!(calls().ends_with("start fresh-1\nturn 3\nresume fresh-1\nturn 4\n"), "{}", calls());
+            }
+            let after = session(&rt);
+            assert_eq!(after.messages.len(), stored + 8);
+            assert_eq!(after.agent_history.len(), 1);
+            cleanup(&root);
+        }
+    }
+    /// A typed slash command and an unknown context size never roll a chief conversation over.
+    #[test]
+    fn chief_rollover_needs_known_usage_and_leaves_other_projects_alone() {
+        let (root, rt, target, chief) = commander_fixture();
+        let state = root.join("fixture-state");
+        let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/rollover.py");
+        {
+            let mut i = rt.0.lock().unwrap();
+            i.db.accounts[0].provider = "codex".into();
+            i.db.accounts[0].config_home = Some(root.join("codex"));
+            for (id, project, usage) in [
+                ("chief-unknown", &chief.id, json!(null)),
+                ("normal-full", &target.id, json!({"context_tokens": 250_000, "context_window": 258_400})),
+            ] {
+                i.db.sessions.push(serde_json::from_value(json!({
+                    "id": id, "project": project, "account": "a", "title": "T", "title_manual": true,
+                    "status": "done", "updated": 0, "provider_id": "old-session", "usage": usage,
+                    "messages": [{"id": "u", "role": "user", "text": "Earlier"}, {"id": "a", "role": "assistant", "text": "Answer"}],
+                })).unwrap());
+            }
+        }
+        test_agent::set(&rt.root_dir(), &[fixture, "codex", state.to_str().unwrap()]);
+        for (sid, project) in [("chief-unknown", &chief.id), ("normal-full", &target.id)] {
+            crate::host::dispatch(&rt, "launch", json!({"project": project, "existing": sid, "prompt": "Next", "options": {"request_id": sid}})).unwrap();
+            wait_for(sid, || {
+                let s = rt.snapshot().sessions.into_iter().find(|s| s.id == sid).unwrap();
+                assert_ne!(s.status, "failed", "{:?}", s.error);
+                s.status == "done" && !rt.0.lock().unwrap().running.contains_key(sid)
+            });
+            let s = rt.snapshot().sessions.into_iter().find(|s| s.id == sid).unwrap();
+            assert_eq!(s.provider_id.as_deref(), Some("old-session"), "{sid}");
+            assert!(s.agent_history.is_empty(), "{sid}");
+        }
+        assert!(!fs::read_to_string(state.join("calls.log")).unwrap().contains("start"));
+        cleanup(&root);
     }
     /// Isolated host long poll. Publish first text at different offsets within one poll slice.
     #[test]
@@ -22367,6 +22951,175 @@ mod tests {
             s.origin.as_ref().map(|o| o.kind.as_str()),
             Some("commander")
         );
+        cleanup(&root);
+    }
+    fn launches(rt: &Runtime, project: &str) -> usize {
+        rt.snapshot().sessions.iter().filter(|s| s.project == project && s.origin.as_ref().is_some_and(|o| o.kind == "commander")).count()
+    }
+    #[test]
+    fn a_start_with_a_reused_request_id_reports_the_error_and_is_retried_once() {
+        use crate::mcp::dispatch;
+        let (root, rt, target, _commander, chief, _other) = chief_fixture();
+        ordinary_target_for_chief(&rt, &target);
+        let start = |prompt: &str| dispatch(&rt, "freddai_start_task", json!({"project":target.id,"prompt":prompt,"request_id":"install-1226","user_requested":true}), &chief).unwrap();
+        let first = start("Install the app on the phone");
+        assert!(first["thread"].is_string() && first.get("retry").is_none(), "{first}");
+        let second = start("Reinstall the whole app");
+        let thread = second["thread"].as_str().expect("the retry started a thread");
+        assert_ne!(Some(thread), first["thread"].as_str());
+        assert_eq!(session_of(&rt, &second).project, target.id);
+        let reason = second["retry"]["reason"].as_str().unwrap();
+        assert!(reason.contains("install-1226 was already used with different arguments"), "{second}");
+        assert_eq!(second["retry"]["previous_request_id"], "install-1226");
+        assert_ne!(second["request_id"], "install-1226");
+        assert_eq!(launches(&rt, &target.id), 2);
+        // The same refused call sent again finds the retried thread: nothing starts a third time.
+        assert_eq!(start("Reinstall the whole app")["thread"], second["thread"]);
+        assert_eq!(launches(&rt, &target.id), 2);
+        // The turn has a running thread to talk about, so there is no notice.
+        rb_say(&rt, "chief", "assistant", None, "Running.");
+        crate::start_guard::on_turn_finished(&rt, "chief");
+        assert!(rb_queued(&rt, "chief", crate::start_guard::NOTICE_PREFIX).is_empty());
+        cleanup(&root);
+    }
+    #[test]
+    fn a_retry_that_fails_too_is_reported_with_both_reasons_and_not_tried_again() {
+        use crate::mcp::dispatch;
+        let (root, rt, target, _commander, chief, _other) = chief_fixture();
+        ordinary_target_for_chief(&rt, &target);
+        let start = |prompt: &str, account: &str| dispatch(&rt, "freddai_start_task", json!({"project":target.id,"prompt":prompt,"account":account,"request_id":"twice","user_requested":true}), &chief).unwrap();
+        assert!(start("One", "a")["thread"].is_string());
+        let r = start("Two", "no-such-account");
+        let error = r["error"].as_str().unwrap();
+        assert!(r["ok"] == false && r["started"] == false && r.get("thread").is_none(), "{r}");
+        assert!(error.contains("Freddai tried twice") && error.contains("First attempt: request_id twice was already used with different arguments"), "{error}");
+        assert_eq!(launches(&rt, &target.id), 1);
+        cleanup(&root);
+    }
+    #[test]
+    fn a_failed_start_the_chief_does_not_mention_comes_back_to_it_once() {
+        use crate::mcp::dispatch;
+        let (root, rt, target, commander, chief, _other) = chief_fixture();
+        ordinary_target_for_chief(&rt, &target);
+        let start = |rid: &str, account: &str| dispatch(&rt, "freddai_start_task", json!({"project":target.id,"title":"Reinstall","prompt":"Reinstall the app","account":account,"request_id":rid,"user_requested":true}), &chief).unwrap();
+        let notices = || rb_queued(&rt, "chief", crate::start_guard::NOTICE_PREFIX);
+        let ends = |said: &str| {
+            owner_says(&rt, "chief", &id(), "Reinstall the app");
+            rb_say(&rt, "chief", "assistant", None, said);
+            crate::start_guard::on_turn_finished(&rt, "chief");
+        };
+        let first = start("same", "a");
+        assert!(first["thread"].is_string());
+        // The same work under the same id with another agent: a second start would duplicate it, so it is only reported.
+        let refused = start("same", "b");
+        assert!(refused["ok"] == false && refused["started"] == false, "{refused}");
+        assert!(refused["error"].as_str().unwrap().contains(first["thread"].as_str().unwrap()), "{refused}");
+        assert!(refused["next_step"].as_str().unwrap().contains("did not start and why"));
+        assert_eq!(launches(&rt, &target.id), 1);
+        // The log has the real reason.
+        let log = fs::read_to_string(Path::new(&commander.path).join("actions.log")).unwrap();
+        // A line a background worker is still writing does not parse and is not ours.
+        let failed: Vec<Value> = log.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(|l| l["tool"] == "freddai_start_task" && l["ok"] == false).collect();
+        assert!(failed.len() == 1 && failed[0]["error"].as_str().unwrap().contains("already used"), "{failed:?}");
+        // Said in the same turn: nothing more to do.
+        ends("The reinstall didn't start: that id was already used.");
+        assert!(notices().is_empty());
+        // Failed, then started in the same turn: nothing to report.
+        start("same", "b");
+        assert!(start("fresh", "a")["thread"].is_string());
+        ends("Running.");
+        assert!(notices().is_empty());
+        // December 26: failed, and the reply said it was running.
+        start("same", "b");
+        ends("Running. The reinstall has started.");
+        let queued = notices();
+        assert_eq!(queued.len(), 1);
+        let text = rb_queued_prompt(&rt, "chief", &queued[0]);
+        assert!(text.starts_with("Start notice (not a user message):") && text.contains("Reinstall") && text.contains("already used"), "{text}");
+        // One failure, one notice; and the turn that answers it cannot start a loop.
+        crate::start_guard::on_turn_finished(&rt, "chief");
+        assert_eq!(notices().len(), 1);
+        rb_chief_turn(&rt, "chief", &queued[0], None);
+        start("same", "b");
+        ends("Running.");
+        assert!(notices().is_empty());
+        cleanup(&root);
+    }
+    /// December 26, 17:31: the first call named no project, fell back to Master Chief's own one and was refused; the
+    /// corrected call was refused for the request_id of the first.
+    #[test]
+    fn a_start_without_a_project_goes_to_the_project_the_task_names_on_the_first_call() {
+        use crate::mcp::dispatch;
+        let (root, rt, target, commander, chief, _other) = chief_fixture();
+        ordinary_target_for_chief(&rt, &target);
+        rt.update_project(&target.id, |p| p.name = "freddai".into()).unwrap();
+        let start = |mut args: Value| {
+            args["user_requested"] = json!(true);
+            dispatch(&rt, "freddai_start_task", args, &chief).unwrap()
+        };
+        let title = "Chat bubble colors in Settings";
+        let r = start(json!({"title":title,"prompt":"Change chat bubble styling in the Freddai app (desktop and mobile).","request_id":"bubbles"}));
+        assert_eq!(session_of(&rt, &r).project, target.id, "{r}");
+        assert!(r["project_note"].as_str().unwrap().contains("freddai") && r.get("retry").is_none(), "{r}");
+        // Master Chief's own project is the same mistake.
+        let own = start(json!({"title":title,"prompt":"Also in Freddai: dark mode","project":commander.id,"request_id":"own"}));
+        assert_eq!(session_of(&rt, &own).project, target.id, "{own}");
+        assert_eq!(launches(&rt, &target.id), 2);
+        // Nothing names a project: refused with what is missing, and the corrected call works under the same id.
+        let lost = start(json!({"title":title,"prompt":"Change the bubbles","request_id":"which"}));
+        assert!(lost["ok"] == false && lost["error"].as_str().unwrap().contains("No project was chosen"), "{lost}");
+        let fixed = start(json!({"title":title,"prompt":"Change the bubbles","request_id":"which","project":target.id}));
+        assert!(fixed["thread"].is_string() && fixed.get("retry").is_none(), "{fixed}");
+        assert!(rt.snapshot().sessions.iter().all(|s| s.project != commander.id || s.id == "chief"));
+        cleanup(&root);
+    }
+    #[test]
+    fn a_start_that_left_no_thread_is_retried_once_and_a_repeat_finds_the_retried_thread() {
+        let (root, rt, target, _commander, chief, _other) = chief_fixture();
+        let args = json!({"project":target.id,"prompt":"Fix it","request_id":"flaky"});
+        let ids = std::cell::RefCell::new(Vec::new());
+        let go = |fail: usize| crate::start_guard::run(&rt, args.clone(), None, |a, _| {
+            crate::operations::run(&rt, "freddai_start_task", a, &chief, |a| {
+                ids.borrow_mut().push(a["request_id"].as_str().unwrap().to_owned());
+                if ids.borrow().len() <= fail { Err("connection reset by the agent".into()) } else { Ok(json!({"thread":"t1"})) }
+            })
+        });
+        // Both tries fail: exactly two, under different ids, and the error says so.
+        let error = go(2).unwrap_err();
+        assert!(error.starts_with("connection reset") && error.contains("tried twice"), "{error}");
+        assert!(ids.borrow().len() == 2 && ids.borrow()[0] == "flaky" && ids.borrow()[1].starts_with("flaky-retry-"), "{ids:?}");
+        // The first fails, the retry starts.
+        let started = go(3).unwrap();
+        assert!(started["thread"] == "t1" && started["retry"]["reason"].as_str().unwrap().contains("connection reset"), "{started}");
+        assert_eq!(ids.borrow().len(), 4);
+        // Sent again: the same thread, nothing runs.
+        assert_eq!(go(0).unwrap()["thread"], "t1");
+        assert_eq!(ids.borrow().len(), 4);
+        cleanup(&root);
+    }
+    #[test]
+    fn an_approved_start_with_a_reused_request_id_is_retried_too() {
+        use crate::mcp::dispatch;
+        let (root, rt, target, _commander, chief, _other) = chief_fixture();
+        ordinary_target_for_chief(&rt, &target);
+        assert!(dispatch(&rt, "freddai_start_task", json!({"project":target.id,"prompt":"One","request_id":"card","user_requested":true}), &chief).unwrap()["thread"].is_string());
+        let held = dispatch(&rt, "freddai_start_task", json!({"project":target.id,"prompt":"Two","request_id":"card"}), &chief).unwrap();
+        let done = crate::commander::respond(&rt, held["proposal_id"].as_str().expect("held"), true, None).unwrap();
+        assert_eq!((done.status.as_str(), launches(&rt, &target.id)), ("approved", 2), "{:?}", done.error);
+        cleanup(&root);
+    }
+    #[test]
+    fn an_earlier_attempt_without_a_known_result_is_a_failed_start_not_a_success() {
+        use crate::mcp::dispatch;
+        let (root, rt, target, _commander, chief, _other) = chief_fixture();
+        ordinary_target_for_chief(&rt, &target);
+        let args = json!({"project":target.id,"prompt":"Fix it","request_id":"lost","user_requested":true});
+        // A thread did start under the id before the error: a second one would do the work twice.
+        user_thread(&rt, "half", &target.id, "running", json!({"requests":["lost"]}));
+        crate::operations::run(&rt, "freddai_start_task", args.clone(), &chief, |_| Err("connection reset".into())).unwrap_err();
+        let r = dispatch(&rt, "freddai_start_task", args, &chief).unwrap();
+        assert!(r["ok"] == false && r["error"].as_str().unwrap().contains("already started as thread half"), "{r}");
+        assert_eq!(launches(&rt, &target.id), 0);
         cleanup(&root);
     }
     #[test]
@@ -23726,6 +24479,7 @@ mod tests {
                     target: Some("x@y.z".into()),
                 },
                 args_hash: "h".into(),
+                launch_hash: None,
                 policy: PolicyRef {
                     mode: "unrestricted".into(),
                     run_id: None,
@@ -24195,7 +24949,7 @@ mod tests {
         rt.launch_with(commander.clone(), None, "Plan my day".into(), Some("mc".into()), typed("1")).unwrap();
         assert_eq!(launched(&rt, "Plan my day").unwrap().0, lc);
         assert_eq!(rt.queue_state("mc"), (false, vec![]), "nothing is queued or paused");
-        assert_eq!(usage_notice(&rt, "mc").as_deref(), Some("Low usage: LC has 24% left with 20 points held for other work. Sent anyway."));
+        assert_eq!(usage_notice(&rt, "mc"), None, "no reserve warning in Master Chief chat");
         let log = fs::read_to_string(rt.root_dir().join("logs/preferences.log")).unwrap();
         assert!(log.contains("ev=routing.reserve_advisory key=chief thread=mc"), "{log}");
         // Sent again by a client that retries: once is once.
@@ -24203,15 +24957,80 @@ mod tests {
         rt.launch_with(commander.clone(), None, "Plan my day".into(), Some("mc".into()), typed("1")).unwrap();
         idle(&rt, "mc");
         assert_eq!(sent(&rt, "Plan my day"), 1);
-        // Still low: the notice stays. Back above the reserve: it goes.
-        rt.usage_notice_tick();
-        assert!(usage_notice(&rt, "mc").is_some());
         usage_now(&rt, &lc, left_resetting(100.0, 7 * DAY_S));
-        rt.usage_notice_tick();
-        assert!(usage_notice(&rt, "mc").is_some(), "looked at once a minute");
         rt.launch_with(commander.clone(), None, "And tomorrow".into(), Some("mc".into()), typed("2")).unwrap();
         assert_eq!(launched(&rt, "And tomorrow").unwrap().0, lc);
         assert_eq!(usage_notice(&rt, "mc"), None, "a turn that needed no advice clears it");
+        drop(rt);
+        cleanup(&root);
+    }
+    /// iPhone, 2026-12-23 10:04: 23% left, 20 points held for scheduled work and 5 for a run in flight. The message waited
+    /// behind a running turn and was then held; it must go out the moment that turn ends, once.
+    #[test]
+    fn the_23_percent_case_a_message_queued_behind_a_turn_goes_out_when_the_turn_ends() {
+        let (rt, root, lc, _second, _commander) = master_chief_runtime("mc-23");
+        usage_now(&rt, &lc, left_resetting(23.0, 280_000));
+        // Another thread is running on LC: 5 more points are held.
+        talked(&rt, "busy", &lc, json!({}));
+        rt.0.lock().unwrap().running.insert("busy".into(), mpsc::channel().0);
+        rt.queue_message("mc", "Board feedback".into(), typed("fb")).unwrap();
+        rt.queue_tick();
+        assert_eq!(launched(&rt, "Board feedback").unwrap().0, lc);
+        assert_eq!(rt.queue_state("mc"), (false, vec![]));
+        assert_eq!(usage_notice(&rt, "mc"), None, "no reserve warning in Master Chief chat");
+        idle(&rt, "mc");
+        let _ = rt.queue_action("mc", "resume", None);
+        rt.queue_tick();
+        rt.queue_tick();
+        assert_eq!(sent(&rt, "Board feedback"), 1);
+        rt.0.lock().unwrap().running.remove("busy");
+        drop(rt);
+        cleanup(&root);
+    }
+    #[test]
+    fn a_usage_lookup_that_is_offline_or_missing_never_holds_the_message_and_the_notice_goes_on_reconnect() {
+        let (rt, root, lc, _second, commander) = master_chief_runtime("mc-offline");
+        // No reading at all, and the provider cannot be reached.
+        forget_cached_usage(&rt, &lc);
+        test_usage::set(&lc, Err("usage service unreachable".into()));
+        set_cached_usage(&rt, &lc, 1, Err("usage service unreachable".into()));
+        let started = std::time::Instant::now();
+        rt.launch_with(commander.clone(), None, "While offline".into(), Some("mc".into()), typed("off-1")).unwrap();
+        assert_eq!(launched(&rt, "While offline").unwrap().0, lc);
+        assert!(started.elapsed() < Duration::from_secs(3), "the send must not wait for a usage read");
+        assert_eq!(rt.queue_state("mc"), (false, vec![]));
+        assert_eq!(usage_notice(&rt, "mc"), None, "no reserve warning in Master Chief chat");
+        // A new conversation starts the same way: no refusal, no wait for a live reading.
+        let new = rt.launch_with(commander.clone(), None, "New while offline".into(), None, typed("off-new")).unwrap();
+        assert_eq!(launched(&rt, "New while offline").unwrap().0, lc);
+        assert_eq!(usage_notice(&rt, &new), None);
+        // A reading that is hours old says nothing certain either.
+        idle(&rt, "mc");
+        forget_cached_usage(&rt, &lc);
+        set_cached_usage(&rt, &lc, 2 * 3_600, left_resetting(60.0, 2 * DAY_S));
+        rt.launch_with(commander.clone(), None, "On an old reading".into(), Some("mc".into()), typed("off-2")).unwrap();
+        assert_eq!(launched(&rt, "On an old reading").unwrap().0, lc);
+        // Reconnected: the background reading is above the reserve, the notice goes, nothing is sent twice.
+        idle(&rt, "mc");
+        usage_now(&rt, &lc, left_resetting(80.0, 7 * DAY_S));
+        rt.usage_notice_tick();
+        assert_eq!(usage_notice(&rt, "mc"), None);
+        rt.queue_tick();
+        assert_eq!((sent(&rt, "While offline"), sent(&rt, "On an old reading")), (1, 1));
+        drop(rt);
+        cleanup(&root);
+    }
+    #[test]
+    fn master_chiefs_agents_are_read_again_in_the_background_before_their_reading_goes_stale() {
+        let (rt, root, lc, _second, _commander) = master_chief_runtime("mc-refresh");
+        test_usage::set(&lc, left_resetting(70.0, 2 * DAY_S));
+        set_cached_usage(&rt, &lc, 250, left_resetting(23.0, 2 * DAY_S));
+        rt.chief_usage_refresh_tick();
+        let fresh = (0..300).any(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            rt.cached_usage(&lc).is_some_and(|(age, r)| age < Duration::from_secs(5) && r.is_ok())
+        });
+        assert!(fresh, "the stale reading was not refreshed in the background");
         drop(rt);
         cleanup(&root);
     }
@@ -24222,8 +25041,9 @@ mod tests {
         rt.launch_with(commander, None, "Plan my day".into(), Some("mc".into()), typed("1")).unwrap();
         assert!(launched(&rt, "Plan my day").is_some());
         idle(&rt, "mc");
+        // A notice an earlier build left on the thread goes by itself, whatever the usage.
+        rt.set_usage_notice("mc", Some("Low usage: LC has 24% left with 20 points held for other work. Sent anyway.".into()));
         assert!(usage_notice(&rt, "mc").is_some());
-        usage_now(&rt, &lc, left_resetting(100.0, 7 * DAY_S));
         rt.usage_notice_tick();
         assert_eq!(usage_notice(&rt, "mc"), None);
         drop(rt);
@@ -24248,13 +25068,44 @@ mod tests {
         cleanup(&root);
     }
     #[test]
+    fn a_follow_up_master_chief_sends_to_a_thread_goes_out_past_the_reserve_once_and_waits_only_for_a_real_limit() {
+        let (rt, root, lc, _second, _commander) = master_chief_runtime("mc-follow-up");
+        rt.preferences_patch(json!({"task_routing":{"other":{"accounts":[lc],"level":"auto"}}})).unwrap();
+        talked(&rt, "t", &lc, json!({}));
+        let follow_up = |key: &str| LaunchOptions { request_id: Some(format!("{}{key}", crate::commander::SEND_KEY_PREFIX)), host_composed: true, ..Default::default() };
+        // 19% left with 20 points held: the reported case.
+        usage_now(&rt, &lc, left_resetting(19.0, 2 * DAY_S));
+        rt.queue_message("t", "Urgent repair".into(), follow_up("repair")).unwrap();
+        rt.queue_tick();
+        assert_eq!(launched(&rt, "Urgent repair").unwrap().0, lc);
+        assert_eq!(rt.queue_state("t"), (false, vec![]), "started, not queued");
+        idle(&rt, "t");
+        // The chief retries the same request id: once is once.
+        rt.queue_message("t", "Urgent repair".into(), follow_up("repair")).unwrap();
+        rt.queue_tick();
+        idle(&rt, "t");
+        assert_eq!(sent(&rt, "Urgent repair"), 1);
+        // A real limit still holds it, and it goes by itself after the reset.
+        let _ = rt.queue_action("t", "resume", None);
+        usage_now(&rt, &lc, left_resetting(0.0, 3 * 3_600 + 60));
+        rt.queue_message("t", "Second step".into(), follow_up("second")).unwrap();
+        rt.queue_tick();
+        assert!(held(&rt, "t").unwrap().starts_with("Waiting for usage: LC is used up until it resets in 3h"));
+        usage_now(&rt, &lc, left_resetting(100.0, 7 * DAY_S));
+        retry_now(&rt, "t");
+        assert_eq!(launched(&rt, "Second step").unwrap().0, lc);
+        idle(&rt, "t");
+        rt.queue_tick();
+        assert_eq!(sent(&rt, "Second step"), 1);
+        drop(rt);
+        cleanup(&root);
+    }
+    #[test]
     fn a_message_already_held_for_the_reserve_goes_out_once_and_in_order() {
         let (rt, root, lc, _second, commander) = master_chief_runtime("mc-legacy");
         usage_now(&rt, &lc, left_resetting(24.0, 2 * DAY_S));
         // What the previous version left behind: the user's messages, paused as `usage_wait`.
-        for (key, words) in [("old-1", "Held words one"), ("old-2", "Held words two")] {
-            rt.queue_message("mc", words.into(), typed(key)).unwrap();
-        }
+        park(&rt, "mc", &[("old-1", "Held words one"), ("old-2", "Held words two")]);
         {
             let mut i = rt.0.lock().unwrap();
             let q = i.db.queues.iter_mut().find(|q| q.session == "mc").unwrap();
@@ -24283,27 +25134,254 @@ mod tests {
         drop(rt);
         cleanup(&root);
     }
+    /// Queue entries exactly as an earlier version (or a handed-back steer) left them: the user's own words, waiting.
+    fn park(rt: &Runtime, sid: &str, entries: &[(&str, &str)]) {
+        let mut i = rt.0.lock().unwrap();
+        if !i.db.queues.iter().any(|q| q.session == sid) {
+            i.db.queues.push(ThreadQueue { session: sid.into(), paused: false, pause_reason: None, retry_at: None, notice: None, error: None, messages: vec![] });
+        }
+        let q = i.db.queues.iter_mut().find(|q| q.session == sid).unwrap();
+        for (key, words) in entries {
+            q.messages.push(QueuedMessage { id: format!("phone:{key}"), prompt: (*words).into(), options: typed(key), dispatch: None });
+        }
+    }
+    /// A running turn for `sid` without a provider. `take`: it accepts messages steered into it; otherwise it hands them
+    /// back (`hold_cap`). A cancel ends it. Reports "steer" / "cancel" as they arrive.
+    fn fake_live_turn(rt: &Runtime, sid: &str, take: bool) -> mpsc::Receiver<&'static str> {
+        let (tx, rx) = mpsc::channel();
+        let (seen_tx, seen) = mpsc::channel();
+        rt.0.lock().unwrap().running.insert(sid.into(), tx);
+        let (rt, sid) = (rt.clone(), sid.to_owned());
+        std::thread::spawn(move || {
+            while let Ok(control) = rx.recv() {
+                match control {
+                    Control::Steer(message, ack) => {
+                        let _ = seen_tx.send("steer");
+                        let _ = ack.send(if take { rt.record_steering(&sid, message) } else { Err(requeue_ack("hold_cap", 15_000)) });
+                    }
+                    Control::Cancel => {
+                        rt.0.lock().unwrap().running.remove(&sid);
+                        let _ = seen_tx.send("cancel");
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+        });
+        seen
+    }
+    fn user_messages(rt: &Runtime, sid: &str, words: &str) -> usize {
+        let i = rt.0.lock().unwrap();
+        i.db.sessions.iter().find(|s| s.id == sid).unwrap().messages.iter().filter(|m| m.role == "user" && m.text.as_str() == words).count()
+    }
+    fn settled(rt: &Runtime, sid: &str) {
+        for _ in 0..500 {
+            if rt.queue_state(sid).1.is_empty() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("{sid} still has queued messages: {:?}", rt.queue_state(sid));
+    }
     #[test]
-    fn a_used_up_agent_still_holds_the_message_says_so_and_sends_it_after_the_reset() {
-        let (rt, root, lc, _second, commander) = master_chief_runtime("mc-used-up");
-        usage_now(&rt, &lc, left_resetting(0.0, 3 * 3_600 + 60));
-        rt.launch_with(commander.clone(), None, "Plan my day".into(), Some("mc".into()), typed("1")).unwrap();
-        let why = held(&rt, "mc").unwrap();
-        assert_eq!(why, "Waiting for usage: LC is used up until it resets in 3h. It is sent automatically once an allowed agent has room. Resume sends it now on this thread's own agent.");
-        assert_eq!(rt.queue_state("mc"), (true, vec!["phone:1".to_string()]), "the message is kept");
-        assert_eq!(usage_notice(&rt, "mc"), None);
-        assert!(test_agent::launches(&rt.root_dir()).is_empty());
-        // A new conversation is refused with the same real reason, so the composer keeps the words.
-        let e = rt.launch_with(commander, None, "New topic".into(), None, typed("n")).unwrap_err();
-        assert!(e.starts_with("Not started: LC is used up until it resets in 3h. Pick an agent by hand"), "{e}");
-        // A signed-out agent is not a reserve either... and the reset sends the held message, once.
-        usage_now(&rt, &lc, left_resetting(100.0, 7 * DAY_S));
-        retry_now(&rt, "mc");
-        assert_eq!(launched(&rt, "Plan my day").unwrap().0, lc);
+    fn a_message_to_a_busy_master_chief_goes_into_the_running_turn_at_once_and_only_once() {
+        let (rt, root, lc, _second, commander) = master_chief_runtime("mc-busy-steer");
+        // Below the reserve and with an old reading on top: neither is looked at for a message that joins a turn.
+        usage_now(&rt, &lc, left_resetting(23.0, 2 * DAY_S));
+        let seen = fake_live_turn(&rt, "mc", true);
+        let options = LaunchOptions { auto_dispatch: true, ..typed("busy-1") };
+        rt.queue_message("mc", "While you work".into(), options.clone()).unwrap();
+        assert_eq!(seen.recv_timeout(Duration::from_secs(5)), Ok("steer"));
+        settled(&rt, "mc");
+        assert_eq!(user_messages(&rt, "mc", "While you work"), 1);
+        assert_eq!(rt.queue_state("mc"), (false, vec![]), "nothing waits behind the turn");
+        // The same send again (a client retry, by either route): once is once.
+        rt.queue_message("mc", "While you work".into(), options.clone()).unwrap();
+        rt.launch_with(commander, None, "While you work".into(), Some("mc".into()), LaunchOptions { queue_if_busy: true, ..options }).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(user_messages(&rt, "mc", "While you work"), 1);
+        assert_eq!(sent(&rt, "While you work"), 0, "no second turn was started for it");
+        let log = fs::read_to_string(rt.root_dir().join("logs/preferences.log")).unwrap();
+        assert!(log.contains("ev=chief_direct.steered thread=mc message=phone:busy-1"), "{log}");
+        rt.0.lock().unwrap().running.remove("mc");
+        drop(rt);
+        cleanup(&root);
+    }
+    #[test]
+    fn a_turn_that_cannot_take_the_message_is_ended_for_it_and_it_goes_out_once() {
+        let (rt, root, lc, _second, _commander) = master_chief_runtime("mc-busy-interrupt");
+        usage_now(&rt, &lc, left_resetting(23.0, 2 * DAY_S));
+        let seen = fake_live_turn(&rt, "mc", false);
+        rt.queue_message("mc", "Change of plan".into(), typed("busy-2")).unwrap();
+        assert_eq!(seen.recv_timeout(Duration::from_secs(5)), Ok("steer"));
+        assert_eq!(seen.recv_timeout(Duration::from_secs(5)), Ok("cancel"));
+        // (The real worker ticks the queue when its turn has ended.)
+        std::thread::sleep(Duration::from_millis(100));
+        rt.queue_tick();
+        assert_eq!(launched(&rt, "Change of plan").unwrap().0, lc);
+        assert_eq!(rt.queue_state("mc"), (false, vec![]));
+        assert_eq!(usage_notice(&rt, "mc"), None, "no reserve warning in Master Chief chat");
         idle(&rt, "mc");
         rt.queue_tick();
-        assert_eq!(sent(&rt, "Plan my day"), 1);
+        assert_eq!(sent(&rt, "Change of plan"), 1);
+        drop(rt);
+        cleanup(&root);
+    }
+    #[test]
+    fn a_turn_that_ends_under_the_message_does_not_leave_it_waiting() {
+        let (rt, root, lc, _second, _commander) = master_chief_runtime("mc-busy-ended");
+        usage_now(&rt, &lc, left_resetting(23.0, 2 * DAY_S));
+        // The turn is on the books but its worker is gone: nobody answers the steer.
+        rt.0.lock().unwrap().running.insert("mc".into(), mpsc::channel().0);
+        rt.queue_message("mc", "Are you there".into(), typed("busy-3")).unwrap();
+        for _ in 0..500 {
+            if launched(&rt, "Are you there").is_some() {
+                break;
+            }
+            // The client sends it again after the error it was shown.
+            let _ = rt.queue_message("mc", "Are you there".into(), typed("busy-3"));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(launched(&rt, "Are you there").unwrap().0, lc);
+        idle(&rt, "mc");
+        rt.queue_tick();
+        assert_eq!(sent(&rt, "Are you there"), 1);
+        assert!(rt.queue_state("mc").1.is_empty());
+        drop(rt);
+        cleanup(&root);
+    }
+    #[test]
+    fn a_wake_waiting_for_usage_never_holds_the_owners_message_back() {
+        let (rt, root, lc, _second, _commander) = master_chief_runtime("mc-busy-paused");
+        // 21% left, 20 points held: a background check-in is rightly held for the reserve, and the queue says so.
+        usage_now(&rt, &lc, left_resetting(21.0, 2 * DAY_S));
+        let wake = LaunchOptions { request_id: Some(format!("{}batch-9", crate::commander_autonomy::WAKE_ID_PREFIX)), host_composed: true, ..Default::default() };
+        rt.queue_message("mc", "Thread finished".into(), wake).unwrap();
+        rt.queue_tick();
+        assert!(held(&rt, "mc").is_some(), "the wake waits for usage");
+        // The owner writes while a turn is on the books whose worker is already gone (it ended under the message).
+        rt.0.lock().unwrap().running.insert("mc".into(), mpsc::channel().0);
+        rt.queue_message("mc", "Town polish".into(), typed("town")).unwrap();
+        for _ in 0..500 {
+            if launched(&rt, "Town polish").is_some() {
+                break;
+            }
+            let _ = rt.queue_message("mc", "Town polish".into(), typed("town"));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(launched(&rt, "Town polish").unwrap().0, lc);
+        assert_eq!(usage_notice(&rt, "mc"), None);
+        idle(&rt, "mc");
+        rt.queue_tick();
+        assert_eq!(sent(&rt, "Town polish"), 1);
+        let (_, left) = rt.queue_state("mc");
+        assert_eq!(left.len(), 1, "only the wake is left: {left:?}");
+        assert!(left[0].starts_with(crate::commander_autonomy::WAKE_ID_PREFIX));
+        assert_eq!(sent(&rt, "Thread finished"), 0, "the wake still waits for its reserve");
+        drop(rt);
+        cleanup(&root);
+    }
+    #[test]
+    fn a_finished_threads_notice_to_master_chief_goes_out_past_the_reserve_once_and_waits_only_for_a_real_limit() {
+        let (rt, root, lc, second, _commander) = master_chief_runtime("mc-wake-reserve");
+        // Dec 24: LC at 17% with 30 points held left a finished-threads notice in the chat as "Waiting for usage" for 12 hours.
+        usage_now(&rt, &lc, left_resetting(17.0, 2 * DAY_S));
+        let wake = |n: u32| LaunchOptions { request_id: Some(format!("commander-wake-batch-{n}")), host_composed: true, ..Default::default() };
+        // The notice names a thread Master Chief watches; a notice about nothing it follows is dropped before routing.
+        talked(&rt, "work", &lc, json!({}));
+        rt.0.lock().unwrap().db.sessions.iter_mut().find(|s| s.id == "work").unwrap().commander_watch = true;
+        let notice = |what: &str| format!("Delegated notice (not a user message): these threads finished.\n- work (thread work): {what}");
+        rt.queue_message("mc", notice("Thread finished"), wake(1)).unwrap();
+        rt.queue_tick();
+        settled(&rt, "mc");
+        assert_eq!(launched(&rt, "Thread finished").unwrap().0, lc);
+        assert_eq!(held(&rt, "mc"), None, "a reserve never leaves the notice waiting");
+        assert_eq!(usage_notice(&rt, "mc"), None);
+        idle(&rt, "mc");
+        for _ in 0..3 {
+            rt.queue_tick();
+        }
+        assert_eq!(sent(&rt, "Thread finished"), 1, "exactly once");
         assert_eq!(rt.queue_state("mc"), (false, vec![]));
+        // Every allowed agent at its real limit: the notice waits and says so; nothing is dropped.
+        usage_now(&rt, &lc, left_resetting(0.0, 4_800));
+        usage_now(&rt, &second, left_resetting(0.0, 4_800));
+        rt.0.lock().unwrap().db.sessions.iter_mut().find(|s| s.id == "work").unwrap().commander_watch = true;
+        rt.queue_message("mc", notice("Second thread finished"), wake(2)).unwrap();
+        rt.queue_tick();
+        let why = held(&rt, "mc").expect("a real limit holds the notice");
+        assert!(why.starts_with("Waiting for usage"), "{why}");
+        assert_eq!(sent(&rt, "Second thread finished"), 0);
+        // After the reset it goes out, once.
+        usage_now(&rt, &lc, left_resetting(100.0, 7 * DAY_S));
+        retry_now(&rt, "mc");
+        settled(&rt, "mc");
+        idle(&rt, "mc");
+        rt.queue_tick();
+        assert_eq!(sent(&rt, "Second thread finished"), 1);
+        drop(rt);
+        cleanup(&root);
+    }
+    #[test]
+    fn other_threads_wakes_and_commands_still_queue_behind_a_fake_live_turn() {
+        let (rt, root, lc, _second, _commander) = master_chief_runtime("mc-busy-others");
+        usage_now(&rt, &lc, left_resetting(80.0, 2 * DAY_S));
+        // A project thread: its busy queue is untouched.
+        talked(&rt, "work", &lc, json!({}));
+        let work = fake_live_turn(&rt, "work", true);
+        rt.queue_message("work", "Next step".into(), typed("w1")).unwrap();
+        // Master Chief: a background wake and a /command wait for the turn as before.
+        let chief = fake_live_turn(&rt, "mc", true);
+        let wake = LaunchOptions { request_id: Some(format!("{}batch-1", crate::commander_autonomy::WAKE_ID_PREFIX)), host_composed: true, ..Default::default() };
+        rt.queue_message("mc", "Thread finished".into(), wake).unwrap();
+        rt.queue_message("mc", "/compact".into(), typed("cmd")).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(work.try_recv().is_err() && chief.try_recv().is_err(), "nothing was steered or cancelled");
+        assert_eq!(rt.queue_state("work"), (false, vec!["phone:w1".to_string()]));
+        assert_eq!(rt.queue_state("mc").1.len(), 2);
+        for sid in ["work", "mc"] {
+            rt.0.lock().unwrap().running.remove(sid);
+        }
+        drop(rt);
+        cleanup(&root);
+    }
+    #[test]
+    fn a_used_up_agent_refuses_the_message_with_the_reason_and_never_replays_it() {
+        let (rt, root, lc, _second, commander) = master_chief_runtime("mc-used-up");
+        usage_now(&rt, &lc, left_resetting(0.0, 3 * 3_600 + 60));
+        let refused = "Not sent: LC is used up until it resets in 3h. Nothing is sent automatically: send it again after the reset, or pick another agent.";
+        // From the composer, by either route: an error the client shows, with the words still in the box.
+        let e = rt.launch_with(commander.clone(), None, "Plan my day".into(), Some("mc".into()), typed("1")).unwrap_err();
+        assert_eq!(e, refused);
+        assert_eq!(rt.queue_message("mc", "Plan my day".into(), typed("1")).unwrap_err(), refused);
+        assert_eq!(rt.queue_state("mc"), (false, vec![]), "nothing was queued");
+        assert_eq!(usage_notice(&rt, "mc"), None);
+        // A new conversation is refused with the same real reason.
+        let e = rt.launch_with(commander.clone(), None, "New topic".into(), None, typed("n")).unwrap_err();
+        assert!(e.starts_with("Not started: LC is used up until it resets in 3h. Pick an agent by hand"), "{e}");
+        // Words that were already waiting (an earlier version, a handed-back steer) stop with the reason, paused.
+        park(&rt, "mc", &[("old", "Held words")]);
+        rt.queue_tick();
+        {
+            let i = rt.0.lock().unwrap();
+            let q = i.db.queues.iter().find(|q| q.session == "mc").unwrap();
+            assert_eq!((q.paused, q.pause_reason.as_deref(), q.retry_at, q.error.as_deref()), (true, Some("launch_error"), None, Some(refused)));
+        }
+        // The reset alone sends nothing...
+        usage_now(&rt, &lc, left_resetting(100.0, 7 * DAY_S));
+        rt.queue_tick();
+        rt.queue_tick();
+        assert!(test_agent::launches(&rt.root_dir()).is_empty(), "no silent replay");
+        // ...the user does: the retry from the composer, and Resume for the waiting words. Each once.
+        rt.launch_with(commander, None, "Plan my day".into(), Some("mc".into()), typed("1")).unwrap();
+        assert_eq!(launched(&rt, "Plan my day").unwrap().0, lc);
+        idle(&rt, "mc");
+        rt.queue_action("mc", "resume", None).unwrap();
+        rt.queue_tick();
+        assert!(launched(&rt, "Held words").is_some());
+        idle(&rt, "mc");
+        rt.queue_tick();
+        assert_eq!((sent(&rt, "Plan my day"), sent(&rt, "Held words")), (1, 1));
         drop(rt);
         cleanup(&root);
     }
@@ -24316,7 +25394,7 @@ mod tests {
         usage_now(&rt, &second, left_resetting(9.0, 2 * 3_600));
         rt.launch_with(commander, None, "Plan my day".into(), Some("mc".into()), typed("1")).unwrap();
         assert_eq!(launched(&rt, "Plan my day").unwrap().0, second);
-        assert_eq!(usage_notice(&rt, "mc").as_deref(), Some("Low usage: Claude two has 9% left. Sent anyway."));
+        assert_eq!(usage_notice(&rt, "mc"), None, "no reserve warning in Master Chief chat");
         drop(rt);
         cleanup(&root);
     }
@@ -24460,11 +25538,12 @@ mod tests {
             usage_time_passes(&rt, &soon, 119);
         }
         assert_eq!(test_usage::reads(&soon), 2);
-        // Over 5 minutes without a reading: 24% is history, so the follow-up waits. It does not spin on "checking".
+        // Over 5 minutes without a reading: the last good 24% is still used, with extra points held for its age,
+        // so the follow-up waits below the reserve. It does not spin on "checking".
         talked(&rt, "t", &soon, json!({}));
         chief_says(&rt, "t", "one");
         let why = held(&rt, "t").unwrap();
-        assert!(why != USAGE_CHECKING && why.contains("at 24% left"), "{why}");
+        assert!(why != USAGE_CHECKING && why.contains("24% left with 25 points held"), "{why}");
         assert_eq!(test_usage::reads(&soon), 2);
         // Recovered, but at 5%: verified, and still nothing runs.
         test_usage::set(&soon, left_resetting(5.0, 4_800));
@@ -24817,12 +25896,35 @@ mod tests {
         assert_eq!(picked(true).0, soon);
         read_then_fail(24.0, 360, 4_800);
         assert_eq!(picked(true).0, later);
+        // December 24, 08:13: 95% left, read 54 minutes ago, and the provider refuses a newer check. That much room is
+        // not in doubt: the reading counts, with 15 more points held per started hour. Past three hours it does not.
+        read_then_fail(95.0, 54 * 60, 5 * 86_400);
+        let (_, c, p) = picked(true);
+        assert_eq!((c.last_good, c.held, p.breakdown[1].state, p.breakdown[1].low), (true, 25.0, "known", false), "{}", p.reason);
+        read_then_fail(95.0, 2 * 3_600 + 60, 5 * 86_400);
+        assert_eq!(picked(false).1.held, 55.0, "three started hours");
+        read_then_fail(95.0, 3 * 3_600 + 60, 5 * 86_400);
+        let (account, c, p) = picked(true);
+        assert_eq!((account.as_str(), c.last_good, c.held, p.breakdown[1].state), (later.as_str(), false, 10.0, "stale"));
+        // A reading with little room is still not enough once its margin is held.
+        read_then_fail(30.0, 54 * 60, 5 * 86_400);
+        let p = picked(true).2;
+        assert_eq!((p.breakdown[1].state, p.breakdown[1].low), ("known", true), "{}", p.reason);
+        // The reported launch: every other agent is below its reserve, and the 95% one takes the task instead of a refusal.
+        test_usage::set(&later, left_resetting(4.0, 54 * 3_600));
+        rt.account_usage(&later).unwrap();
+        read_then_fail(95.0, 54 * 60, 5 * 86_400);
+        let (account, _, p) = picked(true);
+        assert_eq!((account.as_str(), p.blocked), (soon.as_str(), false), "{}", p.reason);
+        test_usage::set(&later, left_resetting(38.0, 54 * 3_600));
+        rt.account_usage(&later).unwrap();
+        read_then_fail(24.0, 360, 4_800);
         // Everything else low: blocked, never moved to the stale account.
         test_usage::set(&later, left_resetting(4.0, 54 * 3_600));
         rt.account_usage(&later).unwrap();
         let p = picked(true).2;
         assert!(p.blocked, "{}", p.reason);
-        assert!(p.reason.contains("4% left") && p.reason.contains("6m ago at 24% left"), "{}", p.reason);
+        assert!(p.reason.contains("4% left") && p.reason.contains("24% left with 25 points held"), "{}", p.reason);
         let mut auto = LaunchOptions { auto_agent: true, ..Default::default() };
         let e = rt.apply_route_agents("p", &mut Some(later.clone()), None, &mut auto).unwrap_err();
         assert!(e.starts_with("Not started: "), "{e}");
@@ -24830,7 +25932,7 @@ mod tests {
         route_thread(&rt, "here", &later, json!({}));
         let mut options = LaunchOptions::default();
         let why = rt.apply_route_agents("p", &mut None, Some("here"), &mut options).unwrap_err();
-        assert!(why.starts_with("Waiting for usage: ") && why.contains("4% left") && why.contains("last read 6m ago at 24% left"), "{why}");
+        assert!(why.starts_with("Waiting for usage: ") && why.contains("4% left") && why.contains("24% left with 25 points held"), "{why}");
         assert!(options.agent.is_none());
         test_usage::set(&later, left_resetting(38.0, 54 * 3_600));
         rt.account_usage(&later).unwrap();
@@ -25177,7 +26279,8 @@ mod tests {
         assert_eq!(resolved(&commander, &turn).as_deref(), Some("fable"));
         turn.options.model = Some("haiku".into());
         assert_eq!(resolved(&commander, &turn).as_deref(), Some("haiku"));
-        assert_eq!(resolved(&manager, &turn).as_deref(), Some("sonnet"));
+        assert_eq!(resolved(&manager, &turn).as_deref(), Some("haiku"), "a manager chat follows the owner's pick too");
+        assert_eq!(resolved(&target, &turn).as_deref(), Some("haiku"));
         assert!(log("c1") && log("m1") && !log("w1"));
         assert_eq!(
             rt.snapshot()
@@ -27607,10 +28710,12 @@ mod tests {
     fn manager_launches_are_restricted_like_the_commander() {
         let (root, rt, _target, _commander, manager, _ctx) = manager_fixture();
         assert!(manager.is_chief() && !manager.is_commander());
-        assert!(rt
-            .set_permission_mode("mgr", PermissionMode::Bypass)
-            .unwrap_err()
-            .contains("never run with full access"));
+        // Not refused any more: the owner's choice is held while the manager's agent cannot give it, and the thread keeps asking.
+        rt.set_permission_mode("mgr", PermissionMode::Bypass)
+            .unwrap();
+        let held = thread_of(&rt, "mgr");
+        assert!(held.full_access_held);
+        assert_eq!(held.options.permission_mode, Some(PermissionMode::Ask));
         let thread = rt
             .launch_with(
                 manager.id.clone(),
@@ -27841,6 +28946,137 @@ mod tests {
             "decline runs nothing"
         );
         assert_eq!(pending(&store), 0);
+        cleanup(&root);
+    }
+    fn thread_of(rt: &Runtime, id: &str) -> Session {
+        rt.snapshot()
+            .sessions
+            .into_iter()
+            .find(|s| s.id == id)
+            .unwrap()
+    }
+    /// One turn of the chief thread on the offline fixture provider (not Claude; the turn itself fails offline).
+    fn chief_turn(rt: &Runtime, commander: &Project, options: LaunchOptions) {
+        let _ = rt.launch_with(
+            commander.id.clone(),
+            None,
+            "status?".into(),
+            Some("chief".into()),
+            options,
+        );
+        for _ in 0..400 {
+            if !rt.is_mid_turn("chief") {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    #[test]
+    fn chief_full_access_is_remembered_while_its_agent_cannot_give_it() {
+        let (root, rt, _target, commander, _chief, _other) = chief_fixture();
+        // The owner chose Full access while Master Chief ran on Claude.
+        rt.update("chief", |s| s.options.permission_mode = Some(PermissionMode::Bypass));
+        // Usage routing moved the conversation to an agent that is not Claude: turns there ask, and keep the choice.
+        for _ in 0..2 {
+            chief_turn(&rt, &commander, LaunchOptions::default());
+            let s = thread_of(&rt, "chief");
+            assert_eq!(s.options.permission_mode, Some(PermissionMode::Ask), "the turn itself asks");
+            assert!(s.full_access_held, "the owner's choice is kept");
+        }
+        // A phone or desktop composer re-sending the Ask it displays is not a choice.
+        chief_turn(
+            &rt,
+            &commander,
+            LaunchOptions {
+                permission_mode: Some(PermissionMode::Ask),
+                update_agent_controls: true,
+                ..Default::default()
+            },
+        );
+        assert!(thread_of(&rt, "chief").full_access_held);
+        // It survives a host restart.
+        drop(rt);
+        let rt = Runtime::open(root.join("state")).unwrap();
+        assert!(thread_of(&rt, "chief").full_access_held, "persisted");
+        // Back on Claude, the next turn runs in Full access again, and the hold is used up.
+        let mut i = rt.0.lock().unwrap();
+        let account = thread_of_db(&i.db, "chief").account.clone();
+        i.db.accounts.iter_mut().find(|a| a.id == account).unwrap().provider = "claude".into();
+        let mut s = thread_of_db(&i.db, "chief").clone();
+        assert_eq!(settle_full_access_hold(&i.db, &mut s, true, "claude"), Some("restored"));
+        assert_eq!(s.options.permission_mode, Some(PermissionMode::Bypass));
+        assert!(!s.full_access_held);
+        assert_eq!(settle_full_access_hold(&i.db, &mut s, true, "claude"), None, "nothing more to do");
+        // Away again and back again: still the owner's choice, however often routing switches.
+        assert_eq!(settle_full_access_hold(&i.db, &mut s, true, "codex"), Some("held_chief_provider"));
+        assert_eq!(s.options.permission_mode, Some(PermissionMode::Ask));
+        assert_eq!(settle_full_access_hold(&i.db, &mut s, true, "claude"), Some("restored"));
+        assert_eq!(s.options.permission_mode, Some(PermissionMode::Bypass));
+        drop(i);
+        cleanup(&root);
+    }
+    fn thread_of_db<'a>(db: &'a Database, id: &str) -> &'a Session {
+        db.sessions.iter().find(|s| s.id == id).unwrap()
+    }
+    #[test]
+    fn an_explicit_ask_is_kept_too_and_ends_a_held_full_access() {
+        let (root, rt, _target, commander, _chief, _other) = chief_fixture();
+        // Ask chosen by the owner is never turned into Full access by a switch of agents.
+        let i = rt.0.lock().unwrap();
+        let mut s = thread_of_db(&i.db, "chief").clone();
+        s.options.permission_mode = Some(PermissionMode::Ask);
+        for provider in ["codex", "claude", "codex", "claude"] {
+            assert_eq!(settle_full_access_hold(&i.db, &mut s, true, provider), None);
+            assert_eq!(s.options.permission_mode, Some(PermissionMode::Ask));
+            assert!(!s.full_access_held);
+        }
+        drop(i);
+        // The owner picks Full access while Master Chief is on an agent that cannot give it: held, not refused, still asking.
+        rt.set_permission_mode("chief", PermissionMode::Bypass).unwrap();
+        let s = thread_of(&rt, "chief");
+        assert!(s.full_access_held);
+        assert_eq!(s.options.permission_mode, Some(PermissionMode::Ask));
+        assert_eq!(effective_permission_mode(&s), PermissionMode::Ask, "the constraint still holds");
+        // The owner then picks Ask: the hold is gone and stays gone on Claude.
+        rt.set_permission_mode("chief", PermissionMode::Ask).unwrap();
+        let mut s = thread_of(&rt, "chief");
+        assert!(!s.full_access_held);
+        let mut i = rt.0.lock().unwrap();
+        for account in &mut i.db.accounts {
+            account.provider = "claude".into();
+        }
+        assert_eq!(settle_full_access_hold(&i.db, &mut s, true, "claude"), None);
+        assert_eq!(s.options.permission_mode, Some(PermissionMode::Ask));
+        drop(i);
+        let _ = commander;
+        cleanup(&root);
+    }
+    #[test]
+    fn a_held_full_access_never_returns_past_a_restricted_or_scout_guarded_thread() {
+        let (root, rt, target, _commander, _chief, _other) = chief_fixture();
+        user_thread(&rt, "work", &target.id, "done", json!({"origin":null}));
+        let mut i = rt.0.lock().unwrap();
+        for account in &mut i.db.accounts {
+            account.provider = "claude".into();
+        }
+        let mut s = thread_of_db(&i.db, "work").clone();
+        s.options.permission_mode = Some(PermissionMode::Ask);
+        s.full_access_held = true;
+        s.options.restricted = true;
+        assert_eq!(settle_full_access_hold(&i.db, &mut s, false, "claude"), None);
+        assert_eq!(s.options.permission_mode, Some(PermissionMode::Ask));
+        s.options.restricted = false;
+        let project = std::mem::replace(&mut s.project, SCOUT_WORKSPACE_ID.into());
+        assert!(crate::scout_safeguard::is_guarded(&s));
+        assert_eq!(settle_full_access_hold(&i.db, &mut s, false, "claude"), None);
+        assert_eq!(s.options.permission_mode, Some(PermissionMode::Ask));
+        s.project = project;
+        assert_eq!(settle_full_access_hold(&i.db, &mut s, false, "claude"), Some("restored"));
+        drop(i);
+        // The owner's switch on a restricted thread still refuses; nothing is held behind the restriction.
+        rt.update("work", |s| s.options.restricted = true);
+        assert!(rt.set_permission_mode("work", PermissionMode::Bypass).is_err());
+        assert!(!thread_of(&rt, "work").full_access_held);
         cleanup(&root);
     }
     #[test]
@@ -28373,9 +29609,11 @@ mod tests {
                 .any(|a| a.decision == "denied" && !a.ok),
             "denials are logged"
         );
-        // The commander cannot reach a manager project's threads.
+        // The commander cannot message a manager project's threads.
         let start = dispatch(&rt, "freddai_start_task", json!({"project":manager.id,"account":"a","prompt":"x","request_id":"c1","user_requested":true}), &chief).unwrap();
-        assert!(denied(&start).contains("project manager"), "{start}");
+        // A start aimed at a manager goes to the project it manages, and says so.
+        assert_eq!(session_of(&rt, &start).project, target.id, "{start}");
+        assert!(start["project_note"].as_str().unwrap().contains("work"), "{start}");
         let message = dispatch(
             &rt,
             "freddai_send_message",
@@ -28708,6 +29946,250 @@ mod tests {
         wait_for("Normal mode fixture completed", || {
             rt.session_brief(thread).is_some_and(|s| s.status == "done")
         });
+        cleanup(&root);
+    }
+    /// Proposal 379e10b0 (2026-12-24): held with both limits, refused only after the owner approved it.
+    #[test]
+    fn a_schedule_that_cannot_be_saved_is_refused_before_the_owner_is_asked() {
+        use crate::mcp::dispatch;
+        let (root, rt, target, commander, chief, _) = chief_fixture();
+        let call = |args: Value| dispatch(&rt, "freddai_save_schedule", args, &chief).unwrap();
+        let propose = |args: Value| dispatch(&rt, "freddai_propose", json!({"tool":"freddai_save_schedule","arguments":args,"summary":"Check-ins"}), &chief).unwrap();
+        let store = crate::commander::store_for(&rt, &commander).unwrap();
+        let pending = || store.proposals().unwrap().into_iter().filter(|p| p.status == "pending").collect::<Vec<_>>();
+        let decide = |held: &Value, approve: bool| {
+            assert_eq!(held["held"], true, "{held}");
+            crate::host::dispatch(&rt, "commander_proposal_respond", json!({"id":held["proposal_id"],"approve":approve})).unwrap()
+        };
+        let base = |extra: Value| {
+            let mut v = json!({"project":target.id,"account":"a","name":"Check-ins","cron":"6,16,26,36,46,56 * * * *","timezone":"America/Los_Angeles","prompt":"Check the threads","enabled":true,"new_chat":true});
+            v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            v
+        };
+        for (extra, why) in [
+            (json!({"max_runs":18,"end_date":"2099-12-24"}), "not both"),
+            (json!({"max_runs":18,"end_date":"2099-12-24T10:16:59-08:00"}), "not both"),
+            (json!({"end_date":"2099-12-24T10:16:59-08:00"}), "YYYY-MM-DD"),
+            (json!({"end_date":"2099-02-30"}), "YYYY-MM-DD"),
+            (json!({"end_date":"2020-01-01"}), "No run is left"),
+            (json!({"cron":"nonsense"}), "Invalid arguments"),
+            (json!({"timezone":"Mars/Base"}), "Invalid arguments"),
+            (json!({"account":"ghost"}), "existing project"),
+        ] {
+            for refused in [call(base(extra.clone())), propose(base(extra.clone()))] {
+                assert_eq!(refused["ok"], false, "{extra} {refused}");
+                assert!(refused.get("held").is_none(), "{refused}");
+                assert!(refused["error"].as_str().unwrap().contains(why), "{extra} {refused}");
+            }
+        }
+        assert!(call(base(json!({"max_runs":18,"end_date":"2099-12-24"})))["error"].as_str().unwrap().contains("use max_runs"));
+        // max_runs: 0 never passes the schema.
+        assert!(dispatch(&rt, "freddai_save_schedule", base(json!({"max_runs":0})), &chief).is_err());
+        assert!(store.proposals().unwrap().is_empty(), "an invalid call must not leave a card");
+
+        // Each limit alone is asked once and saves once approved; nothing is stored before the answer.
+        let runs = call(base(json!({"max_runs":18,"request_id":"r1"})));
+        assert_eq!(rt.snapshot().schedules.len(), 0);
+        // An invalid follow-up leaves the valid question alone; a corrected one replaces it, same request_id or name or not.
+        assert_eq!(call(base(json!({"max_runs":18,"end_date":"2099-12-24","request_id":"r1"})))["ok"], false);
+        assert_eq!(pending().iter().map(|p| json!(p.id)).collect::<Vec<_>>(), vec![runs["proposal_id"].clone()]);
+        assert_eq!(call(base(json!({"max_runs":18,"request_id":"r1"})))["proposal_id"], runs["proposal_id"], "an identical retry keeps its card");
+        let corrected = call(base(json!({"name":"Check-ins until 10:16","max_runs":17,"request_id":"r1"})));
+        assert_ne!(corrected["proposal_id"], runs["proposal_id"]);
+        assert_eq!(pending().len(), 1, "one card at a time");
+        assert_eq!(decide(&corrected, true)["status"], "approved");
+        let saved = rt.snapshot().schedules[0].clone();
+        assert_eq!((saved.max_runs, saved.end_date.clone(), saved.enabled), (Some(17), None, true));
+
+        // The request_id is spent now: using it for something else is refused before asking, not after the approval.
+        let reused = call(base(json!({"name":"Other","request_id":"r1"})));
+        assert!(reused["error"].as_str().unwrap().contains("different arguments"), "{reused}");
+
+        // Switching an existing schedule to the other limit needs the first one cleared.
+        let switch = json!({"id":saved.id,"end_date":"2099-12-24"});
+        assert!(call(base(switch.clone()))["error"].as_str().unwrap().contains("null for the other"));
+        let mut cleared = switch;
+        cleared["max_runs"] = json!(null);
+        assert_eq!(decide(&call(base(cleared)), true)["status"], "approved");
+        let s = rt.snapshot().schedules[0].clone();
+        assert_eq!((s.max_runs, s.end_date.as_deref()), (None, Some("2099-12-24")));
+
+        // Still asked, still refusable; a failure after a yes (the account went away meanwhile) is recorded with its reason.
+        assert_eq!(decide(&call(base(json!({"name":"No thanks","max_runs":2}))), false)["status"], "declined");
+        let late = call(base(json!({"name":"Late","max_runs":2})));
+        rt.0.lock().unwrap().db.accounts.iter_mut().find(|a| a.id == "a").unwrap().disabled = true;
+        let failed = decide(&late, true);
+        assert_eq!(failed["status"], "failed", "{failed}");
+        assert!(failed["error"].as_str().unwrap().contains("disabled"), "{failed}");
+        assert_eq!(rt.snapshot().schedules.len(), 1);
+        assert!(pending().is_empty());
+        cleanup(&root);
+    }
+    /// Proposal 40de6727 (2026-12-24): a cutoff time as `end_date`. Refused with the exact correction, which then works.
+    #[test]
+    fn a_ten_minute_schedule_with_a_cutoff_time_is_corrected_approved_and_stops_there() {
+        use crate::mcp::dispatch;
+        let (root, rt, target, commander, chief, _) = chief_fixture();
+        let store = crate::commander::store_for(&rt, &commander).unwrap();
+        let started = now();
+        let cutoff = chrono::DateTime::from_timestamp_millis(started as i64 + 2 * 3_600_000).unwrap();
+        let end = cutoff.with_timezone(&chrono_tz::America::Los_Angeles).to_rfc3339();
+        let args = json!({"project":target.id,"account":"a","name":"Sprint","cron":"*/10 * * * *","timezone":"America/Los_Angeles","prompt":"Check","enabled":true,"request_id":"sprint"});
+        let with = |extra: &Value| {
+            let mut v = args.clone();
+            v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            v
+        };
+        let propose = |a: Value| dispatch(&rt, "freddai_propose", json!({"tool":"freddai_save_schedule","arguments":a,"summary":"Sprint"}), &chief).unwrap();
+        let mut fix = Value::Null;
+        for extra in [json!({"end_date":end}), json!({"end_date":end,"max_runs":12})] {
+            for refused in [dispatch(&rt, "freddai_save_schedule", with(&extra), &chief).unwrap(), propose(with(&extra))] {
+                assert!(refused["ok"] == false && refused.get("held").is_none(), "{refused}");
+                let d = &refused["error_details"];
+                assert_eq!((&d["code"], &d["retryable"], &d["owner_asked"], &d["saved"]), (&json!("invalid_arguments"), &json!(true), &json!(false), &json!(false)), "{refused}");
+                assert_eq!(d["fields"], json!(["end_date", "max_runs"]));
+                assert!(d["suggested_arguments"].is_object(), "{refused}");
+                fix = d["suggested_arguments"].clone();
+            }
+        }
+        // A project agent reads the same correction in its error text.
+        let ctx = crate::mcp::Context { project: Some(target.id.clone()), thread: None };
+        let direct = dispatch(&rt, "freddai_save_schedule", with(&json!({"end_date":end})), &ctx).unwrap_err();
+        assert!(direct.contains("Suggested arguments: {"), "{direct}");
+        assert!(store.proposals().unwrap().is_empty() && rt.snapshot().schedules.is_empty());
+
+        let held = dispatch(&rt, "freddai_save_schedule", with(&fix), &chief).unwrap();
+        assert_eq!(held["held"], true, "{held}");
+        assert!(rt.snapshot().schedules.is_empty(), "held is not saved");
+        let done = crate::commander::respond(&rt, held["proposal_id"].as_str().unwrap(), true, None).unwrap();
+        assert_eq!(done.status, "approved", "{:?}", done.error);
+        // Every run until the cutoff, none after it.
+        let s = rt.snapshot().schedules[0].clone();
+        let mut runs = vec![];
+        let mut at = started;
+        while let Some(due) = s.next_automatic(at).unwrap() {
+            if s.max_runs.is_some_and(|m| runs.len() >= m as usize) {
+                break;
+            }
+            runs.push(due);
+            at = due;
+        }
+        assert!((11..=13).contains(&runs.len()), "{runs:?}");
+        assert!(runs.windows(2).all(|w| w[1] - w[0] == 600_000));
+        let last = *runs.last().unwrap();
+        assert!(last <= cutoff.timestamp_millis() as u64 && last + 600_000 > cutoff.timestamp_millis() as u64);
+        assert!(rb_queued(&rt, "chief", "commander-approval-failed-").is_empty(), "nothing failed");
+        cleanup(&root);
+    }
+    #[test]
+    fn a_call_that_fails_after_the_approval_is_reported_once_to_the_conversation_that_asked() {
+        use crate::mcp::dispatch;
+        let (root, rt, target, commander, chief, _) = chief_fixture();
+        let store = crate::commander::store_for(&rt, &commander).unwrap();
+        // Another chief conversation is the newer one: the notice still goes to the one that asked.
+        user_thread(&rt, "chief2", &commander.id, "done", json!({"origin":null,"updated":9}));
+        let args = json!({"project":target.id,"account":"a","name":"Late","cron":"*/10 * * * *","timezone":"UTC","prompt":"Check","enabled":true,"max_runs":6,"request_id":"late"});
+        let ask = || dispatch(&rt, "freddai_save_schedule", args.clone(), &chief).unwrap()["proposal_id"].as_str().unwrap().to_owned();
+        let disable = |v: bool| rt.0.lock().unwrap().db.accounts.iter_mut().find(|a| a.id == "a").unwrap().disabled = v;
+        let notices = |chat: &str| rb_queued(&rt, chat, "commander-approval-failed-");
+
+        // The notice cannot be queued while the thread's own agent is off: it stays due and the tick delivers it.
+        let first = ask();
+        disable(true);
+        let failed = crate::commander::respond(&rt, &first, true, None).unwrap();
+        assert_eq!(failed.status, "failed");
+        assert!(failed.result.is_none() && rt.snapshot().schedules.is_empty());
+        assert!(notices("chief").is_empty());
+        assert!(store.proposals().unwrap()[0].failure_notice_due);
+        disable(false);
+        crate::commander_autonomy::notify_failed_approvals(&rt, &store, &commander);
+        crate::commander_autonomy::notify_failed_approvals(&rt, &store, &commander);
+        let id = format!("commander-approval-failed-{first}");
+        assert_eq!(notices("chief"), vec![id.clone()]);
+        assert!(notices("chief2").is_empty());
+        assert!(!store.proposals().unwrap()[0].failure_notice_due);
+        let text = rb_queued_prompt(&rt, "chief", &id);
+        assert!(text.starts_with("Approval notice (not a user message):") && text.contains("disabled") && text.contains(&first), "{text}");
+        // It is the host's message, never the owner's words: it cannot authorize anything.
+        let queued = rt.snapshot().queues.into_iter().flat_map(|q| q.messages).find(|m| m.id == id).unwrap();
+        assert!(queued.options.host_composed && !sent_by_user(&queued.options));
+        // Approving again is refused, so there is no second attempt and no second notice.
+        assert!(crate::commander::respond(&rt, &first, true, None).is_err());
+
+        // Recovery: the same request asked again is one new question, and nothing is saved before its own yes.
+        let again = ask();
+        assert_ne!(again, first);
+        assert_eq!(ask(), again, "a repeat keeps the pending card");
+        assert_eq!(store.proposals().unwrap().iter().filter(|p| p.status == "pending").count(), 1);
+        assert!(rt.snapshot().schedules.is_empty());
+        assert_eq!(crate::commander::respond(&rt, &again, true, None).unwrap().status, "approved");
+        assert_eq!(rt.snapshot().schedules.len(), 1);
+        assert_eq!(store.proposals().unwrap().iter().find(|p| p.id == first).unwrap().status, "failed");
+        assert_eq!(notices("chief").len(), 1);
+        cleanup(&root);
+    }
+    /// A save that cannot be written is undone, and neither it nor an attempt with no known result ever reads as saved.
+    #[test]
+    fn an_approved_schedule_is_only_reported_saved_when_it_is() {
+        use crate::mcp::dispatch;
+        let (root, rt, target, _, chief, _) = chief_fixture();
+        let state = rt.root_dir();
+        let args = json!({"project":target.id,"account":"a","name":"Disk","cron":"*/10 * * * *","timezone":"UTC","prompt":"Check","enabled":true,"max_runs":6,"request_id":"disk"});
+        let ask = |a: &Value| dispatch(&rt, "freddai_save_schedule", a.clone(), &chief).unwrap();
+        let yes = |held: &Value| crate::commander::respond(&rt, held["proposal_id"].as_str().unwrap_or_else(|| panic!("{held}")), true, None).unwrap();
+        let held = ask(&args);
+        crate::workspace_store::fail_writes_for_tests(&state, true);
+        let failed = yes(&held);
+        crate::workspace_store::fail_writes_for_tests(&state, false);
+        assert_eq!(failed.status, "failed", "{:?}", failed.result);
+        assert!(rt.snapshot().schedules.is_empty(), "undone");
+        // The same request_id really runs again instead of replaying the failure as a success.
+        assert_eq!(yes(&ask(&args)).status, "approved");
+        assert_eq!(rt.snapshot().schedules.len(), 1);
+
+        // An older build filed such a failure as uncertain: refused before the owner is asked, and never a success.
+        let mut old = args.clone();
+        old["name"] = json!("Old");
+        old["request_id"] = json!("old");
+        let waiting = ask(&old);
+        let dir = state.join("operations");
+        let claim = crate::operations::list(&state, 50).unwrap().into_iter().find(|c| c.request_id.as_deref() == Some("disk")).unwrap();
+        let mut record = serde_json::to_value(&claim).unwrap();
+        record["id"] = json!("op-old");
+        record["request_id"] = json!("old");
+        record["state"] = json!("uncertain");
+        record["outcome"] = Value::Null;
+        record["args_hash"] = json!(crate::operations::args_hash("freddai_save_schedule", &old));
+        crate::operations::claim(&state, &serde_json::from_value(record).unwrap()).unwrap();
+        assert!(dir.exists(), "claims live under {dir:?}");
+        assert!(ask(&old)["error"].as_str().unwrap().contains("use a new request_id"));
+        let done = yes(&waiting);
+        assert!(done.status == "failed" && done.error.as_deref().unwrap().contains("Not done"), "{:?}", done.error);
+        assert_eq!(rt.snapshot().schedules.len(), 1);
+        cleanup(&root);
+    }
+    /// A bad card stored by an older build, and one whose last day passed while it waited.
+    #[test]
+    fn an_old_bad_card_and_an_expired_limit_fail_loudly_instead_of_saving_something_else() {
+        let (root, rt, target, commander, _, _) = chief_fixture();
+        let store = crate::commander::store_for(&rt, &commander).unwrap();
+        let end = chrono::DateTime::from_timestamp_millis(now() as i64 + 2 * 3_600_000).unwrap().to_rfc3339();
+        for (id, limits, why) in [
+            ("both", json!({"end_date":end,"max_runs":18}), "not both"),
+            ("time", json!({"end_date":end}), "YYYY-MM-DD"),
+            ("passed", json!({"end_date":"2020-01-01"}), "No run is left"),
+        ] {
+            let mut args = json!({"project":target.id,"account":"a","name":id,"cron":"*/10 * * * *","timezone":"UTC","prompt":"Check","enabled":true});
+            args.as_object_mut().unwrap().extend(limits.as_object().unwrap().clone());
+            store.proposal_add(serde_json::from_value(json!({"id":id,"tool":"freddai_save_schedule","summary":id,"arguments":args,"status":"pending","created_at":chrono::Utc::now().to_rfc3339(),"caller_thread":"chief","caller_project":commander.id})).unwrap()).unwrap();
+            let done = crate::commander::respond(&rt, id, true, None).unwrap();
+            assert_eq!(done.status, "failed");
+            // The card keeps the short reason; the AI gets the correction.
+            assert!(done.error.as_deref().is_some_and(|e| e.contains(why) && !e.contains("Suggested")), "{:?}", done.error);
+            let text = rb_queued_prompt(&rt, "chief", &format!("commander-approval-failed-{id}"));
+            assert_eq!(text.contains("Suggested arguments: {"), id != "passed", "{text}");
+        }
+        assert!(rt.snapshot().schedules.is_empty());
         cleanup(&root);
     }
     #[test]
@@ -33152,7 +34634,7 @@ mod tests {
         assert!(normal.windows(2).any(|w| w
             == [
                 "--append-system-prompt",
-                &protocol::conversation_instructions(false)
+                &protocol::conversation_instructions(protocol::ChatRole::Thread)
             ]));
         assert!(
             normal.windows(2).any(|w| w == ["--model", "m1"])
@@ -33176,7 +34658,7 @@ mod tests {
             .any(|w| w == ["--allowedTools", "mcp__freddai"]));
         assert!(restricted
             .windows(2)
-            .any(|w| w == ["--append-system-prompt", protocol::conversation_instructions(true).as_str()]));
+            .any(|w| w == ["--append-system-prompt", protocol::conversation_instructions(protocol::ChatRole::MasterChief).as_str()]));
         assert!(restricted
             .windows(2)
             .any(|w| w == ["--permission-mode", "default"]));
@@ -34494,6 +35976,21 @@ mod lazy_transcript_tests {
     }
 
     #[test]
+    fn a_long_threads_card_carries_the_request_outside_its_window() {
+        let mut many = vec![("user", "Fix the footer")];
+        many.extend((0..60).map(|_| ("assistant", "working")));
+        many.push(("assistant", "**STATUS: DONE**\n\n**RESULT:** Fixed."));
+        let root = workspace(vec![thread("big", "done", now(), msgs(&many))]);
+        let rt = Runtime::open(root.clone()).unwrap();
+        let first = poll(&rt, 0, &["big"], Some(&[]));
+        let messages = sent(&first, "big").unwrap()["messages"].as_array().unwrap().clone();
+        assert!(messages.iter().all(|m| m["role"] != "user"));
+        assert_eq!(messages.last().unwrap()["request"], "Fix the footer");
+        assert!(messages[0].get("request").is_none());
+        cleanup(&root);
+    }
+
+    #[test]
     fn second_client_opening_an_already_loaded_thread_gets_all_messages() {
         let (rt, root) = three_idle_threads();
         // Client A opens x (loads it).
@@ -35586,6 +37083,7 @@ mod carried_request_tests {
             executions: vec![],
             agent_history: vec![],
             agent_pinned: false,
+            full_access_held: false,
             archived: false,
             pinned: false,
             deleted_at: None,
@@ -36179,10 +37677,21 @@ mod carried_request_tests {
             "Codex Master Chief stays in its read-only sandbox"
         );
         rt.0.lock().unwrap().db.accounts[0].provider = "codex".into();
-        assert!(rt
-            .set_permission_mode("a", PermissionMode::Bypass)
-            .unwrap_err()
-            .contains("never run with full access"));
+        // On Codex the owner's switch is held, never applied: the thread asks and nothing is auto-allowed.
+        rt.set_permission_mode("a", PermissionMode::Bypass).unwrap();
+        let held = rt
+            .snapshot()
+            .sessions
+            .into_iter()
+            .find(|s| s.id == "a")
+            .unwrap();
+        assert!(held.full_access_held);
+        assert_eq!(held.options.permission_mode, Some(PermissionMode::Ask));
+        assert!(
+            rt.auto_allow("a", "codex", true, false, &codex_cmd_frame(1))
+                .is_none(),
+            "a held choice approves nothing"
+        );
         cleanup(&root);
     }
 }
@@ -36633,7 +38142,7 @@ mod scout_safeguard_tests {
                 "--resume",
                 "resume-1",
                 "--append-system-prompt",
-                &protocol::conversation_instructions(false)
+                &protocol::conversation_instructions(protocol::ChatRole::Thread)
             ]
         );
         let mut cmd = Command::new("claude");

@@ -10,6 +10,10 @@ type Notice = {
   declined?: boolean;
   /** One of our own tools rejected the model's arguments: a model mistake, hidden from the chat (kept in Tool activity). */
   validation?: boolean;
+  /** The call was held for the owner's Yes / No. The question card and, once answered, its decision note show the state; this only labels the call in Tool activity. */
+  held?: boolean;
+  /** Another tool reported that it waits for an approval: said once in a neutral line while that turn is the latest one. Never an error. */
+  pending?: string;
   /** The raw error text, for the validation_hidden log. */
   error?: string;
   /** The same failure (same tool, same error) already has its alert earlier in this turn: no second red line. Still `failed`, still in Tool activity. */
@@ -79,6 +83,7 @@ export function plainFailure(tool: string, raw: unknown) {
 export function toolNotices(messages: readonly Message[], { running = false }: { running?: boolean } = {}): Notices {
   const notices: Notices = new Map();
   const events: Event[] = [];
+  const waits: { turn: number; notice: Notice }[] = [];
   let turn = 0;
   const reads = new Map<string, Retry[]>();
   const exact = new Map<string, Notice[]>();
@@ -110,28 +115,35 @@ export function toolNotices(messages: readonly Message[], { running = false }: {
     }
     data ??= v;
     const failed = v.status === 'failed' || v.is_error === true || v.isError === true || v.result?.isError === true || data?.ok === false || v.ok === false;
-    const body = v.pageLimitError ? 'limit is out of range' : v.error?.message ?? v.error ?? v.result?.content ?? v.content ?? data?.error;
+    const body = v.pageLimitError ? 'limit is out of range' : v.argumentError ? 'Invalid arguments' : v.error?.message ?? v.error ?? v.result?.content ?? v.content ?? data?.error;
     const text = Array.isArray(body) ? body.find(part => typeof part?.text === 'string')?.text : body;
     const flags = [v, v.result, data];
     const warnings = [];
     if (flags.some(x => x?.fallback || x?.fallback_used)) warnings.push('A backup method was used. Check the result before relying on it.');
     if (flags.some(x => x?.partial || x?.partial_result)) warnings.push('Only part of the result is available.');
-    if (flags.some(x => x?.needs_approval || x?.requires_approval || x?.held === true)) warnings.push('This step is waiting for approval.');
+    // Waiting for a Yes / No is normal, not a problem, and this stored result never changes once it is answered: the live proposal says what is pending.
+    const held = !failed && flags.some(x => x?.held === true);
+    const asks = !held && flags.some(x => x?.needs_approval || x?.requires_approval);
     if (flags.some(x => x?.requires_action || x?.action_required)) warnings.push('Your action is needed to continue. See Tool activity for details.');
+    // On its own it is a neutral line; next to a failure or a real warning it is part of that alert.
+    const waiting = asks && !failed && !warnings.length;
+    if (asks && !waiting) warnings.push('This step is waiting for approval.');
     const notice: Notice = { tool, key: v.tool_use_id ?? v.toolCallId ?? m.id };
-    if (failed || warnings.length) {
-      notice.alert = [failed && plainFailure(tool, text), ...warnings].filter(Boolean).join(' ');
+    if (held) notice.held = true;
+    if (waiting) { notice.pending = 'This step is waiting for approval.'; waits.push({ turn, notice }); }
+    if (failed || warnings.length || held || waiting) {
+      notice.alert = [failed && plainFailure(tool, text), ...warnings].filter(Boolean).join(' ') || undefined;
       notices.set(m.id, notice);
     }
     if (failed) {
       notice.failed = true;
       const declined = typeof text === 'string' && DECLINED.test(text);
       events.push({ turn, kind: 'fail', key: callKey, args: argKey, readOnly: v.readOnlyHint === true, text, notice, declined, clean: !warnings.length, own: OWN_TOOL.test(raw), general: isGeneralPurposeTool(raw, v, text) });
-    } else if (!warnings.length) events.push({ turn, kind: 'ok', key: callKey, args: argKey });
+    } else if (!warnings.length && !waiting) events.push({ turn, kind: 'ok', key: callKey, args: argKey });
     const args = v.arguments;
     // Only exact, read-only retries can discharge a transient error. Never
     // infer that a write was safe to repeat or that a fallback was equivalent.
-    if (v.readOnlyHint === true && tool && args && !warnings.length && tool !== 'freddai_read_thread') {
+    if (v.readOnlyHint === true && tool && args && !warnings.length && !waiting && tool !== 'freddai_read_thread') {
       const identity = JSON.stringify([m.callback?.id, v.server, tool, args]);
       if (failed && typeof text === 'string' && /timed out|timeout|temporarily unavailable|connection reset/i.test(text)) {
         exact.set(identity, [...(exact.get(identity) ?? []), notice]);
@@ -168,6 +180,7 @@ export function toolNotices(messages: readonly Message[], { running = false }: {
     pending.push({ start, end: start + limit, notice, pages: [] });
     reads.set(key, pending);
   }
+  for (const wait of waits) if (wait.turn !== turn) wait.notice.pending = undefined;
   events.forEach((event, i) => {
     const { notice } = event;
     if (event.kind !== 'fail' || !notice?.alert) return;

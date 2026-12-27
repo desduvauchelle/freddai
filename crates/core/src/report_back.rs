@@ -377,7 +377,7 @@ fn blocker_notice(title: &str, thread: &str, state: &str, cause: Option<&str>) -
         "missing" => "gone (deleted or archived)".to_owned(),
         other => other.to_owned(),
     };
-    format!("Report check (host notice, not a user message): \"{}\" (thread {thread}) is {what}{cause} and has no result for the user yet. This is a real blocker: tell the user in ONE short line what is blocking and what you need, or resolve it yourself (freddai_read_thread, then freddai_send_message if the thread can continue). You cannot approve or answer for the user.", clip(title, 80))
+    format!("Report check (host notice, not a user message): \"{}\" (thread {thread}) is {what}{cause} and has no result for the user yet. This is a real blocker: tell the user in ONE short line what is blocking, with what you need on a `**DECIDE:**` or `**YOU CHECK:**` line, or resolve it yourself (freddai_read_thread, then freddai_send_message if the thread can continue). You cannot approve or answer for the user.", clip(title, 80))
 }
 
 // ---------------------------------------------------------------- logging

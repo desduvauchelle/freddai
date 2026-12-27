@@ -78,8 +78,10 @@ function LiveCallRibbon({ call, snapshot, phase }: { call: VoiceCallController; 
  * (so messages render exactly as in the thread) and the call controller; the stage adds the status line, waveform, the pending
  * speech, the working indicator, errors and the call controls. It fills its positioned parent (`pane`) or the screen (`screen`).
  */
-export function CallStage({ call, snapshot, agentBusy, onEnd, onMinimise, agentName, avatar, children, modelPicker, variant = "pane", density = "comfortable", topInset, onOpenStage, focus }: {
+export function CallStage({ call, snapshot, agentBusy, onEnd, onMinimise, agentName, avatar, children, modelPicker, speakable: canSpeak, variant = "pane", density = "comfortable", topInset, onOpenStage, focus }: {
   call: VoiceCallController; snapshot: CallSnapshot; agentBusy: boolean; onEnd: () => void; onMinimise: () => void;
+  /** Whether the Speak button shows; default: always beside a model picker, else what the call reports. */
+  speakable?: boolean;
   modelPicker?: ReactNode; agentName: string; avatar: ReactNode; children?: ReactNode;
   /** `composer` renders only the status, errors and call controls, to stand in for a thread's composer (the transcript stays visible above it). */
   variant?: "pane" | "screen" | "composer";
@@ -122,7 +124,7 @@ export function CallStage({ call, snapshot, agentBusy, onEnd, onMinimise, agentN
   </div>;
   // One flex row: the picker sits left (shrinks/truncates first), the round buttons are grouped in `.call-stage-buttons` and pushed right. No picker: buttons stay centred.
   // Only the buttons that exist are rendered (no reserved empty slot), centred; interrupting is done from the status row.
-  const speakable = modelPicker ? true : !!snapshot.speakable;
+  const speakable = canSpeak ?? (modelPicker ? true : !!snapshot.speakable);
   const controls = <>
     {modelPicker && <div className="call-stage-picker">{modelPicker}</div>}
     <div className="call-stage-buttons">

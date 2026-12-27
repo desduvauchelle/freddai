@@ -11,11 +11,14 @@ import { UserMessage, DispatchCaption } from './UserMessage';
 import { MessageAttachmentsProvider, type AttachmentImageRenderer } from './messageAttachments';
 import { parseSystemNotice } from './systemNotice';
 import { BackgroundTasks } from './BackgroundTasks';
+import { plainChiefReply } from './callbackFields';
+import { requestLine, withCardRequest } from './cardRequest';
 import { toolNotices } from './toolNotices';
 import { useDismissalMigration } from './dismissalMigration';
 import { chiefVisibility } from './chiefVisibility';
 import { useShowRoutineChief } from './chiefDisplay';
-import { ToolActivity } from './ToolActivity';
+import { RecoveredStartsContext, ToolActivity } from './ToolActivity';
+import { recoveredStarts } from './startTask';
 import { GoogleCardsContext, SentDraftsContext } from './GmailCards';
 import { parseSentDrafts } from './gmailCardData';
 import type { GoogleCommand } from '../google';
@@ -188,19 +191,31 @@ function ThreadTranscriptView({ masterChief, reading, googleCommand, readToolTex
     }
     return { map, last: lastUser ? (answer ? [lastUser, answer] : [lastUser]) : undefined };
   }, [messages, masterChief]);
+  // Per assistant message with a status card: the request its turn answered, shown at the top of that card.
+  const requests = useMemo(() => {
+    const map = new Map<string, string>();
+    if (masterChief) return map;
+    let request: string | null = null;
+    for (const m of messages) {
+      if (m.role === 'user') request = requestLine(m.text) ?? request;
+      else if (m.role === 'assistant' && m.text.includes('STATUS')) { const own = request ?? m.request; if (own) map.set(m.id, own); }
+    }
+    return map;
+  }, [messages, masterChief]);
   const quoteBlock = (message: { role?: string; quotes?: readonly Quote[] }, preceding: Message[] | undefined) => {
     const quote = replyQuote(message, preceding ?? [], masterChief && message.role === 'assistant');
     if (!quote) return null;
     const original = byId.get(quote.id);
-    return <div className="quote-blocks"><QuoteBlock key={quote.id} quote={quote} agentName={agentName} loaded={original ? original.text : undefined} load={load} onAnchor={onJumpStart} /></div>;
+    return <div className="quote-blocks"><QuoteBlock key={quote.id} quote={quote} agentName={agentName} loaded={original ? masterChief && original.role === 'assistant' ? plainChiefReply(original.text) : original.text : undefined} load={load} onAnchor={onJumpStart} /></div>;
   };
   const chips = (files?: readonly Attachment[]) => files?.map(f => <span className="attachment-chip" key={f.id}>{renderAttachment(f)}</span>);
   const items = useMemo(() => groupTranscript(messages), [messages]);
   const notices = useMemo(() => toolNotices(messages, { running: active }), [messages, active]);
+  const launches = useMemo(() => recoveredStarts(messages), [messages]);
   const logged = useRef(new Map<string, string>());
   useEffect(() => {
     for (const [id, notice] of notices) {
-      const state = notice.validation ? 'validation_hidden' : notice.recovered ? 'recovered' : notice.declined ? 'declined' : notice.quiet ? 'self_recovered' : notice.repeat ? 'attention_repeat' : 'attention';
+      const state = notice.validation ? 'validation_hidden' : notice.recovered ? 'recovered' : notice.declined ? 'declined' : notice.quiet ? 'self_recovered' : notice.repeat ? 'attention_repeat' : notice.alert ? 'attention' : notice.held ? 'held' : notice.pending ? 'pending' : 'settled';
       if (logged.current.get(id) === state) continue;
       logged.current.set(id, state);
       voiceLog('tool_outcome', { thread: threadId, message: id, tool: notice.tool, state, ...(notice.validation ? { error: notice.error } : {}) });
@@ -242,7 +257,7 @@ function ThreadTranscriptView({ masterChief, reading, googleCommand, readToolTex
         const message = item.message, enterClass = fresh.has(item.id) ? 'transcript-enter' : undefined;
         return message.text.trim() ? <TranscriptRow key={item.id} deps={[message, live, enterClass]} render={() => <ReasoningBlock message={message} live={live} className={enterClass} />} /> : null;
       }
-      if (item.kind === 'tools') return <Fragment key={item.id}><TranscriptRow deps={[item.messages.map(m => notices.get(m.id)), masterChief, showRoutine, item.messages, fresh.has(item.id)]} render={() => <ToolActivity notices={notices} resultsOnly={masterChief} hideLaunches={masterChief && !showRoutine} messages={item.messages} className={fresh.has(item.id) ? 'transcript-enter' : undefined} />} /><BackgroundTasks tasks={placed.get(item.id) ?? NO_TASKS} onStopTask={onStopTask} /></Fragment>;
+      if (item.kind === 'tools') return <Fragment key={item.id}><TranscriptRow deps={[item.messages.map(m => notices.get(m.id)), masterChief, showRoutine, item.messages, fresh.has(item.id), launches]} render={() => <ToolActivity notices={notices} resultsOnly={masterChief} hideLaunches={masterChief && !showRoutine} messages={item.messages} className={fresh.has(item.id) ? 'transcript-enter' : undefined} />} /><BackgroundTasks tasks={placed.get(item.id) ?? NO_TASKS} onStopTask={onStopTask} /></Fragment>;
       const m = item.message;
       const enter = fresh.has(m.id);
       const notice = m.role === 'user' ? parseSystemNotice(m.text) : null;
@@ -252,10 +267,12 @@ function ThreadTranscriptView({ masterChief, reading, googleCommand, readToolTex
       if (cardText === '' && !m.delivery && reading?.messageId !== m.id) return null;
       const quote = inCard ? null : replyQuote(m, above.map.get(m.id) ?? [], masterChief && m.role === 'assistant');
       return <TranscriptRow key={m.id}
-        deps={[m, enter, inCard, cardText, live, masterChief, agentName, quote, quote && byId.get(quote.id)?.text, load, !!onQuote, !!renderAttachmentImage, reading?.messageId === m.id]}
-        render={() =>
-        <MessageFrame
-          message={m}
+        deps={[m, requests.get(m.id), enter, inCard, cardText, live, masterChief, agentName, quote, quote && byId.get(quote.id)?.text, load, !!onQuote, !!renderAttachmentImage, reading?.messageId === m.id]}
+        render={() => {
+        // Master Chief's own replies are plain chat: no status card, also when copied or quoted. Update cards read the full text themselves.
+        const text = masterChief && !inCard && m.role === 'assistant' ? plainChiefReply(m.text, live) : withCardRequest(m.text, requests.get(m.id));
+        return <MessageFrame
+          message={text === m.text ? m : { ...m, text }}
           onQuote={onQuote}
           articleRef={enter && m.role === 'user' ? flyInFromSend : undefined}
           data-role={m.role}
@@ -269,16 +286,16 @@ function ThreadTranscriptView({ masterChief, reading, googleCommand, readToolTex
             <MessageAttachmentsProvider messageId={m.id} attachments={m.attachments} render={renderAttachmentImage}>
               {!inCard && quoteBlock(m, above.map.get(m.id))}
               {cardText === undefined && chips(m.attachments)}
-              {m.role === 'user' ? <UserMessage text={m.text} /> : <MessageMarkdown text={inCard ? cardText ?? callbackBody(m) : m.report_back ? linkBareThreadUrls(m.text) : m.text} streaming={live} />}
+              {m.role === 'user' ? <UserMessage text={m.text} /> : <MessageMarkdown text={inCard ? cardText ?? callbackBody(m) : m.report_back ? linkBareThreadUrls(text) : text} streaming={live} voiceBubble={!inCard && m.role === 'assistant'} />}
             </MessageAttachmentsProvider>
             {reading && reading.messageId === m.id && <button type="button" className="dashboard-call-icon" aria-label="Stop speaking" title="Stop reading this reply" onClick={reading.stop}><Volume2 size={16} aria-hidden="true" /></button>}
             {m.role === 'user' && m.dispatch && <DispatchCaption dispatch={m.dispatch} />}
             {m.delivery && <small role="status">{m.delivery}</small>}
           </div>
-        </MessageFrame>} />;
+        </MessageFrame>; }} />;
     })()}</Fragment>;
   };
-  return <ToolTextContext.Provider value={readToolText}><GoogleCardsContext.Provider value={googleCommand}><SentDraftsContext.Provider value={sentDrafts}><GeneratedFileContext.Provider value={readGeneratedFile}><LocalPageContext.Provider value={resolveLocalPage}><LightboxGallery><div className="thread-transcript" data-density={density} ref={root}>
+  return <RecoveredStartsContext.Provider value={launches}><ToolTextContext.Provider value={readToolText}><GoogleCardsContext.Provider value={googleCommand}><SentDraftsContext.Provider value={sentDrafts}><GeneratedFileContext.Provider value={readGeneratedFile}><LocalPageContext.Provider value={resolveLocalPage}><LightboxGallery><div className="thread-transcript" data-density={density} ref={root}>
     {(visibility?.rows ?? rows).flatMap(({ indices, callback }, r) => {
       // Hidden rows and replies leave the chat, but an approval note anchored to one of them stays.
       if (visibility?.hiddenRows.has(r)) return indices.flatMap(notesBefore);
@@ -308,5 +325,5 @@ function ThreadTranscriptView({ masterChief, reading, googleCommand, readToolTex
       </div>
     </article>)}
     {children}
-  </div></LightboxGallery></LocalPageContext.Provider></GeneratedFileContext.Provider></SentDraftsContext.Provider></GoogleCardsContext.Provider></ToolTextContext.Provider>;
+  </div></LightboxGallery></LocalPageContext.Provider></GeneratedFileContext.Provider></SentDraftsContext.Provider></GoogleCardsContext.Provider></ToolTextContext.Provider></RecoveredStartsContext.Provider>;
 }

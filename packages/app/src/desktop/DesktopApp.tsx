@@ -1,5 +1,7 @@
 import { useNativeDragRegions } from "./native-drag-regions";
 import { useOlderMessages } from "./use-older-messages";
+import { useHistoryPager } from "../conversation/use-history-pager";
+import { shouldFillViewport, userScrolledUp } from "../mobile/transcript-continuity";
 import { usePerfProbe } from "../diagnostics/usePerfProbe";
 import { fetchTimed, navStart, navState, reportTranscriptRegressions } from "../diagnostics/nav-timing";
 import { installDesktopNavTimingSink } from "../diagnostics/nav-timing-sinks";
@@ -94,9 +96,9 @@ import { ThreadTitle } from "./ThreadTitle";
 import { resolveHomeLaunch } from "./home-launch";
 import { PermissionSelect, effectivePermissionMode } from "./PermissionSelect";
 import { scoutLaunchPayload } from "./scoutLaunch";
-import { savedPermissionMode } from "./permission-mode";
+import { addPick, deliverPick, fullAccessOnHold, replyPermission, settlePicks, shownPermission, PICK_GRACE_MS, type HostPermission, type PermissionPicks } from "../permission-picks";
 import type { PermissionMode, Message } from "./types";
-import { defaultSelection, type AgentSelection } from "./AgentControls";
+import { chiefDefaultSelection, pickOverridesChiefLevel, type AgentSelection } from "./agent-selection";
 import { supportsSubagentStop, orderedAssistants, stepAssistant, assistantSwitchModel, levelSelection } from "./agent-selection";
 import { levelName, stepLevel } from "./model-levels";
 import { ConversationActivity, MascotHero } from "./MascotScenes";
@@ -131,6 +133,7 @@ import { AppearanceSettings } from "./AppearanceSettings";
 import { CrmSettings } from "./crm/CrmSettings";
 import { useFontSizes } from "./use-font-sizes";
 import { useTheme } from "./use-theme";
+import { useBubbleColor } from "../appearance/use-bubble-color";
 import { CompanionSettings } from "./CompanionSettings";
 import { NotificationSettings } from "./NotificationSettings";
 import { WebsiteLogins } from "./settings/WebsiteLogins";
@@ -186,7 +189,7 @@ import { Badge } from "@freddai/ui/components/badge";
 import { updateBanner } from "./app-update";
 import { useAppUpdate } from "./use-app-update";
 import { createPortal } from "react-dom";
-import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode, type Ref } from "react";
+import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type FormEvent, type ReactNode, type Ref } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { threadMessageFetcher } from "./threadMessage";
 import { listen } from "@tauri-apps/api/event";
@@ -434,7 +437,7 @@ function ConnectionIndicator({ connection, onRetry }: { connection: ConnectionSt
 
 function ConversationPane({
   task, db, read, native, working, staging, dropActive = false, dropCount, standalone = false, split, side, focused, canToggleSplit, composerRef,
-  attachments, onAttachments, permission, onPermission, selection, onSelection,
+  attachments, onAttachments, permission, permissionHeld, onPermission, selection, onSelection,
   overlay, adoptedCall, onStartCall, dashboardCall, chiefHistory, onFocus, onClose, onOpenThread, boardLinks, onToggleSplit, onFork, onPopOut, onRename, onSend, quote, onQuote, onClearQuote, onSendText, onQueueAction, onQueueMove, onAttach, onPasteFiles,
   action, refresh, snapshotError = "", changeThread, openAccounts, fileChips, resumeThread, pendingFor, runPending, onDelete, onNewPrivateThread, onDiscardPrivate, onRespondPending,
 }: {
@@ -456,7 +459,7 @@ function ConversationPane({
   split: boolean; side: SplitSide; focused: boolean; canToggleSplit: boolean;
   composerRef?: Ref<HTMLTextAreaElement>;
   attachments: Attachment[]; onAttachments: (files: Attachment[]) => void;
-  permission: PermissionMode; onPermission: (value: PermissionMode) => void;
+  permission: PermissionMode; permissionHeld?: boolean; onPermission: (value: PermissionMode) => void;
   selection: AgentSelection; onSelection: (value: AgentSelection) => void;
   onFocus: () => void; onClose: () => void; onToggleSplit: () => void; onFork: () => void;
   onPopOut: () => void;
@@ -507,6 +510,11 @@ function ConversationPane({
   const replacementAccount = taskAccount ? undefined : db.accounts.find((a) => a.id === selection.agent),
     sendAccount = replacementAccount || (taskAccount?.disabled ? undefined : taskAccount),
     connectionMissing = !sendAccount;
+  /** One set of props for this thread's agent picker, so the voice call shows and stores exactly what the composer does. */
+  const agentPicker: ComponentProps<typeof ComposerAgentPicker> = {
+    options: picker.options, onAgentChange: picker.onAgentChange, onChange: picker.onChange, missing: connectionMissing, accountDisabled: !!disabledAccount, agent: selection.agent || taskAccount?.id || "",
+    account: db.accounts.find(a => a.id === selection.agent) || taskAccount, native, modelConfiguration: db.preferences.model_configuration, dispatchedModel: task.executions?.at(-1)?.request_model, value: selection, shortcutHints: true,
+  };
   // Stop one sub-agent. Failures go to the app error banner (via `action`) and reject so the row restores its button.
   const stopTaskHandler = native && !!taskAccount && supportsSubagentStop(taskAccount.provider) && busy(task) ? async (taskId: string) => {
     let failure: unknown;
@@ -531,15 +539,23 @@ function ConversationPane({
   const transcript = useRef<HTMLDivElement>(null);
   // An open thread carries only its newest messages; older ones page in as the user scrolls to the top.
   const history = useOlderMessages(task, (thread, before) => invoke("thread_history", { thread, before }), transcript);
+  const pager = useHistoryPager(transcript, task.id, history), loadingOlder = history.loading || pager.paging;
+  const lastScroll = useRef({ top: 0, height: 0 }), fillPages = useRef({ id: task.id, count: 0 });
   useEffect(() => {
     const el = transcript.current;
     if (!el || !history.hasOlder) return;
-    const onScroll = () => { if (el.scrollTop < 240 && !history.error) void history.loadOlder(); };
+    const onScroll = () => {
+      const now = { top: el.scrollTop, height: el.scrollHeight }, upward = userScrolledUp(lastScroll.current, now);
+      lastScroll.current = now;
+      if (upward && el.scrollTop < 240 && !history.error) pager.reachedTop();
+    };
     el.addEventListener("scroll", onScroll, { passive: true });
     // A short window may not fill the viewport, so there is nothing to scroll: fetch until it does.
-    if (el.scrollHeight <= el.clientHeight + 240 && !history.loading && !history.error) void history.loadOlder();
+    // Bounded like the phone's: pages of hidden rows never fill it.
+    if (fillPages.current.id !== task.id) fillPages.current = { id: task.id, count: 0 };
+    if (shouldFillViewport({ hasOlder: history.hasOlder, loading: history.loading, error: !!history.error, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, pages: fillPages.current.count })) { fillPages.current.count++; void history.loadOlder(); }
     return () => el.removeEventListener("scroll", onScroll);
-  }, [history.hasOlder, history.loadOlder, history.loading, history.error, history.messages.length]);
+  }, [history.hasOlder, history.loadOlder, history.loading, history.error, history.messages.length, pager.reachedTop, task.id]);
   // The pane keeps its own handle on the reply box so Quote can focus it even when this pane has no global composer ref.
   const replyBox = useRef<HTMLTextAreaElement | null>(null);
   const replyInput = useCallback((el: HTMLTextAreaElement | null) => { replyBox.current = el; if (typeof composerRef === "function") composerRef(el); else if (composerRef) (composerRef as { current: HTMLTextAreaElement | null }).current = el; }, [composerRef]);
@@ -672,7 +688,7 @@ function ConversationPane({
         <div className="chat-transcript-viewport">
         <ScrollArea className="min-h-0 flex-1" viewportRef={transcript} viewportProps={{ className: "chat-transcript", role: "region", "aria-label": "Conversation messages" }}>
           <ThreadLinksProvider threads={db.sessions} projects={db.projects} onOpen={onOpenThread} setPinned={(id, pinned) => void changeThread(id, pinned ? "pin" : "unpin")} modelLabel={linkedThreadModel} modelParts={linkedThreadModelParts} boards={boardLinks?.boards} onOpenBoard={boardLinks?.onOpen}>
-          {history.hasOlder && <Button type="button" variant="ghost" size="sm" className="transcript-load-older" disabled={history.loading} aria-busy={history.loading} onClick={() => void history.loadOlder()}>{history.loading ? "Loading older messages…" : history.error ? `Could not load older messages: ${history.error}. Try again` : "Load older messages"}</Button>}
+          {history.hasOlder && <Button type="button" variant="ghost" size="sm" className="transcript-load-older" disabled={loadingOlder} aria-busy={loadingOlder} onClick={() => void pager.load()}>{loadingOlder ? "Loading older messages…" : history.error ? `Could not load older messages: ${history.error}. Try again` : "Load older messages"}</Button>}
           <ThreadTranscript masterChief={project?.kind === "commander"} threadId={task.id} dismissedCallbacks={task.dismissed_callbacks} onDismissCallbacks={native ? async ids => { await invoke("dismiss_callbacks", { thread: task.id, ids }); } : undefined} fetchMessage={threadMessageFetcher(task.id)} onQuote={native ? quoteMessage : undefined} agentName={taskAccount ? agentDisplayName(taskAccount) : undefined} googleCommand={desktopGmailCardsCommand} readToolText={(message, offset, hash) => invoke("tool_text", { thread: task.id, message, offset, hash })} readGeneratedFile={(href, offset, length) => invoke("generated_file", { thread: task.id, href, offset, length })} resolveLocalPage={href => invoke("preview_file_url", { thread: task.id, href })} messages={history.messages} tasks={task.tasks} onStopTask={stopTaskHandler} active={busy(task)} renderAttachment={file => <AttachmentLabel file={file}/>} renderAttachmentImage={(file, alt, compact) => <AttachmentLabel file={file} inline={{ alt, compact }}/>}>
           {transcriptMissing && <p className="native-empty" role={transcriptStuck || snapshotError ? "alert" : "status"}>
             {snapshotError ? `Couldn't load this conversation: ${snapshotError}` : transcriptStuck ? "This conversation did not load. Reopen the thread; if it stays empty, restart Freddai." : "Loading conversation…"}
@@ -736,7 +752,7 @@ function ConversationPane({
         {taskQueue && <UsageNotice key={`notice:${taskQueue.session}`} text={taskQueue.notice} />}
         {taskQueue && <MessageQueue queue={taskQueue} active={busy(task)} disabled={working} canSteer={!!sendAccount} accounts={db.accounts.map(a => ({ id: a.id, label: agentDisplayName(a) }))} onAction={onQueueAction} onMove={onQueueMove}/>}
         {shownCall
-          ? <CallStage variant="composer" modelPicker={<ComposerAgentPicker inCall key={task.id} options={picker.options} missing={connectionMissing} accountDisabled={!!disabledAccount} agent={selection.agent || taskAccount?.id || ""} onAgentChange={picker.onAgentChange} account={db.accounts.find(a => a.id === selection.agent) || taskAccount} native={native} modelConfiguration={db.preferences.model_configuration} value={selection} onChange={picker.onChange}/>} call={shownCall.controller} snapshot={shownCall.snapshot} agentBusy={busy(task)} onEnd={shownCall.end} onMinimise={() => {}} agentName={taskAccount ? agentDisplayName(taskAccount) : "Agent"} avatar={null} focus={project && isChiefProject(project) ? { focus: chiefCallFocus.focus, locked: shownCall.snapshot.focusLocked ?? null, unavailable: !!chiefCallFocus.error } : undefined}/>
+          ? <CallStage variant="composer" modelPicker={<ComposerAgentPicker key={task.id} {...agentPicker}/>} call={shownCall.controller} snapshot={shownCall.snapshot} agentBusy={busy(task)} onEnd={shownCall.end} onMinimise={() => {}} agentName={taskAccount ? agentDisplayName(taskAccount) : "Agent"} avatar={null} focus={project && isChiefProject(project) ? { focus: chiefCallFocus.focus, locked: shownCall.snapshot.focusLocked ?? null, unavailable: !!chiefCallFocus.error } : undefined}/>
           : dashboardCall?.active ? <>
             {(attachments.length > 0 || staging > 0 || dropActive) && <div className="call-attachments" data-testid="call-attachments" data-drop-active={dropActive || undefined}>
               {dropActive && <span className="call-attachments-hint">Drop to attach to the call</span>}
@@ -761,10 +777,10 @@ function ConversationPane({
             >
               <Plus size={20} />
             </Button>
-            <PermissionSelect provider={sendAccount?.provider} value={permission} onChange={onPermission} disabled={working || (task.status === "archived" || !!task.archived || task.deleted_at != null)}/>
+            <PermissionSelect provider={sendAccount?.provider} value={permission} held={permissionHeld} onChange={onPermission} disabled={working || (task.status === "archived" || !!task.archived || task.deleted_at != null)}/>
             <span className="composer-spacer"/>
             {attachments.length > 0 && <span className="sr-only" role="status">{`${attachments.length} file${attachments.length === 1 ? "" : "s"} attached`}</span>}
-            <ComposerAgentPicker key={task.id} dispatchedModel={task.executions?.at(-1)?.request_model} options={picker.options} missing={connectionMissing} accountDisabled={!!disabledAccount} agent={selection.agent || taskAccount?.id || ""} onAgentChange={picker.onAgentChange} account={db.accounts.find(a => a.id === selection.agent) || taskAccount} native={native} modelConfiguration={db.preferences.model_configuration} shortcutHints value={selection} onChange={picker.onChange} disabled={working || (task.status === "archived" || !!task.archived || task.deleted_at != null)}/>
+            <ComposerAgentPicker key={task.id} {...agentPicker} disabled={working || (task.status === "archived" || !!task.archived || task.deleted_at != null)}/>
             {pendingFor(task.id) === "stop"
               ? <Button type="button" size="icon" variant="outline" aria-label="Stopping…" title="Stopping…" aria-busy="true" disabled><Loader2 size={14} className="activity-spin" aria-hidden="true"/></Button>
               : busy(task) && <Button type="button" size="icon" variant="outline" aria-label="Stop current turn and pause queue" disabled={working} onClick={() => void action(() => runPending(task.id, "stop", async () => { await invoke("stop", { session: task.id }); await refresh(); }))}><Square size={14}/></Button>}
@@ -863,6 +879,7 @@ function DesktopWorkspace() {
   }, [windowThread]);
   const { theme, setTheme, saved: themeSaved, systemAppearance } = useTheme();
   const fontSizes = useFontSizes();
+  const bubble = useBubbleColor();
   const [snapshot, setDb] = useState<Database>(empty),
     [error, setError] = useState(""),
     storageUpgrade = useStorageUpgrade(native),
@@ -1230,7 +1247,8 @@ function DesktopWorkspace() {
   const [boardChatThreads, setBoardChatThreads] = useState<Record<string, string>>({});
   useEffect(() => { if (dialog !== "new") { fromHomeCard.current = false; keepSelection.current = null; } }, [dialog]);
   const [permissionMode, setPermissionMode] = useState<PermissionMode>("bypass");
-  const [replyPermissions, setReplyPermissions] = useState<Record<string, PermissionMode>>({});
+  // Access modes picked here for existing threads, kept only until the host snapshot shows them (see permission-picks).
+  const [replyPermissions, setReplyPermissions] = useState<PermissionPicks>({});
   const [replySelections, setReplySelections] = useState<Record<string, AgentSelection>>({});
   // Reply drafts and attachments belong to a thread and survive navigation for this app session.
   // Reply text lives in the external draft store (./drafts) so keystrokes do not re-render this component.
@@ -1397,7 +1415,18 @@ function DesktopWorkspace() {
   const effective = autoAgent ? recommended.account :
     accountId === "auto" ? resolveAccount(db, destination) : accountId;
   const newAccount = db.accounts.find(a => a.id === effective);
-  const replySelectionFor = (t: Session, map: Record<string, AgentSelection> = replySelections) => map[t.id] || { model: t.options?.model || "", effort: t.options?.effort || "default", speed: t.options?.speed === "fast" ? "fast" : undefined };
+  const threadHostPermission = (t: Session): HostPermission => ({ permission_mode: t.options?.permission_mode, full_access_held: t.full_access_held });
+  /** A reply carries only an access mode picked here that the host has not received (within what the reply's agent supports); never the mode the composer merely displays. */
+  const replyPermissionOption = (provider: string | undefined, id: string) => { const mode = replyPermission(replyPermissions[id]); return mode ? { permission_mode: effectivePermissionMode(provider, mode) } : {}; };
+  const replyPermissionSent = (id: string) => setReplyPermissions(previous => deliverPick(previous, id, Date.now()));
+  useEffect(() => { setReplyPermissions(previous => settlePicks(previous, id => { const t = db.sessions.find(x => x.id === id); return t && threadHostPermission(t); }, Date.now())); }, [db.sessions]);
+  const inChiefProject = (t: Session) => db.projects.some(p => p.id === t.project && isChiefProject(p));
+  /** What a thread's next message runs on: the pick made in any of its pickers, else (Master Chief, managers) the level fixed in Settings, else its own options. */
+  const replySelectionFor = (t: Session, map: Record<string, AgentSelection> = replySelections) => map[t.id] || chiefDefaultSelection(inChiefProject(t), db.preferences.task_routing?.chief?.level, { model: t.options?.model || "", effort: t.options?.effort || "default", speed: t.options?.speed === "fast" ? "fast" : undefined });
+  /** The first message of a new Master Chief / manager chat runs on the model its composer shows, also over a level fixed in Settings. */
+  const firstPickOption = (isChief: boolean, model: string | null | undefined) => pickOverridesChiefLevel(isChief, { model: model ?? "", effort: "default" }) ? { update_agent_controls: true, call_model_override: true } : {};
+  /** The option that lets a pick win over a Chief level fixed in Settings. Empty while nothing was picked. */
+  const ownerPickOption = (t: Session, pick: AgentSelection | undefined = replySelections[t.id]) => pickOverridesChiefLevel(inChiefProject(t), pick) ? { call_model_override: true } : {};
   // Provider whose restored selection must survive the provider-change reset below (null: nothing to keep).
   const keepSelection = useRef<string | null>(null);
   useEffect(() => { if (keepSelection.current !== null && keepSelection.current === newAccount?.provider) { keepSelection.current = null; return; } keepSelection.current = null; setModel(""); setEffort("default"); setSpeed(""); }, [newAccount?.provider]);
@@ -1738,7 +1767,7 @@ function DesktopWorkspace() {
     try {
       await launchThread({
         project: state.project.id, managed: projectId, account: plan.account, prompt: text, attachments, requestId,
-        options: { permission_mode: plan.permission_mode, worktree: false, model: plan.model, effort: plan.effort, speed: plan.speed, attachments: attachments.map(f => f.id), request_id: requestId, ...(request?.focus ? { focus: request.focus } : {}) },
+        options: { permission_mode: plan.permission_mode, worktree: false, model: plan.model, effort: plan.effort, speed: plan.speed, ...firstPickOption(!!request, plan.model), attachments: attachments.map(f => f.id), request_id: requestId, ...(request?.focus ? { focus: request.focus } : {}) },
       });
       await refresh(); await managerData.refresh();
     } finally { endPending(requestId); }
@@ -1773,7 +1802,9 @@ function DesktopWorkspace() {
       const focus = focusSendOptions(call, sendOptions);
       // The composer's current pick travels with every call turn (read at send time), so switching model mid-call takes effect.
       const live = commanderSendPick.current, picked = live.replySelections[state.thread_id] ?? storedCommanderSelection(live.commanderSelection, live.db.accounts);
-      const pick = picked ? { call_model_override: dashboardCallActiveRef.current && !!picked.model && !picked.model.startsWith("freddai-level:"), agent: ("account" in picked ? picked.account : picked.agent) || undefined, model: picked.model.trim() || null, effort: picked.effort === "default" ? null : picked.effort, speed: picked.speed === "fast" ? "fast" : null, update_agent_controls: true } : {};
+      // A pick made on this thread always wins; the remembered one (first use, before any pick) only when it names a model, during a call.
+      const override = pickOverridesChiefLevel(true, live.replySelections[state.thread_id]) || dashboardCallActiveRef.current && !!picked?.model && !picked.model.startsWith("freddai-level:");
+      const pick = picked ? { call_model_override: override, agent: ("account" in picked ? picked.account : picked.agent) || undefined, model: picked.model.trim() || null, effort: picked.effort === "default" ? null : picked.effort, speed: picked.speed === "fast" ? "fast" : null, update_agent_controls: true } : {};
       console.debug(JSON.stringify({ event: "desktop.commander_send", thread: state.thread_id, picked: !!picked, ...pick }));
       const chiefThread = live.db.sessions.find(t => t.id === state.thread_id);
       const delivery = await deliverCallText({
@@ -2327,7 +2358,7 @@ function DesktopWorkspace() {
           if (navigationRevision.current === sentNavigation) { setHomeCreatedThread(id); setDialog(null); }
         } : undefined,
         project: projectId, account: effective, prompt: draft, attachments: sentAttachments, requestId,
-        options: { permission_mode: effectivePermissionMode(newAccount?.provider, permissionMode), worktree: newPrivate ? false : worktree, ...(newPrivate ? { private: true } : {}), model: model.trim() || null, effort: effort === "default" || !["codex","claude"].includes(db.accounts.find(a => a.id === effective)?.provider || "") ? null : effort, speed: speed === "fast" ? "fast" : null, attachments: sentAttachments.map(f => f.id), request_id: requestId, ...agentChoice(agentTouched) },
+        options: { permission_mode: effectivePermissionMode(newAccount?.provider, permissionMode), worktree: newPrivate ? false : worktree, ...(newPrivate ? { private: true } : {}), model: model.trim() || null, effort: effort === "default" || !["codex","claude"].includes(db.accounts.find(a => a.id === effective)?.provider || "") ? null : effort, speed: speed === "fast" ? "fast" : null, attachments: sentAttachments.map(f => f.id), request_id: requestId, ...agentChoice(agentTouched), ...firstPickOption(!!destination && isChiefProject(destination), model) },
       });
       if (getDraft(sentDraftKey) === sentPrompt) setThreadDraft(sentDraftKey, "");
       await refresh();
@@ -2480,7 +2511,7 @@ function DesktopWorkspace() {
     try {
       await launchThread({
         project: plan.project, account: plan.account, prompt, attachments: [], requestId, select: false, onCreated,
-        options: { ...extraOptions, ...agentChoice(!!agent && agent !== homePlanAccount(project)), permission_mode: plan.permission_mode, worktree: plan.worktree, model: plan.model, effort: plan.effort, speed: plan.speed, ...(callPick?.model ? { model: callPick.model, effort: callPick.effort === "default" ? null : callPick.effort, speed: callPick.speed === "fast" ? "fast" : null, update_agent_controls: true, call_model_override: !callPick.model.startsWith("freddai-level:") } : {}), attachments: [], request_id: requestId },
+        options: { ...extraOptions, ...agentChoice(!!agent && agent !== homePlanAccount(project)), permission_mode: plan.permission_mode, worktree: plan.worktree, model: plan.model, effort: plan.effort, speed: plan.speed, ...(callPick?.model ? { model: callPick.model, effort: callPick.effort === "default" ? null : callPick.effort, speed: callPick.speed === "fast" ? "fast" : null, update_agent_controls: true, call_model_override: true } : {}), attachments: [], request_id: requestId },
       });
       await refresh();
     } finally { endPending(requestId); } // idempotent filter: also runs after launchThread's own catch
@@ -2624,7 +2655,7 @@ function DesktopWorkspace() {
         try {
           const args = {
             session: task.id, project: task.project, account: null, prompt: reply,
-            options: { queue_if_busy: true, ...(focus ? { focus } : {}), call_model_override: !retryFailed && callThreadId === task.id && !!picked.model && !picked.model.startsWith("freddai-level:"), agent: picked.agent, permission_mode: effectivePermissionMode((db.accounts.find(a => a.id === picked.agent) || taskAccount).provider, replyPermissions[task.id] || savedPermissionMode(task.options?.permission_mode)), model: picked.model.trim() || null, effort: picked.effort === "default" ? null : picked.effort, update_agent_controls: true, speed: picked.speed === "fast" ? "fast" : null, attachments: attachments.map(f => f.id), request_id: requestId, ...(retryFailed ? { retry_failed: true } : {}) },
+            options: { queue_if_busy: true, ...(focus ? { focus } : {}), ...(!retryFailed && ownerPickOption(task, selectionOverride ?? replySelections[task.id])), agent: picked.agent, ...replyPermissionOption((db.accounts.find(a => a.id === picked.agent) || taskAccount).provider, task.id), model: picked.model.trim() || null, effort: picked.effort === "default" ? null : picked.effort, update_agent_controls: true, speed: picked.speed === "fast" ? "fast" : null, attachments: attachments.map(f => f.id), request_id: requestId, ...(retryFailed ? { retry_failed: true } : {}) },
             existing: task.id,
           };
           delivery = await deliverCallText({
@@ -2636,6 +2667,7 @@ function DesktopWorkspace() {
           setOutgoing(old => old.filter(m => m.message.id !== requestId));
           throw launchErrorMessage(String(error), db);
         }
+        replyPermissionSent(task.id);
         setOutgoing(old => old.map(m => m.message.id === requestId ? { ...m, message: { ...m.message, delivery: "Sent · syncing…" } } : m));
         delete replyRequests.current[task.id];
         await refresh();
@@ -2664,7 +2696,7 @@ function DesktopWorkspace() {
         project: task.project,
         account: null,
         prompt: reply,
-        options: { queue_if_busy: true, ...(command === "queue_message" && busy(task) ? { auto_dispatch: true } : {}), agent: replySelectionFor(task).agent, permission_mode: effectivePermissionMode((db.accounts.find(a => a.id === replySelectionFor(task).agent) || taskAccount).provider, replyPermissions[task.id] || savedPermissionMode(task.options?.permission_mode)), model: replySelectionFor(task).model.trim() || null, effort: replySelectionFor(task).effort === "default" ? null : replySelectionFor(task).effort, update_agent_controls: true, speed: replySelectionFor(task).speed === "fast" ? "fast" : null, attachments: attachments.map(f => f.id), ...(quote ? { quote } : {}), request_id: requestId },
+        options: { queue_if_busy: true, ...(command === "queue_message" && busy(task) ? { auto_dispatch: true } : {}), ...ownerPickOption(task), agent: replySelectionFor(task).agent, ...replyPermissionOption((db.accounts.find(a => a.id === replySelectionFor(task).agent) || taskAccount).provider, task.id), model: replySelectionFor(task).model.trim() || null, effort: replySelectionFor(task).effort === "default" ? null : replySelectionFor(task).effort, update_agent_controls: true, speed: replySelectionFor(task).speed === "fast" ? "fast" : null, attachments: attachments.map(f => f.id), ...(quote ? { quote } : {}), request_id: requestId },
         existing: task.id,
       });
       } catch (error) {
@@ -2674,6 +2706,7 @@ function DesktopWorkspace() {
         setReplyAttachments(previous => ({ ...previous, [task.id]: [...attachments, ...(previous[task.id] || [])] }));
         throw launchErrorMessage(String(error), db);
       }
+      replyPermissionSent(task.id);
       setOutgoing(old => old.map(m => m.message.id === requestId ? { ...m, message: { ...m.message, delivery: "Sent · syncing…" } } : m));
       delete replyRequests.current[task.id];
       await refresh();
@@ -3044,15 +3077,16 @@ function DesktopWorkspace() {
         split={!forId && splitActive} side={side} focused={focused} {...toggle}
         composerRef={focused && !forId ? composer : undefined}
         attachments={replyAttachments[thread.id] ?? []} onAttachments={files => setReplyAttachments(previous => ({ ...previous, [thread.id]: files }))}
-        permission={replyPermissions[thread.id] || savedPermissionMode(thread.options?.permission_mode)}
+        permission={shownPermission(replyPermissions[thread.id], threadHostPermission(thread))} permissionHeld={fullAccessOnHold(replyPermissions[thread.id], threadHostPermission(thread))}
         onPermission={value => {
-          setReplyPermissions(previous => ({ ...previous, [thread.id]: value }));
-          // A running thread must not wait for the next message: apply the switch to the live turn now.
-          if (native && ["starting", "running", "waiting"].includes(thread.status)) {
-            invoke("set_permission_mode", { session: thread.id, mode: value })
-              .then(() => refresh())
-              .catch(e => { console.error(JSON.stringify({ event: "desktop.permission_mode_live_failed", thread: thread.id, mode: value, error: String(e) })); setError(`Could not switch access mode on the running thread: ${String(e)}`); });
-          }
+          setReplyPermissions(previous => addPick(previous, thread.id, value, threadHostPermission(thread)));
+          if (!native) return;
+          // The host stores the pick now, running thread or not (a running turn switches live), so a relaunch, another device or
+          // an agent switch cannot undo it. If the host refuses, the pick stays here and rides on the next message.
+          invoke("set_permission_mode", { session: thread.id, mode: value })
+            .then(() => { setReplyPermissions(previous => deliverPick(previous, thread.id, Date.now(), value)); return refresh(); })
+            .then(() => { setTimeout(() => setReplyPermissions(previous => settlePicks(previous, () => undefined, Date.now())), PICK_GRACE_MS + 50); })
+            .catch(e => { console.error(JSON.stringify({ event: "desktop.permission_mode_live_failed", thread: thread.id, mode: value, error: String(e) })); setError(`Could not switch access mode: ${String(e)}`); });
         }}
         selection={replySelectionFor(thread)} onSelection={value => {
           setReplySelections(previous => ({ ...previous, [thread.id]: value }));
@@ -3111,7 +3145,7 @@ function DesktopWorkspace() {
     try {
       const id = await launchThread({
         project: plan.project, account, prompt: choices.text, attachments: choices.attachments, requestId, select: false, fresh: true,
-        options: { ...agentChoice(account !== plan.account), permission_mode: choices.permission_mode, worktree: choices.worktree, model: choices.model, effort: choices.effort, speed: choices.speed, attachments: choices.attachments.map(f => f.id), request_id: requestId, board: board.id },
+        options: { ...agentChoice(account !== plan.account), permission_mode: choices.permission_mode, worktree: choices.worktree, model: choices.model, effort: choices.effort, speed: choices.speed, ...firstPickOption(db.projects.some(p => p.id === project && isChiefProject(p)), choices.model), attachments: choices.attachments.map(f => f.id), request_id: requestId, board: board.id },
       });
       await refresh();
       return id;
@@ -3605,7 +3639,7 @@ function DesktopWorkspace() {
             </Tooltip>
           </div>
           <div className="titlebar-group titlebar-cluster" role="group" aria-label="Quick actions" data-no-drag>
-            {native && <DashboardCall macCommander={navigator.platform.startsWith("Mac")} modelPicker={<ComposerAgentPicker inCall options={db.accounts.map(a => ({ id: a.id, label: agentDisplayName(a), account: a }))} agent={chiefCallAccount?.id ?? ""} onAgentChange={(id, model) => {
+            {native && <DashboardCall macCommander={navigator.platform.startsWith("Mac")} modelPicker={<ComposerAgentPicker options={db.accounts.map(a => ({ id: a.id, label: agentDisplayName(a), account: a }))} agent={chiefCallAccount?.id ?? ""} onAgentChange={(id, model) => {
               const value = { agent: id, model, effort: "default" };
               if (chiefCallThread) setReplySelections(previous => ({ ...previous, [chiefCallThread.id]: value }));
               setCommanderSelection({ ...value, account: id, speed: undefined });
@@ -4198,7 +4232,7 @@ function DesktopWorkspace() {
                   : dialog === "skills" ? "Skills"
                   : dialog === "commander" ? assistantName
                   : dialog === "google" ? "Connected accounts"
-                  : dialog === "scout" ? "Sources"
+                  : dialog === "scout" ? "Scout sources"
                   : dialog === "scoutmodel" ? "Scout model"
                   : dialog === "background" ? "Background work"
                   : dialog === "screengrab" ? "Screen grab"
@@ -4291,7 +4325,7 @@ function DesktopWorkspace() {
           {dialog === "notifications" && <NotificationSettings />}
           {dialog === "weblogins" && <WebsiteLogins />}
           {dialog === "crm" && <CrmSettings />}
-          {dialog === "appearance" && <AppearanceSettings fontSizes={fontSizes} appearance={systemAppearance} theme={theme} onChange={setTheme} saved={themeSaved} />}
+          {dialog === "appearance" && <AppearanceSettings bubble={bubble} fontSizes={fontSizes} appearance={systemAppearance} theme={theme} onChange={setTheme} saved={themeSaved} />}
           {dialog === "voice" && <><VoiceSettings native={native && /Mac/.test(navigator.platform)}/><ShowAndTellSettings native={native && /Mac/.test(navigator.platform)}/></>}
           {(dialog === "agentconfig" || dialog === "mcp") && <AgentConfigSettings key={dialog} connectionsOnly={dialog === "mcp"} onAccounts={() => setDialog("google")} onOpenMcp={() => setDialog("mcp")} native={native} accounts={db.accounts} projects={listProjects}/>}
           {dialog === "skills" && <SkillsSettings native={native} projects={listProjects} assistantName={assistantName}/>}

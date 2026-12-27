@@ -1,5 +1,5 @@
 import { beforeEach, expect, it } from 'vitest';
-import { ALL_SCOPE, HOME_SCOPE_KEY, parseScope, projectIdsInScope, readScope, resolveScope, scopeHomeSnapshot, scopeOptions, serializeScope, writeScope } from './home-scope';
+import { ALL_SCOPE, HOME_SCOPE_KEY, parseScope, projectIdsInScope, readScope, resolveScope, scopeHomeSnapshot, scopeOptions, scopeProjectGroups, serializeScope, writeScope } from './home-scope';
 
 beforeEach(() => localStorage.clear());
 const projects = [{ id: 'a', name: 'Alpha' }, { id: 'b', name: 'Beta' }, { id: 'c', name: 'Gamma' }, { id: 'chief', name: 'Master Chief', kind: 'commander' }];
@@ -30,6 +30,19 @@ it('lists All, workspaces that have visible projects, then projects (no Master C
   ]);
   // A workspace whose projects are all hidden (not passed in) disappears.
   expect(scopeOptions(projects.filter(p => p.id !== 'c'), workspaces).some(o => o.id === 'ws:w2')).toBe(false);
+});
+it('groups the picker\'s projects by workspace, each once, with workspace-less projects in a last group', () => {
+  const ps = [{ id: 'a', name: 'Alpha' }, { id: 'b', name: 'Beta' }, { id: 'c', name: 'Gamma' }, { id: 'd', name: 'Delta' }, { id: 'mc', name: 'Master Chief', kind: 'commander' }];
+  const ws = [{ id: 'w1', name: 'LIVECASE', projects: ['c', 'a'] }, { id: 'w2', name: 'Personal', projects: ['a', 'b'] }, { id: 'w3', name: 'Empty', projects: [] }];
+  const options = scopeOptions(ps, ws);
+  expect(options.slice(0, 3).map(o => o.label)).toEqual(['All projects', 'LIVECASE', 'Personal']);
+  expect(scopeProjectGroups(options).map(g => [g.heading, g.options.map(o => o.label)])).toEqual([
+    ['LIVECASE', ['Alpha', 'Gamma']], ['Personal', ['Beta']], ['Other projects', ['Delta']],
+  ]);
+  // No project is missing or listed twice.
+  expect(options.filter(o => o.kind === 'project').map(o => o.id).sort()).toEqual(['project:a', 'project:b', 'project:c', 'project:d']);
+  // Without workspaces the section is the plain "Projects" list.
+  expect(scopeProjectGroups(scopeOptions(ps)).map(g => [g.heading, g.options.length])).toEqual([['Projects', 4]]);
 });
 it('resolves unknown or hidden ids to All and computes the project ids in scope', () => {
   expect(resolveScope({ kind: 'workspace', id: 'nope' }, projects, workspaces)).toEqual(ALL_SCOPE);

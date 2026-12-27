@@ -3,8 +3,10 @@ import type { useFontSizes } from "./use-font-sizes";
 import { Check } from "lucide-react";
 import { Button } from "@freddai/ui/components/button";
 import { themes, type Theme } from "./themes";
+import { BubbleColorSetting } from "../appearance/BubbleColorSetting";
+import type { useBubbleColor } from "../appearance/use-bubble-color";
 
-export function AppearanceSettings({ theme, onChange, saved, appearance, fontSizes }: { fontSizes: ReturnType<typeof useFontSizes>; appearance: "light" | "dark"; theme: Theme; onChange: (value: Theme) => void; saved: boolean }) {
+export function AppearanceSettings({ theme, onChange, saved, appearance, fontSizes, bubble }: { bubble: ReturnType<typeof useBubbleColor>; fontSizes: ReturnType<typeof useFontSizes>; appearance: "light" | "dark"; theme: Theme; onChange: (value: Theme) => void; saved: boolean }) {
   return <section aria-labelledby="theme-heading">
     <div className="appearance-card">
       <header className="appearance-card-header">
@@ -19,6 +21,10 @@ export function AppearanceSettings({ theme, onChange, saved, appearance, fontSiz
         </label>)}
       </div>
       <p role="status" className="appearance-card-note">{fontSizes.saved ? "Font sizes are saved on this device." : "Font sizes are applied, but could not be saved on this device."}</p>
+    </div>
+    <div className="appearance-card">
+      <header className="appearance-card-header"><h2>Message bubble</h2><p>The color behind your own messages. Replies have no bubble, except what the voice says in a call.</p></header>
+      <BubbleColorSetting bubble={bubble} />
     </div>
     <div className="appearance-card">
       <header className="appearance-card-header"><h2 id="theme-heading">Theme</h2><p>Choose a color palette. Porcelain and Parchment stay light. The other palettes follow your device’s appearance.</p></header>

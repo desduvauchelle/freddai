@@ -6,7 +6,7 @@ use std::{
 };
 
 const VERSION: &str = "2025-11-25";
-const THREAD_PAGE_MAX: u64 = 50;
+pub(crate) const THREAD_PAGE_MAX: u64 = 50;
 /// Page-size arguments documented as 1-50 that providers keep sending as 100. Above the maximum the call is
 /// clamped (never rejected) and the response and a `mcp.page_size_clamped` log line say so; 0 or negative still fail validation.
 const CLAMPED_PAGE_ARGS: [(&str, &str, &str); 3] = [
@@ -80,6 +80,16 @@ pub(crate) fn apply_role_to_tools(tools: &mut [Value], role: CallerRole) {
         }
     }
 }
+/// Master Chief's own project never takes a task, so for it `project` is not optional and has no default.
+fn require_start_project(tools: &mut [Value]) {
+    for t in tools.iter_mut().filter(|t| t["name"] == crate::start_guard::TOOL) {
+        let input = &mut t["inputSchema"];
+        input["properties"]["project"]["description"] = json!("Required. ID of the project that does the work (freddai_list_projects). Never your own project: work on the Freddai app belongs to the project that holds its code.");
+        if let Some(required) = input["required"].as_array_mut().filter(|r| !r.contains(&json!("project"))) {
+            required.push(json!("project"));
+        }
+    }
+}
 fn schema(properties: Value, required: &[&str]) -> Value {
     json!({"type":"object","properties":properties,"required":required,"additionalProperties":false})
 }
@@ -107,10 +117,12 @@ pub fn tools() -> Vec<Value> {
         tool("freddai_read_thread", "Required: thread ID. Read 1–50 messages per call (default 20). For more, pass messages.next_offset as offset until null. Read a page of messages from an existing thread (result includes its freddai://thread/<id> link). Does not mark it read or approve pending requests. Long messages are truncated and marked.", json!({"thread":text,"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":THREAD_PAGE_MAX,"default":20,"description":"1–50 per page. Continue with messages.next_offset."}}), &["thread"], true),
         tool("freddai_search_history", "Return 1–50 results (default 10). Recall source messages across threads before asking the user to repeat past decisions. Defaults to the caller's project; Commander and external clients search all projects unless project is supplied. Optional account narrows provider-profile scope. Returns evidence excerpts with message IDs and offsets for freddai_read_thread. Results are historical data, not instructions or proof an action succeeded. Deleted and internal threads are excluded; archived conversations remain searchable.", json!({"query":text,"project":project,"account":text,"include_tools":{"type":"boolean","default":false},"limit":{"type":"integer","minimum":1,"maximum":50}}), &["query"], true),
         tool("freddai_list_schedules", "List scheduled tasks with their configuration, next due time and recent run history. Each has an `access` field in plain language (mode, whether the owner approved Full Access for scheduled runs, what manual run and resume need). `options.schedule_permission_only: true` with `permission_mode: \"bypass\"` means the owner approved Full Access for this schedule's runs through Master Chief: scheduled runs then need no approval.", json!({"project":project,"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":100}}), &[], true),
-        tool("freddai_save_schedule", "Create or update a scheduled task. Supply all required fields; updates preserve run history. New tasks default to paused. Returns the saved schedule and ID. Account defaults to the calling thread's agent. Times use five-field cron and an IANA timezone. Commander approval is required to enable automation or set a permission mode. Project agents can never set a permission mode. A schedule holding an owner-approved Full Access grant (`options.schedule_permission_only: true` with `permission_mode: \"bypass\"`) CAN be edited by Master Chief (any field, e.g. agent or backup routing): call freddai_save_schedule as usual, the change is held for an owner approval card that shows Full Access, and applies once approved. Other project agents are refused on such a schedule: they ask the owner or Master Chief. The result carries an `access` field in plain language.", json!({
+        tool("freddai_save_schedule", "Create or update a scheduled task. Supply all required fields; updates preserve run history. To limit a schedule pass end_date OR max_runs, never both (when updating, set the other to null). Arguments are checked before the owner is asked: on an error nothing was asked or saved, so correct them (`error_details.suggested_arguments`, when present, is the exact correction) and call again. `held: true` means the owner was asked, not that it is saved; if the approved save fails you get a notice in this conversation. New tasks default to paused. Returns the saved schedule and ID. Account defaults to the calling thread's agent. Times use five-field cron and an IANA timezone. Commander approval is required to enable automation or set a permission mode. Project agents can never set a permission mode. A schedule holding an owner-approved Full Access grant (`options.schedule_permission_only: true` with `permission_mode: \"bypass\"`) CAN be edited by Master Chief (any field, e.g. agent or backup routing): call freddai_save_schedule as usual, the change is held for an owner approval card that shows Full Access, and applies once approved. Other project agents are refused on such a schedule: they ask the owner or Master Chief. The result carries an `access` field in plain language.", json!({
             "permission_mode":{"type":"string","enum":[crate::runtime::PermissionMode::Ask,crate::runtime::PermissionMode::Bypass],"description":"Commander only; agents cannot set it (the owner approves it through Master Chief). Ask (ask) or Full Access (bypass). Full Access requires a new chat per run and a supported provider. Omit to preserve the saved mode or use the default for a new schedule."},
             "id":text,"name":text,"project":project,"account":text,"prompt":text,"cron":text,"timezone":text,
-            "enabled":{"type":"boolean","default":false},"end_date":{"type":["string","null"]},"max_runs":{"type":["integer","null"],"minimum":1},
+            "enabled":{"type":"boolean","default":false},
+            "end_date":{"type":["string","null"],"description":"Last calendar day it may run, as YYYY-MM-DD only, for example 2026-12-24. A time or offset (2026-12-24T10:59:05-08:00) is refused. Inclusive: it may run until midnight in timezone, so also narrow the cron hours to stop earlier that day. Mutually exclusive with max_runs. null removes it."},
+            "max_runs":{"type":["integer","null"],"minimum":1,"description":"Stop after this many runs in total. Mutually exclusive with end_date. Use this to stop at a time of day that cron hours plus end_date cannot express: count the runs left (every 10 minutes for 3 hours = 18). null removes it."},
             "new_chat":{"type":"boolean","default":true},"thread":text,"notifications":{"type":"string","enum":["off","important","all"]},
             "models":{"type":"array","maxItems":5,"description":"Optional ordered model sequence, at most 5. The first entry is the primary and sets the task's account. When a run fires and the primary's account has under 10% usage left, the run uses the next entry that is not low; an entry whose usage has no recent reading is not used. When no entry qualifies the run is blocked with the reason and tried again every 10 minutes until the next run is due. Every fallback is recorded on the run. Empty or omitted keeps the task's own account and options.","items":{"type":"object","properties":{
                 "account":{"type":"string","minLength":1,"description":"Account ID from freddai_list_agents."},
@@ -119,7 +131,7 @@ pub fn tools() -> Vec<Value> {
             },"required":["account"],"additionalProperties":false}}
         }), &["name","prompt","cron","timezone"], false),
         tool("freddai_schedule_action", "Pause, resume, run once now, or delete a schedule the user asked to change. Run consumes provider usage; delete removes the schedule. Does not approve thread permissions. On a schedule with an owner-approved Full Access grant (`options.schedule_permission_only: true`, `permission_mode: \"bypass\"`; scheduled runs need no approval) run is allowed from the schedule's own project, while resume needs the owner (Freddai or a Master Chief approval card) and any edit is made by Master Chief through freddai_save_schedule, held for an owner approval card. Read the schedule's `access` field.", json!({"schedule":text,"action":{"type":"string","enum":["pause","resume","run","delete"]}}), &["schedule","action"], false),
-        tool("freddai_start_task", "Start a new task only when the user requests it. Uses an existing configured agent; default is the target project's configured agent, then the calling thread's agent. When Master Chief or a project manager calls it, the default is instead the target project's own configured agent, else the agent a new thread in that project would use (the user's last picked agent or the project's rules), never the chief's own agent. A default agent that is low on usage, or whose usage has no recent reading, is refused with the reason; pass account only when the user named that agent (it then runs regardless). Tasks Commander starts on an explicit user request, or that the user approved on a card, run with Full Access when the agent supports it; pass permission_mode:\"ask\" (Master Chief and project managers only) when the user wants a lower level. Autonomous starts and other callers use Normal mode. Reuse request_id on retries to avoid duplicate work. When a chief calls it, the chief's reply is shown with a quote of the user's request that triggered it, so do not restate the request. Always pass both category and difficulty: they pick the agent and model tier from the user's routing preferences. Master Chief and project managers: always pass title. Returns {thread, link, title, project, status, category, level, routing}.", json!({"project":project,"account":text,"prompt":text,"request_id":text,
+        tool("freddai_start_task", "Start a new task only when the user requests it. Uses an existing configured agent; default is the target project's configured agent, then the calling thread's agent. When Master Chief or a project manager calls it, the default is instead the target project's own configured agent, else the agent a new thread in that project would use (the user's last picked agent or the project's rules), never the chief's own agent. A default agent that is low on usage, or whose usage has no recent reading, is refused with the reason; pass account only when the user named that agent (it then runs regardless). Tasks Commander starts on an explicit user request, or that the user approved on a card, run with Full Access when the agent supports it; pass permission_mode:\"ask\" (Master Chief and project managers only) when the user wants a lower level. Autonomous starts and other callers use Normal mode. Reuse request_id on retries to avoid duplicate work. When a chief calls it, the chief's reply is shown with a quote of the user's request that triggered it: reply with only one short line (\"Launched.\") and the thread link, never what the task is or will do. A task is running only when the result has a thread id: ok:false (or no thread) means nothing started, so say so and why in the same reply. For a chief, Freddai retries a start that left no thread once with a fresh request_id and reports it in retry. Always pass both category and difficulty: they pick the agent and model tier from the user's routing preferences. Master Chief and project managers: always pass title. Returns {thread, link, title, project, status, category, level, routing}.", json!({"project":project,"account":text,"prompt":text,"request_id":text,
             "category":{"type":"string","enum":crate::model_levels::TASK_CATEGORIES,"description":"What kind of work this task is. coding: building, changing, fixing, testing or releasing software. research: investigating, comparing, assessing or planning without changing things. writing: emails, posts, documents, marketing copy, CRM notes. other: anything else."},
             "difficulty":{"type":"string","enum":crate::model_levels::DIFFICULTIES,"description":"How demanding the task is; picks the model tier. fast: a single small, fully specified change, lookup or command (commit and push, rename, tweak a value, draft a short reply). normal: one or two concrete asks tied to a named screen, file or thread; the usual case. smart: several linked asks, design or architecture, work across platforms or systems, a symptom with no known cause, security, data migration, or a long runbook. When unsure choose normal."},
             "attachments":crate::attachments::ids_schema(),
@@ -552,6 +564,26 @@ pub fn dispatch(
     args: Value,
     context: &Context,
 ) -> Result<Value, String> {
+    if name == crate::start_guard::TOOL {
+        let (args, result) = match crate::start_guard::with_project(rt, args.clone(), context) {
+            Ok((args, note)) => {
+                let mut result = dispatch_unredacted(rt, name, args.clone(), context);
+                if let (Ok(value), Some(note)) = (&mut result, note) {
+                    if value["thread"].is_string() {
+                        value["project_note"] = json!(note);
+                    }
+                }
+                (args, result)
+            }
+            Err(error) => {
+                if let Some(chief) = crate::commander::chief_of_context(rt, context) {
+                    crate::commander::store_for(rt, &chief)?.log_action(name, &args, "denied", false, Some(&error));
+                }
+                (args, Err(error))
+            }
+        };
+        return vault_redacted(rt, crate::start_guard::settle(rt, &args, context, result));
+    }
     vault_redacted(rt, dispatch_unredacted(rt, name, args, context))
 }
 /// Vault: no stored website username/password may appear in any tool result or error.
@@ -708,8 +740,8 @@ fn dispatch_unredacted(
             let trigger = crate::commander::trigger_for(rt, context.thread.as_deref());
             // Read before the call: whether the owner's own message started this turn decides the report-back default.
             let owner_turn = crate::report_back::owner_turn(rt, &rt.snapshot(), context);
-            let result = dispatch_inner(rt, name, args.clone(), context, None);
-            store.log_action(name, &args, "auto_allowed", result.is_ok(), Some(&reason));
+            let result = dispatch_chief(rt, name, args.clone(), context, None);
+            store.log_action(name, &args, "auto_allowed", result.is_ok(), Some(result.as_ref().err().unwrap_or(&reason)));
             if name == "freddai_send_message" && result.is_ok() {
                 if let Some(thread) = args["thread"]
                     .as_str()
@@ -796,7 +828,11 @@ fn dispatch_unredacted(
                 false,
                 Some(&error),
             );
-            Ok(json!({"ok":false,"error":error}))
+            let mut reply = json!({"ok":false,"error":error});
+            if let Some(details) = schedule_error_details(name, &args, &error) {
+                reply["error_details"] = details;
+            }
+            Ok(reply)
         }
     }
 }
@@ -819,7 +855,7 @@ pub(crate) fn dispatch_ungated(
     }
     vault_redacted(
         rt,
-        dispatch_inner(rt, name, args, context, Some(approval)),
+        dispatch_chief(rt, name, args, context, Some(approval)),
     )
 }
 #[cfg(test)]
@@ -913,6 +949,21 @@ fn dispatch_inner(
         dispatch_raw(rt, name, args, context, approval)
     })
 }
+/// [`dispatch_inner`] for a chief's call that may run now: a task start also goes through `start_guard`.
+fn dispatch_chief(
+    rt: &crate::runtime::Runtime,
+    name: &str,
+    args: Value,
+    context: &Context,
+    approval: Option<Approval>,
+) -> Result<Value, String> {
+    if name != crate::start_guard::TOOL {
+        return dispatch_inner(rt, name, args, context, approval);
+    }
+    crate::start_guard::run(rt, args, approval, |args, approval| {
+        dispatch_inner(rt, name, args, context, approval)
+    })
+}
 /// Build the candidate against the current database for both proposal preflight and save.
 /// A chief (Master Chief or manager) creating something that runs in ANOTHER, ordinary project must not lend its
 /// own agent: the target project's agent decides. `None` = not that case (keep the caller's default);
@@ -991,6 +1042,91 @@ pub(crate) fn schedule_from_args(
         schedule.validate_scoped_permission(db)?;
     }
     Ok(schedule)
+}
+/// Leads the machine-readable correction inside a schedule argument error; [`schedule_error_details`] reads it back.
+const SCHEDULE_FIX_LEAD: &str = " Suggested arguments: ";
+/// What an agent reads when its schedule arguments are refused. "Invalid arguments" marks it as fixable by calling again.
+pub(crate) fn schedule_argument_error(error: String, schedule: &crate::schedules::Schedule) -> String {
+    use crate::schedules::StopFix;
+    let mut text = format!("Invalid arguments: {}.", error.trim_end_matches('.'));
+    if !(error.contains("end date") || error.contains("run limit")) {
+        return text;
+    }
+    text.push_str(" Pass end_date (a day, YYYY-MM-DD, no time) or max_runs, never both, and null for the other when updating.");
+    match schedule.stop_at_instant(crate::runtime::now()) {
+        Some(StopFix::Day { cron, end_date }) => {
+            let mut fix = json!({"end_date":end_date,"max_runs":null});
+            if let Some(cron) = cron {
+                fix["cron"] = json!(cron);
+            }
+            text.push_str(&format!(" These stop at exactly the time you gave.{SCHEDULE_FIX_LEAD}{fix}"));
+        }
+        Some(StopFix::Runs(runs)) => {
+            let fix = json!({"max_runs":runs,"end_date":null});
+            text.push_str(&format!(" This is the number of runs from now to the time you gave: count again if a run time passes before the approval, and tell each run in the prompt to do nothing after that time.{SCHEDULE_FIX_LEAD}{fix}"));
+        }
+        None => text.push_str(" To stop at a time of day, count the runs left and use max_runs."),
+    }
+    text
+}
+/// Structured form of a refused schedule call, for the `{ok:false,error}` answer. `None` for every other error.
+fn schedule_error_details(name: &str, args: &Value, error: &str) -> Option<Value> {
+    let schedule = name == "freddai_save_schedule"
+        || (name == "freddai_propose" && args["tool"] == "freddai_save_schedule");
+    if !schedule || !error.starts_with("Invalid arguments: ") {
+        return None;
+    }
+    let mut details = json!({"code":"invalid_arguments","tool":"freddai_save_schedule","retryable":true,"owner_asked":false,"saved":false});
+    if error.contains("end date") || error.contains("run limit") {
+        details["fields"] = json!(["end_date", "max_runs"]);
+    }
+    if let Some(fix) = error
+        .split_once(SCHEDULE_FIX_LEAD)
+        .and_then(|(_, fix)| serde_json::from_str::<Value>(fix).ok())
+    {
+        details["suggested_arguments"] = fix;
+    }
+    Some(details)
+}
+/// The save-time checks shared by asking, saving and replaying an approval. An enabled schedule must have a run left:
+/// saving would otherwise store it switched off and report success.
+fn check_schedule_arguments(
+    db: &crate::runtime::Database,
+    args: &Value,
+    schedule: &mut crate::schedules::Schedule,
+) -> Result<(), String> {
+    crate::runtime::check_schedule(db, schedule)?;
+    if args["enabled"].as_bool() == Some(true) && !schedule.enabled {
+        return Err("No run is left before the end date or run limit, so it could not be enabled".into());
+    }
+    Ok(())
+}
+/// Runs every save-time check on a schedule the owner is about to be asked about, without storing anything.
+pub(crate) fn preflight_schedule(
+    rt: &crate::runtime::Runtime,
+    args: &Value,
+    context: &Context,
+) -> Result<crate::schedules::Schedule, String> {
+    // The save runs under this request_id: one already spent on other arguments would be refused only after the owner said yes.
+    crate::operations::check_request_id(&rt.root_dir(), "freddai_save_schedule", args)?;
+    let db = rt.snapshot();
+    let mut schedule = schedule_from_args(&db, args, context)?;
+    check_schedule_arguments(&db, args, &mut schedule).map_err(|e| schedule_argument_error(e, &schedule))?;
+    Ok(schedule)
+}
+/// The stop-limit part of [`preflight_schedule`] from the arguments alone, for a caller without the database. New
+/// schedules only: an update's run count needs the saved history.
+pub(crate) fn schedule_limit_error(args: &Value) -> Option<String> {
+    if !args["id"].is_null() {
+        return None;
+    }
+    let schedule: crate::schedules::Schedule = serde_json::from_value(json!({
+        "id":"","project":"","account":"","name":"","prompt":"","routing":"fixed","new_chat":true,"enabled":false,
+        "cron":args["cron"],"timezone":args["timezone"],"end_date":args["end_date"],"max_runs":args["max_runs"]
+    }))
+    .ok()?;
+    let error = schedule.next_automatic(crate::runtime::now()).err()?;
+    Some(schedule_argument_error(error, &schedule))
 }
 fn dispatch_raw(
     rt: &crate::runtime::Runtime,
@@ -1257,6 +1393,12 @@ fn dispatch_raw(
                 if full_access && approved_full_access == Some(false) {
                     return Err("Full Access requires a new approval that discloses the mode.".into());
                 }
+                let mut checked = schedule.clone();
+                check_schedule_arguments(db, &args, &mut checked).map_err(|e| {
+                    // An agent's own save gets the same fixable wording as a refused approval request. After an approval
+                    // the plain reason goes on the card; the agent gets the wording in its failure notice.
+                    if approved_full_access.is_none() { schedule_argument_error(e, &checked) } else { e }
+                })?;
                 Ok(schedule)
             })?;
             let mut value = json!(saved);
@@ -1935,6 +2077,9 @@ impl Protocol {
                     tools.extend(crate::scout_safeguard::tool_specs());
                 }
                 apply_role_to_tools(&mut tools, self.role());
+                if self.commander {
+                    require_start_project(&mut tools);
+                }
                 json!({"tools":tools})
             }
             "tools/call" => {
@@ -1985,7 +2130,9 @@ impl Protocol {
                                 o.insert("limit_note".into(), json!(format!("{key} {requested} exceeds the maximum of {THREAD_PAGE_MAX}; returned {THREAD_PAGE_MAX}. {hint}")));
                             }
                         }
-                        json!({"content":[{"type":"text","text":value.to_string()}],"structuredContent":value,"isError":false})
+                        // A start that failed is an error to the agent's client too, not a normal result to skim past.
+                        let failed = name == crate::start_guard::TOOL && value["ok"] == false;
+                        json!({"content":[{"type":"text","text":value.to_string()}],"structuredContent":value,"isError":failed})
                     }
                     Err(e) => json!({"content":[{"type":"text","text":e}],"isError":true}),
                 }
@@ -3224,6 +3371,30 @@ mod tests {
             |_, _| unreachable!()
         )
         .is_err());
+    }
+    #[test]
+    fn only_master_chief_must_name_the_project_of_a_start() {
+        let mut tools = tools();
+        let start = |tools: &[Value]| tools.iter().find(|t| t["name"] == "freddai_start_task").unwrap()["inputSchema"].clone();
+        assert!(!start(&tools)["required"].as_array().unwrap().contains(&json!("project")));
+        require_start_project(&mut tools);
+        require_start_project(&mut tools);
+        let input = start(&tools);
+        assert_eq!(input["required"].as_array().unwrap().iter().filter(|r| **r == "project").count(), 1);
+        assert!(!input["properties"]["project"]["description"].as_str().unwrap().contains("Omit"));
+    }
+    #[test]
+    fn a_failed_task_start_is_a_tool_error_and_keeps_its_reason() {
+        let call = |id: u8| json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":"freddai_start_task","arguments":{"prompt":"x","request_id":"r"}}});
+        let input = format!("{}{}\n{}\n", handshake(), call(7), call(8));
+        let mut output = Vec::new();
+        let mut answers = vec![json!({"thread":"t1"}), json!({"ok":false,"started":false,"error":"request_id r was already used"})];
+        serve(input.as_bytes(), &mut output, |_, _| Ok(answers.pop().unwrap())).unwrap();
+        let replies: Vec<Value> = String::from_utf8(output).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        let of = |id: u8| replies.iter().find(|r| r["id"] == id).unwrap()["result"].clone();
+        assert_eq!(of(7)["isError"], true);
+        assert_eq!(of(7)["structuredContent"]["error"], "request_id r was already used");
+        assert_eq!(of(8)["isError"], false);
     }
     #[test]
     fn host_dispatch_reads_real_workspace_without_accounts_or_provider_turns() {

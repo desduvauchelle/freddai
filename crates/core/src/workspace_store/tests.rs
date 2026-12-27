@@ -1199,3 +1199,13 @@ fn writer_connection_overwrites_deleted_rows_and_can_truncate_the_wal() {
     assert_eq!(wal, 0, "checkpoint_truncate leaves an empty WAL");
     let _ = fs::remove_dir_all(root);
 }
+
+#[test]
+fn a_card_that_opens_with_the_request_digests_like_one_without() {
+    let card = |request: &str| format!("Fixed the footer.\n\n---\n\n{request}**STATUS: DECISION NEEDED**\n\n**DECIDE:** Ship it?\n\n**RESULT:** The footer is fixed.");
+    let with = digest_assistant_message(&card("**REQUEST:** Fix the footer.\n\n")).unwrap();
+    assert!(with == digest_assistant_message(&card("")).unwrap());
+    assert_eq!(with.tldr.as_deref(), Some("The footer is fixed."));
+    let body = crate::notice_text::notification_body(&card("**REQUEST:** Repair it please.\n\n"), 200);
+    assert!(!body.contains("Repair it"), "{body}");
+}

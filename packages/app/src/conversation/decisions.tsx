@@ -3,7 +3,7 @@ import { Check, CircleAlert, X } from 'lucide-react';
 import type { TranscriptItem } from './transcript';
 
 /** One answered approval, shown as a compact line in the conversation at the time it was answered. */
-export type DecisionNote = { id: string; at: number; status: 'approved' | 'declined' | 'failed'; summary: string; error?: string | null; result?: string };
+export type DecisionNote = { id: string; at: number; status: 'approved' | 'declined' | 'failed' | 'expired'; summary: string; error?: string | null; result?: string };
 
 /** Answered approvals for the open conversation. Provided by the page that owns the approvals (Master Chief). */
 export const DecisionNotesContext = createContext<readonly DecisionNote[]>([]);
@@ -28,10 +28,10 @@ export function placeDecisions(items: readonly TranscriptItem[], notes: readonly
   return { before, end };
 }
 
-const LABEL = { approved: 'Approved', declined: 'Declined', failed: 'Failed' } as const;
+const LABEL = { approved: 'Approved', declined: 'Declined', failed: 'Failed', expired: 'Not answered in time' } as const;
 
 export function DecisionNoteRow({ note }: { note: DecisionNote }): ReactNode {
-  const Icon = note.status === 'approved' ? Check : note.status === 'declined' ? X : CircleAlert;
+  const Icon = note.status === 'approved' ? Check : note.status === 'declined' || note.status === 'expired' ? X : CircleAlert;
   const readable = note.status === 'approved' && note.result;
   return <p className="decision-note" data-status={note.status} role={note.status === 'failed' ? 'alert' : 'status'} aria-label={`${LABEL[note.status]}: ${note.summary}`}>
     <Icon size={12} aria-hidden="true" />

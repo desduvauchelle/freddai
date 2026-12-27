@@ -299,35 +299,20 @@ button.commander-wthread-title:hover:not(:disabled) { text-decoration-color: cur
 .chief-section-head { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted-foreground); }
 .chief-section-head span { font-weight: 500; opacity: .8; }
 .chief-board { gap: 16px; }
-.chief-rows { gap: 2px; }
-.chief-row { box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 5px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--foreground); font: inherit; font-size: 12.5px; text-align: left; }
-.chief-row[data-tappable]:hover { background: var(--accent, var(--muted)); }
-.chief-row-icon { flex: none; display: grid; place-items: center; width: 16px; color: var(--muted-foreground); }
-.chief-row-icon[data-section="in_progress"] { color: var(--primary); }
-.chief-row-icon[data-section="done"] { color: color-mix(in oklab, #2f9e60 75%, var(--foreground)); }
-.chief-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; align-items: stretch; }
-.chief-row-meta { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.chief-row-meta .chief-row-detail { flex: 1; min-width: 0; }
-.chief-row-open { border: 0; background: transparent; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; width: 100%; }
-.chief-row-open:hover { text-decoration: underline; }
-.chief-row-open:focus-visible, .chief-row-check:focus-visible, .chief-row-dismiss:focus-visible { outline: 2px solid var(--ring, var(--primary)); outline-offset: 1px; border-radius: 6px; }
-.chief-row-check { border: 0; background: transparent; padding: 0; cursor: pointer; }
-.chief-row-check:disabled, .chief-row-dismiss:disabled { opacity: .5; cursor: default; }
-.chief-row-check .chief-row-check-hover { display: none; color: color-mix(in oklab, #2f9e60 75%, var(--foreground)); }
-.chief-row-check:hover .chief-row-check-hover, .chief-row-check:focus-visible .chief-row-check-hover { display: block; }
-.chief-row-check:hover .chief-row-check-idle, .chief-row-check:focus-visible .chief-row-check-idle { display: none; }
-.chief-row-dismiss { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 6px; background: transparent; color: var(--muted-foreground); cursor: pointer; opacity: 0; }
-.chief-row:hover .chief-row-dismiss, .chief-row:focus-within .chief-row-dismiss, .chief-row-dismiss:focus-visible { opacity: 1; }
-.chief-row-dismiss:hover { background: var(--accent, var(--muted)); color: var(--foreground); }
+.chief-rows { gap: 6px; }
+.chief-review-rows { margin-top: 12px; }
+/* Board rows are the shared thread card in its stacked form (conversation/ThreadCard.css). In the side panel the footer (Details, Mark done, Dismiss) floats in the corner on hover or keyboard focus, so a row stays two lines tall. */
+.commander-tools .thread-card-wrap[data-stacked] > .thread-card { padding: 6px 10px; font-size: 12.5px; min-height: 0; }
+.commander-tools .thread-card-wrap[data-stacked] .thread-card-text > strong { -webkit-line-clamp: 1; }
+.commander-tools .thread-card-foot { position: absolute; top: 4px; right: 4px; padding: 0 2px 0 8px; border-radius: 8px; background: var(--popover, var(--card)); box-shadow: 0 1px 4px rgb(0 0 0 / .18); opacity: 0; pointer-events: none; }
+.commander-tools .thread-card-wrap[data-stacked]:hover > .thread-card-foot, .commander-tools .thread-card-wrap[data-stacked]:focus-within > .thread-card-foot { opacity: 1; pointer-events: auto; }
+/* While its details are open the footer sits in the card, so it does not cover the title. */
+.commander-tools .thread-card-foot:has([aria-expanded="true"]) { position: static; padding: 0 4px 2px 10px; background: transparent; box-shadow: none; opacity: 1; pointer-events: auto; }
 .chief-add { list-style: none; }
 .chief-add-form { display: flex; gap: 6px; }
 .chief-add-form input, .chief-add-form select { min-height: 28px; border-radius: 8px; border: 1px solid var(--border); background: var(--background); color: var(--foreground); padding: 0 8px; font-size: 12px; }
 .chief-add-form input { flex: 1; min-width: 0; }
 .chief-add-form select { max-width: 110px; }
-.chief-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chief-row-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted-foreground); }
-.chief-row-age { flex: none; font-size: 11px; color: var(--muted-foreground); white-space: nowrap; }
-.chief-row[data-status="attention"] .chief-row-icon { color: var(--destructive, #e5484d); }
 .commander-chip[data-tone="danger"] { color: var(--destructive, #e5484d); border-color: color-mix(in oklab, var(--destructive, #e5484d) 45%, var(--border)); }
 .chief-filters { display: flex; gap: 4px; flex-wrap: wrap; }
 .chief-filter { min-height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--muted-foreground); font-size: 12px; cursor: pointer; }

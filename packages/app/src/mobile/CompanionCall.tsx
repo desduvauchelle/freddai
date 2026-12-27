@@ -30,8 +30,10 @@ import { createFirstTextTracker, mergeReplyFeed, useCallReplyFeed } from './call
 /** Shared fallback so a missing `snapshot.attachments` never hands the parent a fresh array each render. */
 const NO_ATTACHMENTS: CallAttachmentView[] = Object.freeze([]) as unknown as CallAttachmentView[];
 
-export function CompanionCall({ masterChief, client, thread, ready, connected, sendText, onActive, foreground = true, diagContext, onStart, onReturn, agent, messages, pending, callDelivery, syncError, modelLabel, onStage, onCallState, onKeepNotes, startRequest, onStartRequest, transcriptExtra, callFocus }: {
+export function CompanionCall({ masterChief, client, thread, ready, connected, sendText, onActive, foreground = true, diagContext, onStart, onReturn, agent, messages, pending, callDelivery, syncError, modelLabel, modelPicker, onStage, onCallState, onKeepNotes, startRequest, onStartRequest, transcriptExtra, callFocus }: {
+  /** The composer's own agent picker: its label for the native call button, the element for the web call controls. */
   modelLabel?: string;
+  modelPicker?: ReactNode;
   masterChief?: boolean;
   client: CompanionClient; thread?: CompanionThread; ready?: boolean; connected: boolean;
   /** `attachments` are the files picked during the call, already uploaded to the Mac (the same ids a typed message with attachments carries). */
@@ -271,7 +273,7 @@ export function CompanionCall({ masterChief, client, thread, ready, connected, s
   const focusView = callFocus ? { focus: callFocus.focus, locked: snapshot.focusLocked ?? null } : undefined;
   if (snapshot.active && stageOpen) {
     const name = agent?.name || 'Agent';
-    return <CallStage variant="screen" density="compact" call={controller} snapshot={snapshot} agentBusy={busy} onEnd={() => void controller.end()} onMinimise={stage.minimise}
+    return <CallStage variant="screen" modelPicker={modelPicker} speakable={!!snapshot.speakable} density="compact" call={controller} snapshot={snapshot} agentBusy={busy} onEnd={() => void controller.end()} onMinimise={stage.minimise}
       agentName={name} focus={focusView} topInset={nativeShell ? 'max(env(safe-area-inset-top, 0px), 56px)' : undefined}
       avatar={<Dormouse size={96} priority={MASCOT_PRIORITY.hero} mood={agent?.mood ?? 0} label={agent?.label ?? 'Ready'} pauseControl={false} />}>
       <ThreadTranscript masterChief={masterChief} key={thread?.id ?? 'new'} density="compact" messages={messages ?? thread?.messages ?? []} tasks={thread?.tasks} active={busy} pending={pending}
@@ -282,7 +284,7 @@ export function CompanionCall({ masterChief, client, thread, ready, connected, s
     </CallStage>;
   }
   if (inlineNative && snapshot.active) return null;
-  if (snapshot.active || snapshot.failed) return <div className="companion-call"><CallStage variant="composer" call={controller} snapshot={snapshot} agentBusy={busy} onEnd={() => void controller.end()} onMinimise={stage.minimise} agentName={agent?.name || 'Agent'} avatar={null} focus={focusView} onOpenStage={snapshot.active ? stage.reopen : undefined} /></div>;
+  if (snapshot.active || snapshot.failed) return <div className="companion-call"><CallStage variant="composer" modelPicker={modelPicker} speakable={!!snapshot.speakable} call={controller} snapshot={snapshot} agentBusy={busy} onEnd={() => void controller.end()} onMinimise={stage.minimise} agentName={agent?.name || 'Agent'} avatar={null} focus={focusView} onOpenStage={snapshot.active ? stage.reopen : undefined} /></div>;
   const target = document.getElementById('companion-call-action');
   return target ? createPortal(<Button type="button" variant="ghost" size="icon" className="call-start" aria-label="Start call" title="Start call" disabled={!canStart} onClick={begin}><Phone size={18} /></Button>, target) : null;
 }

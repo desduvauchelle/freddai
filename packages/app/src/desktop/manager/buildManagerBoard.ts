@@ -46,14 +46,14 @@ function collectEntries(threads: ManagerThread[], todos: ManagerTodo[], now: num
   for (const t of threads) {
     const base = { id: `thread:${t.id}`, title: t.title || "Untitled thread", kind: "task" as const, threadId: t.id };
     if (t.pending != null || t.status === "failed") continue;
-    if (BUSY.includes(t.status)) add(t.updated, t.project, { ...base, section: "in_progress", detail: t.status === "starting" ? "Starting" : t.status === "running" ? "Running" : "Waiting", live: RUNNING.includes(t.status) });
+    if (BUSY.includes(t.status)) { const state = t.status === "starting" ? "Starting" : t.status === "running" ? "Running" : "Waiting"; add(t.updated, t.project, { ...base, section: "in_progress", detail: state, statusLabel: state, live: RUNNING.includes(t.status) }); }
     else if (t.status === "done" && now - t.updated <= DONE_WINDOW_MS) add(t.updated, t.project, { ...base, section: "done" });
   }
   for (const todo of todos) {
     const at = timestamp(todo.updated_at);
     const base = { id: `todo:${todo.id}`, title: todo.title, kind: "task" as const, detail: todo.description ?? undefined, source: "To-do", threadId: todo.thread ?? undefined };
     if (todo.status === "needs_review") continue;
-    else if (todo.status === "in_progress") add(at, todo.project, { ...base, ...(todo.review_requested_at ? { detail: "Master Chief is checking the result" } : {}), section: "in_progress", live: !!todo.thread && threads.some(t => t.id === todo.thread && RUNNING.includes(t.status)) });
+    else if (todo.status === "in_progress") add(at, todo.project, { ...base, ...(todo.review_requested_at ? { detail: "Master Chief is checking the result", statusLabel: "Checking result" } : {}), section: "in_progress", live: !!todo.thread && threads.some(t => t.id === todo.thread && RUNNING.includes(t.status)) });
     else if (todo.status === "open") add(at, todo.project, { ...base, section: "next" });
     else if (todo.status === "done" && now - at <= DONE_WINDOW_MS) {
       const note = todo.completion_note?.trim();

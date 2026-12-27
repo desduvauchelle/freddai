@@ -121,19 +121,24 @@ final class CompactCallBarTests: XCTestCase {
     XCTAssertLessThanOrEqual(full.frame(full.cc).height, 90)
     assertCompactRow(full, "1194x834")
 
-    // iPad portrait and iPhone keep today's tall card.
+    // Narrow iPad windows keep the tall card; the iPhone has the slim bar.
     var tallHeights: [CGFloat] = []
-    for (size, idiom) in [(CGSize(width: 756, height: 1158), UIUserInterfaceIdiom.pad), (CGSize(width: 393, height: 852), .phone), (CGSize(width: 700, height: 692), .pad)] {
+    for (size, idiom) in [(CGSize(width: 756, height: 1158), UIUserInterfaceIdiom.pad), (CGSize(width: 700, height: 692), .pad)] {
       let host = makeHost(size, idiom: idiom, inset: 0)
       enter(host, state())
-      XCTAssertFalse(host.cc.compact, "\(size) \(idiom.rawValue)")
+      XCTAssertFalse(host.cc.compact, "\(size) \(idiom.rawValue)"); XCTAssertFalse(host.cc.slim)
       let h = host.frame(host.cc).height
       XCTAssertGreaterThanOrEqual(h, 200, "\(size) tall footer \(h)")
       XCTAssertLessThanOrEqual(host.frame(host.cc.cardView).width, 560.5)
       tallHeights.append(h)
       print("CCFACT tall \(size) \(idiom.rawValue) footer=\(h) inset=\(host.shell.lastFooterInset)")
     }
-    XCTAssertEqual(tallHeights[0], tallHeights[1], accuracy: 0.5, "iPad portrait and iPhone share one tall height")
+    XCTAssertEqual(tallHeights[0], tallHeights[1], accuracy: 0.5, "narrow iPad windows share one tall height")
+    let phone = makeHost(CGSize(width: 393, height: 852), idiom: .phone, inset: 0)
+    enter(phone, state())
+    XCTAssertTrue(phone.cc.slim); XCTAssertFalse(phone.cc.compact)
+    XCTAssertEqual(phone.frame(phone.cc.cardView).height, 44, accuracy: 0.5)
+    XCTAssertLessThanOrEqual(phone.shell.lastFooterInset, 60, "the chat gets the space back")
   }
 
   @MainActor

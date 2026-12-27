@@ -15,7 +15,7 @@ export interface ScenarioActions {
 /** fake-call: a made-up call (no mic, no Mac) so the native call controls can be screenshotted. The dashboard call opens the Master Chief conversation by itself; dismissing keeps the call (header indicator); ending it leaves the conversation open. */
 function fakeCall(actions: ScenarioActions): () => void {
   const startedAt = Date.now() - 65_000;
-  const base = { active: true, startedAt, muted: false, speakable: true, speak: true, canRetry: false, listenOnly: false, listenWords: 0, listenPreview: '' };
+  const base = { active: true, startedAt, muted: false, speakable: true, speak: true, canRetry: false, listenOnly: false, listenWords: 0, listenPreview: '', attachAvailable: true, attachments: [], modelLabel: 'Normal' };
   const steps: [number, string, () => void][] = [
     [3000, 'dashboard call: listening (opens the conversation)', () => actions.setCall({ ...base, phase: 'listening', label: 'Listening', error: null })],
     [8000, 'call: hearing', () => actions.setCall({ ...base, phase: 'hearing', label: 'Hearing you', error: null })],

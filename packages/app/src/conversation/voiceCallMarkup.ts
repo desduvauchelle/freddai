@@ -2,7 +2,7 @@
 import { normalizeForSpeech } from "./speechNormalize";
 
 export const VOICE_CALL_SUFFIX =
-  "\n\n<voice-call>Live voice call. Never repeat, quote or paraphrase what the user just said or asked, in any form, including openings like “You asked”, “Understood, so” or “Got it, you want”. Your first sentence is the result, the blocker or the decision needed. In voice calls this is critical. Use Freddy for any spoken self-reference by name, pronounced FRED-ee. Answer directly when ready. Skip canned acknowledgements, including “On it”, even after corrections. Start your final answer with <spoken>one or two short plain-language sentences to be read aloud — no markdown, no code, no lists</spoken>, then put any detail, code, links or images after it as usual. A progress update is rare, only when long work has new information (a finding, blocker or decision needed): one short <spoken> sentence with that new information, never an announcement of what you are about to do.</voice-call>";
+  "\n\n<voice-call>Live voice call. Never repeat, quote or paraphrase what the user just said or asked, in any form or any opening, including “You asked”, “Understood, so” or “Got it, you want”. Your first sentence is the result, the blocker or the decision needed. In voice calls this is critical. After you act on any request, the whole reply is one short word or line in the tag, such as <spoken>Sent.</spoken>, “On it.”, “I’ve launched a thread.” or “Okay, I’ve updated it.” (only for a change that is already finished), and then only the thread link if there is one. Nothing about what the thread is doing or will do, what changed, or what was asked. Bad: “Sent. The split-screen thread is now making the right pane the full Office page.” Good: “Sent.” Bad: “Okay, I’ve sent a thread to update the spacing between the buttons.” Good: “Okay, I’ve launched a thread.” Only a failure, a blocker, a decision you need or a fact the user does not know yet (“Not live yet.”) may follow. A real question gets a real answer. Use Freddy for any spoken self-reference by name, pronounced FRED-ee. Answer directly when ready. Never acknowledge before you have acted, even after corrections. Say a task started or is running only after the start returned a thread id; if a start failed, say so and why in your first spoken sentence. Start your final answer with <spoken>the shortest plain-language reply to be read aloud, a few words after an action and at most two sentences for an answer — no markdown, no code, no lists</spoken>, then add after it only what the spoken part did not say: detail, code, links or images. Never repeat or reword the spoken sentences after the tag. If the spoken part is the whole answer, stop at </spoken> and write nothing after it. A progress update is rare, only when long work has new information (a finding, blocker or decision needed): one short <spoken> sentence with that new information, never an announcement of what you are about to do. Before you send, compare your draft with what the user just said and delete every sentence that echoes it, inside and after the spoken part.</voice-call>";
 export const SPOKEN_CAP = 300;
 
 const VOICE_OPEN = "<voice-call>";
@@ -30,10 +30,190 @@ export function hasSpeech(text: string): boolean {
   return /[\p{L}\p{N}]/u.test(stripVoiceCall(text).text);
 }
 
-/** Assistant text for display: `<spoken>X</spoken>` becomes a plain leading paragraph; a still-open tag (streaming) is just dropped. */
-export function renderSpoken(text: string): string {
-  if (!text.includes("spoken>")) return text;
-  return text.replace(/<spoken>([\s\S]*?)<\/spoken>[ \t]*(?:\r?\n)*/g, (_m, inner: string) => `${inner.trim()}\n\n`).replace(/<\/?spoken>/g, "");
+const OPEN_TAG = "<spoken>";
+const CLOSE_TAG = "</spoken>";
+/** One real `<spoken>` block. `end` is just after `</spoken>`, or null while the block is open (`textEnd` then runs to the end of the text). */
+type SpokenBlock = { start: number; textStart: number; textEnd: number; end: number | null };
+type SpokenScan = { blocks: SpokenBlock[]; /** Offsets of `</spoken>` tags that close nothing. */ strays: number[]; /** Where the usable text ends: before a tag still arriving at the very end (`<spo`, `</spok`). */ cut: number };
+
+const FENCE = /^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(`{3,}(?=[^`\n]*(?:\n|$))|~{3,})[^\n]*/;
+const isPartialTag = (tail: string) => tail.length > 1 && [OPEN_TAG, CLOSE_TAG].some(tag => tag !== tail && tag.startsWith(tail));
+
+/** The `</spoken>` that closes a block. One quoted in the block's own code span ("`</spoken>`") does not; one right after a finished span ("`x`</spoken>") does. */
+function closingTag(text: string, from: number): number {
+  for (let at = text.indexOf(CLOSE_TAG, from); at >= 0; at = text.indexOf(CLOSE_TAG, at + 1)) {
+    if (text[at - 1] !== "`" || at === from || text.slice(from, at).split("`").length % 2 === 1) return at;
+  }
+  return -1;
+}
+
+/**
+ * The only place that decides what is a real `<spoken>` tag. A tag inside an inline code span or a fenced code block is just text.
+ * A backtick run that is not closed yet quotes the rest of its paragraph, so a tag seen while streaming never opens a block and then
+ * turns out to be quoted. Text after a closed block is always outside code, so callers may scan from there.
+ */
+function scanSpoken(text: string): SpokenScan {
+  const scan: SpokenScan = { blocks: [], strays: [], cut: text.length };
+  if (!text.includes("<")) return scan;
+  let i = 0;
+  let paragraphEnd = -1; // end of the paragraph around `i`, found when a backtick needs it
+  while (i < text.length) {
+    if (i === 0 || text[i - 1] === "\n") {
+      const newline = text.indexOf("\n", i);
+      const fence = FENCE.exec(text.slice(i, newline < 0 ? text.length : newline));
+      if (fence) {
+        const close = new RegExp(`\\n[ \\t>]*${fence[1][0]}{${fence[1].length},}[ \\t]*(?=\\n|$)`, "g");
+        close.lastIndex = i + fence[0].length;
+        const end = close.exec(text);
+        if (!end) return scan;
+        i = end.index + end[0].length;
+        continue;
+      }
+    }
+    const char = text[i];
+    if (char === "\\") { i += 2; continue; }
+    if (char === "`") {
+      if (paragraphEnd < i) {
+        const gap = /\n[ \t]*\n/g;
+        gap.lastIndex = i;
+        paragraphEnd = gap.exec(text)?.index ?? text.length;
+      }
+      const runs = /`+/g;
+      runs.lastIndex = i;
+      const run = runs.exec(text)![0].length;
+      i = paragraphEnd; // unless the span closes
+      for (let m = runs.exec(text); m && m.index < paragraphEnd; m = runs.exec(text)) {
+        if (m[0].length === run) { i = m.index + run; break; }
+      }
+      continue;
+    }
+    if (char === "<") {
+      if (text.startsWith(OPEN_TAG, i)) {
+        const textStart = i + OPEN_TAG.length;
+        const close = closingTag(text, textStart);
+        if (close < 0) {
+          const lt = text.lastIndexOf("<");
+          if (lt >= textStart && isPartialTag(text.slice(lt))) scan.cut = lt;
+          scan.blocks.push({ start: i, textStart, textEnd: scan.cut, end: null });
+          return scan;
+        }
+        i = close + CLOSE_TAG.length;
+        scan.blocks.push({ start: textStart - OPEN_TAG.length, textStart, textEnd: close, end: i });
+        continue;
+      }
+      if (text.startsWith(CLOSE_TAG, i)) { scan.strays.push(i); i += CLOSE_TAG.length; continue; }
+      if (isPartialTag(text.slice(i))) { scan.cut = i; return scan; }
+    }
+    i++;
+  }
+  return scan;
+}
+
+/** True when the text has a real `<spoken>` block (open or closed), not just a mention of the tag in code. */
+export function hasSpokenBlock(text: string): boolean {
+  return text.includes(OPEN_TAG) && scanSpoken(text).blocks.length > 0;
+}
+
+const WORD = /[\p{L}\p{M}\p{N}]+|[%$€£+<>=]|-(?=\d)/gu;
+const wordsIn = (text: string) => text.toLowerCase().match(WORD) ?? [];
+/** What may stand before the first repeated word: emphasis or an opening quote, never list, heading or fence markup. */
+const PLAIN_START = /^\s*[*_`"'“‘(]*$/;
+
+/**
+ * Where a repeat of `words` at the start of `body` ends: an offset, "partial" when the body stops part-way through it, or null when it says
+ * something else. Case, punctuation and emphasis do not matter. The repeat must end a sentence or paragraph and leave no markup half open.
+ */
+function repeatEnd(body: string, words: string[]): number | "partial" | null {
+  let n = 0;
+  let end = 0;
+  for (const match of body.matchAll(WORD)) {
+    if (n === words.length) break;
+    if (n === 0 && !PLAIN_START.test(body.slice(0, match.index))) return null;
+    const word = match[0].toLowerCase();
+    end = match.index + match[0].length;
+    if (word !== words[n]) return end === body.length && words[n].startsWith(word) ? "partial" : null;
+    n++;
+  }
+  if (!n) return null;
+  if (n < words.length) return "partial";
+  const close = /^[*_`"'”’)]*(?:[.!?…:]+[*_`"'”’)]*(?=\s|$)|(?=[ \t]*(?:\n[ \t]*\n|\s*$)))/.exec(body.slice(end));
+  if (!close) return null;
+  end += close[0].length;
+  return [/\*+/, /_+/, /`+/].some(mark => body.slice(0, end).split(mark).length % 2 === 0) ? null : end;
+}
+
+/**
+ * The text after a `<spoken>` block without what the bubble already says: a repeat at the start, or a whole later paragraph (never in a code
+ * fence). While streaming, text that may still turn out to be the repeat is held back, so it does not flash up and vanish.
+ */
+function withoutRepeat(body: string, spoken: string, streaming: boolean): string {
+  const words = wordsIn(spoken);
+  if (!words.length) return body;
+  const start = repeatEnd(body, words);
+  if (start === "partial" && streaming) return "";
+  const rest = typeof start === "number" ? body.slice(start) : body;
+  const parts = rest.split(/(\n[ \t]*\n)/); // paragraph, gap, paragraph, ...
+  let fence = "";
+  let out = "";
+  for (let i = 0; i < parts.length; i += 2) {
+    const inFence = fence !== "";
+    for (const line of parts[i].split("\n")) {
+      const mark = /^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(`{3,}|~{3,})/.exec(line)?.[1];
+      if (!mark) continue;
+      if (!fence) fence = mark;
+      else if (mark[0] === fence[0] && mark.length >= fence.length) fence = "";
+    }
+    if (!inFence && i > 0) {
+      const end = repeatEnd(parts[i], words);
+      if (typeof end === "number" && !parts[i].slice(end).trim()) continue;
+      if (end === "partial" && streaming && i === parts.length - 1) continue;
+    }
+    out += (i > 0 ? parts[i - 1] : "") + parts[i];
+  }
+  return out;
+}
+
+/** The text cut at its real tags, untrimmed, tags removed. Text that repeats the `<spoken>` block before it is left out. Display only: speech reads `scanSpoken` directly. */
+function spokenPieces(text: string, streaming: boolean): { spoken: boolean; text: string }[] {
+  const { blocks, strays, cut } = scanSpoken(text);
+  const pieces: { spoken: boolean; text: string }[] = [];
+  let at = 0;
+  const plain = (to: number) => {
+    let out = "";
+    for (const stray of strays) if (stray >= at && stray < to) { out += text.slice(at, stray); at = stray + CLOSE_TAG.length; }
+    out += text.slice(at, to);
+    if (out) pieces.push({ spoken: false, text: out });
+  };
+  for (const block of blocks) {
+    plain(block.start);
+    pieces.push({ spoken: true, text: text.slice(block.textStart, block.textEnd) });
+    at = block.end ?? cut;
+  }
+  plain(cut);
+  let spoken = "";
+  return pieces.map((piece, i) => {
+    if (piece.spoken) { spoken = piece.text; return piece; }
+    return spoken ? { ...piece, text: withoutRepeat(piece.text, spoken, streaming && i === pieces.length - 1) } : piece;
+  });
+}
+
+/** Assistant text for display without a bubble: `<spoken>X</spoken>` becomes a plain leading paragraph; a tag still open or arriving (streaming) is just dropped. */
+export function renderSpoken(text: string, streaming = false): string {
+  if (!text.includes("<")) return text;
+  const pieces = spokenPieces(text, streaming);
+  return pieces.map((piece, i) => {
+    if (piece.spoken) return i === pieces.length - 1 && !text.endsWith(CLOSE_TAG) ? piece.text : `${piece.text.trim()}\n\n`;
+    return pieces[i - 1]?.spoken ? piece.text.replace(/^[ \t]*(?:\r?\n)*/, "") : piece.text;
+  }).join("");
+}
+
+/**
+ * An assistant reply split at its real `<spoken>` blocks, in order, blank parts dropped. A still-open tag (streaming) runs to the end;
+ * a tag cut part-way at the very end (`<spo`, `</spok`) is held back.
+ */
+export function splitSpoken(text: string, streaming = false): { spoken: boolean; text: string }[] {
+  const pieces = spokenPieces(text, streaming).filter(piece => piece.text.trim());
+  return pieces.some(piece => piece.spoken) ? pieces.map(piece => ({ ...piece, text: piece.text.trim() })) : pieces;
 }
 
 /** Plain text of markdown, good enough to read aloud. */
@@ -68,17 +248,24 @@ export function capSpoken(text: string, cap = SPOKEN_CAP): string {
   return `${(space > 0 ? head.slice(0, space) : head).replace(/[,;:\s]+$/, "")}…`;
 }
 
+/** Speech for a finished reply that has no `<spoken>` block at all: its first two sentences, chunked like a tagged reply. */
+export function untaggedSpeech(reply: string): SpokenChunk[] {
+  const text = extractSpoken(reply);
+  return text ? createSpokenStream().push(`${OPEN_TAG}${text}${CLOSE_TAG}`, true) : [];
+}
+
 /** Text to read aloud for one reply: the `<spoken>` block, else the first two sentences of the markdown-stripped reply. Empty when there is nothing speakable. */
 export function extractSpoken(reply: string): string {
-  const tagged = reply.match(/<spoken>([\s\S]*?)<\/spoken>/);
-  if (tagged && stripMarkdown(tagged[1])) return capSpoken(stripMarkdown(tagged[1]).replace(CANNED_OPENING, ""));
+  const block = scanSpoken(reply).blocks.find(b => b.end !== null);
+  const tagged = block ? stripMarkdown(reply.slice(block.textStart, block.textEnd)) : "";
+  if (tagged) return capSpoken(withoutCannedOpening(tagged));
   const plain = stripMarkdown(reply.replace(/<\/?spoken>/g, " "));
-  return capSpoken(sentences(plain.replace(CANNED_OPENING, "")).slice(0, 2).join(" "));
+  return capSpoken(sentences(withoutCannedOpening(plain)).slice(0, 2).join(" "));
 }
 
 const CANNED_OPENING = /^\s*on it(?:[.!]+(?=\s|$)|$)\s*/i;
-const OPEN_TAG = "<spoken>";
-const CLOSE_TAG = "</spoken>";
+/** Drops an "On it." that only opens a longer reply. On its own it is the whole answer and is spoken. */
+const withoutCannedOpening = (text: string) => { const rest = text.replace(CANNED_OPENING, ""); return rest.trim() ? rest : text; };
 export const ABBREVIATIONS = new Set(["mr", "mrs", "ms", "dr", "prof", "sr", "jr", "vs", "st", "approx", "inc", "ltd", "no"]);
 export type SpokenJoin = "clause" | "sentence" | "paragraph" | "item";
 /** One piece of speech handed to the voice. `join` is the kind of boundary BEFORE it (ignored for the first piece). */
@@ -189,20 +376,19 @@ export function createSpokenStream(cap = SPOKEN_CAP): SpokenStream {
   return {
     push(fullText, done, now = Date.now()) {
       if (finished) return [];
-      const open = fullText.indexOf(OPEN_TAG);
-      if (open < 0) { if (done) finished = true; return []; }
-      const start = open + OPEN_TAG.length;
-      const close = fullText.indexOf(CLOSE_TAG, start);
-      const closed = close >= 0;
-      if (closed) closedEnd = close + CLOSE_TAG.length;
-      let raw = closed ? fullText.slice(start, close) : fullText.slice(start);
+      const block = fullText.includes(OPEN_TAG) ? scanSpoken(fullText).blocks[0] : undefined;
+      if (!block) { if (done) finished = true; return []; }
+      const closed = block.end !== null;
+      if (closed) closedEnd = block.end;
+      let raw = fullText.slice(block.textStart, block.textEnd);
       if (!closed) {
         // A closing tag that is still arriving ("</spo") must not be spoken.
         const lt = raw.lastIndexOf("<");
         if (lt >= 0 && CLOSE_TAG.startsWith(raw.slice(lt))) raw = raw.slice(0, lt);
       }
-      raw = raw.replace(CANNED_OPENING, "");
       const final = closed || done;
+      // Until the block ends, "On it." may still turn out to be the opening of a longer reply.
+      raw = final ? withoutCannedOpening(raw) : raw.replace(CANNED_OPENING, "");
       if (final) finished = true;
       if (raw.length < consumed) return [];
       const pieces: { text: string; join: SpokenJoin; ts: number }[] = [];

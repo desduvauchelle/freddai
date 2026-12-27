@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { ComposerAgentPicker } from './ComposerAgentPicker';
@@ -7,7 +7,6 @@ import type { Account } from './types';
 import type { AgentSelection, Model } from './agent-selection';
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const options = [{ id: 'b', label: 'Codex · Personal', provider: 'codex' }, { id: 'a', label: 'Claude · Work', provider: 'claude', color: '#ffaa44' }, { id: 'g', label: 'Gemini · Home', provider: 'gemini' }];
-const narrow = () => vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
 function Harness({ initial, save = vi.fn(), start = 'a' }: { initial?: AgentSelection; save?: (v: AgentSelection) => void; start?: string }) {
   const [value, setValue] = useState<AgentSelection>(initial ?? { agent: start, model: 'freddai-level:normal', effort: 'default' });
   return <ComposerAgentPicker options={options} agent={value.agent!} provider={options.find(o => o.id === value.agent)?.provider} native={false} value={value} onChange={v => { setValue(v); save(v); }} onAgentChange={(agent, model) => setValue({ agent, model, effort: 'default' })}/>;
@@ -16,7 +15,7 @@ const open = () => { fireEvent.click(screen.getByLabelText('Assistant and diffic
 const custom = (dialog: HTMLElement) => fireEvent.click(within(dialog).getByRole('button', { name: /Custom/ }));
 const noTextInputs = (dialog: HTMLElement) => { expect(dialog.querySelector('input')).toBeNull(); expect(screen.queryByLabelText('Custom model ID')).toBeNull(); };
 
-it('wide: defaults to two columns (Assistant, Difficulty); Custom flips to Model and adds Thinking; ← Levels flips back', () => {
+it('defaults to two columns (Assistant, Difficulty); Custom flips to Model and adds Thinking; ← Levels flips back', () => {
   const save = vi.fn(); render(<Harness save={save}/>);
   const dialog = open();
   expect(within(dialog).getByRole('heading', { name: 'Choose assistant and level' })).toBeTruthy();
@@ -35,14 +34,14 @@ it('wide: defaults to two columns (Assistant, Difficulty); Custom flips to Model
   expect(within(dialog).queryByRole('group', { name: 'Thinking' })).toBeNull();
   expect(within(dialog).getByRole('button', { name: 'Normal' }).getAttribute('aria-pressed')).toBe('true');
 });
-it('wide: opens flipped to models with three columns when the selection is already custom', () => {
+it('opens flipped to models with three columns when the selection is already custom', () => {
   render(<Harness initial={{ agent: 'a', model: 'opus', effort: 'high' }}/>);
   const dialog = open();
   expect(dialog.querySelector('.composer-agent-columns')!.getAttribute('data-columns')).toBe('3');
   expect(within(dialog).getByRole('group', { name: 'Thinking' })).toBeTruthy();
   expect(within(dialog).getByRole('button', { name: 'Opus' }).getAttribute('aria-pressed')).toBe('true');
 });
-it('wide: Fable then High yields a concrete selection and summary', () => {
+it('Fable then High yields a concrete selection and summary', () => {
   const save = vi.fn(); render(<Harness save={save}/>);
   const dialog = open();
   expect(within(dialog).getByRole('button', { name: 'Smart' }).textContent).toContain('Fable');
@@ -59,14 +58,14 @@ it('wide: Fable then High yields a concrete selection and summary', () => {
   fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
   expect(screen.queryByRole('dialog')).toBeNull();
 });
-it('wide: clicking High on the Normal preset converts it to the concrete family', () => {
+it('clicking High on the Normal preset converts it to the concrete family', () => {
   const save = vi.fn(); render(<Harness save={save}/>);
   const dialog = open(); custom(dialog);
   expect(screen.getByTestId('composer-agent-summary').textContent).toBe('Claude · Normal · Default thinking');
   fireEvent.click(within(dialog).getByRole('button', { name: 'High' }));
   expect(save).toHaveBeenCalledWith({ agent: 'a', model: 'opus', effort: 'high' });
 });
-it('wide: switching assistant stays on the same view and Codex presets show the mapped effort', () => {
+it('switching assistant stays on the same view and Codex presets show the mapped effort', () => {
   render(<Harness/>);
   const dialog = open();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Codex · Personal' }));
@@ -74,56 +73,13 @@ it('wide: switching assistant stays on the same view and Codex presets show the 
   expect(within(dialog).getByRole('button', { name: 'Smart' }).textContent).toContain('Astra · Medium');
   expect(screen.getByTestId('composer-agent-summary').textContent).toBe('Codex · Normal · Medium thinking');
 });
-it('wide: a provider without models has no concrete models and no thinking buttons', () => {
+it('a provider without models has no concrete models and no thinking buttons', () => {
   render(<Harness start="g"/>);
   const dialog = open();
   expect(within(dialog).getByRole('group', { name: 'Difficulty' }).querySelectorAll('button').length).toBe(3);
   expect(within(dialog).queryByRole('button', { name: /Custom/ })).toBeNull();
   expect(within(dialog).queryByRole('button', { name: 'Opus' })).toBeNull();
   expect(within(dialog).getByRole('button', { name: 'Smart' }).textContent).toContain('Provider default');
-});
-it('narrow: groups assistants and advances to difficulty, saving the new assistant before closing', () => {
-  narrow(); const save = vi.fn(); render(<Harness save={save}/>);
-  const dialog = open();
-  expect(within(dialog).getAllByRole('heading', { level: 3 }).map(e => e.textContent)).toEqual(['Claude Code', 'Codex', 'Gemini CLI (legacy)']);
-  const claudeName = within(screen.getByRole('button', { name: 'Claude · Work' })).getByText('Claude · Work');
-  expect(claudeName.style.color).toBe('rgb(255, 170, 68)');
-  fireEvent.click(screen.getByRole('button', { name: 'Codex · Personal' }));
-  expect(screen.getByRole('dialog').textContent).toContain('Step 2 of 2 · Codex · Personal');
-  fireEvent.click(screen.getByRole('button', { name: 'Fast' }));
-  expect(save).toHaveBeenCalledWith({ agent: 'b', model: 'freddai-level:fast', effort: 'default' });
-  expect(screen.queryByRole('dialog')).toBeNull();
-});
-it('narrow: Custom goes difficulty, model, thinking with taps only', () => {
-  narrow(); const save = vi.fn(); render(<Harness save={save}/>);
-  const dialog = open();
-  fireEvent.click(screen.getByRole('button', { name: 'Claude · Work' }));
-  fireEvent.click(screen.getByRole('button', { name: /Custom/ }));
-  expect(dialog.textContent).toContain('Step 3 of 5');
-  noTextInputs(dialog);
-  fireEvent.click(screen.getByRole('button', { name: 'Fable' }));
-  expect(save).toHaveBeenLastCalledWith({ agent: 'a', model: 'fable', effort: 'default' });
-  expect(dialog.textContent).toContain('Step 4 of 5');
-  noTextInputs(dialog);
-  fireEvent.click(screen.getByRole('button', { name: 'High' }));
-  expect(save).toHaveBeenLastCalledWith({ agent: 'a', model: 'fable', effort: 'high' });
-  fireEvent.click(screen.getByRole('button', { name: 'Standard' }));
-  expect(screen.queryByRole('dialog')).toBeNull();
-});
-it('narrow: a provider without models has no Custom step', () => {
-  narrow(); render(<Harness start="g"/>);
-  open(); fireEvent.click(screen.getByRole('button', { name: 'Gemini · Home' }));
-  expect(screen.queryByRole('button', { name: /Custom/ })).toBeNull();
-  expect(screen.getByRole('button', { name: 'Smart' })).toBeTruthy();
-});
-it('can choose the current assistant, go back, or cancel without a difficulty change', () => {
-  narrow(); const onChange = vi.fn(), onAgentChange = vi.fn();
-  render(<ComposerAgentPicker options={options} agent="a" provider="claude" native={false} value={{ model: '', effort: 'default' }} onChange={onChange} onAgentChange={onAgentChange}/>);
-  open();
-  fireEvent.click(screen.getByRole('button', { name: 'Claude · Work' }));
-  fireEvent.click(screen.getByRole('button', { name: /Back to assistants/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-  expect(onChange).not.toHaveBeenCalled(); expect(onAgentChange).not.toHaveBeenCalled();
 });
 it('does not open while disabled', () => {
   render(<ComposerAgentPicker options={options} agent="a" provider="claude" native={false} value={{ model: '', effort: 'default' }} onChange={vi.fn()} onAgentChange={vi.fn()} disabled/>);
@@ -132,7 +88,7 @@ it('does not open while disabled', () => {
 });
 
 const speedGroup = (dialog: HTMLElement) => within(dialog).queryByRole('group', { name: 'Speed' });
-it('wide: Fable shows a Speed group; Fast mode sets speed and extends the summary', () => {
+it('Fable shows a Speed group; Fast mode sets speed and extends the summary', () => {
   const save = vi.fn(); render(<Harness save={save}/>);
   const dialog = open(); custom(dialog);
   fireEvent.click(within(dialog).getByRole('button', { name: 'Fable' }));
@@ -147,7 +103,7 @@ it('wide: Fable shows a Speed group; Fast mode sets speed and extends the summar
   fireEvent.click(within(speedGroup(dialog)!).getByRole('button', { name: 'Standard' }));
   expect(save.mock.lastCall![0].speed).toBeUndefined();
 });
-it('wide: choosing Sonnet hides Speed and drops a fast selection', () => {
+it('choosing Sonnet hides Speed and drops a fast selection', () => {
   const save = vi.fn(); render(<Harness initial={{ agent: 'a', model: 'fable', effort: 'default', speed: 'fast' }} save={save}/>);
   const dialog = open();
   expect(speedGroup(dialog)).not.toBeNull();
@@ -155,7 +111,7 @@ it('wide: choosing Sonnet hides Speed and drops a fast selection', () => {
   expect(save.mock.lastCall![0].speed).toBeUndefined();
   expect(screen.getByTestId('composer-agent-summary').textContent).not.toContain('Fast mode');
 });
-it('wide: Speed on the Normal preset keeps the preset', () => {
+it('Speed on the Normal preset keeps the preset', () => {
   const save = vi.fn(); render(<Harness save={save}/>);
   const dialog = open(); custom(dialog);
   fireEvent.click(within(speedGroup(dialog)!).getByRole('button', { name: /Fast mode/ }));
@@ -163,7 +119,7 @@ it('wide: Speed on the Normal preset keeps the preset', () => {
   fireEvent.click(within(dialog).getByRole('button', { name: '← Levels' }));
   expect(within(dialog).getByRole('button', { name: 'Normal' }).getAttribute('aria-pressed')).toBe('true');
 });
-it('wide: Codex shows Speed only when the catalog model has a priority service tier', async () => {
+it('Codex shows Speed only when the catalog model has a priority service tier', async () => {
   const tier = { id: 'priority', name: 'Fast', description: '2x speed, increased usage' };
   const base = { supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'high' }] };
   const withTier: Model[] = [{ model: 'gpt-x', displayName: 'GPT X', isDefault: true, ...base, serviceTiers: [tier] }];
@@ -178,28 +134,6 @@ it('wide: Codex shows Speed only when the catalog model has a priority service t
   dialog = open();
   await within(dialog).findByRole('button', { name: 'GPT X' });
 });
-it('narrow: Custom, Fable, High then a Speed step', () => {
-  narrow(); const save = vi.fn(); render(<Harness save={save}/>);
-  const dialog = open();
-  fireEvent.click(screen.getByRole('button', { name: 'Claude · Work' }));
-  fireEvent.click(screen.getByRole('button', { name: /Custom/ }));
-  expect(dialog.textContent).toContain('Step 3 of 5');
-  fireEvent.click(screen.getByRole('button', { name: 'Fable' }));
-  fireEvent.click(screen.getByRole('button', { name: 'High' }));
-  expect(screen.getByRole('dialog').textContent).toContain('Step 5 of 5');
-  fireEvent.click(screen.getByRole('button', { name: /Fast mode/ }));
-  expect(save).toHaveBeenLastCalledWith({ agent: 'a', model: 'fable', effort: 'high', speed: 'fast' });
-  expect(screen.queryByRole('dialog')).toBeNull();
-});
-it('narrow: Sonnet skips the Speed step', () => {
-  narrow(); render(<Harness/>);
-  open(); fireEvent.click(screen.getByRole('button', { name: 'Claude · Work' }));
-  fireEvent.click(screen.getByRole('button', { name: /Custom/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Sonnet' }));
-  fireEvent.click(screen.getByRole('button', { name: 'High' }));
-  expect(screen.queryByRole('dialog')).toBeNull();
-});
-
 it('selects Ultracode from the Claude thinking column', () => {
   const save = vi.fn(); render(<Harness save={save}/>);
   const dialog = open(); custom(dialog);
@@ -254,7 +188,7 @@ it('a chosen connection renders the normal chip without a warning', () => {
   expect(screen.getByLabelText('Assistant and difficulty').getAttribute('data-warning')).toBeNull();
 });
 
-it('shows a usage ring and "% left" text per account row and in the trigger; accounts without usage show nothing extra', () => {
+it('shows a usage bar, "% left" and the reset per account row and a ring in the trigger; accounts without usage show nothing extra', () => {
   const accts: Account[] = [{ id: 'u', name: 'LC', provider: 'codex', color: '#59b99a' }, { id: 'n', name: 'RS', provider: 'claude', color: '#d99573' }, { id: 'o', name: 'Ollama', provider: 'ollama', color: '#999' }];
   resetAccountUsage({ u: { usage: { windows: [{ label: 'Weekly', used_percent: 25, resets_at: Date.now() / 1000 + 4 * 86400 + 600 }], checked_at: Date.now() } } });
   const opts = accts.map(a => ({ id: a.id, label: `${a.provider} · ${a.name}`, account: a }));
@@ -262,12 +196,25 @@ it('shows a usage ring and "% left" text per account row and in the trigger; acc
   expect(screen.getByLabelText('Assistant and difficulty').querySelector('.usage-ring-fill')).toBeTruthy();
   const dialog = open();
   const row = within(dialog).getByRole('button', { name: 'codex · LC' });
-  expect(row.querySelector('.usage-ring-fill')?.getAttribute('stroke')).toBe('#59b99a');
-  expect(row.textContent).toMatch(/75% left · 4 days/);
+  expect(row.querySelector<HTMLElement>('.composer-agent-bar > span')?.style.width).toBe('75%');
+  expect(row.querySelector('.composer-agent-amount')?.textContent).toBe('75% left');
+  expect(row.querySelector('.composer-agent-usage')?.textContent).toMatch(/resets \w{3} \d\d:\d\d$/);
+  expect(row.querySelector('.composer-agent-age')).toBeNull();
   const none = within(dialog).getByRole('button', { name: 'claude · RS' });
-  expect(none.querySelector('.usage-ring')).toBeNull();
+  expect(none.querySelector('.composer-agent-bar')).toBeNull();
   expect(none.textContent).not.toMatch(/left|Retrieving/);
   expect(within(dialog).getByRole('button', { name: 'ollama · Ollama' }).textContent).toMatch(/Unlimited/);
+  resetAccountUsage();
+});
+it('tags an old reading with its age and says so to a screen reader', () => {
+  const acct: Account = { id: 'u', name: 'LC', provider: 'claude', color: '#d99573' };
+  resetAccountUsage({ u: { error: 'usage request timed out', usage: { windows: [{ label: 'Weekly', used_percent: 25, resets_at: Date.now() / 1000 + 4 * 86400 }], checked_at: Date.now() - 2 * 3600000 - 60000 } } });
+  render(<ComposerAgentPicker options={[{ id: 'u', label: 'Claude · LC', account: acct }]} agent="u" provider="claude" account={acct} native={false} value={{ model: 'freddai-level:normal', effort: 'default' }} onChange={vi.fn()} onAgentChange={vi.fn()}/>);
+  const row = within(open()).getByRole('button', { name: 'Claude · LC' });
+  expect(row.querySelector('.composer-agent-name')?.textContent).toBe('LC');
+  expect(row.querySelector('.composer-agent-age')?.textContent).toBe('2h old');
+  expect(row.querySelector('.composer-agent-bar')?.getAttribute('data-stale')).toBe('true');
+  expect(row.getAttribute('aria-description')).toMatch(/^75% left, resets .*, reading is 2h old$/);
   resetAccountUsage();
 });
 it('auto: shows the Auto marker with the reason as the trigger title, and neither without it', () => {
@@ -301,4 +248,55 @@ it('says which level the account cannot run, once its model list is known', asyn
   const dialog = open();
   expect((await within(dialog).findAllByText('No Astra on this account · use Custom')).length).toBeGreaterThan(0);
   expect(within(dialog).queryByText(/not available|unavailable/i)).toBeNull();
+});
+
+it.each([['Fable', 'fable'], ['Opus', 'opus'], ['Sonnet', 'sonnet'], ['Haiku', 'haiku']])('one tap on %s stores it, even when the dialog is closed right after', (label, id) => {
+  const save = vi.fn(); render(<Harness save={save}/>);
+  const dialog = open(); custom(dialog);
+  fireEvent.click(within(dialog).getByRole('button', { name: label }));
+  expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ agent: 'a', model: id }));
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  expect(screen.getByLabelText('Assistant and difficulty').textContent).toContain(label);
+});
+it.each(['Smart', 'Normal', 'Fast'])('the %s preset is stored on tap, from a hand-picked model', label => {
+  const save = vi.fn(); render(<Harness save={save} initial={{ agent: 'a', model: 'haiku', effort: 'medium' }}/>);
+  const dialog = open();
+  fireEvent.click(within(dialog).getByRole('button', { name: '← Levels' }));
+  expect(within(dialog).getByRole('button', { name: /Custom/ }).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(within(dialog).getByRole('button', { name: label }));
+  expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ model: `freddai-level:${label.toLowerCase()}`, effort: 'default' }));
+});
+it('groups the agents by provider and colours their names', () => {
+  render(<Harness/>);
+  const dialog = open();
+  expect(within(dialog).getAllByRole('heading', { level: 3 }).map(e => e.textContent)).toEqual(['Claude Code', 'Codex', 'Gemini CLI (legacy)']);
+  expect(within(screen.getByRole('button', { name: 'Claude · Work' })).getByText('Work').style.color).toBe('rgb(255, 170, 68)');
+});
+it('the right side follows the chosen agent: from open models back to levels, without Custom where there is none', () => {
+  render(<Harness/>);
+  const dialog = open(); custom(dialog);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Codex · Personal' }));
+  expect(within(within(dialog).getByRole('group', { name: 'Difficulty' })).getByRole('button', { name: 'Smart' }).textContent).toContain('Astra');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Gemini · Home' }));
+  expect(within(within(dialog).getByRole('group', { name: 'Difficulty' })).getAllByRole('button').map(b => b.getAttribute('aria-label'))).toEqual(['Smart', 'Normal', 'Fast']);
+});
+it('is the same markup on a phone and a wide screen', () => {
+  const markup = (matches: boolean) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    render(<Harness/>);
+    const dialog = open(), levels = dialog.innerHTML; custom(dialog);
+    const both = [levels, dialog.innerHTML].map(html => html.replace(/(id|for|aria-[a-z]+by)="[^"]*"/g, ''));
+    cleanup(); return both;
+  };
+  expect(markup(false)).toEqual(markup(true));
+});
+it('opened by a native button: no trigger of its own, Done and Close report back', () => {
+  const onOpenChange = vi.fn();
+  const props: ComponentProps<typeof ComposerAgentPicker> = { options, agent: 'a', provider: 'claude', native: false, value: { agent: 'a', model: 'freddai-level:normal', effort: 'default' }, onChange: vi.fn(), onAgentChange: vi.fn(), onOpenChange };
+  const { rerender } = render(<ComposerAgentPicker {...props} open/>);
+  expect(screen.queryByLabelText('Assistant and difficulty')).toBeNull();
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Done' }));
+  expect(onOpenChange).toHaveBeenLastCalledWith(false);
+  rerender(<ComposerAgentPicker {...props} open={false}/>);
+  expect(screen.queryByRole('dialog')).toBeNull();
 });

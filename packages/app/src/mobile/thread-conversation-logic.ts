@@ -2,6 +2,7 @@
 // (board chat on iPad / phone) both build their view and their replies from these, so the two cannot drift apart.
 import type { AgentSelection } from '../desktop/agent-selection';
 import type { PermissionMode } from '../desktop/types';
+import { hostPermission } from '../permission-picks';
 import type { PendingOutgoing } from '../conversation/ThreadTranscript';
 import type { CompanionClient, CompanionThread, ComposerOptions } from './companion';
 import { supportsPermissions } from './native-home';
@@ -81,11 +82,14 @@ export function threadCanReply(task: CompanionThread | undefined, replacementCho
   // Older hosts do not send canSwitchAgent: a loaded thread with no pending request is assumed resumable, and the host still refuses loudly if it is not.
   return replacementChosen && (task.canSwitchAgent ?? (!task.pending && task.messagesLoaded !== false));
 }
-export function threadPermission(task: CompanionThread | undefined): PermissionMode { return task?.options?.permission_mode || 'ask'; }
+/** The mode the owner chose for the thread; Full access the host holds (the agent cannot give it now) is still the choice. */
+export function threadPermission(task: CompanionThread | undefined): PermissionMode { return hostPermission(task?.options); }
 
 /** The options every reply carries to the host. */
-export function composerOptions(selection: AgentSelection, permission: PermissionMode, provider: string | undefined): ComposerOptions {
-  return { agent: selection.agent, model: selection.model.trim() || null, effort: selection.effort === 'default' ? null : selection.effort, speed: selection.speed === 'fast' ? 'fast' : null, permission_mode: supportsPermissions(provider) ? permission : undefined, update_agent_controls: true };
+/** `permission`: the new thread's mode, or on a reply only a pick the Mac has not received (`replyPermission`); never the mode merely displayed. */
+/** `ownerPick`: the model was picked for a Master Chief / manager chat, so it wins over the level fixed in Settings. */
+export function composerOptions(selection: AgentSelection, permission: PermissionMode | undefined, provider: string | undefined, ownerPick = false): ComposerOptions {
+  return { agent: selection.agent, model: selection.model.trim() || null, effort: selection.effort === 'default' ? null : selection.effort, speed: selection.speed === 'fast' ? 'fast' : null, permission_mode: supportsPermissions(provider) ? permission : undefined, update_agent_controls: true, ...(ownerPick && { call_model_override: true }) };
 }
 
 /** Answers the thread's pending approval / question. */

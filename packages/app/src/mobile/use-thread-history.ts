@@ -97,8 +97,8 @@ export function useThreadHistory(thread: CompanionThread | undefined, client: Co
         if (current.current === id && token === request.current) setError(reason instanceof Error ? reason.message : String(reason));
         return false;
       } finally {
-        if (token === request.current) { busy.current = false; setLoading(false); }
-        inflight.current = null;
+        // A load of a thread left meanwhile must not release the current thread's: its next request would overlap.
+        if (token === request.current) { busy.current = false; setLoading(false); inflight.current = null; }
       }
     })();
     inflight.current = run;

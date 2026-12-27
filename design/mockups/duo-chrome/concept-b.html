@@ -1,0 +1,36 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Concept B · One menu button</title><link rel="stylesheet" href="common.css"><script src="../dashboard/kit/dormouse.js"></script><script src="common.js"></script></head><body>
+<nav class="nav"><a href="index.html">Overview</a><a href="concept-a.html">A · Compact icon rail</a><a href="concept-b.html" class="on">B · One menu button</a><a href="concept-c.html">C · Slim strip</a></nav>
+<h1>B · One menu button</h1>
+<p class="lede">Fold every header control into a single 40 pt button. The header bar disappears; the composer stays exactly as it is today, full size with its model, permission and mic controls.</p>
+<div class="row"><div><h2>Small screen · portrait</h2><div class="dev small">
+  <div class="chat" data-chat style="right:84px;padding-bottom:14px"><span data-composer></span></div>
+  <div class="fade" style="right:84px;height:40px"></div>
+  <div class="sysrail"><div class="island"></div><div class="clock">3:41</div><div class="ring"></div><span style="position:relative;margin-top:6px"><span class="av" style="width:40px;height:40px;"></span><span class="btn s28" data-i="dots" style="position:absolute;right:-8px;bottom:-8px;width:20px;height:20px"></span></span></div>
+  <span class="tag" style="right:92px;top:190px">the only control · 40 pt</span>
+  <span class="tag" style="left:236px;bottom:112px">composer unchanged, full size</span>
+</div><p class="cap">Resting state: one button under the clock. The avatar shows which page you are on.</p></div><div><h2>Small screen · menu open</h2><div class="dev small">
+  <div class="chat" data-chat style="right:84px;padding-bottom:14px;opacity:.45"><span data-composer></span></div>
+  <div class="sysrail"><div class="island"></div><div class="clock">3:41</div><div class="ring"></div><span style="position:relative;margin-top:6px"><span class="av" style="width:40px;height:40px;"></span><span class="btn s28" data-i="dots" style="position:absolute;right:-8px;bottom:-8px;width:20px;height:20px"></span></span></div>
+  <div class="menu" style="right:92px;top:150px;width:250px"><div class="on"><span class="av" style="width:22px;height:22px;"></span>Master Chief</div><div><span class="desk" style="width:20px;height:20px"></span>Overview</div><hr>
+<div><svg data-i="phone" style="color:var(--green)"></svg>Start call</div>
+<div><svg data-i="mic"></svg>Dictate<small>hold</small></div>
+<div><svg data-i="wave"></svg>Read replies aloud<small>off</small></div><hr><div><svg data-i="search"></svg>Search</div><div><svg data-i="gear"></svg>Settings</div></div>
+</div><p class="cap">One tap opens everything: pages, call, speech, search, settings.</p></div></div><div class="row"><div><h2>Unfolded · split view</h2><div class="dev wide"><div class="statusbar"><span>3:41</span><span class="mini"></span></div>
+  <div class="chat" data-chat style="width:418px;top:24px;padding-bottom:14px"><span data-composer></span></div>
+  <div class="fade" style="width:418px;top:24px;height:30px"></div>
+  <div class="abs" style="left:362px;top:34px"><span style="position:relative;margin-top:6px"><span class="av" style="width:40px;height:40px;"></span><span class="btn s28" data-i="dots" style="position:absolute;right:-8px;bottom:-8px;width:20px;height:20px"></span></span></div>
+  <div class="menu" style="left:160px;top:86px;width:250px"><div class="on"><span class="av" style="width:22px;height:22px;"></span>Master Chief</div><div><span class="desk" style="width:20px;height:20px"></span>Overview</div><hr>
+<div><svg data-i="phone" style="color:var(--green)"></svg>Start call</div>
+<div><svg data-i="mic"></svg>Dictate<small>hold</small></div>
+<div><svg data-i="wave"></svg>Read replies aloud<small>off</small></div><hr><div><svg data-i="split"></svg>Split view<small>on</small></div><div><svg data-i="search"></svg>Search</div><div><svg data-i="gear"></svg>Settings</div></div>
+  <div class="pane" data-pane style="left:418px;top:24px"></div>
+  <span class="tag" style="left:16px;top:40px">no header · one floating 40 pt button</span>
+</div><p class="cap" style="max-width:951px">Shown with the menu open. Split view is a switch inside the menu; the pane has no header of its own.</p></div></div>
+<div class="notes"><h3>What moves where</h3><ul>
+<li><b>Assistant / office:</b> first two rows of the menu; the button's avatar shows the current page.</li>
+<li><b>Call:</b> "Start call" row in the menu.</li>
+<li><b>Speech options:</b> "Dictate" and "Read replies aloud" rows; the composer's own mic stays where it is.</li>
+<li><b>Split toggle:</b> a switch row in the menu on the unfolded screen; absent on the small screen.</li>
+<li><b>Composer:</b> unchanged.</li></ul>
+<h3>Trade-off</h3><p>Least visual chrome and no small touch targets (one 40 pt button, 44 pt menu rows). The cost: everything is two taps, including starting a call and switching between Master Chief and the Overview, and the controls are invisible until the menu is opened.</p></div></body></html>

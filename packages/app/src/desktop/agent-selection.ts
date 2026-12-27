@@ -2,6 +2,8 @@ import { isLevel, levelChoices, levelMapping, levelValue, selectionLevel, type L
 export type AgentSelection = { model: string; effort: string; speed?: string; agent?: string };
 export type ServiceTier = { id: string; name: string; description?: string };
 export type Model = { resolvedFamilies?: string[]; callLevels?: Partial<Record<Level, string>>; model: string; displayName: string; isDefault?: boolean; supportedReasoningEfforts: { reasoningEffort: string }[]; serviceTiers?: ServiceTier[] };
+/** Providers whose models are read from the Mac; Claude uses fixed aliases, the others offer levels only. */
+export const hasModelCatalog = (provider?: string) => ['codex', 'ollama', 'antigravity', 'openrouter'].includes(provider || '');
 /** Providers that run the Claude binary; only these can stop one sub-agent (mirrors crates/core provider_capabilities). */
 export const supportsSubagentStop = (provider?: string) => provider === "claude" || provider === "ollama" || provider === "openrouter";
 export const defaultSelection: AgentSelection = { model: "", effort: "default" };
@@ -62,3 +64,21 @@ export function levelSelection(value: AgentSelection, provider: string | undefin
   const family = levelMapping(prov, level, configuration).family;
   return { ...value, model: levelValue(provider, level), effort: 'default', speed: speedChoices(prov, family, models).length ? value.speed : undefined };
 }
+/** The selection a concrete model pick produces: thinking and speed are kept only when that model supports them. */
+export function modelSelection(value: AgentSelection, provider: string | undefined, model: string, models: Model[] = []): AgentSelection {
+  const prov = provider || '';
+  return { ...value, model, effort: effortChoices(prov, model, models).includes(value.effort) ? value.effort : 'default', speed: speedChoices(prov, model, models).length ? value.speed : undefined };
+}
+/** The selection an assistant switch produces: the level carries over, thinking and speed start fresh. */
+export const assistantSelection = (agent: string, provider: string | undefined, model: string): AgentSelection => ({ agent, model: assistantSwitchModel(provider, model), effort: 'default' });
+/**
+ * Whether a send must tell the host that this model was picked by the owner. Master Chief and project managers can have a fixed level in Settings
+ * (`task_routing.chief`), which the host applies over the thread's own options; only a flagged pick wins over it.
+ */
+export const pickOverridesChiefLevel = (isChief: boolean, pick: AgentSelection | undefined): boolean => isChief && !!pick?.model.trim();
+/** What a chief thread runs on while nothing is picked: the fixed level from Settings, else the thread's own options. */
+export const chiefDefaultSelection = (isChief: boolean, level: string | undefined | null, own: AgentSelection): AgentSelection =>
+  isChief && level && level !== 'auto' ? { ...own, model: `freddai-level:${level}`, effort: 'default', speed: undefined } : own;
+
+/** The name shown in a picker row under its provider's heading: "Claude · Personal" is "Personal" there. Spoken labels keep the full name. */
+export const agentRowName = (label: string) => label.replace(/^[^·]+ · (?=\S)/, '');

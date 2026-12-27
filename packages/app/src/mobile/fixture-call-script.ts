@@ -22,7 +22,7 @@ import { addVoiceLogTap } from '../conversation/voiceLog';
 export const FIXTURE_CALL_SCENARIO = 'just-listen-call';
 export const FIXTURE_PAUSE_SCENARIO = 'just-listen-pause';
 export const FIXTURE_NATURAL_SCENARIO = 'natural-pause';
-export const isFixtureCallScenario = (scenario: unknown) => scenario === FIXTURE_CALL_SCENARIO || scenario === FIXTURE_PAUSE_SCENARIO || scenario === FIXTURE_NATURAL_SCENARIO;
+export const isFixtureCallScenario = (scenario: unknown) => scenario === FIXTURE_CALL_SCENARIO || scenario === FIXTURE_PAUSE_SCENARIO || scenario === FIXTURE_NATURAL_SCENARIO || scenario === 'agent-picker';
 /** Two control events closer than this are one tap delivered twice (mirrors the controller's own coalescing; only used to decide when the script starts/stops). */
 const SAME_TAP_MS = 400;
 const PAUSE = { parts: [['pause test alpha the first part of my thought', 'pause test bravo and a second sentence of part one'], ['pause test charlie after thinking for a while', 'pause test delta the end of part two']], pauseMs: 12_000, rolls: [4000, 9000], speechMs: 2000, transcribeMs: 800, gapMs: 1500 };

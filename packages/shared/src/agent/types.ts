@@ -78,7 +78,7 @@ export type CompletionCallback = {
   id: string;
   targets: { thread: string; title: string; state: string; trigger?: Quote; /** Short request line (the to-do title), never the user's raw message. */ subject?: string; /** The worker thread's last digest, snapshotted when the notice was built. */ card?: AssistantDigest | null }[];
 };
-export type Message = { callback?: CompletionCallback; /** Who composed a user message: "user" or "host" (wake cards, report-back messages). */ origin?: string; /** Set on the assistant message the host appended to report a worker's result, status or blocker. */ report_back?: ReportBackMeta; dispatch?: MessageDispatch; /** Messages this one quotes (an agent report may quote several). */ quotes?: Quote[]; toolTextBytes?: number; toolTextHash?: string; /** false = the full tool text is known to be gone (retention); the reader replies with the expired shape. */ fullAvailable?: boolean; delivery?: string; /** Creation time, epoch ms (absent on old records). */ at?: number; id: string; role: string; text: string; attachments?: Attachment[] };
+export type Message = { callback?: CompletionCallback; /** On a message with a status card: the user's request it answers, one line (sent by the host, not stored). */ request?: string; /** Who composed a user message: "user" or "host" (wake cards, report-back messages). */ origin?: string; /** Set on the assistant message the host appended to report a worker's result, status or blocker. */ report_back?: ReportBackMeta; dispatch?: MessageDispatch; /** Messages this one quotes (an agent report may quote several). */ quotes?: Quote[]; toolTextBytes?: number; toolTextHash?: string; /** false = the full tool text is known to be gone (retention); the reader replies with the expired shape. */ fullAvailable?: boolean; delivery?: string; /** Creation time, epoch ms (absent on old records). */ at?: number; id: string; role: string; text: string; attachments?: Attachment[] };
 export type Pending = {
   id?: string | number;
   method?: string;
@@ -97,6 +97,8 @@ export function isCarriedOver(pending: unknown): boolean {
   return !!pending && typeof pending === "object" && !!(pending as Pending).freddai?.carried_over;
 }
 export type Session = {
+  /** The owner chose Full access, but the thread's agent cannot give it now: the thread asks (`options.permission_mode` is "ask") and the choice returns by itself on an agent that allows it. */
+  full_access_held?: boolean;
   origin?: { kind: string; thread?: string | null; project?: string | null } | null;
   archived?: boolean;
   pinned?: boolean;

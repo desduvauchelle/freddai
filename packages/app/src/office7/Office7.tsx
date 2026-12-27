@@ -95,7 +95,7 @@ function Tooltip({ tip, shrine }: { tip: CampusTip | null; shrine: ShrineInfo })
   return null;
 }
 
-type Shell = Pick<OfficeProps, "renderTaskControls" | "fitStage">;
+type Shell = Pick<OfficeProps, "renderTaskControls" | "fitStage" | "flat">;
 
 /** Order panel for the building the user clicked (only when the shell can give orders). The old project-chip row is gone. */
 function OrderPanel({ projects, selected, shell, floating, onListening }: { projects: readonly SceneProject[]; selected: string | null; shell: Shell; floating?: boolean; onListening: (v: boolean) => void }) {
@@ -135,10 +135,10 @@ function MiniCard({ model, projects, shell, recent, schedules, now, onOpenThread
   const [sound, toggleSound] = useCampusSound(model.agents, expanded);
   const shrine = useShrineInfo(schedules, now);
   const campus = useCampus({
-    mode: "mini", fitStage: shell.fitStage, projects: scene, reduced, paused: expanded, selected, schedules, now,
+    mode: "mini", fitStage: shell.fitStage, flat: shell.flat, projects: scene, reduced, paused: expanded, selected, schedules, now,
     onAgent: a => onOpenThread(a.threadId), onBuilding: id => setSelected(s => (s === id ? null : id)), onBackground: onExpand,
   });
-  return <section className="office7-mini" aria-label="Office">
+  return <section className="office7-mini" aria-label="Office" data-flat={shell.flat || undefined}>
     <CampusStage campus={campus} full={false} label={sceneLabel(projects.length, model.summary)} shrine={shrine}>
       <span className="office7-sr" role="status">{model.summary}</span>
       <OfficeMenu recentOnly={recent.recentOnly} hidden={recent.hidden} onToggleRecent={recent.onToggle} sound={{ on: sound, onToggle: toggleSound }} onFullscreen={onExpand} />
@@ -197,7 +197,7 @@ function Overlay({ model, projects, recent, shell, schedules, now, onOpen, onClo
   </div>, document.body);
 }
 
-export function Office7({ fitStage, sessions, projects: sourceProjects, projectNameUppercase = false, schedules, queuedThreadIds, now, variant, onOpenThread, onExpand, onClose, renderTaskControls }: OfficeProps) {
+export function Office7({ fitStage, flat, sessions, projects: sourceProjects, projectNameUppercase = false, schedules, queuedThreadIds, now, variant, onOpenThread, onExpand, onClose, renderTaskControls }: OfficeProps) {
   const allProjects = useMemo(() => sourceProjects.map(p => ({ ...p, name: formatProjectName(p.name, projectNameUppercase) })), [sourceProjects, projectNameUppercase]);
   const clock = now ?? Date.now();
   const [recentOnly, setRecentOnly] = useState(true);
@@ -211,7 +211,7 @@ export function Office7({ fitStage, sessions, projects: sourceProjects, projectN
   const closeFull = useCallback(() => { setExpanded(false); onClose?.(); }, [onClose]);
   const openFromFull = useCallback((id: string) => { closeFull(); onOpenThread(id); }, [closeFull, onOpenThread]);
   const expand = useCallback(() => { setExpanded(true); onExpand?.(); }, [onExpand]);
-  const shell: Shell = { renderTaskControls, fitStage };
+  const shell: Shell = { renderTaskControls, fitStage, flat };
   if (variant === "full") return <Overlay model={model} projects={slim} recent={recent} shell={shell} schedules={schedules} now={clock} onOpen={openFromFull} onClose={closeFull} />;
   return <MiniCard model={model} projects={slim} shell={shell} recent={recent} schedules={schedules} now={clock} onOpenThread={onOpenThread} onExpand={expand} expanded={expanded}>
     {expanded && <Overlay model={model} projects={slim} recent={recent} shell={shell} schedules={schedules} now={clock} onOpen={openFromFull} onClose={closeFull} />}

@@ -848,7 +848,7 @@ pub fn heartbeat_message(a: &Autonomy, running: usize, starts_today: usize) -> S
         "Autonomy mode: propose. Every start is held and asked once, inline, as a Yes / No question, so propose concrete tasks with freddai_propose / freddai_start_task and let the user decide. Never re-propose something already asked (it lapses after 24 hours), and never bulk-propose.".into()
     };
     format!(
-        "Heartbeat (scheduled check-in, not a user message). Review open to-dos, failed or needs-review threads, and threads waiting for the user's approval or answer, among those you started or sent a message to (you cannot approve for the user: relay what is asked, with the thread link). A to-do link alone never grants monitoring. Do not report unrelated thread completions. In propose mode propose concrete next tasks; in budgeted mode start them within budget. Post NOTHING in the chat during a heartbeat unless the user must decide something or a thread is truly blocked (then ONE short message with the question and the thread link): never a progress line, a status line, a \"nothing to do\" line or a summary of what you checked. You may still act (propose, start, send) as allowed below; acting needs no chat message. {budget}"
+        "Heartbeat (scheduled check-in, not a user message). Review open to-dos, failed or needs-review threads, and threads waiting for the user's approval or answer, among those you started or sent a message to (you cannot approve for the user: relay what is asked, with the thread link). A to-do link alone never grants monitoring. Do not report unrelated thread completions. In propose mode propose concrete next tasks; in budgeted mode start them within budget. Post NOTHING in the chat during a heartbeat unless the user must decide something or a thread is truly blocked (then ONE short message with the thread link and the question on one `**DECIDE:**` line): never a progress line, a status line, a \"nothing to do\" line or a summary of what you checked. You may still act (propose, start, send) as allowed below; acting needs no chat message. {budget}"
     )
 }
 
@@ -1022,6 +1022,86 @@ pub(crate) fn send(
     }
 }
 
+/// Request id of the notice for one failed approval: one per proposal, whoever sends it.
+pub(crate) fn failed_approval_id(proposal: &str) -> String {
+    format!("{WAKE_ID_PREFIX}approval-failed-{proposal}")
+}
+/// What the AI that asked reads when the owner said yes and the call then failed. `fix`: what checking the same
+/// arguments again says now, when that names a correction.
+pub(crate) fn failed_approval_message(p: &crate::commander::Proposal, fix: Option<&str>) -> String {
+    let mut args = p.arguments.clone();
+    if let Some(prompt) = args["prompt"].as_str().map(|t| clip(t, 200)) {
+        args["prompt"] = json!(prompt);
+    }
+    let fix = fix
+        .map(|e| format!("\nCheck of the same arguments now: {e}"))
+        .unwrap_or_default();
+    let state = match p.tool.as_str() {
+        "freddai_save_schedule" | "freddai_schedule_action" => "freddai_list_schedules",
+        "freddai_start_task" | "freddai_send_message" => "freddai_list_threads",
+        _ => "the matching list or read tool",
+    };
+    format!(
+        "Approval notice (not a user message): the user approved this request, but it failed when Freddai ran it. Do not tell the user it worked. That approval is used up.\n- {} (proposal {}): {}\nTool: {}. Arguments (prompt shortened): {}{fix}\nFirst read the current state with {state} and your own later requests in this conversation: if it already exists, or a newer request for the same thing is waiting for the user, do not ask again. If the arguments were wrong, call the tool once more with only the wrong ones corrected and the full original prompt, keeping what the user wanted, including the exact stop time; that asks the user again. If you cannot fix it, tell the user in one short sentence what failed.",
+        clip(&p.summary, 200),
+        p.id,
+        p.error.as_deref().unwrap_or("unknown error"),
+        p.tool,
+        clip(&args.to_string(), 1500),
+    )
+}
+/// Tells each conversation whose approved request failed, once: right after the failure, and from the tick for one
+/// that could not be queued then. The queue drops a repeat of the same request id.
+pub(crate) fn notify_failed_approvals(
+    rt: &Runtime,
+    store: &Store,
+    chief: &crate::runtime::Project,
+) {
+    let due = match store.proposals() {
+        Ok(all) => all.into_iter().filter(|p| p.failure_notice_due),
+        Err(error) => return fail(store, "approval_failed", &error),
+    };
+    for p in due {
+        let Some(thread) = p.caller_thread.clone() else { continue };
+        // Only a conversation of this chief that still exists can act on it; the card keeps showing the failure.
+        let reachable = rt.session_brief(&thread).is_some_and(|b| b.project == chief.id && b.live);
+        // The checks an agent's own call gets, run again now: they name the correction and count the runs still left.
+        let fix = (p.tool == "freddai_save_schedule")
+            .then(|| {
+                let context = crate::mcp::Context {
+                    project: p.caller_project.clone(),
+                    thread: p.caller_thread.clone(),
+                };
+                crate::mcp::preflight_schedule(rt, &p.arguments, &context).err()
+            })
+            .flatten();
+        let sent = if reachable {
+            send(
+                rt,
+                store,
+                &thread,
+                "approval_failed",
+                json!({"proposal":p.id,"tool":p.tool,"error":p.error}),
+                failed_approval_message(&p, fix.as_deref()),
+                failed_approval_id(&p.id),
+                vec![],
+                vec![],
+            )
+        } else {
+            fail(store, "approval_failed", "The conversation that asked is gone or archived");
+            Ok(())
+        };
+        // A send that failed is already logged; it stays due for the next tick.
+        if sent.is_ok() {
+            if let Err(error) = store.proposal_update(&p.id, |p| {
+                p.failure_notice_due = false;
+                Ok(())
+            }) {
+                fail(store, "approval_failed", &error);
+            }
+        }
+    }
+}
 fn fail(store: &Store, kind: &str, error: &str) {
     eprintln!(
         "{}",
@@ -1057,6 +1137,7 @@ pub fn tick(rt: &Runtime) {
             last.insert(chief.path.clone(), now_s);
         }
         let store = Store::new(&chief.path);
+        notify_failed_approvals(rt, &store, chief);
         if let Err(error) = tick_inner(rt, &store, chief, commander_id.as_deref()) {
             fail(&store, "tick", &error);
         }

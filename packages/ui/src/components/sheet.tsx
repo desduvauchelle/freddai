@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { cn } from "@freddai/ui/lib/utils"
-import { modalRegistration } from "@freddai/ui/lib/modal-registry"
+import { modalRegistration, type ModalInfo } from "@freddai/ui/lib/modal-registry"
 import { XIcon } from "lucide-react"
 import { Dialog as SheetPrimitive } from "radix-ui"
 
@@ -49,14 +49,19 @@ function SheetContent({
   children,
   side = "right",
   showCloseButton = true,
+  overlayClassName,
+  modal,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
   side?: "top" | "right" | "bottom" | "left"
   showCloseButton?: boolean
+  overlayClassName?: string
+  /** What the modal registry should know about this sheet beyond "it is open". */
+  modal?: Omit<ModalInfo, "kind">
 }) {
   return (
     <SheetPortal>
-      <SheetOverlay />
+      <SheetOverlay className={overlayClassName} />
       <SheetPrimitive.Content
         data-slot="sheet-content"
         data-side={side}
@@ -74,7 +79,7 @@ function SheetContent({
         )}
         {...props}
       >
-        {modalRegistration()}
+        {modalRegistration("sheet", modal)}
         {children}
         {showCloseButton && (
           <SheetPrimitive.Close className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-secondary">

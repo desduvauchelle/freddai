@@ -62,7 +62,22 @@ export function useAccountUsagePoller(accounts: Account[], native: boolean) {
   }, [ids, native, revision]);
 }
 
+/** The usage part of an agent picker row, already worded: the web row and the native sheet only lay it out. */
+export type UsageColumns = {
+  /** 0-100 for the bar; null draws no bar (no reading, unlimited, pay per use). */
+  bar: number | null;
+  /** "88% left", "Unlimited", or why there is no number ("Sign-in expired · reconnect"). */
+  amount: string;
+  /** "resets Fri 09:00"; empty when there is nothing to reset. */
+  reset: string;
+  /** "2h old" when the reading is not current; empty otherwise. */
+  age: string;
+};
+/** The columns as one spoken sentence. */
+export const usageColumnsText = (c: UsageColumns) => [c.amount, c.reset, c.age && `reading is ${c.age}`].filter(Boolean).join(", ");
+
 export type AccountUsageView = {
+  columns: UsageColumns;
   remaining: number | null; relativeReset: string; stale: boolean;
   rows: { key: string; name: string; label?: string; text: string }[];
   /** Full one-line usage text (rows joined, or the empty/error/retrieving text). */
@@ -89,11 +104,11 @@ function ageLabel(ms: number): string {
 /** One presentation for desktop and companion account usage. */
 export function accountUsageView(a: { id: string; provider: string }, raw: UsageEntry | undefined, now: number, auth: { status: string } = { status: "unknown" }): AccountUsageView {
     if (a.provider === "ollama") {
-      return { remaining: 100, relativeReset: "", stale: false, rows: [], text: "Unlimited",
+      return { remaining: 100, relativeReset: "", stale: false, rows: [], columns: { bar: null, amount: "Unlimited", reset: "", age: "" }, text: "Unlimited",
         isError: false, exhausted: false, detail: "Unlimited", ariaText: "Unlimited" };
     }
     if (a.provider === "openrouter") {
-      return { remaining: 100, relativeReset: "", stale: false, rows: [], text: "Pay per use",
+      return { remaining: 100, relativeReset: "", stale: false, rows: [], columns: { bar: null, amount: "Pay per use", reset: "", age: "" }, text: "Pay per use",
         isError: false, exhausted: false, detail: "Billed by OpenRouter", ariaText: "Pay per use, billed by OpenRouter" };
     }
     const usage = raw?.usage;
@@ -104,7 +119,8 @@ export function accountUsageView(a: { id: string; provider: string }, raw: Usage
     const windows = currentWindows(usage?.windows || [], stale, now);
     const summary = usageSummary(windows, now);
     // An old reading says so in the visible text: automatic routing does not rely on it, so it must not look current.
-    const age = stale && usage ? ` · ${ageLabel(now - usage.checked_at)}` : "";
+    const readingAge = stale && usage ? ageLabel(now - usage.checked_at) : "";
+    const age = readingAge && ` · ${readingAge}`;
     const ariaSuffix = stale ? " · last known" : "";
     const lines: { key: string; name: string; line: UsageLine; label?: string }[] = [];
     if (summary.weekly) lines.push({ key: "week", name: "Week", line: summary.weekly });
@@ -114,5 +130,12 @@ export function accountUsageView(a: { id: string; provider: string }, raw: Usage
     const visible = rows.length ? rows.map((r, i) => `${lines[i].label ? `${lines[i].label} · ` : ""}${r.text}`).join("; ") : (usage && !result?.error ? (usage.windows.length ? "Waiting for usage after the reset" : "No usage limits reported") : (result?.error || auth.status === "expired" ? errorText : "Retrieving usage"));
     const ariaText = lines.length ? lines.map(r => `${pct(r.line)} left · ${r.line.relativeReset} (${r.name})${ariaSuffix}`).join("; ") : visible;
     const detail = [...summary.lines.map(l => `${l.label}: ${pct(l)} left · ${l.resetText}`), ...(stale && lines.length ? [`Last known reading, ${ageLabel(now - (usage?.checked_at ?? now))}. Automatic routing does not count on readings over 5 minutes old.`] : []), ...(result?.error ? [result.error] : [])].join("\n");
-    return { remaining: lines[0]?.line.remaining ?? null, relativeReset: lines[0]?.line.relativeReset ?? "", stale, rows, text: visible, isError: !!result?.error, exhausted: isUsageExhausted(windows, now), detail, ariaText, error: result?.error };
+    const exhausted = isUsageExhausted(windows, now);
+    // A used-up session blocks the agent whatever is left of the week, so that is the number (and the reset) to choose by.
+    const blocking = exhausted && summary.session?.remaining === 0 && lines[0]?.line.remaining !== 0 ? summary.session : null;
+    const shown = blocking ?? lines[0]?.line;
+    const columns: UsageColumns = shown && shown.remaining !== null
+      ? { bar: shown.remaining, amount: `${Math.round(shown.remaining)}% left${blocking ? " this session" : ""}`, reset: shown.resetText, age: readingAge }
+      : { bar: null, amount: visible, reset: "", age: "" };
+    return { columns, remaining: lines[0]?.line.remaining ?? null, relativeReset: lines[0]?.line.relativeReset ?? "", stale, rows, text: visible, isError: !!result?.error, exhausted, detail, ariaText, error: result?.error };
 }

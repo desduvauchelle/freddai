@@ -3,28 +3,55 @@ use serde_json::{json, Value};
 
 pub(crate) const CONVERSATIONAL_IDENTITY: &str = "When referring to yourself by name in conversation, use the exact name Freddy, in written replies and in spoken call replies. Pronounce Freddy like the given name (FRED-ee). First-person pronouns are fine. Freddai is the app; use existing names for products, projects, roles, and quoted text.";
 
-pub(crate) fn conversation_instructions(commander: bool) -> String {
-    let card = crate::commander::STATUS_CARD_INSTRUCTION;
-    if commander {
-        format!("{CONVERSATIONAL_IDENTITY}\n\n{card}")
+/// Whose system instructions a turn gets. Only Master Chief is a plain chat; every other thread ends its work with a status card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ChatRole {
+    Thread,
+    /// A project manager or a restricted thread: no file tools, so no file guidance.
+    Locked,
+    MasterChief,
+}
+impl ChatRole {
+    pub(crate) fn of(project: &crate::runtime::Project) -> Self {
+        if project.is_commander() {
+            Self::MasterChief
+        } else if project.is_manager() {
+            Self::Locked
+        } else {
+            Self::Thread
+        }
+    }
+    /// How this chat reports: the status card, or (Master Chief) plain sentences.
+    pub(crate) fn reply_format(self) -> &'static str {
+        match self {
+            Self::MasterChief => crate::commander::PLAIN_CHAT_INSTRUCTION,
+            Self::Locked | Self::Thread => crate::commander::STATUS_CARD_INSTRUCTION,
+        }
+    }
+}
+
+pub(crate) fn conversation_instructions(role: ChatRole) -> String {
+    let format = role.reply_format();
+    if role == ChatRole::Thread {
+        format!("{CONVERSATIONAL_IDENTITY}\n\n{WORKER_FILE_GUIDANCE}\n\n{format}")
     } else {
-        format!("{CONVERSATIONAL_IDENTITY}\n\n{WORKER_FILE_GUIDANCE}\n\n{card}")
+        format!("{CONVERSATIONAL_IDENTITY}\n\n{format}")
     }
 }
 
 /// System-level guidance appended for worker (non-commander) threads on Claude and Codex.
 pub const WORKER_FILE_GUIDANCE: &str = "When you create or locate a file for the user (images, videos, audio, PDFs, documents), reference it in your reply with Markdown using its absolute path, e.g. `![Hero image](/Users/name/Desktop/hero.png)` or `[Clip](/Users/name/Movies/clip.mov)`. Freddai renders such references inline (with a lightbox/player) on the user's Mac and phone; bare paths or URLs are not rendered. For hosted images use the same Markdown image syntax with the https URL. For a local web preview, do not leave a server running in your own shell (it is stopped when your turn ends); call freddai_share_preview with the start command (bind 127.0.0.1; use `{port}` in it and omit port for the project's stable port), the absolute cwd and the path, and link the returned URL only when the tool returned verified. If it returns an error, fix it or tell the user it failed; never hand over an unverified localhost link. Stop previews you no longer need with freddai_stop_preview.";
 /// Chief instructions plus the standing-instructions section, as sent to Codex `developerInstructions` and Claude
-/// `--append-system-prompt`. Non-chief threads pass `None` and get exactly `conversation_instructions(false)`.
-pub(crate) fn instructions_with_standing(commander: bool, standing: Option<&str>) -> String {
+/// `--append-system-prompt`. Non-chief threads pass `None` and get exactly `conversation_instructions(ChatRole::Thread)`.
+pub(crate) fn instructions_with_standing(role: ChatRole, standing: Option<&str>) -> String {
     match standing {
-        Some(s) if !s.is_empty() => format!("{}\n\n{s}", conversation_instructions(commander)),
-        _ => conversation_instructions(commander),
+        Some(s) if !s.is_empty() => format!("{}\n\n{s}", conversation_instructions(role)),
+        _ => conversation_instructions(role),
     }
 }
 /// Sets `developerInstructions` on a built `thread/start` or `thread/resume` request (both accept it).
-pub(crate) fn apply_developer_instructions(request: &mut Value, commander: bool, standing: Option<&str>) {
-    request["params"]["developerInstructions"] = json!(instructions_with_standing(commander, standing));
+pub(crate) fn apply_developer_instructions(request: &mut Value, role: ChatRole, standing: Option<&str>) {
+    request["params"]["developerInstructions"] = json!(instructions_with_standing(role, standing));
 }
 pub fn codex_start(cwd: &str, resume: Option<&str>, mode: PermissionMode) -> Value {
     let mut params = json!({"cwd":cwd,"approvalPolicy":"on-request","sandbox":"workspace-write"});
@@ -403,28 +430,39 @@ mod tests {
         let standing = "## The owner's standing instructions (highest priority)\nPREF-MARK";
         for resume in [None, Some("existing")] {
             let mut chief = codex_start("/project", resume, PermissionMode::Ask);
-            apply_developer_instructions(&mut chief, true, Some(standing));
+            apply_developer_instructions(&mut chief, ChatRole::MasterChief, Some(standing));
             let text = chief["params"]["developerInstructions"].as_str().unwrap();
             assert!(text.starts_with(CONVERSATIONAL_IDENTITY) && text.ends_with("PREF-MARK"), "{resume:?}");
             assert_eq!(chief["method"], if resume.is_some() { "thread/resume" } else { "thread/start" });
             let mut worker = codex_start("/project", resume, PermissionMode::Ask);
-            apply_developer_instructions(&mut worker, false, None);
-            assert_eq!(worker["params"]["developerInstructions"], json!(conversation_instructions(false)));
+            apply_developer_instructions(&mut worker, ChatRole::Thread, None);
+            assert_eq!(worker["params"]["developerInstructions"], json!(conversation_instructions(ChatRole::Thread)));
         }
     }
     #[test]
-    fn status_card_rules_reach_every_thread_exactly_once() {
+    fn status_card_rules_reach_every_thread_once_and_master_chief_never() {
         let card = crate::commander::STATUS_CARD_INSTRUCTION;
-        for commander in [false, true] {
-            assert_eq!(conversation_instructions(commander).matches(card).count(), 1);
+        let plain = crate::commander::PLAIN_CHAT_INSTRUCTION;
+        for (role, cards) in [(ChatRole::Thread, 1), (ChatRole::Locked, 1), (ChatRole::MasterChief, 0)] {
+            let acp = crate::acp::conversation_prompt("s", vec![], role);
+            let mut codex = codex_start("/project", Some("t"), PermissionMode::Ask);
+            apply_developer_instructions(&mut codex, role, Some("PREF"));
+            for text in [
+                conversation_instructions(role),
+                instructions_with_standing(role, Some("PREF")),
+                codex["params"]["developerInstructions"].as_str().unwrap().to_owned(),
+                acp["prompt"][0]["text"].as_str().unwrap().to_owned(),
+            ] {
+                assert_eq!(text.matches(card).count(), cards, "{role:?}");
+                assert_eq!(text.matches(plain).count(), 1 - cards, "{role:?}");
+            }
         }
+        assert!(plain.contains("Never end your own replies with a status card"));
         // A user-started thread: Codex developerInstructions and the Claude flag value each carry it once.
         let mut worker = codex_start("/project", None, PermissionMode::Ask);
-        apply_developer_instructions(&mut worker, false, None);
+        apply_developer_instructions(&mut worker, ChatRole::Thread, None);
         assert_eq!(worker["params"]["developerInstructions"].as_str().unwrap().matches(card).count(), 1);
-        assert_eq!(instructions_with_standing(false, Some("PREF")).matches(card).count(), 1);
-        let acp = crate::acp::conversation_prompt("s", vec![]);
-        assert_eq!(acp["prompt"][0]["text"].as_str().unwrap().matches(card).count(), 1);
+        assert_eq!(instructions_with_standing(ChatRole::Thread, Some("PREF")).matches(card).count(), 1);
     }
     #[test]
     fn resume_stays_on_exact_session() {

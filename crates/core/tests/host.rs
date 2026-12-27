@@ -141,6 +141,97 @@ mod unix {
         assert!(restarted.wait().unwrap().success());
         std::fs::remove_dir_all(root).unwrap();
     }
+    /// Ask, refuse, correct, approve, late failure and recovery through a real host process and its socket.
+    /// The account's provider does not exist, so no agent can start.
+    #[test]
+    fn schedule_requests_are_checked_corrected_and_late_failures_reach_the_asking_chat() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let (chief_dir, work) = (root.join("commander-home"), root.join("work"));
+        std::fs::create_dir_all(&chief_dir).unwrap();
+        std::fs::create_dir_all(&work).unwrap();
+        let account = |id: &str| json!({"id":id,"name":id,"provider":"offline-fixture","color":"#fff","path":""});
+        std::fs::write(
+            root.join("workspace.json"),
+            serde_json::to_vec(&json!({
+                "accounts":[account("chief-agent"),account("work-agent")],
+                "projects":[
+                    {"id":"mc","name":"Master Chief","path":chief_dir,"color":"#fff","policy":"inherit","kind":"commander"},
+                    {"id":"work","name":"Work","path":work,"color":"#fff","policy":"inherit"}],
+                "sessions":[{"id":"chief","project":"mc","account":"chief-agent","title":"Chief","status":"done","updated":1,"messages":[],"pending":null,"error":null}],
+                "preferences":freddai_core::runtime::Database::default().preferences
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let mut host = spawn(&root);
+        wait_ready(&root);
+        assert_eq!(call(&root, "hello", json!({})).unwrap()["approval_failure_notices"], true);
+        let save = |extra: serde_json::Value| {
+            let mut args = json!({"project":"work","account":"work-agent","name":"Sprint","cron":"*/10 * * * *","timezone":"America/Los_Angeles","prompt":"Check","enabled":true,"request_id":"sprint"});
+            args.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            call(&root, "mcp_tool", json!({"name":"freddai_save_schedule","arguments":args,"context":{"project":"mc","thread":"chief"}})).unwrap()
+        };
+        let proposals = || call(&root, "commander_proposals", json!({})).unwrap().as_array().unwrap().clone();
+        let schedules = || call(&root, "snapshot", json!({})).unwrap()["schedules"].as_array().unwrap().clone();
+        let answer = |held: &serde_json::Value| call(&root, "commander_proposal_respond", json!({"id":held["proposal_id"],"approve":true})).unwrap();
+        let end = (chrono::Utc::now() + chrono::Duration::hours(2)).to_rfc3339();
+
+        // Both failures from 2026-12-24: refused at once, with the correction, and the owner is not asked.
+        let both = save(json!({"end_date":end,"max_runs":18}));
+        let time = save(json!({"end_date":end}));
+        for refused in [&both, &time] {
+            assert!(refused["ok"] == false && refused.get("held").is_none(), "{refused}");
+            assert_eq!(refused["error_details"]["owner_asked"], false, "{refused}");
+        }
+        assert!(proposals().is_empty() && schedules().is_empty());
+
+        // The suggested correction is asked once, and saved only by the yes.
+        let fix = time["error_details"]["suggested_arguments"].clone();
+        let held = save(fix.clone());
+        assert_eq!(held["held"], true, "{held}");
+        assert_eq!(save(fix.clone())["proposal_id"], held["proposal_id"]);
+        assert!(proposals().len() == 1 && schedules().is_empty());
+        assert_eq!(answer(&held)["status"], "approved");
+        assert_eq!(schedules().len(), 1);
+        assert_eq!(schedules()[0]["enabled"], true);
+
+        // A valid request whose agent is switched off before the yes: failed, not saved, and the asking chat is told once.
+        let late = save(json!({"name":"Late","request_id":"late","max_runs":6}));
+        call(&root, "set_account_enabled", json!({"account":"work-agent","enabled":false})).unwrap();
+        let failed = answer(&late);
+        assert_eq!(failed["status"], "failed", "{failed}");
+        assert_eq!(schedules().len(), 1);
+        let id = format!("commander-approval-failed-{}", late["proposal_id"].as_str().unwrap());
+        let told = || {
+            let s = call(&root, "snapshot", json!({})).unwrap();
+            let chief = s["sessions"].as_array().unwrap().iter().find(|x| x["id"] == "chief").unwrap().to_string();
+            format!("{chief}{}", s["queues"]).contains(&id)
+        };
+        for _ in 0..100 {
+            if told() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(told(), "the failure notice must reach the chat that asked");
+
+        // Recovery after a crash of the host: the failure is still a failure, and a new request needs its own yes.
+        call(&root, "set_account_enabled", json!({"account":"work-agent","enabled":true})).unwrap();
+        host.kill().unwrap();
+        host.wait().unwrap();
+        let mut restarted = spawn(&root);
+        wait_ready(&root);
+        let again = save(json!({"name":"Late","request_id":"late","max_runs":6}));
+        assert_ne!(again["proposal_id"], late["proposal_id"]);
+        assert_eq!(schedules().len(), 1);
+        assert_eq!(answer(&again)["status"], "approved");
+        assert_eq!(schedules().len(), 2);
+        let failed: Vec<_> = proposals().into_iter().filter(|p| p["status"] == "failed").collect();
+        assert!(failed.len() == 1 && failed[0]["id"] == late["proposal_id"], "{failed:?}");
+        call(&root, "upgrade_force", json!({})).unwrap();
+        assert!(restarted.wait().unwrap().success());
+        std::fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn host_is_single_owner_and_recovers_persisted_state() {
         let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());

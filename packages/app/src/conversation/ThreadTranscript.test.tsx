@@ -68,6 +68,46 @@ describe("ThreadTranscript", () => {
     expect(container.querySelector("article > small")).toBeNull();
   });
 
+  it("draws only the spoken part of a voice-call reply in a bubble", () => {
+    const { container, rerender } = render(<ThreadTranscript messages={[
+      { id: "1", role: "user", text: "Is it done?" },
+      { id: "2", role: "assistant", text: "Plain reply" },
+      { id: "3", role: "assistant", text: "<spoken>Yes, it is done.</spoken>\n\nThe detail" },
+    ]} />);
+    const bubbles = container.querySelectorAll(".voice-reply-bubble");
+    expect([...bubbles].map(b => b.textContent)).toEqual(["Yes, it is done."]);
+    expect(container.textContent).toContain("The detail");
+    expect(container.textContent).not.toContain("spoken>");
+    rerender(<ThreadTranscript masterChief messages={[{ id: "4", role: "assistant", text: "<spoken>Chief here.</spoken>\n\nMore\n\n---\n\n**STATUS: DONE**\n\n**RESULT:** Shipped" }]} />);
+    expect(container.querySelector(".voice-reply-bubble")?.textContent).toBe("Chief here.");
+  });
+
+  it("shows a spoken line once, streaming or finished, when the reply repeats it as text", () => {
+    const count = (root: HTMLElement, value: string) => (root.textContent ?? "").split(value).length - 1;
+    const line = "Okay, I've updated it.";
+    const show = (text: string, active: boolean) => <ThreadTranscript active={active} messages={[{ id: "1", role: "user", text: "Update it" }, { id: "2", role: "assistant", text }]} />;
+    for (const body of ["", `\n\n${line}`]) {
+      const { container, rerender, unmount } = render(show(`<spoken>${line}</spoken>${body}`, true));
+      expect(count(container, line)).toBe(1);
+      rerender(show(`<spoken>${line}</spoken>${body}`, false));
+      expect(count(container, line)).toBe(1);
+      expect(container.querySelector(".voice-reply-bubble")?.textContent).toBe(line);
+      unmount();
+    }
+    const { container } = render(show(`<spoken>${line}</spoken>\n\n${line}\n\nThe file is a.ts.`, false));
+    expect(count(container, line)).toBe(1);
+    expect(count(container, "The file is a.ts.")).toBe(1);
+  });
+
+  it("keeps plain text unboxed when a reply only mentions the spoken tag in code", () => {
+    const { container } = render(<ThreadTranscript messages={[
+      { id: "1", role: "assistant", text: "The `<spoken>` tag was missing. Nothing else changed." },
+      { id: "2", role: "assistant", text: "<spoken>Real answer.</spoken>\n\nIt has a `<spoken>` extractor and more detail." },
+    ]} />);
+    expect([...container.querySelectorAll(".voice-reply-bubble")].map(b => b.textContent)).toEqual(["Real answer."]);
+    expect([...container.querySelectorAll("code")].map(c => c.textContent)).toEqual(["<spoken>", "<spoken>"]);
+  });
+
   it("resolves attachment references per message and flags unknown names", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const a = { ...file, id: "a1", name: "01.png", mime: "image/png" };

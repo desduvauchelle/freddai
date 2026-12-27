@@ -10,7 +10,7 @@ const STATUS_LABELS: Record<string, string> = {
 
 const TLDR_LINE = /^\s*(?:#{1,6}\s*)?(?:\*\*|__)?\s*TL;?DR\s*:?\s*(?:\*\*|__)?\s*:?\s*(.*)$/i;
 const STATUS_LINE = /^\s*(?:\*\*|__)?\s*STATUS\s*:\s*(?:\*\*|__)?\s*([^*_\n]+?)\s*(?:\*\*|__)?\s*$/i;
-const CARD_FIELD = /^\s*(?:#{1,6}\s*)?(?:\*\*|__)\s*(ASK|PROOF|YOU CHECK|DECIDE|NEXT)\s*(?:\*\*|__)\s*:?\s*$/;
+const CARD_FIELD = /^\s*(?:#{1,6}\s*)?(?:\*\*|__)\s*(ASK|REQUEST|PROOF|YOU CHECK|DECIDE|NEXT)\s*(?:\*\*|__)\s*:?\s*$/;
 
 export function stripInlineMarkdown(text: string): string {
   return text
@@ -69,7 +69,10 @@ export function notificationTextFromMarkdown(md: string, opts: { maxLength?: num
       const key = m[1].trim().toUpperCase();
       status = STATUS_LABELS[key] ?? (key.charAt(0) + key.slice(1).toLowerCase());
       end = i;
-      while (end > 0 && /^\s*([-*_])(\s*\1){2,}\s*$|^\s*$/.test(all[end - 1])) end--;
+      const blank = () => { while (end > 0 && /^\s*([-*_])(\s*\1){2,}\s*$|^\s*$/.test(all[end - 1])) end--; };
+      blank();
+      // The card opens with the request; that is not part of the reply.
+      if (end > 0 && /^\s*\*\*REQUEST:?\*\*/i.test(all[end - 1])) { end--; blank(); }
       break;
     }
   }

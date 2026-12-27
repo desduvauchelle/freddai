@@ -15,6 +15,8 @@ export type SceneInput = {
   schedules?: readonly SceneSchedule[];
   /** Wall-clock ms; the shrine's clock shows it when nothing is scheduled. */
   now?: number;
+  /** No sky: the canvas is left clear outside the island, so the host's own background shows (see `OfficeProps.flat`). */
+  flat?: boolean;
 };
 export type AgentHit = { x: number; y: number; r: number; agent: OfficeAgent };
 export type BuildingHit = { id: string; x0: number; y0: number; x1: number; y1: number };
@@ -153,9 +155,12 @@ export function drawScene(c: Ctx, s: SceneInput): SceneOut {
   const bubbles: (() => void)[] = [], plates: (() => void)[] = [], props: Ent[] = [], blds: Ent[] = [];
 
   // sky
-  const sky = c.createLinearGradient(0, 0, 0, h);
-  sky.addColorStop(0, "#bfe8f7"); sky.addColorStop(1, "#e8f6ea");
-  c.fillStyle = sky; c.fillRect(0, 0, w, h);
+  if (s.flat) c.clearRect(0, 0, w, h);
+  else {
+    const sky = c.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, "#bfe8f7"); sky.addColorStop(1, "#e8f6ea");
+    c.fillStyle = sky; c.fillRect(0, 0, w, h);
+  }
 
   /* ---- island slab ---- */
   const b = l.bounds, depth = 0.5;

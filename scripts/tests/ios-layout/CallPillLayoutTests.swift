@@ -181,12 +181,12 @@ final class CallPillLayoutTests: XCTestCase {
     defer { UIView.setAnimationsEnabled(true) }
     let host = makeHost(size: CGSize(width: 393, height: 852), bottomInset: 34)
     let idle: [String: [String]] = [
-      "dashboard": ["More", "Start call"], "conversation": ["Thread actions", "Start call"], "new": ["Start call", "Global search"],
-      "project": [], "commander": ["Start call"], "commanderThread": ["Thread actions", "Start call"], "callReview": [],
+      "dashboard": ["Start call", "More"], "conversation": ["Thread actions", "Start call"], "new": ["Start call", "Global search"],
+      "project": [], "commander": ["Start call", "More"], "commanderThread": ["Thread actions", "Start call"], "callReview": [],
     ]
     let inCall: [String: [String]] = [
       "dashboard": ["More"], "conversation": ["Thread actions"], "new": ["Global search"],
-      "project": [], "commander": [], "commanderThread": ["Thread actions"], "callReview": [],
+      "project": [], "commander": ["More"], "commanderThread": ["Thread actions"], "callReview": [],
     ]
     let known = ["More", "Thread actions", "Global search", "Start call"]
     for (name, mode, back) in modes {

@@ -19,6 +19,8 @@ export const capDpr = (full: boolean, raw: number) => Math.min(full ? 2 : 1.5, r
 type Opts = {
   mode: "mini" | "full";
   fitStage?: boolean;
+  /** Draw no sky (the stage's own background shows). */
+  flat?: boolean;
   projects: readonly SceneProject[];
   reduced: boolean;
   /** Stop the render loop while true (e.g. the full overlay is covering the mini card). */
@@ -33,7 +35,7 @@ type Opts = {
   onBackground?: () => void;
 };
 
-export function useCampus({ mode, fitStage = false, projects, reduced, paused = false, selected, schedules, now: clock, onAgent, onBuilding, onBackground }: Opts) {
+export function useCampus({ mode, fitStage = false, flat = false, projects, reduced, paused = false, selected, schedules, now: clock, onAgent, onBuilding, onBackground }: Opts) {
   const full = mode === "full";
   const measured = full || fitStage;
   const stageRef = useRef<HTMLDivElement>(null), canvasRef = useRef<HTMLCanvasElement>(null);
@@ -95,8 +97,8 @@ export function useCampus({ mode, fitStage = false, projects, reduced, paused = 
     dirty.current = true;
   }, [layout]);
 
-  const live = useRef({ projects, layout, baseView, w, h, dpr, reduced, selected, hovered, schedules, clock });
-  live.current = { projects, layout, baseView, w, h, dpr, reduced, selected, hovered, schedules, clock };
+  const live = useRef({ projects, layout, baseView, w, h, dpr, reduced, selected, hovered, schedules, clock, flat });
+  live.current = { projects, layout, baseView, w, h, dpr, reduced, selected, hovered, schedules, clock, flat };
 
   const draw = useCallback(() => {
     const cv = canvasRef.current, L = live.current;
@@ -115,7 +117,7 @@ export function useCampus({ mode, fitStage = false, projects, reduced, paused = 
     sm.sync(L.layout, L.projects, L.reduced);
     if (!L.reduced) { sm.step((now - lastNow.current) / 1000); }
     lastNow.current = now;
-    outRef.current = drawScene(ctx, { w: L.w, h: L.h, view, layout: L.layout, projects: L.projects, sim: sm, t, reduced: L.reduced, selected: L.selected, hovered: L.hovered, schedules: L.schedules, now: L.clock });
+    outRef.current = drawScene(ctx, { w: L.w, h: L.h, view, layout: L.layout, projects: L.projects, sim: sm, t, reduced: L.reduced, selected: L.selected, hovered: L.hovered, schedules: L.schedules, now: L.clock, flat: L.flat });
     dirty.current = false;
   }, [full]);
 
@@ -143,7 +145,7 @@ export function useCampus({ mode, fitStage = false, projects, reduced, paused = 
     return () => { stop(); io?.disconnect(); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("blur", onBlur); window.removeEventListener("focus", onFocus); };
   }, [draw, reduced, paused]);
 
-  useEffect(() => { dirty.current = true; draw(); }, [projects, layout, baseView, w, h, dpr, selected, hovered, schedules, clock, draw]);
+  useEffect(() => { dirty.current = true; draw(); }, [projects, layout, baseView, w, h, dpr, selected, hovered, schedules, clock, flat, draw]);
 
   /* ---- interaction ---- */
   const zoomBy = useCallback((f: number, px?: number, py?: number) => {

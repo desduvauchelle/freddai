@@ -53,6 +53,7 @@ fn tool_outcome(value: &Value, metadata: &mut serde_json::Map<String, Value>) {
         "fallback_used",
         "partial_result",
         "readOnlyHint",
+        "argumentError",
     ] {
         if let Some(flag) = value[key].as_bool() {
             metadata.insert(key.into(), json!(flag));
@@ -92,6 +93,10 @@ fn tool_outcome(value: &Value, metadata: &mut serde_json::Map<String, Value>) {
         }) {
             metadata.insert(key.into(), json!(true));
         }
+    }
+    // Refused arguments (`mcp::schedule_argument_error`): the text is dropped, the class stays, so a corrected call clears it.
+    if data["error"].as_str().is_some_and(|e| e.starts_with("Invalid arguments:")) {
+        metadata.insert("argumentError".into(), json!(true));
     }
     if v["tool"] != "freddai_read_thread" {
         return;
@@ -232,6 +237,59 @@ fn tool_details(message: &crate::runtime::Message) -> Option<((usize, String, bo
     })
 }
 
+const REQUEST_MAX: usize = 180;
+/// What the person asked in a user message, as one line; `None` when it asks nothing new (a host notice, a bare
+/// "continue"). Same rules as `requestLine` in packages/app/src/conversation/cardRequest.ts.
+fn request_line(text: &str) -> Option<String> {
+    let first = text.lines().next().unwrap_or("");
+    if first.contains("not a user message)")
+        || (first.starts_with("Delegated thread ") && first.contains(" finished with status "))
+    {
+        return None;
+    }
+    let text = match text.split_once("Then continue with the request below.") {
+        Some((head, rest)) if head.starts_with("Freddai restarted while") => rest,
+        _ => text,
+    };
+    let line = crate::runtime::quote_excerpt(text, REQUEST_MAX);
+    let bare = line.to_lowercase();
+    let bare = bare.trim_end_matches(['.', '!']);
+    let bare = bare.strip_prefix("please ").unwrap_or(bare);
+    let bare = bare.strip_suffix(" where you left off").unwrap_or(bare);
+    (!line.is_empty() && !["continue", "go on", "keep going"].contains(&bare)).then_some(line)
+}
+
+/// Request answered by each status card in `messages[start..end]`. A long turn's user message is usually older than
+/// the window a client holds, so the card message carries it (`request`).
+pub fn card_requests(
+    messages: &[crate::runtime::Message],
+    start: usize,
+    end: usize,
+) -> std::collections::HashMap<String, String> {
+    (start..end)
+        .filter(|&i| messages[i].role == "assistant" && messages[i].text.contains("STATUS"))
+        .filter_map(|i| {
+            let request = messages[..i]
+                .iter()
+                .rev()
+                .filter(|m| m.role == "user")
+                .find_map(|m| request_line(&m.text))?;
+            Some((messages[i].id.clone(), request))
+        })
+        .collect()
+}
+
+pub fn attach_requests(
+    messages: &mut Value,
+    requests: &std::collections::HashMap<String, String>,
+) {
+    for message in messages.as_array_mut().into_iter().flatten() {
+        if let Some(request) = message["id"].as_str().and_then(|id| requests.get(id)) {
+            message["request"] = json!(request);
+        }
+    }
+}
+
 /// Compact before serializing: never create a JSON copy of the large original text. Threads that
 /// are not open carry no messages (their `summary` describes them).
 pub fn session_value(mut session: Session, loaded: bool) -> Value {
@@ -295,6 +353,8 @@ pub fn history_page(session: &Session, before: Option<&str>) -> Result<Value, St
         }
         messages.push(value);
     }
+    let mut messages = Value::Array(messages);
+    attach_requests(&mut messages, &card_requests(&session.messages, start, end));
     Ok(
         json!({"messages":messages,"before":if start > 0 {Some(&session.messages[start].id)} else {None}}),
     )
@@ -492,6 +552,23 @@ mod tests {
         );
     }
     #[test]
+    fn a_card_carries_the_request_that_is_older_than_the_page() {
+        let mut messages = vec![
+            json!({"id":"u1","role":"user","text":"Freddai restarted while these background sub-agents were running:\n- Build\nInspect each. Then continue with the request below.\n\nFix the\nfooter"}),
+            json!({"id":"u2","role":"user","text":"Continue where you left off."}),
+            json!({"id":"u3","role":"user","text":"Heartbeat (scheduled check-in, not a user message). Review."}),
+        ];
+        messages.extend((0..80).map(|k| json!({"id":format!("t{k}"),"role":"tool","text":"x"})));
+        messages.push(json!({"id":"a1","role":"assistant","text":"Done.\n\n**STATUS: DONE**\n\n**RESULT:** Fixed."}));
+        messages.push(json!({"id":"a2","role":"assistant","text":"No card"}));
+        let session: Session = serde_json::from_value(json!({"id":"t","project":"p","account":"a","title":"T","status":"done","updated":1,"pending":null,"error":null,"messages":messages})).unwrap();
+        let page = history_page(&session, None).unwrap();
+        let rows = page["messages"].as_array().unwrap();
+        assert!(rows.iter().all(|m| m["role"] != "user"));
+        assert_eq!(rows[rows.len() - 2]["request"], "Fix the footer");
+        assert!(rows[rows.len() - 1].get("request").is_none());
+    }
+    #[test]
     fn streamed_projection_matches_eager_projection_and_preserves_errors() {
         let session = json!({"messages":[{"text":"🦀".repeat(20000),"role":"tool","id":"large"},{"text":"Keep this","role":"user","id":"user"}],"id":"open"});
         let mut db = json!({"sessions":[session.clone(), {"id":"closed","messages":session["messages"]}],"revision":7,"hostId":"host","full":true});
@@ -550,6 +627,18 @@ mod tests {
             "arguments":{"thread":"t"},"status":"failed","error":{"message":"thread not found"}});
         let p: Value = serde_json::from_str(&preview(&other.to_string())).unwrap();
         assert!(p.get("pageLimitError").is_none());
+    }
+    #[test]
+    fn refused_arguments_and_held_calls_keep_their_class_in_a_preview() {
+        let call = |data: Value| json!({"type":"mcpToolCall","server":"freddai","tool":"freddai_save_schedule","arguments":{"prompt":"x".repeat(5000)},
+            "status":"completed","result":{"content":[{"type":"text","text":data.to_string()}],"structuredContent":data}}).to_string();
+        let read = |text: &str| serde_json::from_str::<Value>(&preview(text)).unwrap();
+        let refused = read(&call(json!({"ok":false,"error":"Invalid arguments: Choose an end date or a run limit, not both."})));
+        assert_eq!((&refused["isError"], &refused["argumentError"]), (&json!(true), &json!(true)));
+        assert_eq!(read(&refused.to_string())["argumentError"], true, "a second pass keeps it");
+        let other = read(&call(json!({"ok":false,"error":"Account a is disabled"})));
+        assert!(other["isError"] == true && other.get("argumentError").is_none());
+        assert_eq!(read(&call(json!({"ok":true,"held":true,"proposal_id":"p"})))["held"], true);
     }
     #[test]
     fn thread_page_contract_preview() {

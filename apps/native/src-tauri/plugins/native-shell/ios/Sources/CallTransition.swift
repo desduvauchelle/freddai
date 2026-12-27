@@ -556,8 +556,8 @@ extension CallTransitionAnimator {
 
   /// Start-control frame in window coordinates. 1) a view tagged "call-start" / "call-phone" (older UIKit exposes bar items as views);
   /// 2) iOS 26+ renders bar items inside one private glass platter with no per-item views, so locate the trailing platter in the navigation bar and take the
-  /// phone's slot: it is the leftmost of the `rightItemCount` trailing items (the call phone is always inserted left of the other right items).
-  static func startControlFrame(in window: UIWindow?, navigationBar: UINavigationBar? = nil, rightItemCount: Int = 1) -> CGRect? {
+  /// phone's slot: `phoneSlotFromLeft` of the `rightItemCount` trailing items (0 = leftmost, as in threads; on the home screens the phone is the trailing one).
+  static func startControlFrame(in window: UIWindow?, navigationBar: UINavigationBar? = nil, rightItemCount: Int = 1, phoneSlotFromLeft: Int = 0) -> CGRect? {
     guard let window = window else { return nil }
     for id in ["call-start", "call-phone"] {
       if let top = findView(id: id, in: window), top.window != nil { return top.convert(top.bounds, to: window) }
@@ -576,6 +576,6 @@ extension CallTransitionAnimator {
     visit(bar)
     guard let platter = best else { return nil }
     let slot = platter.width / CGFloat(rightItemCount)
-    return CGRect(x: platter.minX, y: platter.minY, width: slot, height: platter.height)
+    return CGRect(x: platter.minX + slot * CGFloat(min(max(phoneSlotFromLeft, 0), rightItemCount - 1)), y: platter.minY, width: slot, height: platter.height)
   }
 }

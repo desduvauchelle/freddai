@@ -84,14 +84,19 @@ pub(crate) fn owner_message_authorizes(
 /// Id prefix of a user message that arrived over WhatsApp (see `whatsapp::turn`).
 const WHATSAPP_MESSAGE_PREFIX: &str = "whatsapp-";
 
-/// `{mode, full_access_supported, constraint}` for list and read output. `mode` is what the thread actually runs in.
+/// `{mode, full_access_supported, constraint, full_access_held}` for list and read output. `mode` is what the thread actually runs in;
+/// `full_access_held` (only when true) says the owner chose Full access and it returns when the thread's agent allows it.
 pub(crate) fn permission_info(db: &Database, s: &Session) -> Value {
     let bypass = check_permission_mode(db, s, PermissionMode::Bypass);
-    json!({
+    let mut info = json!({
         "mode": mode_str(effective_permission_mode(s)),
         "full_access_supported": bypass.is_ok(),
         "constraint": bypass.err().and_then(|(c, _)| c).map(PermissionConstraint::as_str),
-    })
+    });
+    if s.full_access_held {
+        info["full_access_held"] = json!(true);
+    }
+    info
 }
 
 /// How a mode change reaches the thread: `live` (running Claude), `live_auto_approval_then_next_turn` (running
@@ -203,6 +208,7 @@ pub(crate) fn get(rt: &Runtime, args: &Value, context: &Context) -> Result<Value
         "full_access_supported": bypass.is_ok(),
         "constraint": constraint.as_ref().and_then(|(c, _)| *c),
         "constraint_reason": constraint.as_ref().map(|(_, r)| r.clone()),
+        "full_access_held": s.full_access_held,
         "pending_prompt": s.pending.is_some(),
         "pending_kind": s.pending.as_ref().map(pending_kind),
         "change_applies": applies,
@@ -277,6 +283,11 @@ pub(crate) fn set(
         "authorized_by": authorized_by,
     });
     if stored == mode {
+        // The owner asked for Ask on a thread whose Full access was only held: the held choice ends here.
+        let released = mode == PermissionMode::Ask
+            && s.full_access_held
+            && rt.release_full_access_hold(&thread).unwrap_or(false);
+        out["released_held_full_access"] = json!(released);
         out["changed"] = json!(false);
         out["stored_mode"] = json!(mode_str(stored));
         out["effective_mode"] = json!(mode_str(effective_permission_mode(s)));

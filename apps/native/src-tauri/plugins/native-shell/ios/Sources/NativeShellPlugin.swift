@@ -209,10 +209,28 @@ struct PresentPdfArgs: Decodable { let name: String; let dataBase64: String }
 struct ImageViewerStatusArgs: Decodable { let message: String; let error: Bool }
 struct ImageViewerActionPayload: Encodable { let id: String }
 
-struct SetWebOverlayArgs: Decodable { let open: Bool }
+struct SetWebOverlayArgs: Decodable { let open: Bool; var sheet: Bool? = nil; var locked: Bool? = nil }
 struct WebOverlayClosedPayload: Encodable { let reason: String }
 
 struct CallControlArgs: Decodable { let action: String; var text: String? }
+
+/// The page's side of the split view: `window.webkit.messageHandlers.freddaiSplit.postMessage({action})`. `hide` turns the option off (the pane's own
+/// button), `show` turns it on, `sync` asks for the current state again (the page mounted after the last change).
+final class FreddaiSplitHandler: NSObject, WKScriptMessageHandler {
+  weak var shell: ShellViewController?
+  func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+    guard let body = message.body as? [String: Any], let action = body["action"] as? String else { return }
+    switch action {
+    case "hide": shell?.setSplitEnabled(false)
+    case "show": shell?.setSplitEnabled(true)
+    case "sync": shell?.resendSplitState()
+    // The page's pane is on its home view (the Office) / is showing something the page opened there.
+    case "office-on": shell?.setPaneOffice(true)
+    case "office-off": shell?.setPaneOffice(false)
+    default: NavLog.diag("split.message unknown action=\(action)")
+    }
+  }
+}
 
 class NativeShellPlugin: Plugin, UISheetPresentationControllerDelegate {
   private weak var sheetRoot: UIViewController?
@@ -831,6 +849,18 @@ class NativeShellPlugin: Plugin, UISheetPresentationControllerDelegate {
     WebViewKeyboardFocus.allowProgrammaticFocus(on: webview)
     let shell = ShellViewController(webView: webview)
     shell.presenterProvider = { [weak self] in TopPresenter.topMost(from: self?.manager.viewController) }
+    let splitHandler = FreddaiSplitHandler()
+    splitHandler.shell = shell
+    diagController.removeScriptMessageHandler(forName: "freddaiSplit")
+    diagController.add(splitHandler, name: "freddaiSplit")
+    // The phone folded (or split view was turned off) while a preview was in the pane: carry on full screen, the tunnel stays up.
+    shell.onPaneEvicted = { [weak self] controller in
+      guard let self, let preview = controller as? PreviewViewController, self.preview === preview else { return }
+      preview.embedded = false
+      preview.onCloseEmbedded = nil
+      guard let top = TopPresenter.topMost(from: self.manager.viewController) else { preview.dismissSilently(); self.preview = nil; try? self.trigger("previewDismissed", data: [String: String]()); return }
+      top.present(preview, animated: false)
+    }
     shell.onDashboardAction = { [weak self] action in
       NavLog.note("dashboardAction action=\(action.action) project=\(action.project)")
       try? self?.trigger("dashboardAction", data: action)
@@ -1066,7 +1096,7 @@ class NativeShellPlugin: Plugin, UISheetPresentationControllerDelegate {
         invoke.reject("Preview URL must be http on 127.0.0.1: \(args.url)")
         return
       }
-      if let preview = self.preview, preview.presentingViewController != nil {
+      if let preview = self.preview, preview.presentingViewController != nil || preview.embedded {
         preview.update(url: url, title: args.title)
         invoke.resolve()
         return
@@ -1084,6 +1114,14 @@ class NativeShellPlugin: Plugin, UISheetPresentationControllerDelegate {
         try? self?.trigger("deepLink", data: DeepLinkPayload(url: url.absoluteString))
       }
       self.preview = preview
+      // Split view: the preview opens in the workspace pane, beside the conversation that shared it.
+      if let shell = self.shell, shell.splitState.active {
+        preview.embedded = true
+        preview.onCloseEmbedded = { [weak shell, weak preview] in if let preview, shell?.paneContent === preview { shell?.removePaneContent() } }
+        if shell.showInPane(preview) { invoke.resolve(); return }
+        preview.embedded = false
+        preview.onCloseEmbedded = nil
+      }
       top.present(preview, animated: true) { invoke.resolve() }
     }
   }
@@ -1151,6 +1189,18 @@ class NativeShellPlugin: Plugin, UISheetPresentationControllerDelegate {
   private var webOverlay: WebOverlayViewController?
   private var webOverlayReady = false
   private var webOverlayWaiters: [(String?) -> Void] = []
+  /// The web layer's own bottom sheets, hosted in a real iOS sheet (WebSheetViewController.swift).
+  private var webSheet: WebSheetHost?
+
+  private func openWebSheet(locked: Bool) -> String? {
+    guard webOverlay == nil else { return "overlay-open" }
+    guard let shell, let root = manager.viewController else { return "shell-not-ready" }
+    let host = webSheet ?? WebSheetHost(shell: shell) { [weak self] reason in
+      try? self?.trigger("webOverlayClosed", data: WebOverlayClosedPayload(reason: reason))
+    }
+    webSheet = host
+    return host.open(from: root, locked: locked)
+  }
 
   /// Lifts the web view above everything native so web sheets/dialogs cover the whole screen. Calls `done(nil)` once presented and laid out.
   private func openWebOverlay(_ done: @escaping (String?) -> Void) {
@@ -1208,7 +1258,12 @@ class NativeShellPlugin: Plugin, UISheetPresentationControllerDelegate {
   /// Dismisses the overlay (no animation) and puts the web view back where the shell had it. No-op when not open.
   @discardableResult
   private func closeWebOverlay(reason: String) -> Bool {
-    guard let overlay = webOverlay else { return false }
+    guard let overlay = webOverlay else {
+      guard webSheet?.abandon() == true else { return false }
+      NavLog.diag("webSheet.closedByNative reason=\(reason)")
+      try? trigger("webOverlayClosed", data: WebOverlayClosedPayload(reason: reason))
+      return true
+    }
     webOverlay = nil
     webOverlayReady = false
     NavLog.note("webOverlay.close reason=\(reason)")
@@ -1231,10 +1286,19 @@ class NativeShellPlugin: Plugin, UISheetPresentationControllerDelegate {
     let args = try invoke.parseArgs(SetWebOverlayArgs.self)
     DispatchQueue.main.async { [weak self] in
       guard let self else { invoke.reject("The native shell is not ready."); return }
-      if args.open {
+      if args.open, args.sheet == true {
+        if let reason = self.openWebSheet(locked: args.locked ?? false) {
+          NavLog.diag("webSheet.failed reason=\(reason)")
+          invoke.reject("Couldn't open the sheet: \(reason)")
+        } else {
+          invoke.resolve(EmptyPayload())
+        }
+      } else if args.open {
         self.openWebOverlay { error in
           if let error { invoke.reject(error) } else { invoke.resolve(EmptyPayload()) }
         }
+      } else if self.webOverlay == nil, let sheet = self.webSheet {
+        sheet.close { invoke.resolve(EmptyPayload()) }
       } else {
         self.closeWebOverlay(reason: "web")
         invoke.resolve(EmptyPayload())

@@ -7,9 +7,9 @@ import ts from 'typescript';
 const source = readFileSync(new URL('../src/desktop/DesktopApp.tsx', import.meta.url), 'utf8');
 const body = source.slice(source.indexOf('  async function send('), source.indexOf('  async function queueActionFor('));
 const js = ts.transpileModule(body, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-function harness(active = false, quote = undefined) {
+function harness(active = false, quote = undefined, picked = {}) {
   let finish, fail;
-  const state = { replies: { t: 'Submitted' }, attachments: { t: [{ id: 'attachment' }] }, outgoing: [], calls: [], quotes: quote ? { t: quote } : {} };
+  const state = { replies: { t: 'Submitted' }, attachments: { t: [{ id: 'attachment' }] }, outgoing: [], calls: [], quotes: quote ? { t: quote } : {}, permissionSent: [] };
   const apply = key => value => { state[key] = typeof value === 'function' ? value(state[key]) : value; };
   const context = {
     db: { accounts: [{ id: 'synthetic-adapter', provider: 'codex' }], projects: [], queues: [] },
@@ -20,7 +20,7 @@ function harness(active = false, quote = undefined) {
     quoteDrafts: { get quotes() { return state.quotes; }, clear: id => { delete state.quotes[id]; }, restore: (id, q) => { state.quotes[id] ??= q; } },
     snapshot: { sessions: [], queues: [] }, outgoing: [], queuedCountFor: () => 0, classifyDesktopSend: () => active ? 'queue' : 'launch', launchErrorMessage: error => new Error(error), runInTerminal: () => {},
     setOutgoing: apply('outgoing'), setReplyAttachments: apply('attachments'),
-    busy: () => active, effectivePermissionMode: () => 'ask', replyPermissions: {}, savedPermissionMode: () => 'ask',
+    busy: () => active, replyPermissionOption: (_provider, id) => picked[id] ? { permission_mode: picked[id] } : {}, replyPermissionSent: id => { state.permissionSent.push(id); },
     replySelectionFor: () => ({ model: '', effort: 'default' }), refresh: async () => {},
     invoke: (command, input) => { state.calls.push({ command, input }); return new Promise((resolve, reject) => { finish = resolve; fail = reject; }); },
   };
@@ -92,4 +92,17 @@ test('a send without a quote has no quote option', async () => {
   assert.equal('quote' in h.state.calls[0].input.options, false);
   assert.equal('quotes' in h.state.outgoing[0].message, false);
   h.finish(); await pending;
+});
+
+test('a reply never re-sends the access mode the composer displays; only a pick the host has not received rides along', async () => {
+  const plain = harness();
+  const first = plain.run(false);
+  assert.equal('permission_mode' in plain.state.calls[0].input.options, false, 'no echo: the host keeps the thread\'s stored mode');
+  plain.finish(); await first;
+  const picked = harness(false, undefined, { t: 'bypass' });
+  const second = picked.run(false);
+  assert.equal(picked.state.calls[0].input.options.permission_mode, 'bypass');
+  assert.deepEqual(picked.state.permissionSent, [], 'not marked sent before the host acknowledged');
+  picked.finish(); await second;
+  assert.deepEqual(picked.state.permissionSent, ['t']);
 });

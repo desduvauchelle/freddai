@@ -36,6 +36,10 @@ pub struct Candidate {
     pub floor: Option<f64>,
     /// Why this account must never be chosen (model missing, permission incompatible...). Neutral: None.
     pub ineligible: Option<String>,
+    /// The reading is the last good one, kept because the provider refused a new usage check (rate limit, outage) and
+    /// still inside the time it is trusted for; `held` already carries the extra margin for its age. It then counts
+    /// as known even though it is older than a fresh reading may be.
+    pub last_good: bool,
 }
 impl Candidate {
     pub fn new(label: impl Into<String>, reading: Reading) -> Self {
@@ -47,6 +51,7 @@ impl Candidate {
             active: 0,
             floor: None,
             ineligible: None,
+            last_good: false,
         }
     }
 }
@@ -212,7 +217,7 @@ pub fn pick(now: i64, candidates: &[Candidate]) -> Pick {
                         None => (0.0, None),
                     };
                     Breakdown {
-                        state: if crate::routing::is_verified(c.age_s) {
+                        state: if crate::routing::is_verified(c.age_s) || c.last_good {
                             "known"
                         } else {
                             "stale"

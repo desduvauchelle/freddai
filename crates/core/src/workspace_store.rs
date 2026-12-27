@@ -230,7 +230,7 @@ fn classify_line(line: &str) -> LineKind {
     if let Some(rest) = n.strip_prefix("STATUS:") {
         return LineKind::Status(rest.to_string());
     }
-    for name in ["YOU CHECK", "DECIDE", "PROOF", "RESULT", "NEXT", "ASK"] {
+    for name in ["YOU CHECK", "DECIDE", "PROOF", "RESULT", "NEXT", "REQUEST", "ASK"] {
         let Some(rest) = n.strip_prefix(name) else {
             continue;
         };

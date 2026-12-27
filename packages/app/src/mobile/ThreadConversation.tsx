@@ -16,6 +16,8 @@ import { MessageQueue } from './MessageQueue';
 import { UsageNotice } from '../conversation/UsageNotice';
 import { previewOpen, previewOpenExternal } from './native-client';
 import type { Outgoing } from './outbox';
+import { useHistoryPager } from '../conversation/use-history-pager';
+import { shouldAutoLoadOlder, userScrolledUp } from './transcript-continuity';
 import { useThreadHistory } from './use-thread-history';
 import { buildReply, composerOptions, deriveThreadTask, outgoingPreview, respondToRequest, threadQueue } from './thread-conversation-logic';
 import './thread-conversation.css';
@@ -60,8 +62,9 @@ export function ThreadConversation({ threadId, client, data, connected, services
   const { pendingMessages, task } = deriveThreadTask(data.threads, services.outgoing, threadId);
   const [draft, setDraft] = useState(''), [working, setWorking] = useState(false), [error, setError] = useState('');
   const [showLatest, setShowLatest] = useState(false);
-  const viewport = useRef<HTMLDivElement>(null), nearBottom = useRef(true), lastTop = useRef(0);
+  const viewport = useRef<HTMLDivElement>(null), nearBottom = useRef(true), last = useRef({ top: 0, height: 0 });
   const history = useThreadHistory(task, client, viewport);
+  const pager = useHistoryPager(viewport, task?.id, history), loadingOlder = history.loading || pager.paging;
   useEffect(() => { onVisible?.(threadId); return () => onVisible?.(null); }, [threadId, onVisible]);
   useEffect(() => { setDraft(''); setError(''); }, [threadId]);
   useEffect(() => {
@@ -83,9 +86,10 @@ export function ThreadConversation({ threadId, client, data, connected, services
   function send(steer = false) {
     if (!task || !canSend) return;
     const id = crypto.randomUUID();
-    const options = { ...composerOptions(composer.selection, composer.permission, composer.provider ?? task.provider), ...(steer && { steer }) };
+    const options = { ...composerOptions(composer.selection, composer.sendPermission, composer.provider ?? task.provider, composer.ownerPick), ...(steer && { steer }) };
     try { services.enqueue(buildReply({ task, outgoing: services.outgoing, id, prompt: draft, startsTurn: steer || services.classify(task.id, id), options, attachments: [...composer.files] })); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); return; }
+    if (composer.sendPermission) composer.onPermissionSent?.();
     composer.clearFiles(); setDraft(''); setError(''); nearBottom.current = true;
   }
   async function respond(allow: boolean, answers: Record<string, unknown>, scope?: 'session') {
@@ -108,14 +112,14 @@ export function ThreadConversation({ threadId, client, data, connected, services
     <div className="thread-conversation-scroll" ref={viewport} onScroll={() => {
       const el = viewport.current;
       if (!el) return;
-      const upward = el.scrollTop < lastTop.current;
-      lastTop.current = el.scrollTop;
+      const now = { top: el.scrollTop, height: el.scrollHeight }, upward = userScrolledUp(last.current, now);
+      last.current = now;
       const gap = el.scrollHeight - el.scrollTop - el.clientHeight; nearBottom.current = gap < 80; setShowLatest(gap > 200);
-      if (upward && el.scrollTop < 160 && !history.error) void history.loadOlder();
+      if (shouldAutoLoadOlder({ upward, scrollTop: el.scrollTop, error: !!history.error, notLive: false, loaded: !loading })) pager.reachedTop();
     }}>
       {history.hasOlder && <div className="companion-history-pages">
         {history.error && <p role="alert">{history.error}</p>}
-        <button type="button" className="companion-history-load" disabled={history.loading} aria-busy={history.loading} onClick={() => { nearBottom.current = false; void history.loadOlder(); }}>{history.loading ? <Loader2 size={16} className="companion-spin" aria-hidden /> : <ArrowUp size={16} aria-hidden />}{history.loading ? 'Loading older messages…' : history.error ? 'Try again' : 'Load older messages'}</button>
+        <button type="button" className="companion-history-load" disabled={loadingOlder} aria-busy={loadingOlder} onClick={() => { nearBottom.current = false; void pager.load(); }}>{loadingOlder ? <Loader2 size={16} className="companion-spin" aria-hidden /> : <ArrowUp size={16} aria-hidden />}{loadingOlder ? 'Loading older messages…' : history.error ? 'Try again' : 'Load older messages'}</button>
       </div>}
       {task && <ThreadHandoffCard threadId={task.id} handoffs={data.vault_handoffs} disabled={!connected} resolve={client.handoffResolve ?? unsupportedHandoffResolve} />}
       {!task ? <p className="thread-conversation-status" role="status">Starting the chat…</p>

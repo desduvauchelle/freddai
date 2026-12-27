@@ -57,7 +57,7 @@ it.each(['thread', 'home', 'settings'])('keeps newer %s navigation after a delay
   if (destination === 'settings') {
     expect(screen.getByRole('navigation', { name: 'Settings sections' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Workspaces' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Projects' }));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'General' }));
     expect(screen.getByRole('button', { name: 'New workspace' })).toBeTruthy();
     expect(screen.getByRole('region', { name: 'No workspace' })).toBeTruthy();
     expect(screen.queryByLabelText('New workspace name')).toBeNull();
@@ -184,6 +184,7 @@ it('a new thread starts with the provider, model and effort of the last sent mes
   fireEvent.click(await screen.findByRole('button', { name: 'Fable' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Medium' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Standard' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Done' }));
   expect(screen.getByRole('button', { name: 'Assistant and difficulty' }).textContent).toContain('Medium');
   fireEvent.change(prompt, { target: { value: 'Use Fable medium' } });
   fireEvent.click(screen.getByRole('button', { name: 'Start thread' }));

@@ -12,6 +12,8 @@ pub mod download;
 pub mod local_tts;
 pub mod loudness;
 pub mod mic_permission;
+#[cfg(test)]
+mod phone_clips;
 mod phone_retry;
 pub mod recorder;
 pub mod registry;

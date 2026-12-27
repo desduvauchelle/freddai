@@ -3,7 +3,7 @@ import { CommanderSettings } from "../../desktop/commander/CommanderSettings";
 import { TokenMaxing } from "../../desktop/commander/TokenMaxing";
 import { SubThreads, type SubThread } from "../../desktop/commander/SubThreads";
 import { ProjectThreads, projectThreadList } from "../../desktop/commander/ProjectThreads";
-import { BoardTab, type BoardActions } from "../../desktop/manager/BoardTab";
+import { BoardTab, ReviewRows, type BoardActions } from "../../desktop/manager/BoardTab";
 import { ActivityTab } from "../../desktop/manager/ActivityTab";
 import type { ChiefBoard } from "../../desktop/manager/buildManagerBoard";
 import { COMMANDER_SCOPE, type ChiefScope } from "../../desktop/commander/scope";
@@ -197,34 +197,6 @@ function NotesTab({ data, commander }: { data: CommanderData; commander: Command
   </div>;
 }
 
-/**
- * To-dos whose delegated work finished but nobody confirmed (`needs_review`): the shared Board leaves them out and its Done rows carry no actions, so they
- * are listed here at the very end of the Board tab, in recency order, under no heading and in no count. A small "Not reviewed" chip; Mark done / Dismiss / Open thread stay on the row.
- */
-function ReviewRows({ todos, actions, onOpenThread }: { todos: readonly Todo[]; actions?: BoardActions; onOpenThread: (id: string) => void }) {
-  const [busy, setBusy] = useState<string | null>(null), [error, setError] = useState('');
-  const rows = todos.filter(t => t.status === 'needs_review').sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
-  if (!rows.length) return null;
-  async function run(todo: Todo, fn: (id: string) => Promise<void>, verb: string) {
-    setBusy(todo.id); setError('');
-    try { await fn(todo.id); } catch (e) { setError(`Couldn't ${verb} "${todo.title}": ${msg(e)}`); } finally { setBusy(null); }
-  }
-  return <>
-    {error && <p className="commander-error" role="alert"><CircleAlert size={13} aria-hidden="true" />{error}</p>}
-    <ul className="commander-list chief-review-rows">{rows.map(t => <li key={t.id}><div className="chief-row" data-busy={busy === t.id || undefined}>
-      <span className="chief-row-icon"><Check size={13} aria-hidden="true" /></span>
-      <span className="chief-row-main">
-        {t.thread ? <button type="button" className="chief-row-title chief-row-open" aria-label={`Open thread: ${t.title}`} onClick={() => onOpenThread(t.thread!)}>{t.title}</button> : <span className="chief-row-title">{t.title}</span>}
-        <span className="chief-row-meta"><span className="commander-chip" data-muted>Not reviewed</span></span>
-      </span>
-      {actions && <>
-        <button type="button" className="chief-row-dismiss" aria-label="Mark done" title="Mark done" disabled={busy === t.id} onClick={() => void run(t, actions.done, 'mark done')}><Check size={12} aria-hidden="true" /></button>
-        <button type="button" className="chief-row-dismiss" aria-label="Dismiss" title="Dismiss" disabled={busy === t.id} onClick={() => void run(t, actions.drop, 'dismiss')}><X size={12} aria-hidden="true" /></button>
-      </>}
-    </div></li>)}</ul>
-  </>;
-}
-
 /** Sheet content for the active tab. `board` is built by the caller from the snapshot (it needs threads and schedules this file does not own). */
 export function CommanderPanel({ tab, client, data, projects, commanderId, threads = [], allThreads, board, scope = COMMANDER_SCOPE, onOpenThread }: {
   threads?: readonly SubThread[]; /** Every thread in the snapshot; a manager's Threads tab lists all threads of its project from it. */ allThreads?: readonly SubThread[]; tab: CommanderTab; client: CompanionClient; data: CommanderData; projects: readonly CompanionProject[]; commanderId?: string; onOpenThread: (id: string) => void;
@@ -246,6 +218,7 @@ export function CommanderPanel({ tab, client, data, projects, commanderId, threa
       add: (title, project) => save({ title, project: manager ? scope.projectId : project || null, owner: 'me', status: 'open' }),
       projects: manager ? undefined : projects.map(p => ({ id: p.id, name: p.name })),
       defaultProject: manager ? undefined : commanderId ?? projects[0]?.id,
+      labelled: true,
     };
   }, [commander, data.refresh, manager, scope, projects, commanderId]);
   if (!commander) return null;
@@ -254,7 +227,7 @@ export function CommanderPanel({ tab, client, data, projects, commanderId, threa
     <h2 ref={heading} tabIndex={-1} className="sr-only">{name}</h2>
     {tab === 'settings' && scope.kind === 'commander' && commander.getCommanderSettings && commander.saveCommanderSettings && <CommanderSettings projects={projects} speechConnection={client.speechConnection} api={commander as Required<Pick<CommanderClient, 'getCommanderSettings' | 'saveCommanderSettings'>>} />}
     {tab === 'settings' && scope.kind === 'commander' && commander.getTokenMaxing && commander.saveTokenMaxing && <TokenMaxing api={commander as Required<Pick<CommanderClient, 'getTokenMaxing' | 'saveTokenMaxing'>>} />}
-    {tab === 'board' && <>{data.error && <p className="commander-error" role="alert"><CircleAlert size={13} aria-hidden="true" />{data.error}</p>}<BoardTab board={board ?? { in_progress: [], next: [], done: [], recurring: [] }} onOpenThread={onOpenThread} actions={boardActions} /><ReviewRows todos={data.todos} actions={boardActions} onOpenThread={onOpenThread} /></>}
+    {tab === 'board' && <>{data.error && <p className="commander-error" role="alert"><CircleAlert size={13} aria-hidden="true" />{data.error}</p>}<BoardTab board={board ?? { in_progress: [], next: [], done: [], recurring: [] }} onOpenThread={onOpenThread} actions={boardActions} /><ReviewRows todos={data.todos} actions={boardActions} onOpenThread={onOpenThread} projects={manager ? undefined : projects} /></>}
     {tab === 'activity' && <ActivityTab entries={data.activity} error={data.activityError} threads={allThreads ?? threads} projects={projects} todos={data.todos} />}
     {tab === 'threads' && (scope.kind === 'manager'
       ? <ProjectThreads threads={projectThreadList(allThreads ?? threads, threads, scope.projectId)} projectName={scope.projectName} onOpenThread={onOpenThread} />

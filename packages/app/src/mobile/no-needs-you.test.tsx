@@ -105,7 +105,7 @@ describe('no aggregated needs-you on mobile web', () => {
       expect(dialog.querySelector('[data-needs]'), `${tab}: data-needs`).toBeNull();
       if (tab === 'Board') {
         // 65 review to-dos are ordinary rows of the to-do list, not a dedicated panel.
-        await waitFor(() => expect(dialog.querySelectorAll('.chief-row').length).toBeGreaterThan(20));
+        await waitFor(() => expect(dialog.querySelectorAll('.thread-card').length).toBeGreaterThan(20));
         // Heading counts come from open / in-progress to-dos only; the 65 review rows sit at the very end, under no heading and in no count.
         const counts = [...dialog.querySelectorAll('h3, [class*="section"] > *')].map(e => e.textContent ?? '');
         const heading = (label: string) => [...dialog.querySelectorAll('*')].find(e => e.children.length <= 1 && new RegExp(`^${label}\\s*\\d+$`, 'i').test(e.textContent ?? ''))?.textContent ?? '';
@@ -113,7 +113,7 @@ describe('no aggregated needs-you on mobile web', () => {
         expect(Number(heading('In progress').replace(/\D/g, ''))).toBeGreaterThanOrEqual(14);
         expect(counts.join('|')).not.toMatch(/\b(65|76|90)\b/);
         expect(dialog.querySelectorAll('.chief-review-rows li')).toHaveLength(65);
-        expect(dialog.querySelectorAll('.chief-review-rows .commander-chip')[0].textContent).toBe('Not reviewed');
+        expect(dialog.querySelectorAll('.chief-review-rows .thread-card-status')[0].textContent).toBe('Not reviewed');
       }
     }
     expect(within(dialog).queryByRole('tab', { name: /Needs you|Waiting/ })).toBeNull();

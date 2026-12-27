@@ -122,6 +122,43 @@ describe("spoken block closed while the turn stays busy", () => {
     expect(t.out.finish).toHaveBeenCalledTimes(2);
   });
 
+  const spoken = (t: T) => t.log.filter(s => s.startsWith("speak"));
+  /** Streams `text` one character at a time while the turn is busy, then ends the turn. */
+  const streamReply = async (t: T, text: string) => {
+    for (let i = 1; i <= text.length; i++) t.c.observeThread({ busy: true, messages: [user, reply(text.slice(0, i))] });
+    await vi.advanceTimersByTimeAsync(0);
+    const whileBusy = spoken(t);
+    t.c.observeThread({ busy: false, messages: [user, reply(text)] });
+    await vi.advanceTimersByTimeAsync(5000);
+    return whileBusy;
+  };
+
+  it("a spoken tag quoted in backticks in the detail is never read aloud and does not replace the real answer", async () => {
+    const t = setup();
+    await t.c.begin();
+    await ask(t);
+    const busy = await streamReply(t, `${SPOKEN}\n\nThe repo has an incremental \`<spoken>\` extractor. That interrupt is waiting for you.\n\n\`\`\`xml\n<spoken>Fenced sample text.</spoken>\n\`\`\`\n\nA stray <spo in the text, and one at the end <spo`);
+    expect(busy).toEqual(["speak:0:All checks are green.", "speak:1:Two files were changed."]); // already handed over before the reply finished
+    expect(spoken(t)).toEqual(busy);
+    expect(t.out.finish).toHaveBeenCalledTimes(1);
+    expect(new Set(vi.mocked(t.out.speak).mock.calls.map(c => c[0])).size).toBe(1);
+  });
+
+  it("a reply without a real tag stays silent while it streams, then reads its first two sentences once", async () => {
+    const t = setup();
+    await t.c.begin();
+    await ask(t);
+    const text = "The build is green now. The `<spoken>` tag was missing here. Third sentence.";
+    expect(await streamReply(t, text)).toEqual([]);
+    expect(spoken(t).join(" ")).toContain("The build is green now.");
+    expect(spoken(t).join(" ")).not.toContain("Third");
+    const count = spoken(t).length;
+    t.c.observeThread({ busy: false, messages: [user, reply(text)] });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(spoken(t).length).toBe(count);
+    expect(t.out.finish).toHaveBeenCalledTimes(1);
+  });
+
   it("watchdog: speaking with nothing queued or in flight logs voice_playback_stuck and reopens the mic", async () => {
     const t = setup();
     await t.c.begin();

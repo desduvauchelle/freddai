@@ -63,6 +63,26 @@ final class ComposerView: UIView, UITextViewDelegate {
   /// True while the draft text was filled by dictation; cleared when the text is emptied or sent.
   private var draftFromVoice = false
   private var heightConstraint: NSLayoutConstraint!
+  private var stackedRow: [NSLayoutConstraint] = []
+  private var compactRow: [NSLayoutConstraint] = []
+  private var placeholderLeading: NSLayoutConstraint!
+  private var placeholderTop: NSLayoutConstraint!
+  /// One line: "+", the text and the mic/send share a single 46 pt row, and the assistant and permission pickers are not shown (the icon rail's
+  /// menu opens them instead). Used with the compact icon rail on the folding iPhone's home screens; everywhere else the composer is two rows.
+  var compact = false {
+    didSet {
+      guard compact != oldValue else { return }
+      NSLayoutConstraint.deactivate(compact ? stackedRow : compactRow)
+      NSLayoutConstraint.activate(compact ? compactRow : stackedRow)
+      textView.textContainerInset = compact ? UIEdgeInsets(top: 13, left: 44, bottom: 13, right: 52) : UIEdgeInsets(top: 14, left: 16, bottom: 8, right: 16)
+      placeholderLeading.constant = compact ? 44 : 16
+      placeholderTop.constant = compact ? 13 : 14
+      if compact { agentButton.isHidden = true; accessButton.isHidden = true }
+      updateVoiceUI()
+      refresh()
+      setNeedsLayout()
+    }
+  }
   private var chipsHeight: NSLayoutConstraint!
   private let maxLines: CGFloat = 6
   private(set) var files: [AttachedFile] = []
@@ -75,6 +95,8 @@ final class ComposerView: UIView, UITextViewDelegate {
     top.present(controller, animated: true)
   }
   var onSend: ((String, [AttachedFile], Bool) -> Void)?
+  /// The field gives up focus (the keyboard goes away) right after a send. Set by the shell from `CompanionLayout.dismissesKeyboardAfterSend`.
+  var dismissesKeyboardAfterSend = false
   /// The text changed because the user typed or dictated into it (not for `restoreDraft`, which swaps whole drafts between threads).
   var onTextChanged: ((String) -> Void)?
   /// (path, durationMs, typed text, attachments, send, recordingId). `send` is true only for an explicit send: released on the armed up-arrow cue, the cue tapped in tap mode, or the VoiceOver action.
@@ -310,6 +332,10 @@ final class ComposerView: UIView, UITextViewDelegate {
     layoutMargins = UIEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
     field.addLayoutGuide(controlRow)
     heightConstraint = textView.heightAnchor.constraint(equalToConstant: 44)
+    stackedRow = [controlRow.topAnchor.constraint(equalTo: textView.bottomAnchor), controlRow.bottomAnchor.constraint(equalTo: field.bottomAnchor, constant: -10)]
+    compactRow = [textView.bottomAnchor.constraint(equalTo: field.bottomAnchor), controlRow.bottomAnchor.constraint(equalTo: field.bottomAnchor, constant: -6)]
+    placeholderLeading = placeholderLabel.leadingAnchor.constraint(equalTo: textView.leadingAnchor, constant: 16)
+    placeholderTop = placeholderLabel.topAnchor.constraint(equalTo: textView.topAnchor, constant: 14)
     chipsHeight = chipsScroll.heightAnchor.constraint(equalToConstant: 0)
     NSLayoutConstraint.activate([
       field.topAnchor.constraint(equalTo: topAnchor, constant: 8),
@@ -317,8 +343,7 @@ final class ComposerView: UIView, UITextViewDelegate {
       field.trailingAnchor.constraint(equalTo: layoutMarginsGuide.trailingAnchor),
 
       // One shared centre line: 34pt row, 10pt from the field bottom, directly under the text.
-      controlRow.topAnchor.constraint(equalTo: textView.bottomAnchor),
-      controlRow.bottomAnchor.constraint(equalTo: field.bottomAnchor, constant: -10),
+      stackedRow[0], stackedRow[1],
       controlRow.heightAnchor.constraint(equalToConstant: 34),
       controlRow.leadingAnchor.constraint(equalTo: field.leadingAnchor),
       controlRow.trailingAnchor.constraint(equalTo: field.trailingAnchor),
@@ -358,9 +383,9 @@ final class ComposerView: UIView, UITextViewDelegate {
       textView.trailingAnchor.constraint(equalTo: field.trailingAnchor),
       heightConstraint,
 
-      placeholderLabel.leadingAnchor.constraint(equalTo: textView.leadingAnchor, constant: 16),
+      placeholderLeading,
       placeholderLabel.trailingAnchor.constraint(lessThanOrEqualTo: textView.trailingAnchor, constant: -16),
-      placeholderLabel.topAnchor.constraint(equalTo: textView.topAnchor, constant: 14),
+      placeholderTop,
 
       micButton.centerXAnchor.constraint(equalTo: sendButton.centerXAnchor),
       micButton.centerYAnchor.constraint(equalTo: sendButton.centerYAnchor),
@@ -384,7 +409,7 @@ final class ComposerView: UIView, UITextViewDelegate {
       voiceStatusLabel.heightAnchor.constraint(equalToConstant: 44),
       voiceStatusLabel.centerYAnchor.constraint(equalTo: micButton.centerYAnchor),
 
-      sendButton.trailingAnchor.constraint(equalTo: field.trailingAnchor, constant: -14),
+      sendTrailing,
       sendButton.centerYAnchor.constraint(equalTo: controlRow.centerYAnchor),
       sendButton.widthAnchor.constraint(equalToConstant: 34),
       sendButton.heightAnchor.constraint(equalToConstant: 34),
@@ -398,10 +423,10 @@ final class ComposerView: UIView, UITextViewDelegate {
     hasAgentPill = model != nil || missing
     hasAccess = access != nil
     modelButton.isHidden = true
-    accessButton.isHidden = !hasAccess || recording || voiceState == "transcribing"
+    accessButton.isHidden = compact || !hasAccess || recording || voiceState == "transcribing"
     modelButton.isEnabled = !disabled
     accessButton.isEnabled = !disabled
-    agentButton.isHidden = agent == nil || !hasAgentPill || recording || voiceState == "transcribing"
+    agentButton.isHidden = compact || agent == nil || !hasAgentPill || recording || voiceState == "transcribing"
     agentButton.isEnabled = !disabled
     agentButton.accessibilityLabel = missing ? "Connection removed. Choose a connection to continue." : "Assistant and difficulty: " + (agent ?? "Unavailable") + " · " + (model ?? "Normal")
     var agentConfig = agentButton.configuration ?? .plain()
@@ -416,7 +441,11 @@ final class ComposerView: UIView, UITextViewDelegate {
     modelButton.configuration = levelConfig
     modelButton.accessibilityLabel = "Difficulty: " + (model ?? "Unavailable")
     accessButton.accessibilityLabel = "Permissions: " + (access ?? "Unavailable")
-    accessButton.setImage(UIImage(systemName: access == "Full access" ? "exclamationmark.shield" : "checkmark.shield"), for: .normal)
+    // Three states, told apart without reading a label: asking, Full access, and Full access the owner chose that this agent
+    // cannot give right now ("Full access (on hold)": half-filled shield, since the thread asks until an agent allows it again).
+    let onHold = access?.hasPrefix("Full access (") == true
+    let symbol = access == "Full access" ? "exclamationmark.shield" : onHold ? "shield.lefthalf.filled" : "checkmark.shield"
+    accessButton.setImage(UIImage(systemName: symbol) ?? UIImage(systemName: "shield"), for: .normal)
   }
 
   override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -562,8 +591,14 @@ final class ComposerView: UIView, UITextViewDelegate {
   }
 
   private var lastWidth: CGFloat = 0
+  /// The send / stop button and the mic that shares its slot sit concentric with the pill's rounded end: the gap to the right edge equals the gap
+  /// under the button (6 pt in the one-line pill), instead of a fixed 14 pt that left the button visibly too far in (owner feedback 2026-12-26).
+  private lazy var sendTrailing = sendButton.trailingAnchor.constraint(equalTo: field.trailingAnchor, constant: -Self.sendInset(below: 6))
+  static func sendInset(below gap: CGFloat) -> CGFloat { min(14, max(6, gap.rounded())) }
   override func layoutSubviews() {
     super.layoutSubviews()
+    let inset = Self.sendInset(below: field.bounds.maxY - sendButton.frame.maxY)
+    if field.bounds.height > 0, sendTrailing.constant != -inset { sendTrailing.constant = -inset }
     transcriptionBadge.layer.cornerRadius = transcriptionBadge.bounds.height / 2
     if textView.bounds.width != lastWidth { lastWidth = textView.bounds.width; refresh() }
   }
@@ -596,6 +631,7 @@ final class ComposerView: UIView, UITextViewDelegate {
     // The tmp copies stay on disk until JS confirms the send; a rejected send hands them back via `setText`.
     setFiles([])
     onSend?(text, sending, steer)
+    if dismissesKeyboardAfterSend, textView.isFirstResponder { textView.resignFirstResponder() }
   }
 
   struct Draft {
@@ -658,9 +694,9 @@ final class ComposerView: UIView, UITextViewDelegate {
 
   private func updateVoiceUI() {
     let transcribing = voiceState == "transcribing"
-    agentButton.isHidden = !hasAgentPill || recording || transcribing
+    agentButton.isHidden = compact || !hasAgentPill || recording || transcribing
     modelButton.isHidden = true
-    accessButton.isHidden = !hasAccess || recording || transcribing
+    accessButton.isHidden = compact || !hasAccess || recording || transcribing
     updatePrimaryAction()
     micButton.isEnabled = voiceEnabled
     micButton.configuration?.image = UIImage(systemName: "mic.fill")

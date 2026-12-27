@@ -28,6 +28,7 @@ it('saves workspace management through the paired client', async () => {
   const saveWorkspaces = vi.fn().mockResolvedValue(undefined);
   render(<MobileApp client={{ ...disconnectedClient, snapshot: vi.fn().mockResolvedValue(data), saveWorkspaces }}/>);
   fireEvent.click(await screen.findByRole('button', { name: 'Manage workspaces' }));
+  fireEvent.mouseDown(await screen.findByRole('tab', { name: 'General' }));
   fireEvent.click(screen.getByRole('button', { name: 'New workspace' }));
   fireEvent.change(screen.getByRole('textbox', { name: 'New workspace name' }), { target: { value: 'Personal' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
@@ -78,6 +79,7 @@ it('edits project presentation and saved order from organization settings', asyn
   const snapshot = { ...data, canReorderProjects: true, threadList: { projectOrder: ['b', 'a'] } };
   render(<MobileApp client={{ ...disconnectedClient, snapshot: vi.fn().mockResolvedValue(snapshot), updateProjectOrganization, moveProject }}/>);
   fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+  fireEvent.mouseDown(await screen.findByRole('tab', { name: 'General' }));
   const name = await screen.findByRole('textbox', { name: 'Project name for Alpha' });
   fireEvent.change(name, { target: { value: 'Renamed' } });
   const form = screen.getByRole('form', { name: 'Edit Alpha' });

@@ -21,15 +21,25 @@ it('applies an access change to a running thread immediately', async () => {
   fireEvent.change(select, { target: { value: 'bypass' } });
   await waitFor(() => expect(setPermissionMode).toHaveBeenCalledWith({ thread: 't1', mode: 'bypass' }));
 });
-it('shows the host error when the live switch fails', async () => {
+it('shows the host error when the switch fails', async () => {
   const select = await openThread({ setPermissionMode: vi.fn().mockRejectedValue(new Error('Thread unavailable')) }, 'waiting');
   fireEvent.change(select, { target: { value: 'bypass' } });
-  expect(await screen.findByText(/Could not switch access mode on the running thread: Thread unavailable/)).toBeTruthy();
+  expect(await screen.findByText(/Could not switch access mode: Thread unavailable/)).toBeTruthy();
 });
-it('does not call the host for an idle thread (applies with the next message)', async () => {
-  const setPermissionMode = vi.fn();
+it('stores a pick on an idle thread on the Mac at once, so a relaunch or another device cannot lose it', async () => {
+  const setPermissionMode = vi.fn().mockResolvedValue(undefined);
   const select = await openThread({ setPermissionMode }, 'done');
   fireEvent.change(select, { target: { value: 'bypass' } });
   expect((select as HTMLSelectElement).value).toBe('bypass');
-  expect(setPermissionMode).not.toHaveBeenCalled();
+  await waitFor(() => expect(setPermissionMode).toHaveBeenCalledWith({ thread: 't1', mode: 'bypass' }));
+});
+it('shows Full access the Mac is holding as the choice, marked on hold', async () => {
+  const snapshot = data('done');
+  snapshot.threads[0].options = { permission_mode: 'ask', full_access_held: true };
+  render(<MobileApp client={{ ...disconnectedClient, snapshot: vi.fn().mockResolvedValue(snapshot) }}/>);
+  await screen.findByRole('combobox', { name: 'Thread view' });
+  fireEvent.click((await screen.findAllByRole('button', { name: /Live task/ }))[0]);
+  const select = await screen.findByLabelText('Permissions: Full access (on hold)') as HTMLSelectElement;
+  expect(select.value).toBe('bypass');
+  expect(select.selectedOptions[0].textContent).toBe('Full access (on hold)');
 });

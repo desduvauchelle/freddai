@@ -55,6 +55,8 @@ const modeCalls = () => rawModeCalls().map(([mode, { call: _call, ...options }])
 const lastCall = () => rawModeCalls().at(-1)?.[1]?.call as { active?: boolean; inline?: boolean } | undefined;
 const expectInlineCall = async () => { await waitFor(() => expect(lastCall()).toEqual(expect.objectContaining({ active: true, inline: true }))); expect(screen.queryByRole('button', { name: 'End call' })).toBeNull(); };
 const endNativeCall = () => act(async () => { (shell.handlers.threadAction as (p: { action: string }) => void)({ action: 'hangup' }); });
+/** Taps in the shared agent picker, which every native agent/model button opens. */
+const pick = async (...names: (string | RegExp)[]) => { for (const name of names) { const button = await within(await screen.findByRole('dialog')).findByRole('button', { name }); await act(async () => { fireEvent.click(button); }); } };
 const send = (text: string, files: unknown[] = []) => act(async () => { (shell.handlers.composerSend as (t: string, f: unknown[]) => void)(text, files); });
 
 // A created thread opens as a full-page conversation (sheets only come from list taps).
@@ -66,6 +68,7 @@ async function openFullPageConversation() {
 }
 
 // Composer tests enter New thread through the same explicit native action as users.
+const catalogModel = (model: string) => ({ model, displayName: model, supportedReasoningEfforts: [{ reasoningEffort: 'high' }] }) as never;
 async function renderNew(ui: Parameters<typeof render>[0]) {
   const result = render(ui);
   await act(async () => { shell.handlers.newThread(); });
@@ -93,18 +96,17 @@ it('launches on Dashboard with the drawer closed, even when threads and a rememb
 });
 
 it('starts a thread with the chosen project, agent and model, then opens the conversation', async () => {
-  const client = clientWith();
+  const client = clientWith({ models: async () => [catalogModel('gpt-x')] });
   await renderNew(<MobileApp client={client} />);
   await screen.findByRole('button', { name: 'Project: First' });
   shell.pickOption.mockResolvedValueOnce('p2');
   await act(async () => { screen.getByRole('button', { name: 'Project: First' }).click(); });
   await screen.findByRole('button', { name: 'Project: Second' });
-  shell.pickOption.mockResolvedValueOnce(JSON.stringify({agent:'b', model:'freddai-level:normal'}));
   await act(async () => { screen.getByRole('button', { name: /^Coding agent/ }).click(); });
+  await pick('Codex · Work', 'Done');
   await screen.findByRole('button', { name: 'Coding agent: Codex · Work' });
-  shell.pickOption.mockResolvedValueOnce(JSON.stringify({agent:'b', model:'__custom'})).mockResolvedValueOnce('gpt-x').mockResolvedValueOnce('high');
   await act(async () => { (shell.handlers.threadAction as (p: {action: string}) => void)({action:'model'}); });
-  expect(shell.pickOption).toHaveBeenCalledWith(expect.objectContaining({title: 'Thinking'}));
+  await pick(/^Custom/, 'gpt-x', 'High', 'Done');
   shell.pickOption.mockResolvedValueOnce('bypass');
   await act(async () => { (shell.handlers.threadAction as (p: {action: string}) => void)({action:'permissions'}); });
   await send('Build the thing');
@@ -556,14 +558,14 @@ it('opens a project as a sheet: list, conversation, back, close, with the dashbo
 });
 
 it('carries native dashboard project agent, model and effort through the composer launch', async () => {
-  const client = clientWith();
+  const client = clientWith({ models: async () => [catalogModel('offline-model')] });
   await renderNew(<MobileApp client={client} />);
   await screen.findByRole('button', { name: 'Project: First' });
   await act(async () => { shell.handlers.dashboard(); });
-  shell.pickOption.mockResolvedValueOnce(JSON.stringify({agent:'b', model:'freddai-level:normal'}));
   await dashboardAction({ action: 'agent' });
-  shell.pickOption.mockResolvedValueOnce('__custom').mockResolvedValueOnce('offline-model').mockResolvedValueOnce('high');
+  await pick('Codex · Work', 'Done');
   await dashboardAction({ action: 'model', project: 'p2', assistant: 'b' });
+  await pick(/^Custom/, 'offline-model', 'High', 'Done');
   await dashboardAction({ action: 'new', project: 'p2', assistant: 'b' });
   await screen.findByRole('button', { name: 'Coding agent: Codex · Work' });
   await send('Offline dashboard launch');
@@ -571,14 +573,14 @@ it('carries native dashboard project agent, model and effort through the compose
 });
 
 it('applies the shared dashboard model and difficulty to tasks in different projects', async () => {
-  const client = clientWith();
+  const client = clientWith({ models: async () => [catalogModel('shared-model')] });
   await renderNew(<MobileApp client={client} />);
   await screen.findByRole('button', { name: 'Project: First' });
   await act(async () => { shell.handlers.dashboard(); });
-  shell.pickOption.mockResolvedValueOnce(JSON.stringify({agent:'b', model:'freddai-level:normal'}));
   await dashboardAction({ action: 'agent' });
-  shell.pickOption.mockResolvedValueOnce(JSON.stringify({agent:'b', model:'__custom'})).mockResolvedValueOnce('shared-model').mockResolvedValueOnce('high');
+  await pick('Codex · Work', 'Done');
   await dashboardAction({ action: 'agent' });
+  await pick(/^Custom/, 'shared-model', 'High', 'Done');
   await dashboardAction({ action: 'new', project: 'p1', assistant: 'b' });
   await send('First shared task');
   expect(client.start).toHaveBeenLastCalledWith(expect.objectContaining({ project: 'p1', assistant: 'b', options: expect.objectContaining({ model: 'shared-model', effort: 'high' }) }));
@@ -1010,11 +1012,12 @@ it('dismisses a thread back to Dashboard and can reopen the same thread without 
 });
 
 
-it('opens organization settings from native navigation with project sorting immediately visible', async () => {
+it('opens organization settings from native navigation with project sorting under General', async () => {
   render(<MobileApp client={clientWith({ snapshot: async () => ({ ...structuredClone(data), canReorderProjects: true }), moveProject: vi.fn(async () => ['p2', 'p1']) })} />);
   await waitFor(() => expect(shell.handlers.threadAction).toBeTypeOf('function'));
   await act(async () => { (shell.handlers.threadAction as (p: { action: string }) => void)({ action: 'organization' }); });
   expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeTruthy();
+  fireEvent.mouseDown(screen.getByRole('tab', { name: 'General' }));
   expect(screen.getByRole('button', { name: 'Move First down' })).toBeTruthy();
   expect(modeCalls().at(-1)?.[0]).not.toBe('other'); // the web sheet lifts into the native web overlay; it no longer forces native mode 'other'
 });
@@ -1107,6 +1110,62 @@ it('opens a conversation thread link as a sheet and returns to the original conv
   await waitFor(() => expect(modeCalls().at(-1)).toEqual(['conversation', expect.objectContaining({ title: 'Linked thread', threadSheet: true })]));
   await act(async () => { shell.handlers.navBack(); });
   await waitFor(() => expect(modeCalls().at(-1)).toEqual(['conversation', expect.objectContaining({ title: 'Old thread', threadSheet: false })]));
+});
+
+describe('split view (wide iPhone screen): a thread tapped in the chat opens in the workspace pane', () => {
+  const post = vi.fn();
+  const linked = () => {
+    const snapshot = structuredClone(data);
+    snapshot.threads[0].messages = [{ id: 'm1', role: 'assistant', text: 'See [Other thread](freddai://thread/t2).' }];
+    snapshot.threads.push({ ...snapshot.threads[0], id: 't2', title: 'Linked thread', messages: [{ id: 'm2', role: 'assistant', text: 'Linked body' }] });
+    return snapshot;
+  };
+  const publish = (state: Record<string, unknown> | undefined) => act(async () => {
+    (window as { __freddaiSplit?: unknown }).__freddaiSplit = state;
+    window.dispatchEvent(new CustomEvent('freddai:split', { detail: state ?? { active: false } }));
+  });
+  const on = { available: true, enabled: true, active: true, paneWidth: 533, chatWidth: 418 };
+  beforeEach(() => { post.mockClear(); (window as { webkit?: unknown }).webkit = { messageHandlers: { freddaiSplit: { postMessage: post } } }; });
+  afterEach(() => { delete (window as { __freddaiSplit?: unknown }).__freddaiSplit; delete (window as { webkit?: unknown }).webkit; });
+
+  it('opens the linked thread beside the chat instead of as a sheet over it, and Close returns the pane to what it showed before', async () => {
+    (window as { __freddaiSplit?: unknown }).__freddaiSplit = on;
+    const snapshot = linked();
+    render(<MobileApp client={clientWith({ snapshot: async () => snapshot, start: vi.fn(async () => 't1') })} />);
+    await openFullPageConversation();
+    const pane = await screen.findByTestId('split-pane');
+    expect(pane.hasAttribute('data-detail')).toBe(false);
+    fireEvent.click(await screen.findByRole('button', { name: 'Other thread' }));
+    await waitFor(() => expect(screen.getByTestId('split-pane').getAttribute('data-detail')).toBe('true'));
+    expect(within(screen.getByTestId('split-pane')).getByRole('heading', { name: 'Linked thread' })).toBeTruthy();
+    await waitFor(() => expect(within(screen.getByTestId('split-pane')).getByText('Linked body')).toBeTruthy());
+    // The chat stays the conversation: no sheet was pushed over it.
+    expect(modeCalls().some(([, options]) => options.threadSheet === true)).toBe(false);
+    expect(modeCalls().at(-1)).toEqual(['conversation', expect.objectContaining({ title: 'Old thread', threadSheet: false })]);
+    fireEvent.click(within(screen.getByTestId('split-pane')).getByRole('button', { name: 'Close pane' }));
+    await waitFor(() => expect(screen.getByTestId('split-pane').hasAttribute('data-detail')).toBe(false));
+  });
+
+  it('the pane home has no header of its own, and folding the phone removes the pane', async () => {
+    (window as { __freddaiSplit?: unknown }).__freddaiSplit = on;
+    const snapshot = linked();
+    render(<MobileApp client={clientWith({ snapshot: async () => snapshot, start: vi.fn(async () => 't1') })} />);
+    await openFullPageConversation();
+    expect(within(await screen.findByTestId('split-pane')).queryByRole('button', { name: 'Close pane' })).toBeNull();
+    await publish({ ...on, active: false, paneWidth: 0, chatWidth: 0 });
+    expect(screen.queryByTestId('split-pane')).toBeNull();
+    // With the pane gone a link uses the normal navigation again.
+    fireEvent.click(await screen.findByRole('button', { name: 'Other thread' }));
+    await waitFor(() => expect(modeCalls().at(-1)).toEqual(['conversation', expect.objectContaining({ title: 'Linked thread', threadSheet: true })]));
+  });
+
+  it('shows no pane when the shell never published a split state (every other device)', async () => {
+    const snapshot = linked();
+    render(<MobileApp client={clientWith({ snapshot: async () => snapshot, start: vi.fn(async () => 't1') })} />);
+    await openFullPageConversation();
+    await screen.findByRole('button', { name: 'Other thread' });
+    expect(screen.queryByTestId('split-pane')).toBeNull();
+  });
 });
 
 describe('delegated project task card names the destination project and the delegated thread model', () => {
@@ -1303,10 +1362,9 @@ it('in-call model selection keeps the same call and routes the next utterance to
   await waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({
     thread: 'commander-thread', options: expect.objectContaining({ steer: true, model: 'freddai-level:fast' }),
   })), { timeout: 2500 });
-  shell.pickOption.mockResolvedValueOnce('gpt-6.2-sol').mockResolvedValueOnce('high');
   await act(async () => { (shell.handlers.threadAction as (p: { action: string }) => void)({ action: 'callModel' }); });
-  await waitFor(() => expect(lastCall()).toMatchObject({ ...before, modelLabel: 'High' }));
-  expect(shell.pickOption).toHaveBeenCalledWith(expect.objectContaining({ title: 'Model', options: expect.arrayContaining([expect.objectContaining({ id: 'gpt-6.2-sol' })]) }));
+  await pick(/^Custom/, 'GPT 6.2 Sol', 'High', 'Done');
+  await waitFor(() => expect(lastCall()).toMatchObject({ ...before, modelLabel: 'GPT 6.2 Sol · High' }));
   expect(reply).toHaveBeenCalledTimes(1);
   expect(screen.getByText('Earlier call transcript')).toBeTruthy();
   expect(callIo.stop).not.toHaveBeenCalled();
@@ -1387,40 +1445,12 @@ it('project sheet in native mode renders only that project\'s threads, with no w
   expect(container.querySelector('.companion-project-dot > .state-dot')).toBeTruthy();
 });
 
-it('Custom for claude lists the concrete models, never asks for a typed ID, and thinking is a tap', async () => {
-  const { chooseSelection, modelOptions, modelPillLabel } = await import('./native-home');
-  const titles: string[] = [], labels: Record<string, string[]> = {};
-  const replies = ['__custom', 'fable', 'high', 'standard'];
-  const choose = async (title: string, options: { id: string; label: string }[]) => { titles.push(title); labels[title] = options.map(o => o.label); return replies.shift() ?? null; };
-  const result = await chooseSelection(choose, 'claude', [], { model: 'freddai-level:normal', effort: 'default' });
-  expect(result).toEqual({ model: 'fable', effort: 'high', speed: undefined });
-  expect(titles).toEqual(['Difficulty', 'Model', 'Thinking', 'Speed']);
-  expect(labels.Speed).toEqual(['Standard', 'Fast mode']);
-  expect(labels.Difficulty).toEqual(['Smart', 'Normal', 'Fast', 'Custom']);
-  expect(labels.Model).toEqual(['Fable', 'Opus', 'Sonnet', 'Haiku']);
-  expect(labels.Model).not.toContain('Enter model ID…');
-  expect(labels.Thinking).toEqual(['Default', 'Low', 'Medium', 'High', 'Extra high', 'Max', 'Ultracode (Extra high + workflows)']);
-  expect(modelOptions('claude', []).map(o => o.detail)).toEqual(['Fable · Default thinking', 'Opus · Default thinking', 'Sonnet · Default thinking', 'Pick a model and thinking']);
-  expect(modelOptions('gemini', []).map(o => o.label)).toEqual(['Smart', 'Normal', 'Fast']);
-  expect(modelOptions('gemini', [])[0].detail).toBe('Provider default · Default thinking');
+it('names a level by its name and a hand-picked model by its thinking', async () => {
+  const { modelPillLabel } = await import('./native-home');
   expect(modelPillLabel('claude', { model: 'fable', effort: 'high' }, [])).toBe('High');
   expect(modelPillLabel('claude', { model: 'opus', effort: 'default' }, [])).toBe('Default');
   expect(modelPillLabel('claude', { model: 'fable', effort: 'high', speed: 'fast' }, [])).toBe('High · Fast');
   expect(modelPillLabel('claude', { model: 'freddai-level:smart', effort: 'default' }, [])).toBe('Smart');
-});
-
-it('Custom speed sheet: Fast mode is picked, Sonnet and presets skip it', async () => {
-  const { chooseSelection } = await import('./native-home');
-  const run = async (replies: (string | null)[]) => { const titles: string[] = []; const choose = async (t: string) => { titles.push(t); return replies.shift() ?? null; }; return { result: await chooseSelection(choose, 'claude', [], { model: 'freddai-level:normal', effort: 'default' }), titles }; };
-  const fast = await run(['__custom', 'fable', 'high', 'fast']);
-  expect(fast.result).toEqual({ model: 'fable', effort: 'high', speed: 'fast' });
-  const sonnet = await run(['__custom', 'sonnet', 'high']);
-  expect(sonnet.titles).toEqual(['Difficulty', 'Model', 'Thinking']);
-  expect(sonnet.result).toEqual({ model: 'sonnet', effort: 'high', speed: undefined });
-  const preset = await run(['freddai-level:smart']);
-  expect(preset.titles).toEqual(['Difficulty']);
-  expect(preset.result?.speed).toBeUndefined();
-  expect((await run(['__custom', 'fable', 'high', null])).result).toBeNull();
 });
 
 it('never renders a free-text custom model sheet', async () => {
@@ -1429,13 +1459,6 @@ it('never renders a free-text custom model sheet', async () => {
   await screen.findByRole('button', { name: 'Project: First' });
   expect(screen.queryByLabelText('Custom model ID')).toBeNull();
   expect(screen.queryByText('Use model')).toBeNull();
-});
-
-it('native picker preserves Ultracode through the selection flow', async () => {
-  const { chooseSelection } = await import('./native-home');
-  const replies = ['__custom', 'opus', 'ultracode', 'standard'];
-  const result = await chooseSelection(async () => replies.shift() ?? null, 'claude', [], { model: '', effort: 'default' });
-  expect(result).toEqual({ model: 'opus', effort: 'ultracode', speed: undefined });
 });
 
 async function refreshVoiceStatus() {
@@ -1878,5 +1901,152 @@ describe('modelPillLabel for a provider without levels', () => {
   });
   it('leaves levelled providers as they are', () => {
     expect(modelPillLabel('claude', { model: 'freddai-level:normal', effort: 'default' }, [], 'claude-opus-x')).toBe('Normal');
+  });
+});
+
+describe('agent picker: every option changes what the next message runs on', () => {
+  const chiefClient = (level?: string, extra: object = {}) => {
+    const snapshot = { ...structuredClone(data), ...extra };
+    snapshot.projects.push({ id: 'chief', name: 'Master Chief', color: '#777', canStart: true, kind: 'commander', assistants } as never);
+    snapshot.threads.push({ id: 'commander-thread', project: 'chief', agent: 'a', provider: 'claude', title: 'Master Chief', status: 'done', updated: 9, messages: [], messagesLoaded: true, canReply: true, queued: 0, error: null, options: { model: 'haiku', effort: 'medium' } } as never);
+    snapshot.hostCapabilities = { call_model_override: true };
+    if (level) snapshot.taskRouting = { chief: { accounts: [], level } } as never;
+    const reply = vi.fn(async () => {});
+    return { reply, client: clientWith({ snapshot: async () => structuredClone(snapshot), transcribe: vi.fn(), reply, commander: { state: async () => ({ thread_id: 'commander-thread', status: {} }), proposals: async () => [], todos: async () => [] } as never }) };
+  };
+  const threadAction = (action: string) => act(async () => { (shell.handlers.threadAction as (p: { action: string }) => void)({ action }); });
+  async function startChiefCall(client: CompanionClient) {
+    render(<MobileApp client={client} />);
+    await waitFor(() => expect(shell.setDashboard).toHaveBeenLastCalledWith(expect.objectContaining({ connected: true, commander: expect.objectContaining({ id: 'chief' }) })));
+    await threadAction('call');
+    await waitFor(() => expect(callIo.start).toHaveBeenCalledTimes(1));
+    await expectInlineCall();
+  }
+  const say = async (reply: ReturnType<typeof vi.fn>, text: string, options: Record<string, unknown>) => {
+    await act(async () => { callIo.handler({ type: 'segment', text }); });
+    await waitFor(() => expect(reply).toHaveBeenLastCalledWith(expect.objectContaining({ thread: 'commander-thread', prompt: text, options: expect.objectContaining(options) })), { timeout: 2500 });
+  };
+
+  const markup = () => screen.getByRole('dialog').innerHTML.replace(/(id|for|aria-[a-z]+by)="[^"]*"/g, '');
+  const usage = [{ id: 'a', name: 'Personal', provider: 'claude', color: '#d99573', usage: { checked_at: Date.now(), windows: [{ label: 'Week', window: 'weekly', used_percent: 20, resets_at: Math.floor(Date.now() / 1000) + 90000 }] } }];
+
+  it('the call and the composer open the same picker: same markup, same options, same stored choice', async () => {
+    const { client } = chiefClient('fast', { productUsage: usage });
+    await startChiefCall(client);
+    /** Levels, then Custom, as one surface shows them. */
+    const surface = async (action: string) => {
+      await threadAction(action);
+      const levels = markup(); await pick(/^Custom/); const models = markup();
+      await pick('Done'); expect(screen.queryByRole('dialog')).toBeNull();
+      return { levels, models };
+    };
+    const call = await surface('callModel');
+    expect(await surface('agent')).toEqual(call);
+    expect(await surface('model')).toEqual(call);
+    await threadAction('callModel');
+    const dialog = screen.getByRole('dialog'), names = (group: string) => within(within(dialog).getByRole('group', { name: group })).getAllByRole('button').map(b => b.getAttribute('aria-label') || b.querySelector('strong')?.textContent || b.textContent);
+    expect(names('Assistant')).toEqual(['Claude · Personal', 'Codex · Work']);
+    expect(within(dialog).getByRole('button', { name: 'Claude · Personal' }).textContent).toMatch(/80% leftresets \w{3} \d\d:\d\d/);
+    expect(names('Difficulty')).toEqual(['Smart', 'Normal', 'Fast', 'Custom']);
+    await pick(/^Custom/);
+    expect(names('Model')).toEqual(['← Levels', 'Fable', 'Opus', 'Sonnet', 'Haiku']);
+    await pick('← Levels', 'Smart', 'Done');
+    // Picked in the call, shown by the composer after the call.
+    await threadAction('hangup');
+    await waitFor(() => expect(lastCall()?.active).toBe(false));
+    await threadAction('agent');
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Smart' }).getAttribute('aria-pressed')).toBe('true');
+    // No native sheet of agents or models is left.
+    expect(shell.pickOption).not.toHaveBeenCalled();
+  });
+
+  it('a call on an ordinary thread has the same picker, and the next utterance uses the pick', async () => {
+    const reply = vi.fn(async () => {});
+    const snapshot = structuredClone(data);
+    Object.assign(snapshot.threads[0], { agent: 'a', provider: 'claude', messagesLoaded: true });
+    render(<MobileApp client={clientWith({ snapshot: async () => structuredClone(snapshot), transcribe: vi.fn(), reply })} />);
+    await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('dashboard'));
+    await waitFor(() => expect(shell.setDashboard).toHaveBeenLastCalledWith(expect.objectContaining({ connected: true })));
+    await dashboardAction({ action: 'thread', project: 'p1', thread: 't1' });
+    await waitFor(() => expect(modeCalls().at(-1)?.[0]).toBe('conversation'));
+    await threadAction('call');
+    await waitFor(() => expect(callIo.start).toHaveBeenCalledTimes(1));
+    await expectInlineCall();
+    expect(lastCall()).toMatchObject({ modelLabel: 'Normal' });
+    await threadAction('callModel');
+    const call = markup(); await pick('Done');
+    await threadAction('agent');
+    expect(markup()).toBe(call);
+    await pick(/^Custom/, 'Sonnet', 'Done');
+    await waitFor(() => expect(lastCall()).toMatchObject({ modelLabel: 'Sonnet · Default' }));
+    await act(async () => { callIo.handler({ type: 'segment', text: 'Carry on' }); });
+    await waitFor(() => expect(reply).toHaveBeenLastCalledWith(expect.objectContaining({ thread: 't1', prompt: 'Carry on', options: expect.objectContaining({ model: 'sonnet' }) })), { timeout: 2500 });
+  });
+
+  it('Master Chief call: another agent is used by the next utterance, and the right side follows it', async () => {
+    const { client, reply } = chiefClient('fast');
+    await startChiefCall(client);
+    await threadAction('callModel');
+    await pick('Codex · Work');
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Smart' }).textContent).toContain('Astra');
+    await say(reply, 'On Codex', { agent: 'b' });
+  });
+
+  it.each([['fable', 'Fable'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']])('Master Chief call: one tap on %s is used while the picker is still open', async (id, label) => {
+    const { client, reply } = chiefClient();
+    await startChiefCall(client);
+    expect(lastCall()).toMatchObject({ modelLabel: 'Haiku · Medium' });
+    await threadAction('callModel');
+    await pick(label);
+    await waitFor(() => expect(lastCall()).toMatchObject({ modelLabel: `${label} · Medium` }));
+    await say(reply, `Use ${id}`, { model: id, effort: 'medium', call_model_override: true });
+  });
+
+  it.each(['smart', 'normal', 'fast'])('Master Chief call: the %s difficulty preset', async level => {
+    const { client, reply } = chiefClient();
+    await startChiefCall(client);
+    await threadAction('callModel');
+    await pick('← Levels', level[0].toUpperCase() + level.slice(1), 'Done');
+    await say(reply, `Preset ${level}`, { model: `freddai-level:${level}`, effort: null, call_model_override: true });
+  });
+
+  it('a call pick stays after hanging up: the composer shows it, and typed messages use it', async () => {
+    const { client, reply } = chiefClient();
+    await startChiefCall(client);
+    await threadAction('callModel');
+    await pick('Opus', 'Done');
+    await waitFor(() => expect(lastCall()).toMatchObject({ modelLabel: 'Opus · Medium' }));
+    await threadAction('hangup');
+    await waitFor(() => expect(lastCall()?.active).toBe(false));
+    await send('Typed after the call');
+    await waitFor(() => expect(reply).toHaveBeenLastCalledWith(expect.objectContaining({ prompt: 'Typed after the call', options: expect.objectContaining({ model: 'opus', effort: 'medium', call_model_override: true }) })));
+  });
+
+  it('a fixed Chief level is not overridden until something is picked', async () => {
+    const { client, reply } = chiefClient('fast');
+    await startChiefCall(client);
+    expect(lastCall()).toMatchObject({ modelLabel: 'Fast' });
+    await say(reply, 'Nothing picked', { model: 'freddai-level:fast' });
+    expect((reply.mock.calls.at(-1) as unknown as [{ options: object }])[0].options).not.toHaveProperty('call_model_override');
+  });
+
+  it.each(['fable', 'opus', 'sonnet', 'haiku'])('new thread: Custom, then %s', async id => {
+    const client = clientWith();
+    await renderNew(<MobileApp client={client} />);
+    await screen.findByRole('button', { name: 'Project: First' });
+    await threadAction('agent');
+    await pick(/^Custom/, id[0].toUpperCase() + id.slice(1), 'Done');
+    await send(`Start on ${id}`);
+    await waitFor(() => expect(client.start).toHaveBeenCalledWith(expect.objectContaining({ project: 'p1', assistant: 'a', options: expect.objectContaining({ model: id }) })));
+  });
+
+  it.each(['smart', 'normal', 'fast'])('new thread: the %s preset', async level => {
+    const client = clientWith();
+    await renderNew(<MobileApp client={client} />);
+    await screen.findByRole('button', { name: 'Project: First' });
+    await threadAction('agent');
+    await pick(level[0].toUpperCase() + level.slice(1), 'Done');
+    await send(`Start on ${level}`);
+    await waitFor(() => expect(client.start).toHaveBeenCalledWith(expect.objectContaining({ options: expect.objectContaining({ model: `freddai-level:${level}` }) })));
   });
 });

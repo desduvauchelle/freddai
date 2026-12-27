@@ -13,7 +13,7 @@ const calls: unknown[] = [];
 Object.assign(window, { dashboardCalls: calls });
 createRoot(document.getElementById('root')!).render(<MobileApp desktop={new URLSearchParams(location.search).has("desktop")} client={{ ...disconnectedClient,
   snapshot: async () => structuredClone(snapshot),
-  models: async () => [],
+  models: async () => [{ model: 'gpt-x', displayName: 'GPT X', isDefault: true, supportedReasoningEfforts: [{ reasoningEffort: 'high' }] }],
   summaries: {
     async get(date) {
       calls.push({ operation: 'day_summary', date });

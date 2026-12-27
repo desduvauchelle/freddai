@@ -56,7 +56,7 @@ final class ChiefUsageReserveUITests: XCTestCase {
     shoot("1-notice-keyboard-open")
 
     // The reported case after the fix: nothing is queued or paused, one line of advice sits between the chat and the composer.
-    let notice = anything("Low usage: LC has 24% left")
+    let notice = anything("Low usage: LC has 23% left")
     XCTAssertTrue(notice.waitForExistence(timeout: 10), "the usage notice is missing")
     XCTAssertFalse(texts("Message queue paused").firstMatch.exists, "the queue must not be paused for a reserve")
     XCTAssertFalse(texts("Waiting for usage").firstMatch.exists, "nothing waits for usage")

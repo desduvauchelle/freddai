@@ -95,7 +95,7 @@ it('shows a failed approval loudly instead of as success', () => {
 const data = (over: Partial<CommanderData> = {}): CommanderData => ({ state: null, proposals: [], todos: [], notes: [], activity: [], activityError: '', exists: true, loaded: true, error: '', loading: false, refresh: vi.fn(async () => {}), ensure: vi.fn(), ...over });
 const clientWith = (commander: Partial<CommanderClient>): CompanionClient => ({ ...disconnectedClient, commander: commander as CommanderClient });
 
-it('lists a review to-do at the end of the Board tab under no heading and in no count, as a "Not reviewed" row with Mark done, Dismiss and Open thread', async () => {
+it('lists a review to-do at the end of the Board tab under no heading and in no count, as a "Not reviewed" row with Mark done, Close and Open thread', async () => {
   const saveTodo = vi.fn(async (t: Partial<Todo>) => todo(t.id!, null, t)), onOpenThread = vi.fn(), refresh = vi.fn(async () => {});
   const older = todo('r1', 'lucy', { status: 'needs_review', owner: 'thread', thread: 'th-1', updated_at: '2026-11-07T12:00:00Z' });
   const newer = todo('r2', 'lucy', { status: 'needs_review', updated_at: '2026-11-07T14:00:00Z' });
@@ -104,14 +104,14 @@ it('lists a review to-do at the end of the Board tab under no heading and in no 
   const nextHeading = screen.getByText('Next').closest('div,h3,header')!;
   expect(nextHeading.textContent).toMatch(/1$/);
   const rows = container.querySelectorAll('.chief-review-rows li');
-  expect([...rows].map(r => r.querySelector('.chief-row-title')!.textContent)).toEqual(['Todo r2', 'Todo r1']);
+  expect([...rows].map(r => r.querySelector('.thread-card strong')!.textContent)).toEqual(['Todo r2', 'Todo r1']);
   expect(container.querySelector('section')!.lastElementChild!.className).toContain('chief-review-rows');
   const row = rows[1] as HTMLElement;
   expect(within(row).getByText('Not reviewed')).toBeTruthy();
   expect(container.textContent).not.toMatch(/needs? you/i);
   fireEvent.click(within(row).getByRole('button', { name: 'Open thread: Todo r1' }));
   expect(onOpenThread).toHaveBeenCalledWith('th-1');
-  fireEvent.click(within(row).getByRole('button', { name: 'Dismiss' }));
+  fireEvent.click(within(row).getByRole('button', { name: 'Close' }));
   await waitFor(() => expect(saveTodo).toHaveBeenLastCalledWith({ id: 'r1', status: 'dropped' }));
   fireEvent.click(within(row).getByRole('button', { name: 'Mark done' }));
   await waitFor(() => expect(saveTodo).toHaveBeenLastCalledWith({ id: 'r1', status: 'done', completion_basis: 'user_confirmed' }));
@@ -125,7 +125,7 @@ it('Board marks a to-do done, dismisses it and adds one, saving through the comm
   render(<CommanderPanel tab="board" client={clientWith({ saveTodo })} data={data({ refresh })} projects={projects} commanderId="freddai" board={{ ...emptyBoard, next: [boardItem('a', 'next'), boardItem('b', 'next')] }} onOpenThread={vi.fn()} />);
   fireEvent.click(screen.getAllByRole('button', { name: 'Mark done' })[0]);
   await waitFor(() => expect(saveTodo).toHaveBeenLastCalledWith({ id: 'a', status: 'done', completion_basis: 'user_confirmed' }));
-  fireEvent.click(screen.getAllByRole('button', { name: 'Dismiss' })[1]);
+  fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[1]);
   await waitFor(() => expect(saveTodo).toHaveBeenLastCalledWith({ id: 'b', status: 'dropped' }));
   fireEvent.change(screen.getByRole('textbox', { name: 'New to-do' }), { target: { value: 'Call the accountant' } });
   fireEvent.submit(screen.getByRole('textbox', { name: 'New to-do' }).closest('form')!);
@@ -157,7 +157,7 @@ it('reports a failed review to-do save loudly in the Board tab', async () => {
   const review = todo('r', 'lucy', { status: 'needs_review' });
   render(<CommanderPanel tab="board" client={clientWith({ saveTodo, respond: vi.fn() })} data={data({ proposals: [proposal()], todos: [review] })} projects={projects} onOpenThread={vi.fn()} />);
   expect(screen.queryByRole('article', { name: /Proposal:/ })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   expect((await screen.findByRole('alert')).textContent).toContain('disk full');
 });
 

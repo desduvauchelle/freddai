@@ -16,15 +16,15 @@ try {
   await page.getByRole('button',{name:'Save model configuration'}).click();
   await page.getByRole('status').filter({hasText:'saved for all devices'}).waitFor();
   assert.equal(JSON.parse(await page.getByLabel('Shared mapping').textContent()).codex.smart.family,'sol');
-  await page.getByRole('combobox',{name:'Difficulty',exact:true}).click();
-  assert.deepEqual(await page.getByRole('option').allTextContents(),['Smart','Normal','Fast','Custom']);
-  await page.getByRole('option',{name:'Smart',exact:true}).click();
+  await page.getByLabel('Assistant and difficulty',{exact:true}).click();
+  const dialog=page.getByRole('dialog');
+  assert.deepEqual(await dialog.getByRole('group',{name:'Difficulty'}).locator('strong').allTextContents(),['Smart','Normal','Fast','Custom']);
+  await dialog.getByRole('button',{name:'Smart',exact:true}).click();
   assert.equal(JSON.parse(await page.getByLabel('Session selection').textContent()).model,'freddai-level:smart');
-  await page.getByRole('combobox',{name:'Difficulty',exact:true}).click();
-  await page.getByRole('option',{name:'Custom',exact:true}).click();
-  await page.getByLabel('Model',{exact:true}).selectOption('fable');
-  await page.getByLabel('Reasoning effort',{exact:true}).selectOption('high');
+  await dialog.getByRole('button',{name:/^Custom/}).click();
+  await dialog.getByRole('button',{name:'Fable',exact:true}).click();
+  await dialog.getByRole('button',{name:'High',exact:true}).click();
   assert.deepEqual(JSON.parse(await page.getByLabel('Session selection').textContent()),{model:'fable',effort:'high'});
   assert.deepEqual(errors,[]);
-  console.log('PASS shared mapping editor, four difficulty choices, Custom model (select) and effort, and phone/tablet/desktop layout. No accounts or provider turns.');
+  console.log('PASS shared mapping editor, four difficulty choices, Custom model and effort in the shared picker, and phone/tablet/desktop layout. No accounts or provider turns.');
 } finally {await browser.close();}

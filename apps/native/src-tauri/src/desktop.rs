@@ -31,6 +31,8 @@ struct SessionRestartState {
 }
 /// Minimum gap between automatic idle-upgrade attempts while the host is out of date.
 const UPGRADE_RETRY_INTERVAL: Duration = Duration::from_secs(10);
+/// How often the native watcher asks an old-build host for its idle handshake (`Host::idle_upgrade_tick`).
+const IDLE_UPGRADE_WATCH: Duration = Duration::from_secs(3);
 /// Pure decision for the automatic retry: skip while the snapshot shows running work, and
 /// throttle real attempts. The host's `prepare_upgrade` refusal remains the actual safety check.
 fn upgrade_attempt_due(since_last_attempt: Option<Duration>, running_in_view: usize) -> bool {
@@ -122,6 +124,41 @@ impl Host {
         *last = Some(std::time::Instant::now());
         ensure_host_inner(self, Some(running))?;
         Ok(true)
+    }
+    /// The idle handover, tried from a native timer (`watch_idle_upgrade`): it does not depend on a window polling
+    /// (a locked Mac, a backgrounded webview) or on any thread staying alive. Asks the old-build host for its idle
+    /// handshake, which the host itself refuses unless nothing is running; never stops work.
+    fn idle_upgrade_tick(&self) {
+        let stale = freddai_core::host::call(&self.root, "hello", json!({})).is_ok_and(|reply| {
+            !(reply["version"] == freddai_core::host::VERSION && host_build_matches(reply["build"].as_str(), &self.binary))
+        });
+        if !stale {
+            return;
+        }
+        {
+            let mut last = self.upgrade_attempt.lock().unwrap();
+            *last = Some(std::time::Instant::now());
+            // (Errors are logged by `ensure_host_inner`; the next tick tries again.)
+            let _ = ensure_host_inner(self, None);
+        }
+        // Still the old build (it is busy): it parks the owner's own Master Chief message for a usage reserve. Send
+        // each such entry with the host's own "Send now", once (`chief_hold_release`).
+        static RELEASED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+        match freddai_core::chief_hold_release::held(&self.root) {
+            Ok(held) => {
+                for (thread, message) in held {
+                    let mut released = RELEASED.lock().unwrap();
+                    if released.contains(&message) {
+                        continue;
+                    }
+                    released.push(message.clone());
+                    drop(released);
+                    let result = freddai_core::host::call(&self.root, "queue_action", json!({"session": thread, "action": "interrupt", "message": message}));
+                    eprintln!("{}", json!({"event": "host_upgrade.chief_hold_released", "thread": thread, "message": message, "error": result.err()}));
+                }
+            }
+            Err(error) => self.log_upgrade("host_upgrade.chief_hold_check_failed", &error, None),
+        }
     }
     /// One structured stderr line (-> native.log) per state change.
     fn log_upgrade(&self, event: &str, reason: &str, running: Option<usize>) {
@@ -954,6 +991,15 @@ pub(crate) async fn rpc(host: Host, method: &'static str, p: Value) -> Result<Va
     let called = std::time::Instant::now();
     tauri::async_runtime::spawn_blocking(move || {
         let queue_ms = freddai_core::timing::ms(called);
+        // An old-build host still classifies and reserve-holds the owner's Master Chief messages: ask it the way that does neither.
+        if let Some(result) = freddai_core::chief_hold_release::send_if_old_host(&host.root, method, &p) {
+            return result;
+        }
+        if method == "commander_proposal_respond" {
+            let result = host_call_for_rpc(&host, method, p);
+            freddai_core::chief_hold_release::notify_failed_approval_if_old_host(&host.root, method, &result);
+            return result;
+        }
         if method == "snapshot" || method == "snapshot_since" {
             let call_start = std::time::Instant::now();
             let force_full = method == "snapshot_since" && ACCOUNT_ORDER_DIRTY.swap(false, std::sync::atomic::Ordering::SeqCst);
@@ -4203,6 +4249,12 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             let worker = host.clone();
             std::thread::spawn(move || {
                 let _ = tx.send(ensure_host(&worker));
+            });
+            // An installed update reaches a busy host through its idle handshake: keep asking, off the UI.
+            let watcher = host.clone();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(IDLE_UPGRADE_WATCH);
+                watcher.idle_upgrade_tick();
             });
             // Independent of post_start: a failed or delayed start must not leave phones without a supervised server.
             #[cfg(target_os = "macos")]

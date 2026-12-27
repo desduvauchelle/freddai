@@ -7,8 +7,10 @@ export interface ManagerItem {
   title: string;
   section: ManagerSection;
   kind: ItemKind;
-  /** One line. */
+  /** The description, note or state sentence; cards show it on demand. */
   detail?: string;
+  /** Short state for the status chip when the section name is not precise enough ("Starting", "Waiting", "Checking result"). */
+  statusLabel?: string;
   /** e.g. "Thread: Fix login redirect" */
   source?: string;
   /** Display label, e.g. "2h ago". */

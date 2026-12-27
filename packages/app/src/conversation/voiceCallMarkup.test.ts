@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { VOICE_CALL_SUFFIX, capSpoken, createSpokenStream, extractSpoken, renderSpoken, stripMarkdown, stripVoiceCall } from "./voiceCallMarkup";
+import { VOICE_CALL_SUFFIX, capSpoken, createSpokenStream, extractSpoken, hasSpokenBlock, renderSpoken, stripMarkdown, splitSpoken, stripVoiceCall } from "./voiceCallMarkup";
 import { normalizeForSpeech } from "./speechNormalize";
 
 describe("VOICE_CALL_SUFFIX wording", () => {
@@ -9,6 +9,13 @@ describe("VOICE_CALL_SUFFIX wording", () => {
     expect(VOICE_CALL_SUFFIX).toContain("Never repeat, quote or paraphrase what the user just said or asked");
     expect(VOICE_CALL_SUFFIX).not.toContain("Never restate or paraphrase the request");
     expect(VOICE_CALL_SUFFIX).toContain("never an announcement");
+    expect(VOICE_CALL_SUFFIX).toContain("Never repeat or reword the spoken sentences after the tag");
+    expect(VOICE_CALL_SUFFIX).toContain("write nothing after it");
+    expect(VOICE_CALL_SUFFIX).toContain("After you act on any request, the whole reply is one short word or line");
+    expect(VOICE_CALL_SUFFIX).toContain("“Okay, I’ve updated it.” (only for a change that is already finished)");
+    expect(VOICE_CALL_SUFFIX).not.toContain("one or two short");
+    expect(VOICE_CALL_SUFFIX).not.toContain("Skip canned acknowledgements");
+    expect(VOICE_CALL_SUFFIX).toContain("Before you send, compare your draft with what the user just said");
   });
 });
 
@@ -273,5 +280,120 @@ describe("createSpokenStream", () => {
     for (let i = 1; i <= fixture.length && firstAt < 0; i++) if (s.push(fixture.slice(0, i), false).length) firstAt = i;
     expect(firstAt).toBeGreaterThan(0);
     expect(firstAt).toBeLessThan(fixture.indexOf("because"));
+  });
+});
+
+describe("splitSpoken", () => {
+  it("separates the spoken part from the detail", () => {
+    expect(splitSpoken("<spoken>It works.</spoken>\n\nDetail")).toEqual([{ spoken: true, text: "It works." }, { spoken: false, text: "Detail" }]);
+    expect(splitSpoken("Plain a < b")).toEqual([{ spoken: false, text: "Plain a < b" }]);
+  });
+  it("handles a tag that is open or still arriving", () => {
+    expect(splitSpoken("<spoken>It wor")).toEqual([{ spoken: true, text: "It wor" }]);
+    expect(splitSpoken("<spoken>It works.</spo")).toEqual([{ spoken: true, text: "It works." }]);
+    expect(splitSpoken("<spok")).toEqual([]);
+  });
+});
+
+describe("spoken tags mentioned in code", () => {
+  const QUOTED = [
+    "It has an incremental `<spoken>` extractor. More text.",
+    "Use `<spoken>Hi</spoken>` for that. More text.",
+    "Double ``a ` <spoken> b`` run. More text.",
+    "```xml\n<spoken>Hi there friend.</spoken>\n```\nMore text.",
+    "~~~\n<spoken>Hi there friend.\n~~~\nMore text.",
+    "- ```\n  <spoken>Hi there friend.\n  ```\nMore text.",
+    "A stray <spo in the middle. More text.",
+  ];
+  it.each(QUOTED)("never opens a block at any point of the stream: %s", text => {
+    const s = createSpokenStream();
+    for (let i = 1; i <= text.length; i++) {
+      expect(s.push(text.slice(0, i), false)).toEqual([]);
+      expect(splitSpoken(text.slice(0, i)).some(p => p.spoken)).toBe(false);
+    }
+    expect(splitSpoken(text)).toEqual([{ spoken: false, text }]);
+    expect(renderSpoken(text)).toBe(text);
+    expect(hasSpokenBlock(text)).toBe(false);
+  });
+  it.each(QUOTED)("a real block before it is the only spoken part: %s", text => {
+    expect(splitSpoken(`<spoken>Yes.</spoken>\n\n${text}`)).toEqual([{ spoken: true, text: "Yes." }, { spoken: false, text }]);
+    expect(renderSpoken(`<spoken>Yes.</spoken>\n\n${text}`)).toBe(`Yes.\n\n${text}`);
+  });
+  it("still finds a real block after code, and code inside a real block does not hide its closing tag", () => {
+    expect(splitSpoken("Ran `x`.\n\n<spoken>Done.</spoken>")).toEqual([{ spoken: false, text: "Ran `x`." }, { spoken: true, text: "Done." }]);
+    for (const inner of ["Run `x`", "Press the ` key.", "The `</spoken>` tag ends it."]) {
+      expect(splitSpoken(`<spoken>${inner}</spoken> Detail`)).toEqual([{ spoken: true, text: inner }, { spoken: false, text: "Detail" }]);
+    }
+  });
+  it("holds back a partial tag at the end of the stream and drops a stray closing tag", () => {
+    expect(renderSpoken("Hello <spo")).toBe("Hello ");
+    expect(splitSpoken("Hello <spo")).toEqual([{ spoken: false, text: "Hello " }]);
+    expect(splitSpoken("Plain.</spoken> More.")).toEqual([{ spoken: false, text: "Plain. More." }]);
+  });
+});
+
+describe("a reply that is only a short line", () => {
+  it.each(["On it.", "Sent.", "Launched.", "Okay, I've updated it."])("is read aloud once: %s", line => {
+    const text = `<spoken>${line}</spoken>\n\n[Thread](freddai://thread/t1)`;
+    const s = createSpokenStream();
+    const said: string[] = [];
+    for (let i = 1; i <= text.length; i++) said.push(...s.push(text.slice(0, i), i === text.length).map(c => c.text));
+    expect(said.join(" ")).toBe(line);
+    expect(extractSpoken(text)).toBe(line);
+  });
+  it("still skips an \"On it.\" that only opens a longer reply", () => {
+    const text = "<spoken>On it. The build is green now.</spoken>";
+    const s = createSpokenStream();
+    const said: string[] = [];
+    for (let i = 1; i <= text.length; i++) said.push(...s.push(text.slice(0, i), i === text.length).map(c => c.text));
+    expect(said.join(" ")).toBe("The build is green now.");
+  });
+});
+
+describe("text that repeats the spoken block", () => {
+  const LINE = "Okay, I've updated it.";
+  const say = (body: string) => `<spoken>${LINE}</spoken>${body}`;
+  const bubble = { spoken: true, text: LINE };
+  it.each([
+    ["nothing after it", ""],
+    ["the same sentence", `\n\n${LINE}`],
+    ["the same sentence on the same line", ` ${LINE}`],
+    ["other quotes, case and emphasis", "\n\n**okay, I’ve updated it**"],
+  ])("shows the line once: %s", (_name, body) => {
+    expect(splitSpoken(say(body))).toEqual([bubble]);
+    expect(renderSpoken(say(body)).trim()).toBe(LINE);
+  });
+  it.each([
+    ["different detail", "\n\nThe file is `a.ts`.", "The file is `a.ts`."],
+    ["repeat, then detail", `\n\n${LINE}\n\n- one\n- two`, "- one\n- two"],
+    ["repeat and detail in one paragraph", `\n\n${LINE} The file is a.ts.`, "The file is a.ts."],
+    ["repeat after the detail", `\n\nThe file is a.ts.\n\n${LINE}`, "The file is a.ts."],
+  ])("shows the line once and the detail once: %s", (_name, body, detail) => {
+    expect(splitSpoken(say(body))).toEqual([bubble, { spoken: false, text: detail }]);
+    expect(renderSpoken(say(body)).trim()).toBe(`${LINE}\n\n${detail}`);
+  });
+  it.each([
+    "Okay, I've updated it in the config.",
+    "Okay, I've updated",
+    "- Okay, I've updated it.",
+    "[Okay, I've updated it.](https://example.com)",
+    "```\nOkay, I've updated it.\n```",
+    "Log:\n\n```\na\n\nOkay, I've updated it.\n\nb\n```",
+    "**Okay, I've updated it. Restart now.**",
+  ])("keeps text that is not a plain repeat: %s", body => {
+    expect(splitSpoken(say(`\n\n${body}`))).toEqual([bubble, { spoken: false, text: body }]);
+  });
+  it("never flashes the repeat while it streams, and still streams the detail", () => {
+    const text = say(`\n\n${LINE}\n\nThe file is a.ts.`);
+    for (let i = "<spoken>".length; i <= text.length; i++) {
+      const body = splitSpoken(text.slice(0, i), true).filter(p => !p.spoken).map(p => p.text).join("");
+      expect("The file is a.ts.".startsWith(body)).toBe(true);
+    }
+    expect(splitSpoken(text, true)).toEqual([bubble, { spoken: false, text: "The file is a.ts." }]);
+  });
+  it("does not change what is read aloud", () => {
+    const s = createSpokenStream();
+    expect(s.push(say(`\n\n${LINE}`), true).map(c => c.text).join(" ")).toBe(LINE);
+    expect(extractSpoken(say(`\n\n${LINE}`))).toBe(LINE);
   });
 });

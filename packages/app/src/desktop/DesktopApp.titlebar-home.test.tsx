@@ -85,6 +85,7 @@ it('the gear opens Settings, whose Updates page offers Check for updates', async
   await screen.findAllByText('Unit project');
   fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
   expect(await screen.findByRole('navigation', { name: 'Settings sections' })).toBeTruthy();
+  fireEvent.mouseDown(screen.getByRole('tab', { name: 'Advanced' }));
   fireEvent.click(screen.getByRole('button', { name: 'Updates' }));
   expect(await screen.findByRole('button', { name: 'Check for updates' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Screen grab' })).toBeTruthy();

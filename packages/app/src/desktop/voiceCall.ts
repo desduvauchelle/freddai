@@ -6,7 +6,7 @@ import { desktopSpeechConnection } from "./commander/SpeechSettings";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { VOICE_CALL_SUFFIX, createSpokenStream, extractSpoken, hasSpeech, type SpokenChunk, type SpokenStream } from "../conversation/voiceCallMarkup";
+import { VOICE_CALL_SUFFIX, createSpokenStream, extractSpoken, hasSpeech, hasSpokenBlock, untaggedSpeech, type SpokenChunk, type SpokenStream } from "../conversation/voiceCallMarkup";
 import { ACK_CUE_MS, loadAckCue, playAckCue, primeAckCue, saveAckCue } from "../conversation/ackCue";
 import { setVoiceLogSink, voiceLog } from "../conversation/voiceLog";
 import { ListenVoiceGate, type VoiceRoute } from "./voiceCommands";
@@ -2085,9 +2085,10 @@ export class VoiceCallController {
     if (!replies.length) { this.observeSkip("observeThread", "no_assistant_text_yet", view); return; }
     this.lastObserveSkip = "";
     this.awaiting = null;
-    const text = extractSpoken((replies.find(m => m.text.includes("<spoken>")) ?? replies[0]).text);
+    const spokenReply = replies.find(m => hasSpokenBlock(m.text)) ?? replies[0];
+    const text = extractSpoken(spokenReply.text);
     if (text) {
-      this.set({ spokenMessageId: (replies.find(m => m.text.includes("<spoken>")) ?? replies[0]).id });
+      this.set({ spokenMessageId: spokenReply.id });
       void this.speakAloud(text);
     }
   }
@@ -2142,14 +2143,14 @@ export class VoiceCallController {
     if (!watch.superseded && this.s.engine !== "speech" && !this.pendingParts.length && this.s.speak && (!this.local || this.localReady)) void this.speak(line);
   }
 
-  /** Streams the assistant's `<spoken>` block to the local engine sentence by sentence while the turn is busy, then finishes the utterance. */
+  /** Streams the assistant's `<spoken>` block to the local engine sentence by sentence while the turn is busy, then finishes the utterance. A finished turn with no block speaks its first two sentences. */
   private feedLocal(view: ThreadView) {
     if (!this.s.active || !this.awaiting || !this.localReady) { this.observeSkip("feedLocal", !this.s.active ? "call_inactive" : !this.awaiting ? "not_awaiting_reply" : "local_engine_not_ready", view); return; }
     const index = this.lastTaggedUser(view.messages);
     if (index < 0 || view.messages[index].id === this.awaiting.baseline) { this.observeSkip("feedLocal", index < 0 ? "no_call_user_message" : "user_message_not_yet_in_transcript", view); return; }
     const replies = view.messages.slice(index + 1).filter(m => m.role === "assistant" && m.text.trim());
     const offsetOf = (m: { id: string }) => this.spokenDone.get(m.id) ?? 0;
-    const target = replies.find(m => m.text.indexOf("<spoken>", offsetOf(m)) >= 0) ?? (this.spokenDone.size ? undefined : replies[replies.length - 1]);
+    const target = replies.find(m => hasSpokenBlock(m.text.slice(offsetOf(m)))) ?? (this.spokenDone.size ? undefined : replies[replies.length - 1]);
     const done = !view.busy && !this.timer && !this.pendingParts.length;
     if (!target) {
       // Every spoken block of this turn was already handed to the voice; the turn is only still writing/working.
@@ -2165,6 +2166,12 @@ export class VoiceCallController {
     }
     const reply = this.reply;
     for (const chunk of reply.stream.push(offset ? target.text.slice(offset) : target.text, done)) this.sendSentence(reply, chunk);
+    if (done && !reply.started && !this.spokenDone.size && !hasSpokenBlock(target.text)) {
+      // The model forgot the tag: read the start of the answer instead of staying silent. Only once the turn is over, when no tag can still arrive.
+      const chunks = untaggedSpeech(target.text);
+      voiceLog("voice_untagged_reply", { utterance: reply.utterance, chunks: chunks.length });
+      for (const chunk of chunks) this.sendSentence(reply, chunk);
+    }
     const closedAt = reply.stream.closedAt();
     if (closedAt !== null) {
       // The spoken block is complete: end the utterance now so the voice reports the end of playback and the mic reopens, even while the turn keeps writing or running tools.

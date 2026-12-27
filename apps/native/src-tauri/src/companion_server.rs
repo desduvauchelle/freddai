@@ -164,7 +164,8 @@ fn thread_model_fields(
             .iter()
             .find(|a| a.id == s.account)
             .map(|a| a.provider.clone()),
-        json!({"model":s.options.model,"effort":s.options.effort,"speed":s.options.speed,"permission_mode":s.options.permission_mode}),
+        // `full_access_held`: the owner chose Full access but this agent cannot give it now; the phone shows the choice as on hold.
+        json!({"model":s.options.model,"effort":s.options.effort,"speed":s.options.speed,"permission_mode":s.options.permission_mode,"full_access_held":s.full_access_held}),
     )
 }
 /// The model the host actually dispatched on the latest turn (a level alias resolves to a concrete id); null before any turn.
@@ -2035,7 +2036,11 @@ fn reply(root: &Path, p: &Value) -> Result<Value, String> {
     }
     let validated_ms = reply_arm_started.elapsed().as_millis();
     let host_started = Instant::now();
-    let result = host::call(root, command, json!({"session":thread,"project":target["project"],"existing":thread,"account":null,"prompt":prompt,"options":options})).map(|_| Value::Null);
+    let request = json!({"session":thread,"project":target["project"],"existing":thread,"account":null,"prompt":prompt,"options":options});
+    // An old-build host still classifies and reserve-holds the owner's Master Chief messages: ask it the way that does neither.
+    let result = freddai_core::chief_hold_release::send_if_old_host(root, command, &request)
+        .unwrap_or_else(|| host::call(root, command, request))
+        .map(|_| Value::Null);
     if call_turn {
         eprintln!("companion.reply.phase ts={} thread={thread} command={command} status_before={status} validate_ms={validated_ms} host_call_ms={} ok={}", epoch_ms(), host_started.elapsed().as_millis(), result.is_ok());
     }
@@ -2424,7 +2429,9 @@ fn dispatch_routes(root: &Path, route: &str, p: Value) -> Result<Value, String> 
         if operation == "save_schedule" {
             input = guard_schedule_save(root, input)?;
         }
-        let mut result = host::call(root, operation, input)?;
+        let result = host::call(root, operation, input);
+        freddai_core::chief_hold_release::notify_failed_approval_if_old_host(root, operation, &result);
+        let mut result = result?;
         // The companion snapshot never exposes filesystem paths.
         // get_mut, never IndexMut: `result["project"]` on a null result (project without a manager yet) would turn it into `{"project":null}`, a state with no status that crashed the phone UI.
         if operation == "commander_state" {

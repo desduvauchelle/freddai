@@ -83,7 +83,6 @@ struct PickerOption: Decodable {
   var exhausted: Bool?
   var color: String?
   var group: String?
-  var children: [PickerOption]?
 }
 
 /// Per-thread header metadata pushed from JS (`set_thread_meta`).
@@ -158,7 +157,7 @@ private final class HomeSwipe: UIGestureRecognizer {
 }
 
 final class ShellViewController: UIViewController, UITextViewDelegate, UIPopoverPresentationControllerDelegate {
-  private let webView: WKWebView
+  let webView: WKWebView
   let composer = ComposerView()
   let callControls = CallControlsView()
   /// The floating layer holding the one persistent call pill: full-size, clear, reserves no layout space and passes touches outside the pill through.
@@ -197,7 +196,7 @@ final class ShellViewController: UIViewController, UITextViewDelegate, UIPopover
   private static let homeTabKey = "dashboard.selectedPage"
   private var homeCommander: Bool { mode == .commander && !inThreadSheet && !backFlag }
   private var isHome: Bool { mode == .dashboard || homeCommander }
-  private let pageControl = UISegmentedControl(items: ["Master Chief", "Overview"])
+  let pageControl = UISegmentedControl(items: ["Master Chief", "Overview"])
   /// 24pt circular Freddy avatar for the Master Chief segment; original rendering so the segmented control does not tint it into a silhouette.
   private static func homeAvatarImage() -> UIImage? {
     guard let src = MascotImage.largeImage else { return nil }
@@ -270,6 +269,11 @@ final class ShellViewController: UIViewController, UITextViewDelegate, UIPopover
   private var webBottomEdge: NSLayoutConstraint!
   private var webBottomCall: NSLayoutConstraint!
   private var dashboardBottomEdge: NSLayoutConstraint!
+  /// The Overview spans the view, except beside the icon rail (folding iPhone): there it stays inside the side safe areas, which is where the
+  /// system's vertical bar or the rail column sits, so the filter, the assistant picker and the office never run under the rail. The bar is on
+  /// the trailing edge upright and on the leading edge when the folded phone is held sideways, so both sides follow the safe area.
+  private var dashboardSidesEdge: [NSLayoutConstraint] = []
+  private var dashboardSidesRail: [NSLayoutConstraint] = []
   private var dashboardBottomCall: NSLayoutConstraint!
 
   var onSend: ((String, [AttachedFile], Bool) -> Void)?
@@ -351,6 +355,7 @@ final class ShellViewController: UIViewController, UITextViewDelegate, UIPopover
     if webView.frame != navflashLastWebFrame { navflashLastWebFrame = webView.frame; NavLog.flash("shell.web.frame \(webView.frame) hidden=\(webView.isHidden) alpha=\(webView.alpha) superview=\(webView.superview.map { String(describing: type(of: $0)) } ?? "nil") mode=\(mode)") } // navflash
     // The composer's height (text growth, attachments) and the keyboard move its frame; the page needs the covered height after every layout pass.
     updateCallFooterInset()
+    layoutSplitChrome()
   }
   /// Tests inject the device idiom (the simulator's own idiom cannot be faked per test); production leaves it nil.
   var idiomOverride: UIUserInterfaceIdiom?
@@ -358,14 +363,21 @@ final class ShellViewController: UIViewController, UITextViewDelegate, UIPopover
   private func updateCompactCallBar() {
     let size = view.bounds.size
     guard size.width > 0 else { return }
+    callControls.setSlim(CompanionLayout.usesSlimCallBar(idiom: idiomOverride ?? traitCollection.userInterfaceIdiom))
+    callTransition.cardRadius = callControls.currentCardRadius
     callControls.setCompact(CompanionLayout.usesCompactCallBar(width: size.width, height: size.height, idiom: idiomOverride ?? traitCollection.userInterfaceIdiom))
   }
   override func viewWillLayoutSubviews() {
     HitchProbe.span("shell.willLayout.super") { super.viewWillLayoutSubviews() }
+    updateSplit()
+    syncVerticalBar()
+    syncChromeRail()
     let gutter = CompanionLayout.chatInset(size: view.bounds.size, idiom: idiomOverride ?? traitCollection.userInterfaceIdiom)
     if composer.layoutMargins.left != gutter {
       composer.layoutMargins = UIEdgeInsets(top: 0, left: gutter, bottom: 0, right: gutter)
     }
+    sendComposerGutter(gutter)
+    composer.dismissesKeyboardAfterSend = CompanionLayout.dismissesKeyboardAfterSend(idiom: idiomOverride ?? traitCollection.userInterfaceIdiom)
     updateCompactCallBar()
     if callControlsVisible { updateCallFooterInset() }
     updateLeftItems(threadSheet: lastThreadSheetArg)
@@ -383,7 +395,7 @@ final class ShellViewController: UIViewController, UITextViewDelegate, UIPopover
     // A (re)loaded page starts without the injected variable: forget the last value so the next update re-applies it.
     loadingObservation = webView.observe(\.isLoading, options: [.new]) { [weak self] _, change in
       guard change.newValue == false else { return }
-      DispatchQueue.main.async { self?.lastFooterInset = -1; self?.footerInsetSent = nil; self?.updateCallFooterInset() }
+      DispatchQueue.main.async { self?.lastFooterInset = -1; self?.footerInsetSent = nil; self?.updateCallFooterInset(); self?.resendSplitState() }
     }
 
     composer.translatesAutoresizingMaskIntoConstraints = false
@@ -408,7 +420,7 @@ final class ShellViewController: UIViewController, UITextViewDelegate, UIPopover
     callTransition.sourceFrame = { [weak self] in
       guard let self = self else { return nil }
       self.navigationController?.navigationBar.layoutIfNeeded()
-      return CallTransitionAnimator.startControlFrame(in: self.view.window, navigationBar: self.navigationController?.navigationBar, rightItemCount: self.navigationItem.rightBarButtonItems?.count ?? 1)
+      return CallTransitionAnimator.startControlFrame(in: self.view.window, navigationBar: self.navigationController?.navigationBar, rightItemCount: self.navigationItem.rightBarButtonItems?.count ?? 1, phoneSlotFromLeft: self.callPhoneSlotFromLeft)
     }
     callTransition.destinationView = { [weak self] in self?.callPillBar.pill }
     callTransition.destinationContent = { [weak self] in self?.callPillBar.pill.indicator }
@@ -429,16 +441,29 @@ final class ShellViewController: UIViewController, UITextViewDelegate, UIPopover
     dashboard.onAction = { [weak self] action in self?.onDashboardAction?(action) }
     dashboard.onError = { [weak self] message in self?.onVoiceError?(message) }
     dashboard.onRetry = { [weak self] in self?.onConnectionRetry?() }
+    // Split view's right pane: the same Office view, a second instance of the same class (see `layoutPaneOffice`).
+    paneDashboard.isHidden = true
+    paneDashboard.workspacePassthrough = true
+    paneDashboard.accessibilityIdentifier = "pane-dashboard-scroll"
+    paneDashboard.onAction = { [weak self] action in self?.onDashboardAction?(action) }
+    paneDashboard.onError = { [weak self] message in self?.onVoiceError?(message) }
+    paneDashboard.onRetry = { [weak self] in self?.onConnectionRetry?() }
+    view.addSubview(paneDashboard)
+    paneOfficeObservation = paneDashboard.observe(\.contentOffset) { [weak self] _, _ in self?.sendPaneOfficeRect() }
     view.addSubview(dashboard)
     installHomeSwipe()
+    splitDivider.isHidden = true
+    splitDivider.onPan = { [weak self] pan in self?.dividerDragged(pan) }
+    view.addSubview(splitDivider)
     // Added last so the pill floats over every other layer (updateLayout keeps it frontmost).
     view.addSubview(callPillBar)
     callPillBar.attach(composer: composer)
     NSLayoutConstraint.activate([
-      dashboard.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      dashboard.trailingAnchor.constraint(equalTo: view.trailingAnchor),
       dashboard.topAnchor.constraint(equalTo: view.topAnchor),
     ])
+    dashboardSidesEdge = [dashboard.leadingAnchor.constraint(equalTo: view.leadingAnchor), dashboard.trailingAnchor.constraint(equalTo: view.trailingAnchor)]
+    dashboardSidesRail = [dashboard.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), dashboard.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor)]
+    NSLayoutConstraint.activate(dashboardSidesEdge)
     // The dashboard ends at the view's bottom (the pill floats over it), unless the call controls take the composer's place.
     dashboardBottomEdge = dashboard.bottomAnchor.constraint(equalTo: view.bottomAnchor)
     dashboardBottomCall = dashboard.bottomAnchor.constraint(equalTo: callControls.topAnchor)
@@ -455,15 +480,19 @@ final class ShellViewController: UIViewController, UITextViewDelegate, UIPopover
     webBottomEdge = webView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
     webBottomCall = webView.bottomAnchor.constraint(equalTo: callControls.topAnchor)
 
+    // Horizontally the footer follows the safe area, like the page's own column (`.companion` pads by env(safe-area-inset-left/right)): on a screen with a
+    // vertical system bar (iOS 27.1 `verticalBarEdge`, e.g. the cover display of a folding iPhone) the composer, call card and pill stop at the bar's inner
+    // edge instead of running underneath it. Portrait iPhones and iPads have no side insets, so nothing moves there.
+    let column = view.safeAreaLayoutGuide
     NSLayoutConstraint.activate([
-      composer.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      composer.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      composer.leadingAnchor.constraint(equalTo: column.leadingAnchor),
+      composer.trailingAnchor.constraint(equalTo: column.trailingAnchor),
       composer.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-      callControls.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      callControls.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      callControls.leadingAnchor.constraint(equalTo: column.leadingAnchor),
+      callControls.trailingAnchor.constraint(equalTo: column.trailingAnchor),
       callControls.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-      callPillBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      callPillBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      callPillBar.leadingAnchor.constraint(equalTo: column.leadingAnchor),
+      callPillBar.trailingAnchor.constraint(equalTo: column.trailingAnchor),
       callPillBar.topAnchor.constraint(equalTo: view.topAnchor),
       callPillBar.bottomAnchor.constraint(equalTo: view.bottomAnchor),
     ])
@@ -513,6 +542,9 @@ final class ShellViewController: UIViewController, UITextViewDelegate, UIPopover
     actionsItem.accessibilityLabel = "Thread actions"
     rebuildActions()
     navigationItem.rightBarButtonItems = [actionsItem, newItem]
+    if #available(iOS 27.1, *) {
+      registerForTraitChanges(UITraitCollection.systemTraitsAffectingVerticalBarEdge) { (self: Self, _: UITraitCollection) in self.verticalBarChanged() }
+    }
     let back = UIBarButtonItem(image: UIImage(systemName: "chevron.left"), style: .plain, target: self, action: #selector(backTapped))
     back.title = "Back"
     back.accessibilityLabel = "Back"
@@ -555,7 +587,8 @@ final class ShellViewController: UIViewController, UITextViewDelegate, UIPopover
     NavLog.note("homeTab.launchRestore.coverEnd reason=\(reason.rawValue) sinceLaunch=\(String(format: "%.2f", Date().timeIntervalSince(launchStart)))s mode=\(mode)")
     applyBarStyle()
     updateLayout()
-    navigationController?.setNavigationBarHidden(!barVisible, animated: false)
+    updateSplit()
+    navigationController?.setNavigationBarHidden(navBarHidden, animated: false)
     view.layoutIfNeeded()
   }
 
@@ -567,6 +600,237 @@ final class ShellViewController: UIViewController, UITextViewDelegate, UIPopover
   @objc private func searchTapped() { onThreadAction?("search") }
   override var keyCommands: [UIKeyCommand]? {
     [UIKeyCommand(title: "Search threads and projects", action: #selector(searchTapped), input: "k", modifierFlags: .command)]
+  }
+
+  // MARK: Split view (conversation | workspace pane)
+
+  /// What the page and the plugin need to know about the two-pane layout. `paneWidth` is 0 while the layout is single pane.
+  struct SplitState: Equatable {
+    var available = false
+    var enabled = false
+    var chatWidth: CGFloat = 0
+    var paneWidth: CGFloat = 0
+    var active: Bool { paneWidth > 0 }
+  }
+  private(set) var splitState = SplitState()
+  /// Where the on/off choice and the divider position are remembered (tests inject their own suite).
+  var splitDefaults: UserDefaults = .standard
+  var onSplitChanged: ((SplitState) -> Void)?
+  /// The pane was showing a native controller (a preview) when the layout went back to single pane; the plugin presents it full screen instead.
+  var onPaneEvicted: ((UIViewController) -> Void)?
+  private(set) var paneContent: UIViewController?
+  private let splitDivider = SplitDividerView()
+  /// Split Screen's right pane on a Master Chief conversation: the Office view itself, the very class the full-screen Office uses (`DashboardView`),
+  /// only narrower. The one web view is busy showing the chat, so here the view lies over the page and the page draws the office (the same web
+  /// office the full view embeds) under the view's `workspace` slot; `sendPaneOfficeRect` tells the page where that slot is as it scrolls.
+  let paneDashboard = DashboardView()
+  private var paneOfficeObservation: NSKeyValueObservation?
+  /// The page says its pane is on its home view (not showing a thread or board it opened there).
+  private(set) var paneOfficeWanted = false
+  func setPaneOffice(_ wanted: Bool) {
+    guard paneOfficeWanted != wanted else { return }
+    paneOfficeWanted = wanted
+    NavLog.note("split.paneOffice \(wanted)")
+    layoutSplitChrome()
+  }
+  var paneOfficeShowing: Bool { appliedPaneInset > 0 && paneOfficeWanted && paneContent == nil && !officeExpanded && webView.superview === view }
+  private func layoutPaneOffice() {
+    let show = paneOfficeShowing
+    if show {
+      let boundary = view.bounds.width - view.safeAreaInsets.right
+      let frame = CGRect(x: boundary, y: 0, width: appliedPaneInset, height: view.bounds.height)
+      if paneDashboard.frame != frame { paneDashboard.frame = frame }
+      if let index = view.subviews.firstIndex(of: webView), view.subviews.firstIndex(of: paneDashboard) != index + 1 { view.insertSubview(paneDashboard, aboveSubview: webView) }
+    } else if !paneDashboard.isHidden { paneDashboard.cancelRecording() }
+    if paneDashboard.isHidden == show { paneDashboard.isHidden = !show }
+    if show { paneDashboard.layoutIfNeeded() }
+    sendPaneOfficeRect()
+  }
+  private var paneOfficeSent: String?
+  /// `html[data-split-office]` + `--split-office-y`: where the page draws the office so that it sits exactly in the native view's slot.
+  private func sendPaneOfficeRect(force: Bool = false) {
+    var value = "off"
+    if paneOfficeShowing, paneDashboard.workspace.window != nil {
+      let rect = paneDashboard.workspace.convert(paneDashboard.workspace.bounds, to: view)
+      value = String(format: "%.1f", rect.minY)
+    }
+    guard force || paneOfficeSent != value else { return }
+    paneOfficeSent = value
+    let js = value == "off" ? "document.documentElement.removeAttribute('data-split-office')"
+      : "(function(r){r.style.setProperty('--split-office-y','\(value)px');r.setAttribute('data-split-office','1')})(document.documentElement)"
+    webView.evaluateJavaScript(js) { _, error in if let error { NSLog("[shell] pane office js failed: \(error)") } }
+  }
+  /// The pane this shell has added to the navigation controller's trailing safe area (other insets there are not ours).
+  private var appliedPaneInset: CGFloat = 0
+  private var dragRatio: CGFloat?
+  private var dragStartChat: CGFloat = 0
+  /// Only a conversation splits: Master Chief or a thread. The Overview, new-thread, board and settings screens keep the full width.
+  private var splitChat: Bool { (mode == .conversation || mode == .commander) && !inThreadSheet && lifted == nil && launchCover == nil }
+  private var splitRatio: CGFloat? {
+    if let dragRatio { return dragRatio }
+    let stored = splitDefaults.double(forKey: SplitLayout.ratioKey)
+    return stored > 0 ? CGFloat(stored) : nil
+  }
+  private lazy var splitItem: UIBarButtonItem = {
+    let item = UIBarButtonItem(image: UIImage(systemName: "rectangle.split.2x1"), style: .plain, target: self, action: #selector(splitTapped))
+    item.accessibilityLabel = "Split view"
+    item.accessibilityHint = "Shows the workspace beside the conversation"
+    item.accessibilityIdentifier = "split-view-on"
+    return item
+  }()
+  @objc private func splitTapped() { setSplitEnabled(true) }
+  /// The menu entry both ellipsis menus share; nil when this screen cannot split (folded, another iPhone, iPad).
+  private func splitMenuAction() -> UIAction? {
+    guard splitState.available else { return nil }
+    let on = splitState.enabled
+    return UIAction(title: "Split view", image: UIImage(systemName: "rectangle.split.2x1"), state: on ? .on : .off) { [weak self] _ in self?.setSplitEnabled(!on) }
+  }
+
+  /// The user's choice. Remembered across launches; takes effect at once when the screen is wide enough.
+  func setSplitEnabled(_ enabled: Bool) {
+    splitDefaults.set(enabled, forKey: SplitLayout.enabledKey)
+    NavLog.note("split.enabled \(enabled)")
+    Haptics.lightImpact()
+    Motion.animate { self.updateSplit(); self.navigationController?.view.layoutIfNeeded() }
+  }
+
+  /// Re-evaluated on every layout pass (rotation, fold, sheet resize) and on every mode change. Idempotent.
+  /// On the unfolded screen the home screens (Master Chief, Overview) use the system's vertical bar on the trailing edge, where it usually sits:
+  /// it carries the clock, the status items and the icon rail, and leaves no status bar across the top, so the page runs to the top edge.
+  /// The system does not reserve room for that bar there (it floats over the page), so the shell reserves it itself (`appliedBarInset`).
+  /// Threads on the unfolded screen keep the standard horizontal bars, as before.
+  @available(iOS 27.1, *)
+  override var preferredVerticalBarBehavior: UIVerticalBarBehavior { roomyScreen && !homeChrome ? .disabled : .automatic }
+  /// A home screen is showing with nothing over it: the screens whose controls live in the icon rail.
+  private var homeChrome: Bool { isHome && lifted == nil && !inThreadSheet }
+  private var appliedHomeChrome = false
+  /// Width the system's vertical bar takes on the trailing edge (measured on the cover display, where the system reports it as safe area).
+  static let verticalBarWidth: CGFloat = 84
+  private(set) var appliedBarInset: CGFloat = 0
+
+  /// The unfolded folding-iPhone screen in either orientation (split view itself needs landscape).
+  private(set) var roomyScreen = false
+  private func updateSplit() {
+    guard isViewLoaded, let host = navigationController, host.view.bounds.width > 0 else { return }
+    let safe = host.view.safeAreaInsets
+    let side = max(0, safe.left + safe.right - appliedPaneInset - appliedRailInset - appliedBarInset)
+    let size = host.view.bounds.size
+    let idiom = idiomOverride ?? traitCollection.userInterfaceIdiom
+    let enabled = SplitLayout.enabled(stored: splitDefaults.object(forKey: SplitLayout.enabledKey))
+    let panes = SplitLayout.panes(enabled: enabled, chat: splitChat, size: size, side: side + appliedRailInset + appliedBarInset, idiom: idiom, ratio: splitRatio)
+    let roomy = SplitLayout.roomy(size: size, side: side, idiom: idiom)
+    if roomy != roomyScreen { roomyScreen = roomy; if #available(iOS 27.1, *) { setNeedsUpdateOfVerticalBarConfiguration() } }
+    let new = SplitState(available: SplitLayout.available(size: size, side: side, idiom: idiom), enabled: enabled, chatWidth: panes?.chat ?? 0, paneWidth: panes?.pane ?? 0)
+    if appliedPaneInset != new.paneWidth {
+      var insets = host.additionalSafeAreaInsets
+      insets.right += new.paneWidth - appliedPaneInset
+      appliedPaneInset = new.paneWidth
+      host.additionalSafeAreaInsets = insets
+    }
+    layoutSplitChrome()
+    guard new != splitState else { return }
+    let was = splitState
+    splitState = new
+    NavLog.note("split.state available=\(new.available) enabled=\(new.enabled) chat=\(Int(new.chatWidth)) pane=\(Int(new.paneWidth)) size=\(Int(size.width))x\(Int(size.height)) side=\(Int(side)) mode=\(mode)")
+    if was.available != new.available || was.enabled != new.enabled || was.active != new.active {
+      updateRightItems()
+      rebuildActions()
+      rebuildHomeMenu()
+    }
+    if !new.active, let evicted = removePaneContent() { onPaneEvicted?(evicted) }
+    sendSplitState()
+    onSplitChanged?(new)
+  }
+
+  /// The divider handle and any native pane content follow the boundary between the two panes.
+  private func layoutSplitChrome() {
+    let active = appliedPaneInset > 0
+    splitDivider.isHidden = !active
+    layoutPaneOffice()
+    guard active else { return }
+    let boundary = view.bounds.width - view.safeAreaInsets.right
+    splitDivider.frame = CGRect(x: boundary - SplitDividerView.hitWidth / 2, y: 0, width: SplitDividerView.hitWidth, height: view.bounds.height)
+    view.bringSubviewToFront(splitDivider)
+    if let content = paneContent?.view {
+      content.frame = CGRect(x: boundary, y: 0, width: appliedPaneInset, height: view.bounds.height)
+      view.bringSubviewToFront(content)
+      view.bringSubviewToFront(splitDivider)
+    }
+  }
+
+  private func dividerDragged(_ pan: UIPanGestureRecognizer) {
+    let usable = splitState.chatWidth + splitState.paneWidth
+    switch pan.state {
+    case .began: dragStartChat = splitState.chatWidth
+    case .changed:
+      guard usable > 0 else { return }
+      dragRatio = SplitLayout.clampedRatio((dragStartChat + pan.translation(in: view).x) / usable, usable: usable)
+      updateSplit()
+    case .ended, .cancelled, .failed:
+      if let ratio = dragRatio { splitDefaults.set(Double(ratio), forKey: SplitLayout.ratioKey) }
+      dragRatio = nil
+      updateSplit()
+    default: break
+    }
+  }
+
+  /// Shows a native controller (a preview) in the workspace pane instead of over the whole screen. False when the layout is single pane.
+  func showInPane(_ controller: UIViewController) -> Bool {
+    guard splitState.active else { return false }
+    if let old = removePaneContent(), old !== controller { onPaneEvicted?(old) }
+    addChild(controller)
+    controller.view.translatesAutoresizingMaskIntoConstraints = true
+    view.addSubview(controller.view)
+    controller.didMove(toParent: self)
+    paneContent = controller
+    layoutSplitChrome()
+    return true
+  }
+
+  @discardableResult
+  func removePaneContent() -> UIViewController? {
+    guard let controller = paneContent else { return nil }
+    paneContent = nil
+    controller.willMove(toParent: nil)
+    controller.view.removeFromSuperview()
+    controller.removeFromParent()
+    return controller
+  }
+
+  private var splitSent: SplitState?
+  /// The page lays the pane out itself (`.companion-split-pane`, mobile.css): it gets the width as `--split-pane-width` and the whole state as
+  /// `window.__freddaiSplit` plus a `freddai:split` event. Sent again after every page load.
+  private func sendSplitState(force: Bool = false) {
+    guard force || splitSent != splitState else { return }
+    splitSent = splitState
+    let s = splitState
+    let json = "{available:\(s.available),enabled:\(s.enabled),active:\(s.active),paneWidth:\(Int(s.paneWidth)),chatWidth:\(Int(s.chatWidth))}"
+    let js = "(function(){var s=\(json),r=document.documentElement;window.__freddaiSplit=s;"
+      + "if(s.active){r.style.setProperty('--split-pane-width',s.paneWidth+'px');r.setAttribute('data-split-pane','1')}"
+      + "else{r.style.removeProperty('--split-pane-width');r.removeAttribute('data-split-pane')}"
+      + "window.dispatchEvent(new CustomEvent('freddai:split',{detail:s}))})()"
+    webView.evaluateJavaScript(js) { _, error in if let error { NSLog("[shell] split state js failed: \(error)") } }
+  }
+  /// The page asked for the current state (it mounted after the last change).
+  func resendSplitState() { sendSplitState(force: true); sendChromeRail(force: true); sendPaneOfficeRect(force: true); if let gutter = gutterSent { sendComposerGutter(gutter, force: true) } }
+
+  private var gutterSent: CGFloat?
+  /// The composer's side inset inside the page's column, as `--native-composer-gutter`: the strips the page draws above the native composer
+  /// (queued messages, quote chip) use it, so they share the composer's left and right edges (mobile.css).
+  private func sendComposerGutter(_ gutter: CGFloat, force: Bool = false) {
+    guard force || gutterSent != gutter else { return }
+    gutterSent = gutter
+    webView.evaluateJavaScript("document.documentElement.style.setProperty('--native-composer-gutter','\(Int(gutter.rounded()))px')") { _, error in if let error { NSLog("[shell] composer gutter js failed: \(error)") } }
+  }
+  private var railSent: Bool?
+  /// Tells the page the icon rail carries the home controls (`html[data-chrome-rail]`): the home Master Chief chat then drops its floating
+  /// header and runs to the top edge (split-pane.css), and a second tap on the rail's Master Chief button opens its sections.
+  private func sendChromeRail(force: Bool = false) {
+    let on = chromeRail != .none
+    guard force || railSent != on else { return }
+    railSent = on
+    let js = "(function(){var r=document.documentElement;" + (on ? "r.setAttribute('data-chrome-rail','1')" : "r.removeAttribute('data-chrome-rail')") + "})()"
+    webView.evaluateJavaScript(js) { _, error in if let error { NSLog("[shell] chrome rail js failed: \(error)") } }
   }
 
   /// True while the web layer has the thread presented as a sheet (conversation or Commander mode).
@@ -652,6 +916,10 @@ final class ShellViewController: UIViewController, UITextViewDelegate, UIPopover
     callPhoneButton.accessibilityHint = reason == nil ? nil : "Unavailable"
     callPhoneButton.looksUnavailable = reason != nil
     callPhoneButton.alpha = callPhoneHiddenForTransition ? 0 : 1
+    rail.call.accessibilityValue = reason
+    rail.call.accessibilityHint = reason == nil ? nil : "Unavailable"
+    rail.call.looksUnavailable = reason != nil
+    rail.call.alpha = callPhoneHiddenForTransition ? 0 : 1
   }
 
   /// The ONE place the floating call pill is shown and hidden. It reserves no layout space, so this is only an alpha fade (0.25s, none under Reduce Motion): the web
@@ -696,20 +964,199 @@ final class ShellViewController: UIViewController, UITextViewDelegate, UIPopover
 
   private func rightItems(for mode: ShellMode) -> [UIBarButtonItem] {
     switch mode {
-    // Home bar (iPhone and iPad alike): Overview = home ellipsis (Search, New thread, Settings); Master Chief = no items (no generic thread actions).
+    // Home bar (iPhone and iPad alike): Master Chief and the Overview share ONE ellipsis (`homeMenuItem`: Search, New thread, New private thread, Settings),
+    // immediately left of the phone, which is the trailing item (index 0 is the trailing edge). Its Settings entry opens the one web Settings sheet.
     // Calling: the phone button starts a call from the header while idle. During a call it is removed (the bottom call bar takes over) and returns on hang-up.
-    case .commander where homeCommander: return callHeaderItems
+    case .commander where homeCommander: return homeHeaderItems
     case .conversation, .commander: return [actionsItem] + callHeaderItems
-    case .dashboard: return [homeMenuItem] + callHeaderItems
+    case .dashboard: return homeHeaderItems
     case .new: return callHeaderItems + [searchItem]
     default: return []
     }
   }
   private var callHeaderItems: [UIBarButtonItem] { call.active ? [] : [callPhoneItem] }
+  private var homeHeaderItems: [UIBarButtonItem] {
+    switch chromeRail {
+    case .system: return [railItem]
+    case .leading: return []
+    case .none: return callHeaderItems + [homeMenuItem]
+    }
+  }
+
+  // MARK: Vertical bar (cover display of a folding iPhone, iOS 27.1)
+
+  /// Tests set this; nil follows the system trait.
+  var verticalBarOverride: Bool? { didSet { verticalBarChanged() } }
+  /// True while the system shows its vertical bar (status items and bar buttons in a rail on the side of a narrow, short screen).
+  /// False on every other iPhone, on iPad and on the unfolded screen, where the header is unchanged.
+  var hasVerticalBar: Bool {
+    if let forced = verticalBarOverride { return forced }
+    if #available(iOS 27.1, *) { return traitCollection.verticalBarEdge != .unspecified }
+    return false
+  }
+  private var appliedVerticalBar = false
+  /// Called on every layout pass: the bar comes and goes with the fold, which is a size change as much as a trait change.
+  private func syncVerticalBar() { if hasVerticalBar != appliedVerticalBar { verticalBarChanged() } }
+  // MARK: Compact icon rail (folding iPhone home screens)
+
+  /// Where the home controls live. On the folding iPhone the two home screens (Master Chief, Overview) have no header bar: the page toggle,
+  /// the call button and the menu are 30 pt icons in one rail (`ChromeRailView`).
+  /// The rail is on the trailing edge, where the system puts navigation on this phone.
+  /// - `.system`: the system's vertical bar is showing (cover screen; unfolded screen in landscape). The rail is one bar item that the system
+  ///   places in that bar, under the clock.
+  /// - `.leading` (historic name: it is a trailing column): unfolded screen without a vertical bar (held upright). The rail is the same pill in
+  ///   a 68 pt column on the trailing edge; the navigation bar is hidden.
+  /// - `.none`: everything else (other iPhones, iPad, thread sheets, threads): the header as it always was.
+  enum ChromeRail { case none, system, leading }
+  var chromeRail: ChromeRail {
+    guard homeChrome else { return .none }
+    if hasVerticalBar { return .system }
+    if roomyScreen { return .leading }
+    return .none
+  }
+  private(set) var appliedChrome: ChromeRail = .none
+  private var appliedRailInset: CGFloat = 0
+  private var navBarHidden: Bool { !barVisible || chromeRail == .leading }
+  private var homeTitleView: UIView? { chromeRail == .none ? pageControl : railHomeTitle }
+  /// An empty title: a nil title view would make the bar draw the screen's text title, which the home screens never show.
+  private let railHomeTitle: UIView = { let v = UIView(); v.accessibilityIdentifier = "home-title-empty"; return v }()
+  private(set) lazy var rail: ChromeRailView = {
+    let rail = ChromeRailView()
+    rail.translatesAutoresizingMaskIntoConstraints = false
+    rail.setImages(chief: Self.railImage(pageControl.imageForSegment(at: 0), side: ChromeRailView.icon), office: Self.railImage(pageControl.imageForSegment(at: 1), side: ChromeRailView.icon))
+    rail.onPage = { [weak self] segment in self?.pageItemTapped(segment) }
+    rail.onSplit = { [weak self] in guard let self = self else { return }; self.setSplitEnabled(!self.splitState.enabled) }
+    rail.call.addTarget(self, action: #selector(callTapped(_:forEvent:)), for: .touchUpInside)
+    return rail
+  }()
+  private static func railImage(_ image: UIImage?, side: CGFloat) -> UIImage? {
+    guard let image = image else { return nil }
+    return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in image.draw(in: CGRect(x: 0, y: 0, width: side, height: side)) }.withRenderingMode(.alwaysOriginal)
+  }
+  private let railHost = UIView(frame: CGRect(x: 0, y: 0, width: ChromeRailView.capsuleWidth, height: 148))
+  private var railHostHeight: NSLayoutConstraint?
+  private(set) lazy var railItem: UIBarButtonItem = {
+    railHost.translatesAutoresizingMaskIntoConstraints = false
+    let height = railHost.heightAnchor.constraint(equalToConstant: 148)
+    railHostHeight = height
+    NSLayoutConstraint.activate([railHost.widthAnchor.constraint(equalToConstant: ChromeRailView.capsuleWidth), height])
+    let item = UIBarButtonItem(customView: railHost)
+    item.accessibilityIdentifier = "chrome-rail-item"
+    if #available(iOS 26.0, *) { item.hidesSharedBackground = true }
+    if #available(iOS 27.1, *) { item.axisBehavior = .verticalPreferred }
+    return item
+  }()
+  private var railConstraints: [NSLayoutConstraint] = []
+
+  /// Same as tapping the segment: selecting the other page switches, tapping the selected Master Chief again reopens its conversation.
+  func pageItemTapped(_ segment: Int) {
+    let retap = segment == 0 && pageControl.selectedSegmentIndex == 0 && homeCommander
+    pageControl.selectedSegmentIndex = segment
+    syncPageItems()
+    pageTapped(retap: retap)
+  }
+  private func syncPageItems() {
+    guard appliedChrome != .none else { return }
+    // The split toggle is offered where the conversation can split: Master Chief on the unfolded screen.
+    let splitOn: Bool? = splitState.available && splitChat ? splitState.active : nil
+    rail.update(selected: pageControl.selectedSegmentIndex, showsCall: !call.active, splitOn: splitOn, menu: homeMenu())
+    if appliedChrome == .system, railHostHeight?.constant != rail.capsuleHeight {
+      railHostHeight?.constant = rail.capsuleHeight
+      railHost.frame.size.height = rail.capsuleHeight
+    }
+  }
+  /// Called on every layout pass and after every mode change. Idempotent.
+  private func syncChromeRail() {
+    guard isViewLoaded else { return }
+    if homeChrome != appliedHomeChrome {
+      appliedHomeChrome = homeChrome
+      if #available(iOS 27.1, *) { setNeedsUpdateOfVerticalBarConfiguration() }
+    }
+    let want = chromeRail
+    // Unfolded screen: the system's bar floats over the trailing edge without reporting a safe-area inset, so reserve its width for it.
+    if let host = navigationController {
+      let systemRight = host.view.safeAreaInsets.right - appliedPaneInset - appliedBarInset
+      let bar: CGFloat = want == .system && roomyScreen && systemRight < 1 ? Self.verticalBarWidth : 0
+      if bar != appliedBarInset {
+        var insets = host.additionalSafeAreaInsets
+        insets.right += bar - appliedBarInset
+        appliedBarInset = bar
+        host.additionalSafeAreaInsets = insets
+        updateSplit()
+      }
+    }
+    // The column takes its width from the page as extra trailing safe area, outside the workspace pane.
+    let inset: CGFloat = want == .leading ? ChromeRailView.columnWidth : 0
+    if inset != appliedRailInset, let host = navigationController {
+      var insets = host.additionalSafeAreaInsets
+      insets.right += inset - appliedRailInset
+      appliedRailInset = inset
+      host.additionalSafeAreaInsets = insets
+    }
+    // Small screen: the bar stays (it carries the rail item) but is empty, so the page gets its height back.
+    // Unfolded screen: nothing is left across the top (the clock and status items are in the vertical bar), so the page runs to the top edge.
+    let systemTop = view.safeAreaInsets.top - additionalSafeAreaInsets.top
+    let top: CGFloat = want != .system ? 0 : roomyScreen ? -systemTop : -(navigationController?.navigationBar.frame.height ?? 0)
+    if additionalSafeAreaInsets.top != top { additionalSafeAreaInsets.top = top }
+    if want != appliedChrome {
+      appliedChrome = want
+      rail.removeFromSuperview()
+      NSLayoutConstraint.deactivate(railConstraints)
+      railConstraints = []
+      switch want {
+      case .none: break
+      case .system:
+        rail.style = .capsule
+        railHost.addSubview(rail)
+        railConstraints = [rail.topAnchor.constraint(equalTo: railHost.topAnchor), rail.bottomAnchor.constraint(equalTo: railHost.bottomAnchor),
+                           rail.leadingAnchor.constraint(equalTo: railHost.leadingAnchor), rail.trailingAnchor.constraint(equalTo: railHost.trailingAnchor)]
+      case .leading:
+        rail.style = .column
+        view.addSubview(rail)
+        railConstraints = [rail.trailingAnchor.constraint(equalTo: view.trailingAnchor), rail.widthAnchor.constraint(equalToConstant: ChromeRailView.columnWidth),
+                           rail.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+                           // Above the keyboard too, so the split toggle and the menu at the rail's foot stay reachable while typing.
+                           rail.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)]
+      }
+      NSLayoutConstraint.activate(railConstraints)
+      composer.compact = want != .none
+      let wanted: UIView? = isHome ? homeTitleView : titleContainer
+      if navigationItem.titleView !== wanted { navigationItem.titleView = wanted }
+      updateRightItems()
+      syncCallPhoneItem()
+      NavLog.note("chrome.rail \(want) mode=\(mode)")
+    }
+    if navigationController?.isNavigationBarHidden != navBarHidden { navigationController?.setNavigationBarHidden(navBarHidden, animated: false) }
+    let beside = want != .none
+    if dashboardSidesRail.first?.isActive != beside {
+      NSLayoutConstraint.deactivate(beside ? dashboardSidesEdge : dashboardSidesRail)
+      NSLayoutConstraint.activate(beside ? dashboardSidesRail : dashboardSidesEdge)
+    }
+    sendChromeRail()
+    if want == .leading { view.bringSubviewToFront(rail) }
+    syncPageItems()
+  }
+  private func verticalBarChanged() {
+    guard isViewLoaded else { return }
+    appliedVerticalBar = hasVerticalBar
+    // In a thread on the small screen the call button sits in the vertical bar; `.automatic` keeps a custom view in the header.
+    if #available(iOS 27.1, *) { callPhoneItem.axisBehavior = appliedVerticalBar ? .verticalPreferred : .automatic }
+    syncChromeRail()
+    updateRightItems()
+  }
+  /// The phone's slot among the right items counted from the left (0 = leftmost), for the call transition's fallback frame.
+  private var callPhoneSlotFromLeft: Int {
+    let items = navigationItem.rightBarButtonItems ?? []
+    guard let index = items.firstIndex(where: { $0 === callPhoneItem }) else { return 0 }
+    return items.count - 1 - index
+  }
 
   /// Only reassigns when the set of items changes, so repeated set_mode calls leave the bar alone.
   private func updateRightItems() {
-    let items = (showsThreadClose ? [closeThreadItem] : []) + (showsThreadExpand ? [expandThreadItem] : []) + rightItems(for: mode)
+    // The split button is the leftmost of the right items, and only while the screen could split but does not (the pane has its own Hide button).
+    // With the icon rail the split toggle is one of the rail's buttons.
+    let split = splitState.available && !splitState.active && splitChat && chromeRail == .none ? [splitItem] : []
+    let items = (showsThreadClose ? [closeThreadItem] : []) + (showsThreadExpand ? [expandThreadItem] : []) + rightItems(for: mode) + split
     let current = navigationItem.rightBarButtonItems ?? []
     if current.count != items.count || !zip(current, items).allSatisfy({ $0 === $1 }) { navigationItem.rightBarButtonItems = items }
   }
@@ -720,19 +1167,48 @@ final class ShellViewController: UIViewController, UITextViewDelegate, UIPopover
 
   // MARK: Home bar
 
-  /// Overview-only ellipsis: exactly Search, New thread (a normal thread, not Master Chief) and Settings. There is no standalone Settings gear.
+  /// The home ellipsis, shared by Master Chief and the Overview: Search, New thread (a normal thread, not Master Chief), New private thread and Settings.
+  /// There is no standalone Settings gear: this menu's Settings entry is the one way into the app's Settings (with Usage) from both home screens.
   private lazy var homeMenuItem: UIBarButtonItem = {
     let item = UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle"), style: .plain, target: nil, action: nil)
     item.accessibilityLabel = "More"
+    item.accessibilityHint = "Search, new thread and Settings"
     item.accessibilityIdentifier = "companion-home-menu"
-    item.menu = UIMenu(children: [
-      UIAction(title: "Search", image: UIImage(systemName: "magnifyingglass")) { [weak self] _ in self?.searchTapped() },
-      UIAction(title: "New thread", image: UIImage(systemName: "square.and.pencil")) { [weak self] _ in self?.newThreadTapped() },
-      UIAction(title: "New private thread", image: UIImage(systemName: "eye.slash")) { [weak self] _ in self?.onThreadAction?("newPrivateThread") },
-      UIAction(title: "Settings", image: UIImage(systemName: "gearshape")) { [weak self] _ in self?.settingsTapped() },
-    ])
+    item.menu = homeMenu()
     return item
   }()
+  /// Split view is listed only on a screen that can split, so the menu is unchanged on every other iPhone and on iPad.
+  private func homeMenu() -> UIMenu {
+    var children: [UIMenuElement] = [
+      UIAction(title: "Search", image: UIImage(systemName: "magnifyingglass")) { [weak self] _ in self?.afterMenuDismissed { self?.searchTapped() } },
+      UIAction(title: "New thread", image: UIImage(systemName: "square.and.pencil")) { [weak self] _ in self?.afterMenuDismissed { self?.newThreadTapped() } },
+      UIAction(title: "New private thread", image: UIImage(systemName: "eye.slash")) { [weak self] _ in self?.afterMenuDismissed { self?.onThreadAction?("newPrivateThread") } },
+    ]
+    if appliedChrome != .none, mode == .commander {
+      // The one-line composer has no room for its pickers; they are here instead.
+      children.append(UIAction(title: "Assistant and difficulty", image: UIImage(systemName: "person")) { [weak self] _ in self?.afterMenuDismissed { self?.onThreadAction?("agent") } })
+      children.append(UIAction(title: "Permissions", image: UIImage(systemName: "checkmark.shield")) { [weak self] _ in self?.afterMenuDismissed { self?.onThreadAction?("permissions") } })
+    }
+    // With the rail on Master Chief the split toggle is a rail button, not a menu entry.
+    if !(appliedChrome != .none && splitChat), let split = splitMenuAction() { children.append(split) }
+    children.append(UIAction(title: "Settings", image: UIImage(systemName: "gearshape")) { [weak self] _ in self?.afterMenuDismissed { self?.settingsTapped() } })
+    return UIMenu(children: children)
+  }
+  private func rebuildHomeMenu() { homeMenuItem.menu = homeMenu() }
+  /// A menu action fires while its menu is still fading out. On Master Chief the web view is already on screen, so the web sheet opens at once and the web
+  /// overlay's frozen backdrop (a window snapshot) would keep the half-closed menu for as long as the sheet is open. Run the action once the menu is gone:
+  /// poll for UIKit's menu container in the window (at most 1 s); if it cannot be seen at all, wait out the fade (0.3 s).
+  private func afterMenuDismissed(_ work: @escaping () -> Void) {
+    func menuShowing() -> Bool { view.window?.subviews.contains { String(describing: type(of: $0)).contains("ContextMenu") } ?? false }
+    guard view.window != nil, menuShowing() else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work); return }
+    var tries = 0
+    func poll() {
+      tries += 1
+      if !menuShowing() || tries >= 20 { NavLog.note("homeMenu.action afterDismiss tries=\(tries)"); work(); return }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: poll)
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: poll)
+  }
   /// Shown in the home bar only while the Mac is disconnected.
   private lazy var disconnectedItem: UIBarButtonItem = {
     let item = UIBarButtonItem(image: UIImage(systemName: "wifi.slash"), style: .plain, target: self, action: #selector(connectionTapped))
@@ -775,7 +1251,8 @@ final class ShellViewController: UIViewController, UITextViewDelegate, UIPopover
     swipe.start = { [weak self, weak swipe] touch in
       guard let self, let swipe, self.canSwipeHome, let hit = touch.view else { return false }
       let x = touch.location(in: self.view).x
-      guard x > 32, x < self.view.bounds.width - 32 else { return false }
+      // With the workspace pane open the swipe belongs to the conversation column only (a board in the pane scrolls sideways).
+      guard x > 32, x < self.view.bounds.width - self.appliedPaneInset - 32 else { return false }
       let fromChief = self.homeCommander
       let web = hit.isDescendant(of: self.webView)
       if !web {
@@ -883,6 +1360,7 @@ final class ShellViewController: UIViewController, UITextViewDelegate, UIPopover
   private func syncPageControl() {
     let index = homeCommander ? 0 : 1
     if pageControl.selectedSegmentIndex != index { pageControl.selectedSegmentIndex = index }
+    syncPageItems()
   }
 
   private func pageTapped(retap: Bool = false) {
@@ -993,6 +1471,7 @@ final class ShellViewController: UIViewController, UITextViewDelegate, UIPopover
     connectionState = state
     connectionMessage = message
     dashboard.setConnection(state: state, detail: detail)
+    paneDashboard.setConnection(state: state, detail: detail)
     updateLeftItems(threadSheet: lastThreadSheetArg)
     let tint: UIColor = state == "ok" ? .systemGreen : state == "down" ? .systemRed : .systemGray
     if connectionGlyph.tintColor != tint { Motion.crossfade(connectionGlyph) { self.connectionGlyph.tintColor = tint } }
@@ -1032,6 +1511,7 @@ final class ShellViewController: UIViewController, UITextViewDelegate, UIPopover
     items.append(UIAction(title: "Search", image: UIImage(systemName: "magnifyingglass"), handler: send("search")))
     items.append(UIAction(title: "New thread", image: UIImage(systemName: "square.and.pencil")) { [weak self] _ in self?.newThreadTapped() })
     items.append(UIAction(title: "New private thread", image: UIImage(systemName: "eye.slash"), handler: send("newPrivateThread")))
+    if let split = splitMenuAction() { items.append(split) }
     let isPrivate = meta.isPrivate == true
     if meta.stopping {
       items.append(UIAction(title: "Stopping…", image: UIImage(systemName: "stop.circle"), attributes: [.disabled], handler: { _ in }))
@@ -1146,7 +1626,7 @@ final class ShellViewController: UIViewController, UITextViewDelegate, UIPopover
     guard lifted == nil, webView.superview === view else { return }
     var h: CGFloat = 0
     if callControlsVisible, view.bounds.width > 0 {
-      let fit = callControls.systemLayoutSizeFitting(CGSize(width: view.bounds.width, height: UIView.layoutFittingCompressedSize.height), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
+      let fit = callControls.systemLayoutSizeFitting(CGSize(width: CompanionLayout.footerWidth(viewWidth: view.bounds.width, safe: view.safeAreaInsets), height: UIView.layoutFittingCompressedSize.height), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
       h = ceil(fit)
       // The footer ends at the view's bottom, so the home-indicator inset the fit has not yet seen (the footer's own safe area lags a layout pass) is covered
       // footer too.
@@ -1227,7 +1707,7 @@ final class ShellViewController: UIViewController, UITextViewDelegate, UIPopover
       dashboard.topEdgeEffect.isHidden = true
       webView.scrollView.topEdgeEffect.isHidden = isHome
     }
-    let wanted: UIView? = isHome ? pageControl : titleContainer
+    let wanted: UIView? = isHome ? homeTitleView : titleContainer
     if navigationItem.titleView !== wanted { navigationItem.titleView = wanted }
     wanted?.isHidden = floatingHeader
     syncPageControl()
@@ -1286,16 +1766,17 @@ final class ShellViewController: UIViewController, UITextViewDelegate, UIPopover
     #endif
     if let placeholder = placeholder { composer.placeholder = placeholder }
     if hadHomeCommander != homeCommander { modeChanged = true }
-    if modeChanged || hadCallControls != callControlsVisible || navigationItem.titleView !== (isHome ? pageControl : titleContainer) {
+    if modeChanged || hadCallControls != callControlsVisible || navigationItem.titleView !== (isHome ? homeTitleView : titleContainer) {
       // Dashboard <-> Master Chief: one short native crossfade instead of a hard cut (the web side does not animate this switch).
       let homeCover = hadHome && isHome && lifted == nil && dashboardVisible != !dashboard.isHidden ? beginHomeSwitchCover() : nil
       applyBarStyle()
       updateLayout()
-      navigationController?.setNavigationBarHidden(!barVisible, animated: false)
+      navigationController?.setNavigationBarHidden(navBarHidden, animated: false)
       if !composerVisible { composer.cancelRecording(); _ = composer.resignFirstResponder() }
       view.layoutIfNeeded()
       if let homeCover { runHomeSwitchCover(homeCover, towardChief: homeCommander) }
     }
+    updateSplit()
     if callFlipped { callTransition.didChange() }
   }
 
@@ -1304,10 +1785,12 @@ final class ShellViewController: UIViewController, UITextViewDelegate, UIPopover
 
   func setComposerText(_ text: String, files: [AttachedFile]?) { composer.setText(text, files: files) }
   func appendComposerText(_ text: String, submit: Bool = false) { composer.appendText(text, submit: submit) }
-  func setVoice(enabled: Bool, state: String?) { composer.setVoice(enabled: enabled, state: state); dashboard.setVoice(enabled) }
+  func setVoice(enabled: Bool, state: String?) { composer.setVoice(enabled: enabled, state: state); dashboard.setVoice(enabled); paneDashboard.setVoice(enabled) }
   func setDashboard(_ model: DashboardModel) {
-    if model.expanded == true { dashboard.cancelRecording() }
+    if model.expanded == true { dashboard.cancelRecording(); paneDashboard.cancelRecording() }
     dashboard.apply(model)
+    paneDashboard.apply(model)
+    DispatchQueue.main.async { [weak self] in self?.layoutSplitChrome() }
     dashboardHasCommander = model.commander != nil
     dashboardModelReceived = true
     tryLaunchRestore()
@@ -1361,6 +1844,7 @@ final class ShellViewController: UIViewController, UITextViewDelegate, UIPopover
     liftConstraints = [webView.leadingAnchor.constraint(equalTo: host.leadingAnchor), webView.trailingAnchor.constraint(equalTo: host.trailingAnchor),
                        webView.topAnchor.constraint(equalTo: host.topAnchor), webView.bottomAnchor.constraint(equalTo: host.bottomAnchor)]
     NSLayoutConstraint.activate(liftConstraints)
+    updateSplit()  // the lifted page is a plain full-screen view: no pane
     return true
   }
 
@@ -1381,6 +1865,7 @@ final class ShellViewController: UIViewController, UITextViewDelegate, UIPopover
     scroll.isScrollEnabled = saved.scrollEnabled
     if let sv = saved.superview { sv.insertSubview(webView, at: min(saved.index, sv.subviews.count)) }
     updateLayout()  // reattaches (if the mode changed meanwhile) and activates the normal constraints
+    updateSplit()
     view.layoutIfNeeded()
   }
 
@@ -1453,7 +1938,7 @@ final class PassthroughNavigationBar: UINavigationBar {
   }
 }
 
-/// Grouped, scrollable settings with a second page in the same sheet on every iPhone/iPad.
+/// Grouped, scrollable list for project, workspace and permission choices. Agents and models are chosen in the web layer's `ComposerAgentPicker`.
 private final class SettingsPickerController: UITableViewController {
   private let options: [PickerOption]
   private let selected: String?
@@ -1480,7 +1965,7 @@ private final class SettingsPickerController: UITableViewController {
     cell.textLabel?.text = option.label; cell.textLabel?.numberOfLines = 0
     cell.textLabel?.font = .preferredFont(forTextStyle: .body); cell.textLabel?.adjustsFontForContentSizeCategory = true
     cell.detailTextLabel?.text = option.detail; cell.detailTextLabel?.numberOfLines = 0
-    cell.accessoryType = option.children == nil ? (option.id == selected ? .checkmark : .none) : .disclosureIndicator
+    cell.accessoryType = option.id == selected ? .checkmark : .none
     if option.id == selected { cell.accessibilityTraits.insert(.selected) }
     cell.isUserInteractionEnabled = !(option.disabled ?? false); cell.contentView.alpha = option.disabled == true ? 0.4 : (option.exhausted == true ? 0.45 : 1)
     cell.accessibilityLabel = option.exhausted == true ? [option.label, option.detail, "usage limit reached"].compactMap { $0 }.joined(separator: ", ") : nil
@@ -1491,12 +1976,7 @@ private final class SettingsPickerController: UITableViewController {
     return cell
   }
   override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-    let option = rows(indexPath.section)[indexPath.row]
-    if let children = option.children {
-      let next = SettingsPickerController(title: "Choose difficulty", options: children, selected: nil, completion: completion)
-      next.navigationItem.prompt = option.label
-      navigationController?.pushViewController(next, animated: true)
-    } else { completion(option.id) }
+    completion(rows(indexPath.section)[indexPath.row].id)
   }
 }
 
@@ -1524,7 +2004,7 @@ final class StartCallButton: UIButton {
       guard let self = self else { return }
       var config = button.configuration ?? .filled()
       config.cornerStyle = .capsule
-      config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
+      config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: self.side < 40 ? 12 : 15, weight: .semibold)
       config.contentInsets = .zero
       if self.looksUnavailable {
         config.baseBackgroundColor = .tertiarySystemFill
@@ -1538,11 +2018,13 @@ final class StartCallButton: UIButton {
       button.configuration = config
     }
     addInteraction(UIPointerInteraction(delegate: self))
-    NSLayoutConstraint.activate([
-      widthAnchor.constraint(equalToConstant: 44),
-      heightAnchor.constraint(equalToConstant: 44),
-    ])
+    translatesAutoresizingMaskIntoConstraints = false
+    sideConstraints = [widthAnchor.constraint(equalToConstant: side), heightAnchor.constraint(equalToConstant: side)]
+    NSLayoutConstraint.activate(sideConstraints)
   }
+  /// 44 pt by default (header and icon rail); a smaller side keeps a 44 pt touch area (`point(inside:)`).
+  var side: CGFloat = 44 { didSet { sideConstraints.forEach { $0.constant = side }; setNeedsUpdateConfiguration() } }
+  private var sideConstraints: [NSLayoutConstraint] = []
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
   override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
@@ -1557,5 +2039,39 @@ extension StartCallButton: UIPointerInteractionDelegate {
   }
   func pointerInteraction(_ interaction: UIPointerInteraction, willExit region: UIPointerRegion, animator: UIPointerInteractionAnimating) {
     pointerHovering = false
+  }
+}
+
+
+/// The handle on the boundary between the conversation and the workspace pane. Only its 24 pt strip takes touches; dragging it resizes the panes.
+final class SplitDividerView: UIView {
+  static let hitWidth: CGFloat = 24
+  var onPan: ((UIPanGestureRecognizer) -> Void)?
+  private let grabber = UIView()
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    backgroundColor = .clear
+    accessibilityIdentifier = "split-divider"
+    isAccessibilityElement = true
+    accessibilityLabel = "Split view divider"
+    accessibilityHint = "Drag to resize the conversation and the workspace"
+    accessibilityTraits = .adjustable
+    grabber.backgroundColor = UIColor.label.withAlphaComponent(0.28)
+    grabber.layer.cornerRadius = 2.5
+    grabber.isUserInteractionEnabled = false
+    addSubview(grabber)
+    addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(panned(_:))))
+    if #available(iOS 13.4, *) { addInteraction(UIPointerInteraction(delegate: nil)) }
+  }
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    grabber.frame = CGRect(x: bounds.midX - 2.5, y: bounds.midY - 22, width: 5, height: 44)
+  }
+  @objc private func panned(_ pan: UIPanGestureRecognizer) {
+    Motion.animate { self.grabber.backgroundColor = UIColor.label.withAlphaComponent(pan.state == .began || pan.state == .changed ? 0.6 : 0.28) }
+    onPan?(pan)
   }
 }

@@ -86,7 +86,7 @@
 .home-project-menu [role="menuitem"] { padding: 9px 10px; border-radius: 4px; font-size: 13px; cursor: default; outline: none; user-select: none; }
 .home-project-menu [data-highlighted] { background: var(--adaptive-surface, var(--accent, #34363c)); }
 @media (pointer: coarse) { .home-project-menu [role="menuitem"] { min-height: 44px; display: flex; align-items: center; } }
-/* Projects title row hosts the model picker; lives here because dashboard-launch-controls.css is not loaded by the desktop bundle (DesktopApp imports AgentControls unused, so the import is dropped). */
+/* Projects title row hosts the model picker; the picker itself is `ComposerAgentPicker`. */
 .home-projects-title { flex-wrap: wrap; row-gap: 6px; column-gap: 6px; }
 .home-projects-title > button ~ button { margin-left: 0; }
 /* Icon buttons are bordered 28px squares like the selects, so the 6px column-gap reads as the same visible spacing between every control. */

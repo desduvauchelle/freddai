@@ -36,7 +36,7 @@ export type Todo = {
 export type NoteSummary = { name: string; title: string; updated_at: string; preview: string };
 export type Proposal = {
   id: string; tool: string; summary: string; project: string | null; arguments: Record<string, unknown>;
-  status: "pending" | "approved" | "declined" | "failed"; result: string | null; error: string | null;
+  status: "pending" | "approved" | "declined" | "failed" | "expired" | "superseded"; result: string | null; error: string | null;
   thread: string | null; created_at: string; decided_at: string | null;
   caller_thread?: string | null; caller_project?: string | null; todo_id?: string | null;
   /** The level a thread-starting proposal will run at ("bypass" is shown as Full access); absent for other proposals. */

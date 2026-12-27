@@ -4,6 +4,9 @@ export type TranscriptItem =
   | { kind: "message"; id: string; message: Message }
   | { kind: "tools"; id: string; messages: Message[] };
 
+/** What older hosts appended each time a chief conversation was compacted automatically. */
+export const ROUTINE_COMPACTION_NOTICE = "Conversation compacted automatically.";
+
 // Group only adjacent tool records so conversation order stays intact.
 export function groupTranscript(messages: readonly Message[]): TranscriptItem[] {
   const items: TranscriptItem[] = [];
@@ -11,6 +14,9 @@ export function groupTranscript(messages: readonly Message[]): TranscriptItem[] 
     // Older hosts append this one-line login banner after each Claude spawn.
     // Skip it only in the display list, including when replaying saved history.
     if (message.role === "notice" && /^Billing · Claude Subscription · CLI login · .+$/.test(message.text)) continue;
+    // Routine context housekeeping in a Master Chief or manager chat. Hosts no longer write this notice; the ones already
+    // stored stay in the history but are not shown. A compaction that fails has its own notice and is shown.
+    if (message.role === "notice" && message.text === ROUTINE_COMPACTION_NOTICE) continue;
     const previous = items.at(-1);
     if (message.role === "tool") {
       if (previous?.kind === "tools" && previous.messages[0].callback?.id === message.callback?.id) previous.messages.push(message);

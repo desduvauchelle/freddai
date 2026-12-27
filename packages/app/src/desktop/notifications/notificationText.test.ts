@@ -45,3 +45,7 @@ describe("notificationTitle", () => {
     expect(notificationTitle("  ")).toBe("Thread");
   });
 });
+
+it("leaves the card's request line out of the notification", () => {
+  expect(notificationBody("Fixed the footer.\n\n---\n\n**REQUEST:** Repair it please.\n\n**STATUS: DONE**\n\n**RESULT:** Fixed.")).toBe("Done · Fixed the footer.");
+});

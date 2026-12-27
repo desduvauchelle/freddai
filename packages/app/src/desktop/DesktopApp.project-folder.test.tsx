@@ -104,7 +104,7 @@ it("opens project settings from the dashboard card in a sheet over the dashboard
   await openSettings();
   expect(screen.getByRole("dialog", { name: "Project settings" })).toBeTruthy();
   expect(screen.getByRole("combobox", { name: "Workspace" })).toBeTruthy();
-  expect(screen.queryByLabelText("Settings navigation")).toBeNull();
+  expect(screen.queryByLabelText("Settings sections")).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Close project settings" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Project settings" })).toBeNull());
 });

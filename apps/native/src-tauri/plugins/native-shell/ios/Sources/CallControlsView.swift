@@ -1,7 +1,7 @@
 import UIKit
 
 /// Call controls that take the place of the composer (in a thread and on the dashboard) while the call belongs to the screen on view (iPhone and iPad alike):
-/// a status row (who is heard chip, the voice ribbon with the phase label centred over it, timer chip), then icon-only buttons (Mute, Speak replies, Just listen, End call) and any call error. Driven by `CallState` from `set_mode`; the timer ticks natively.
+/// on iPhone one slim 44 pt line of icons (`setSlim`); on iPad a card with a status row (who is heard chip, the voice ribbon with the phase label centred over it, timer chip), then icon-only buttons (Mute, Speak replies, Just listen, End call) and any call error. Driven by `CallState` from `set_mode`; the timer ticks natively.
 /// Nothing here ever moves: every element has a reserved slot that is always laid out, and content appears and disappears by alpha (0.15s), never by `isHidden`.
 /// A call error floats above the status row (bottom-anchored, growing upward), so it cannot shift the row or the buttons.
 final class CallControlsView: UIView {
@@ -9,6 +9,8 @@ final class CallControlsView: UIView {
   override var isHidden: Bool { didSet { ribbon.visibilityChanged() } }
   override var alpha: CGFloat { didSet { ribbon.visibilityChanged() } }
   static let cardRadius: CGFloat = 28
+  /// Corner radius of the card in the current mode: the slim bar is a 44 pt capsule.
+  var currentCardRadius: CGFloat { slim ? Self.slimHeight / 2 : Self.cardRadius }
   private static let statusHeight: CGFloat = 40
   var onAction: ((String) -> Void)?
   /// Validated files picked with the "+" button (refused ones are already discarded and explained).
@@ -72,6 +74,27 @@ final class CallControlsView: UIView {
   private var captionShown = false
   /// True while the one-row iPad landscape bar is in use (see `CompanionLayout.usesCompactCallBar`); set by the shell on every layout pass.
   private(set) var compact = false
+  /// True while the one-line iPhone bar is in use (see `CompanionLayout.usesSlimCallBar`); set by the shell on every layout pass.
+  private(set) var slim = false
+  /// The slim bar's extra options row (model, speak, standby, record) is open.
+  private(set) var optionsOpen = false
+  static let slimHeight: CGFloat = 44
+  /// Slim bar buttons: 38 pt wide so the waveform keeps the width it has in the card; their tap area is the bar's full height.
+  static let slimButton: CGFloat = 38
+  static let slimGap: CGFloat = 8
+  private let slimRow = UIView(), slimLead = UIStackView(), slimTrail = UIStackView()
+  /// Fills the space between the buttons; carries the call state for VoiceOver, since the bar shows no words.
+  private let slimState = UIView()
+  private let optionsButton = UIButton(type: .system)
+  let optionsCard = UIView()
+  private let optionsStack = UIStackView()
+  private let errorTail = UIView()
+  private let errorBadge = UILabel()
+  private var slimConstraints: [NSLayoutConstraint] = []
+  private var errorTall: [NSLayoutConstraint] = [], errorSlim: [NSLayoutConstraint] = [], errorInsets: [NSLayoutConstraint] = []
+  private var errorAboveBar: NSLayoutConstraint!, errorAboveOptions: NSLayoutConstraint!
+  private var attachSizes: [NSLayoutConstraint] = []
+  private var modelHeight: NSLayoutConstraint!, modelSquare: NSLayoutConstraint!
   static let compactMaxWidth: CGFloat = 800
   static let compactControlSize: CGFloat = 44
   static let buttonSize: CGFloat = 54
@@ -92,7 +115,7 @@ final class CallControlsView: UIView {
   func snapshotCardWithoutGlass() -> UIView? {
     material.isHidden = true
     errorMaterial.isHidden = true
-    defer { material.isHidden = false; errorMaterial.isHidden = false }
+    defer { material.isHidden = false; errorMaterial.isHidden = slim }
     return card.snapshotView(afterScreenUpdates: true)
   }
   private let cardClip = UIView()
@@ -242,30 +265,20 @@ final class CallControlsView: UIView {
     errorRow.translatesAutoresizingMaskIntoConstraints = false
     errorCard.translatesAutoresizingMaskIntoConstraints = false
     errorCard.addSubview(errorMaterial); errorCard.addSubview(errorTint); errorCard.addSubview(errorRow)
-    NSLayoutConstraint.activate([
+    errorInsets = [
+      errorRow.topAnchor.constraint(equalTo: errorCard.topAnchor, constant: 14),
+      errorRow.bottomAnchor.constraint(equalTo: errorCard.bottomAnchor, constant: -(Self.errorTuck + 12)),
+      errorRow.leadingAnchor.constraint(equalTo: errorCard.leadingAnchor, constant: 18), errorRow.trailingAnchor.constraint(equalTo: errorCard.trailingAnchor, constant: -14),
+    ]
+    NSLayoutConstraint.activate(errorInsets + [
       errorMaterial.leadingAnchor.constraint(equalTo: errorCard.leadingAnchor), errorMaterial.trailingAnchor.constraint(equalTo: errorCard.trailingAnchor),
       errorMaterial.topAnchor.constraint(equalTo: errorCard.topAnchor), errorMaterial.bottomAnchor.constraint(equalTo: errorCard.bottomAnchor),
       errorTint.leadingAnchor.constraint(equalTo: errorCard.leadingAnchor), errorTint.trailingAnchor.constraint(equalTo: errorCard.trailingAnchor),
       errorTint.topAnchor.constraint(equalTo: errorCard.topAnchor), errorTint.bottomAnchor.constraint(equalTo: errorCard.bottomAnchor),
-      errorRow.topAnchor.constraint(equalTo: errorCard.topAnchor, constant: 14),
-      errorRow.bottomAnchor.constraint(equalTo: errorCard.bottomAnchor, constant: -(Self.errorTuck + 12)),
-      errorRow.leadingAnchor.constraint(equalTo: errorCard.leadingAnchor, constant: 18), errorRow.trailingAnchor.constraint(equalTo: errorCard.trailingAnchor, constant: -14),
     ])
 
     configure(modelButton, id: "call-model", label: "Model for next turn", action: "callModel")
-    var model = UIButton.Configuration.plain()
-    model.baseForegroundColor = .secondaryLabel
-    model.image = UIImage(systemName: "chevron.down")
-    model.imagePlacement = .trailing
-    model.imagePadding = 5
-    model.contentInsets = NSDirectionalEdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 10)
-    model.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 10, weight: .bold)
-    model.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = UIFont.systemFont(ofSize: 13, weight: .medium); return a }
-    model.background.backgroundColor = UIColor.label.withAlphaComponent(0.07)
-    model.background.cornerRadius = 15
-    // One line that truncates in the middle (keeps both the model name and its effort suffix); the button takes whatever width the row leaves.
-    model.titleLineBreakMode = .byTruncatingMiddle
-    modelButton.configuration = model
+    modelButton.configuration = modelConfiguration()
     modelButton.setContentHuggingPriority(.required, for: .horizontal)
     modelButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     modelButton.titleLabel?.numberOfLines = 1
@@ -323,10 +336,12 @@ final class CallControlsView: UIView {
       modelGroup.centerXAnchor.constraint(equalTo: modelRow.centerXAnchor), modelGroup.centerYAnchor.constraint(equalTo: modelRow.centerYAnchor),
       modelGroup.leadingAnchor.constraint(greaterThanOrEqualTo: modelRow.leadingAnchor), modelGroup.trailingAnchor.constraint(lessThanOrEqualTo: modelRow.trailingAnchor),
     ]
-    NSLayoutConstraint.activate(tallModel + [
-      modelButton.heightAnchor.constraint(equalToConstant: 30),
+    modelHeight = modelButton.heightAnchor.constraint(equalToConstant: 30)
+    modelSquare = modelButton.widthAnchor.constraint(equalToConstant: Self.debugButtonSize)
+    attachSizes = [attachButton.widthAnchor.constraint(equalToConstant: Self.debugButtonSize), attachButton.heightAnchor.constraint(equalToConstant: Self.debugButtonSize)]
+    NSLayoutConstraint.activate(tallModel + attachSizes + [
+      modelHeight,
       debugButton.widthAnchor.constraint(equalToConstant: Self.debugButtonSize), debugButton.heightAnchor.constraint(equalToConstant: Self.debugButtonSize),
-      attachButton.widthAnchor.constraint(equalToConstant: Self.debugButtonSize), attachButton.heightAnchor.constraint(equalToConstant: Self.debugButtonSize),
       modelRow.heightAnchor.constraint(equalToConstant: Self.debugButtonSize),
     ])
     self.modelRow = modelRow
@@ -369,7 +384,11 @@ final class CallControlsView: UIView {
       root.topAnchor.constraint(equalTo: card.topAnchor, constant: 14),
       root.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -16),
     ]
-    NSLayoutConstraint.activate(rootInsets + [
+    errorTall = [
+      errorCard.leadingAnchor.constraint(equalTo: card.leadingAnchor), errorCard.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+      errorCard.bottomAnchor.constraint(equalTo: card.topAnchor, constant: Self.errorTuck),
+    ]
+    NSLayoutConstraint.activate(rootInsets + errorTall + [
       card.centerXAnchor.constraint(equalTo: centerXAnchor),
       cardMaxWidth,
       widthFill,
@@ -379,11 +398,10 @@ final class CallControlsView: UIView {
       card.bottomAnchor.constraint(lessThanOrEqualTo: safeAreaLayoutGuide.bottomAnchor, constant: -Self.homeIndicatorGap),
       card.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -Self.cardMargin),
       bottomEqual,
-      errorCard.leadingAnchor.constraint(equalTo: card.leadingAnchor), errorCard.trailingAnchor.constraint(equalTo: card.trailingAnchor),
-      errorCard.bottomAnchor.constraint(equalTo: card.topAnchor, constant: Self.errorTuck),
       statusRow.heightAnchor.constraint(equalToConstant: Self.statusHeight),
     ])
     buildCompact()
+    buildSlim()
     apply(.none)
   }
 
@@ -396,19 +414,19 @@ final class CallControlsView: UIView {
       material.effect = nil; errorMaterial.effect = nil
       cardClip.backgroundColor = .secondarySystemBackground
       cardTint.isHidden = true
-      errorCard.backgroundColor = .secondarySystemBackground
+      if !slim { errorCard.backgroundColor = .secondarySystemBackground }
     } else {
       // System glass on iOS 26+, ultra-thin material before; both clipped to the rounded card.
       if #available(iOS 26.0, *) {
         material.effect = UIGlassEffect(); errorMaterial.effect = UIGlassEffect()
-        material.cornerConfiguration = .corners(radius: .fixed(Self.cardRadius))
+        material.cornerConfiguration = .corners(radius: .fixed(currentCardRadius))
         errorMaterial.cornerConfiguration = .corners(radius: .fixed(Self.cardRadius))
       } else {
         material.effect = UIBlurEffect(style: .systemUltraThinMaterial); errorMaterial.effect = UIBlurEffect(style: .systemUltraThinMaterial)
       }
       cardClip.backgroundColor = .clear
       cardTint.isHidden = false
-      errorCard.backgroundColor = .clear
+      if !slim { errorCard.backgroundColor = .clear }
     }
     updateChipColors()
   }
@@ -451,9 +469,209 @@ final class CallControlsView: UIView {
     ]
   }
 
+  // MARK: Slim one-line bar (iPhone)
+
+  /// One-time construction of the slim bar's own containers; the controls themselves are moved in by `setSlim`.
+  private func buildSlim() {
+    for s in [slimLead, slimTrail, optionsStack] { s.axis = .horizontal; s.alignment = .center; s.translatesAutoresizingMaskIntoConstraints = false }
+    optionsStack.distribution = .equalSpacing
+    slimRow.translatesAutoresizingMaskIntoConstraints = false
+    slimState.translatesAutoresizingMaskIntoConstraints = false
+    slimState.isUserInteractionEnabled = false
+    slimState.isAccessibilityElement = true
+    slimState.accessibilityTraits = .staticText
+    slimState.accessibilityIdentifier = "call-phase"
+    configure(optionsButton, id: "call-options", label: "More options", action: nil)
+    optionsButton.addAction(UIAction { [weak self] _ in guard let self else { return }; self.setOptionsOpen(!self.optionsOpen, animated: true) }, for: .touchUpInside)
+    optionsButton.translatesAutoresizingMaskIntoConstraints = false
+    errorBadge.text = "!"
+    errorBadge.font = .systemFont(ofSize: 11, weight: .bold)
+    errorBadge.textColor = .white; errorBadge.textAlignment = .center
+    errorBadge.backgroundColor = .systemRed
+    errorBadge.layer.cornerRadius = 7.5; errorBadge.clipsToBounds = true
+    errorBadge.isAccessibilityElement = false
+    errorBadge.isHidden = true
+    errorBadge.translatesAutoresizingMaskIntoConstraints = false
+
+    // Extra options: a second capsule that floats over the chat above the bar, so opening it never moves the bar or the page.
+    optionsCard.translatesAutoresizingMaskIntoConstraints = false
+    optionsCard.accessibilityIdentifier = "call-options-row"
+    optionsCard.backgroundColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.149, green: 0.153, blue: 0.173, alpha: 1) : UIColor(white: 0.985, alpha: 1) }
+    optionsCard.layer.cornerRadius = 28; optionsCard.layer.cornerCurve = .continuous; optionsCard.layer.borderWidth = 0.5
+    optionsCard.layer.shadowOffset = CGSize(width: 0, height: 4); optionsCard.layer.shadowRadius = 16; optionsCard.layer.shadowOpacity = 0.2
+    optionsCard.addSubview(optionsStack)
+    addSubview(optionsCard)
+    errorTail.translatesAutoresizingMaskIntoConstraints = false
+    errorTail.isUserInteractionEnabled = false
+    errorTail.transform = CGAffineTransform(rotationAngle: .pi / 4)
+    errorTail.alpha = 0
+    insertSubview(errorTail, belowSubview: errorCard)
+    NSLayoutConstraint.activate([
+      slimRow.heightAnchor.constraint(equalToConstant: Self.slimHeight),
+      optionsButton.widthAnchor.constraint(equalToConstant: Self.slimButton), optionsButton.heightAnchor.constraint(equalToConstant: Self.slimButton),
+      errorBadge.widthAnchor.constraint(equalToConstant: 15), errorBadge.heightAnchor.constraint(equalToConstant: 15),
+      optionsCard.leadingAnchor.constraint(equalTo: card.leadingAnchor), optionsCard.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+      optionsCard.bottomAnchor.constraint(equalTo: card.topAnchor, constant: -Self.slimGap), optionsCard.heightAnchor.constraint(equalToConstant: 56),
+      optionsStack.leadingAnchor.constraint(equalTo: optionsCard.leadingAnchor, constant: 26), optionsStack.trailingAnchor.constraint(equalTo: optionsCard.trailingAnchor, constant: -26),
+      optionsStack.centerYAnchor.constraint(equalTo: optionsCard.centerYAnchor),
+      errorTail.widthAnchor.constraint(equalToConstant: 11), errorTail.heightAnchor.constraint(equalToConstant: 11),
+      errorTail.centerXAnchor.constraint(equalTo: card.leadingAnchor, constant: 21), errorTail.centerYAnchor.constraint(equalTo: errorCard.bottomAnchor, constant: -1),
+    ])
+    errorSlim = [
+      errorCard.leadingAnchor.constraint(equalTo: card.leadingAnchor), errorCard.trailingAnchor.constraint(lessThanOrEqualTo: card.trailingAnchor),
+    ]
+    errorAboveBar = errorCard.bottomAnchor.constraint(equalTo: card.topAnchor, constant: -10)
+    errorAboveOptions = errorCard.bottomAnchor.constraint(equalTo: optionsCard.topAnchor, constant: -Self.slimGap)
+    setOptionsOpen(false, animated: false)
+  }
+
+  /// Switches to (or away from) the iPhone's one-line bar. Idempotent; the same control instances move, so the call state is untouched.
+  func setSlim(_ on: Bool) {
+    guard on != slim else { return }
+    slim = on
+    if on { compact = false }
+    UIView.performWithoutAnimation {
+      self.setOptionsOpen(false, animated: false)
+      self.rebuildForMode()
+      self.applyTransparency()
+      self.apply(self.state)
+    }
+    onHeightChange?()
+    setNeedsLayout()
+  }
+
+  func setOptionsOpen(_ open: Bool, animated: Bool) {
+    let open = open && slim
+    optionsOpen = open
+    var c = optionsButton.configuration ?? .plain()
+    c.image = UIImage(systemName: open ? "chevron.down" : "chevron.up")
+    c.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
+    c.baseBackgroundColor = .clear
+    optionsButton.configuration = c
+    optionsButton.accessibilityLabel = open ? "Hide options" : "More options"
+    optionsButton.toolTip = optionsButton.accessibilityLabel
+    optionsCard.isUserInteractionEnabled = open
+    optionsCard.accessibilityElementsHidden = !open
+    placeError()
+    let changes = {
+      self.optionsCard.alpha = open ? 1 : 0
+      self.optionsCard.transform = open || Motion.reduced ? .identity : CGAffineTransform(translationX: 0, y: 10)
+      self.layoutIfNeeded()
+    }
+    if animated, window != nil { Motion.animate(changes) } else { UIView.performWithoutAnimation { self.optionsCard.alpha = open ? 1 : 0; self.optionsCard.transform = .identity } }
+  }
+
+  /// The error bubble sits on the bar, or on the options row while that is open (without its pointer, which would point at the wrong thing).
+  private func placeError() {
+    guard slim, errorAboveBar != nil else { return }
+    (optionsOpen ? errorAboveBar : errorAboveOptions).isActive = false
+    (optionsOpen ? errorAboveOptions : errorAboveBar).isActive = true
+    errorTail.alpha = !optionsOpen && state.error?.isEmpty == false ? 1 : 0
+  }
+
+  private func enterSlim() {
+    NSLayoutConstraint.deactivate(tallStatus + tallModel + errorTall)
+    for b in [muteButton, listenButton] { slimLead.addArrangedSubview(b) }
+    for b in [attachButton, optionsButton, endButton] { slimTrail.addArrangedSubview(b) }
+    for b in [modelButton, speakButton, standbyButton, debugButton] { optionsStack.addArrangedSubview(b) }
+    // Back to front: the waveform's faded ends pass under the buttons, as they pass under the chips in the card.
+    for v in [ribbon, slimState, interruptButton, slimLead, slimTrail, errorBadge] as [UIView] { slimRow.addSubview(v) }
+    root.addArrangedSubview(slimRow)
+    ribbon.setHeight(Self.statusHeight)
+    ribbon.edgeInset = CallChip.width - 16
+    for (i, c) in circleSizes.enumerated() { c.constant = [0, 1, 4, 5].contains(i) ? Self.slimButton : Self.debugButtonSize }
+    for c in attachSizes { c.constant = Self.slimButton }
+    endWidth.constant = 44; endHeight.constant = 36
+    modelHeight.constant = Self.debugButtonSize; modelSquare.isActive = true
+    for c in rootInsets { c.constant = 0 }
+    attachScroll.contentInset = UIEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
+    cardMaxWidth.constant = 560
+    slimConstraints = [
+      slimLead.leadingAnchor.constraint(equalTo: slimRow.leadingAnchor, constant: 3), slimLead.centerYAnchor.constraint(equalTo: slimRow.centerYAnchor),
+      slimTrail.trailingAnchor.constraint(equalTo: slimRow.trailingAnchor, constant: -5), slimTrail.centerYAnchor.constraint(equalTo: slimRow.centerYAnchor),
+      // Same width as in the card (card width - 2 x 18), centred in the gap between the buttons.
+      ribbon.leadingAnchor.constraint(equalTo: slimRow.leadingAnchor, constant: -5), ribbon.widthAnchor.constraint(equalTo: slimRow.widthAnchor, constant: -36),
+      ribbon.centerYAnchor.constraint(equalTo: slimRow.centerYAnchor),
+      errorBadge.trailingAnchor.constraint(equalTo: muteButton.trailingAnchor, constant: 1), errorBadge.topAnchor.constraint(equalTo: muteButton.topAnchor, constant: -1),
+    ]
+    for v in [slimState, interruptButton] as [UIView] {
+      slimConstraints += [v.leadingAnchor.constraint(equalTo: slimLead.trailingAnchor), v.trailingAnchor.constraint(equalTo: slimTrail.leadingAnchor),
+                          v.topAnchor.constraint(equalTo: slimRow.topAnchor), v.bottomAnchor.constraint(equalTo: slimRow.bottomAnchor)]
+    }
+    NSLayoutConstraint.activate(slimConstraints + errorSlim)
+    placeError()
+    errorIcon.isHidden = true
+    errorMaterial.isHidden = true; errorTint.isHidden = true
+    errorRow.alignment = .center
+    errorLabel.numberOfLines = 3
+    errorCard.layer.cornerRadius = 19
+    errorInsets[0].constant = 6; errorInsets[1].constant = -6; errorInsets[2].constant = 14; errorInsets[3].constant = -8
+    cardClip.layer.cornerRadius = currentCardRadius
+  }
+
+  private func leaveSlim() {
+    NSLayoutConstraint.deactivate(slimConstraints + errorSlim + [errorAboveBar, errorAboveOptions, modelSquare])
+    slimConstraints.removeAll()
+    for v in [ribbon, slimState, interruptButton, slimLead, slimTrail, errorBadge] as [UIView] { v.removeFromSuperview() }
+    root.removeArrangedSubview(slimRow); slimRow.removeFromSuperview()
+    for b in [modelButton, attachButton, debugButton] { b.removeFromSuperview(); modelGroup.addArrangedSubview(b) }
+    for b in [muteButton, speakButton, listenButton, standbyButton, endButton] { b.removeFromSuperview(); buttons.addArrangedSubview(b) }
+    for c in attachSizes { c.constant = Self.debugButtonSize }
+    modelHeight.constant = 30
+    attachScroll.contentInset = .zero
+    NSLayoutConstraint.activate(errorTall)
+    errorIcon.isHidden = false
+    errorMaterial.isHidden = false; errorTint.isHidden = false
+    errorRow.alignment = .top
+    errorLabel.numberOfLines = 0
+    errorCard.layer.cornerRadius = Self.cardRadius
+    errorInsets[0].constant = 14; errorInsets[1].constant = -(Self.errorTuck + 12); errorInsets[2].constant = 18; errorInsets[3].constant = -14
+    cardClip.layer.cornerRadius = currentCardRadius
+  }
+
+  /// What the slim bar shows differently: icons only, no fills except on the microphone and an active ear, and the error bubble's own colours.
+  private func renderSlim(_ new: CallState) {
+    guard slim else { return }
+    let failing = new.phase == "error"
+    var listen = listenButton.configuration ?? .tinted()
+    // The ear stays an ear while it is on (filled purple); tapping it again sends, exactly like the card's Send button.
+    if !new.listenPending && !new.listenSending { listen.image = UIImage(systemName: "ear") }
+    if !new.listenOnly { listen.baseBackgroundColor = .clear }
+    listenButton.configuration = listen
+    attachButton.configuration?.baseBackgroundColor = .clear
+    if failing && !new.muted {
+      var mute = muteButton.configuration ?? .tinted()
+      mute.baseForegroundColor = .systemRed
+      mute.baseBackgroundColor = UIColor.systemRed.withAlphaComponent(0.2)
+      muteButton.configuration = mute
+    }
+    errorBadge.isHidden = !failing
+    slimState.accessibilityLabel = new.statusText
+    slimState.isAccessibilityElement = interruptButton.isHidden
+    for b in [muteButton, listenButton, attachButton, endButton] as [UIButton] {
+      b.configuration?.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)
+    }
+    var model = modelButton.configuration ?? .plain()
+    model.title = nil
+    model.image = UIImage(systemName: "gauge.with.dots.needle.50percent") ?? UIImage(systemName: "speedometer")
+    model.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 19, weight: .semibold)
+    model.baseForegroundColor = .label
+    model.imagePadding = 0; model.contentInsets = .zero
+    model.background.cornerRadius = Self.debugButtonSize / 2
+    model.background.backgroundColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.04) : UIColor(white: 0, alpha: 0.03) }
+    modelButton.configuration = model
+    speakButton.isHidden = !new.speakable
+    optionsButton.isHidden = modelButton.isHidden && speakButton.isHidden && standbyButton.isHidden && debugButton.isHidden
+    if optionsOpen && (optionsButton.isHidden || !new.active) { setOptionsOpen(false, animated: false) }
+    rootInsets[2].constant = new.attachments.isEmpty ? 0 : 10
+    let hasError = new.error?.isEmpty == false
+    retryButton.isHidden = !new.canRetry
+    fade { self.errorTail.alpha = hasError && !self.optionsOpen ? 1 : 0 }
+  }
+
   /// Switches between the tall card and the compact one-row bar. Idempotent; the same control instances move, so state (mute, speak, listen, model, attachments, timer) is untouched.
   func setCompact(_ on: Bool) {
-    guard on != compact else { return }
+    guard on != compact, !(on && slim) else { return }
     compact = on
     let animate = window != nil && !isHidden && alpha > 0.01 && !Motion.reduced && UIView.areAnimationsEnabled
     UIView.performWithoutAnimation { self.rebuildForMode() }
@@ -469,7 +687,15 @@ final class CallControlsView: UIView {
     let tall: [UIView?] = [statusRow, statusLabel, listenLabel, modelRow, buttons]
     for case let v? in tall { root.removeArrangedSubview(v) }
     root.removeArrangedSubview(compactRow)
-    if compact {
+    if slimRow.superview != nil { leaveSlim(); restoreCardOnlyStyles() }
+    if slim {
+      for v in [statusRow, statusLabel, listenLabel, leftChip, rightChip, modelGroup, buttons] as [UIView] { v.removeFromSuperview() }
+      modelRow?.removeFromSuperview()
+      NSLayoutConstraint.deactivate(compactExtra + compactCaptionConstraints)
+      compactCaptionConstraints.removeAll()
+      compactRow.removeFromSuperview()
+      enterSlim()
+    } else if compact {
       NSLayoutConstraint.deactivate(tallStatus + tallModel)
       for v in [statusRow, statusLabel, listenLabel, leftChip, ribbon, rightChip, interruptButton, modelGroup, buttons] as [UIView] { v.removeFromSuperview() }
       modelRow?.removeFromSuperview()
@@ -532,6 +758,15 @@ final class CallControlsView: UIView {
   }
   private var compactCaptionConstraints: [NSLayoutConstraint] = []
 
+  /// Undoes the slim bar's icon-only styling before the controls go back to the card.
+  private func restoreCardOnlyStyles() {
+    speakButton.isHidden = false
+    retryButton.isHidden = false
+    attachButton.configuration?.baseBackgroundColor = Self.circleFill
+    for b in [attachButton, endButton] { b.configuration?.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 21, weight: .semibold) }
+    modelButton.configuration = modelConfiguration()
+  }
+
   private func configure(_ b: UIButton, id: String, label: String, action: String?) {
     var c = UIButton.Configuration.tinted()
     c.cornerStyle = .capsule
@@ -546,6 +781,22 @@ final class CallControlsView: UIView {
     if let action = action { b.addAction(UIAction { [weak self] _ in self?.onAction?(action) }, for: .touchUpInside) }
   }
 
+  private func modelConfiguration() -> UIButton.Configuration {
+    var model = UIButton.Configuration.plain()
+    model.baseForegroundColor = .secondaryLabel
+    model.image = UIImage(systemName: "chevron.down")
+    model.imagePlacement = .trailing
+    model.imagePadding = 5
+    model.contentInsets = NSDirectionalEdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 10)
+    model.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 10, weight: .bold)
+    model.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = UIFont.systemFont(ofSize: 13, weight: .medium); return a }
+    model.background.backgroundColor = UIColor.label.withAlphaComponent(0.07)
+    model.background.cornerRadius = 15
+    // One line that truncates in the middle (keeps both the model name and its effort suffix); the button takes whatever width the row leaves.
+    model.titleLineBreakMode = .byTruncatingMiddle
+    return model
+  }
+
   /// Icon-only buttons: no title, a 20pt icon and a 44pt+ tap target; the accessibility label and tooltip carry the meaning.
   private static func compact(_ c: inout UIButton.Configuration) {
     c.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
@@ -554,7 +805,7 @@ final class CallControlsView: UIView {
 
   /// The tall card's button row: with Standby shown the 4 circles + End (~312 pt) no longer fit a 320 pt screen, so the circles (never below 44 pt) and the End pill shrink to keep at least `minGap` between controls.
   private func fitButtonRow() {
-    guard !compact, !circleSizes.isEmpty, bounds.width > 0 else { return }
+    guard !compact, !slim, !circleSizes.isEmpty, bounds.width > 0 else { return }
     let n = CGFloat([muteButton, speakButton, listenButton, standbyButton].filter { !$0.isHidden }.count)
     let avail = min(bounds.width - 2 * Self.cardMargin, 560) - 36
     let minGap: CGFloat = 6
@@ -572,7 +823,8 @@ final class CallControlsView: UIView {
   override func layoutSubviews() {
     fitButtonRow()
     super.layoutSubviews()
-    card.layer.shadowPath = UIBezierPath(roundedRect: card.bounds, cornerRadius: Self.cardRadius).cgPath
+    card.layer.shadowPath = UIBezierPath(roundedRect: card.bounds, cornerRadius: currentCardRadius).cgPath
+    if slim { optionsCard.layer.shadowPath = UIBezierPath(roundedRect: optionsCard.bounds, cornerRadius: 28).cgPath }
     // Diagnosis: where the model chip and its title actually land (logged only when it changes).
     if !modelButton.isHidden, modelButton.window != nil {
       let t = modelButton.titleLabel
@@ -616,9 +868,10 @@ final class CallControlsView: UIView {
     modelRow?.isHidden = modelHidden
     modelGroup.isHidden = modelHidden
     applyAttach(new)
-    focusChip.apply(label: new.focusLabel, state: new.focusState, locked: new.focusLocked)
+    // The slim bar shows no words, so the "this one" label is not shown on it.
+    focusChip.apply(label: slim ? nil : new.focusLabel, state: new.focusState, locked: new.focusLocked)
     modelButton.isHidden = new.modelLabel == nil
-    modelButton.configuration?.title = new.modelLabel
+    if !slim { modelButton.configuration?.title = new.modelLabel }
     modelButton.accessibilityValue = new.modelLabel
     NavLog.note("call.model_chip apply label=\(new.modelLabel.map { "\"\($0)\" len=\($0.count)" } ?? "nil") hidden=\(modelButton.isHidden) compact=\(compact) configTitle=\(modelButton.configuration?.title.map { "\"\($0)\"" } ?? "nil")")
     applyDebug(new)
@@ -721,6 +974,7 @@ final class CallControlsView: UIView {
     mute.baseBackgroundColor = new.muted ? .white : Self.circleFill
     if new.unmuting { mute.image = UIImage(systemName: "ellipsis") }
     muteButton.configuration = mute
+    renderSlim(new)
     muteButton.ringed = new.muted
     muteButton.accessibilityLabel = new.unmuting ? "Cancel unmute" : new.muted ? "Unmute" : "Mute"
     muteButton.toolTip = muteButton.accessibilityLabel
@@ -771,7 +1025,7 @@ final class CallControlsView: UIView {
     }
     attachScroll.isHidden = new.attachments.isEmpty
     attachScroll.isAccessibilityElement = false
-    let key = "\(!attachScroll.isHidden)|\(modelRow?.isHidden ?? true)|\(compact)|\(!focusChip.isHidden)"
+    let key = "\(!attachScroll.isHidden)|\(slim || (modelRow?.isHidden ?? true))|\(compact)|\(slim)|\(!focusChip.isHidden)"
     if key != lastHeightKey {
       let first = lastHeightKey.isEmpty
       lastHeightKey = key
@@ -824,9 +1078,20 @@ final class CallControlsView: UIView {
 
   /// The view is transparent around the card (the page scrolls behind it and stays touchable); only the card and the attached error tab take touches.
   override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-    card.frame.contains(point) || (errorCard.alpha > 0 && errorCard.frame.contains(point))
+    card.frame.contains(point) || (optionsOpen && optionsCard.frame.contains(point)) || (errorCard.alpha > 0 && errorCard.frame.contains(point))
   }
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    if slim {
+      // Every button on the bar takes touches over the bar's full height.
+      let p = convert(point, to: slimRow)
+      if slimRow.bounds.contains(p) {
+        for b in [muteButton, listenButton, attachButton, optionsButton, endButton] where !b.isHidden && b.isEnabled {
+          let f = b.convert(b.bounds, to: slimRow)
+          if p.x >= f.minX && p.x < f.maxX { return b }
+        }
+      }
+      return super.hitTest(point, with: event)
+    }
     // A 44pt-tall tap area for the slim model pill.
     if !attachButton.isHidden, !modelGroup.isHidden, modelGroup.window != nil {
       let f = attachButton.convert(attachButton.bounds, to: self)
@@ -860,6 +1125,11 @@ final class CallControlsView: UIView {
     card.layer.shadowColor = UIColor.black.cgColor
     card.layer.shadowOpacity = dark ? 0.25 : 0.10
     errorCard.layer.borderColor = UIColor.systemRed.withAlphaComponent(dark ? 0.35 : 0.3).cgColor
+    if slim {
+      let bubble = dark ? UIColor(red: 0.353, green: 0.141, blue: 0.161, alpha: 1) : UIColor(red: 1, green: 0.914, blue: 0.914, alpha: 1)
+      errorCard.backgroundColor = bubble; errorTail.backgroundColor = bubble
+      optionsCard.layer.borderColor = edge
+    }
     errorTint.backgroundColor = UIColor.systemRed.withAlphaComponent(dark ? 0.2 : 0.12)
   }
   override func traitCollectionDidChange(_ previous: UITraitCollection?) { super.traitCollectionDidChange(previous); updateChipColors() }

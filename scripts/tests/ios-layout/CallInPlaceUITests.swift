@@ -29,7 +29,10 @@ final class CallInPlaceUITests: XCTestCase {
     XCTAssertEqual(listen.value as? String, "On")
 
     let close = app.buttons["Close conversation"].firstMatch
-    if close.exists { close.tap() } else { controls.swipeDown(velocity: .fast) }
+    if close.exists { close.tap() }
+    // The slim bar is too close to the screen's edge to swipe on: pull the sheet down by its top instead.
+    else if UIDevice.current.userInterfaceIdiom == .phone { app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.2)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.95))) }
+    else { controls.swipeDown(velocity: .fast) }
     let returnToCall = app.staticTexts["active-call-return"].firstMatch
     XCTAssertTrue(returnToCall.waitForExistence(timeout: 15), "The Overview header lost the active call.")
     // The header indicator learns the phase from the web layer a moment after the tap; wait for it instead of reading a snapshot.
@@ -82,7 +85,8 @@ final class CallInPlaceUITests: XCTestCase {
       listen.tap(); sleep(2)
       print("CALLFACT just-listen on value=\(listen.value as? String ?? "nil") preview=\(app.staticTexts["call-listen-preview"].exists)")
       XCTAssertEqual(listen.value as? String, "On")
-      XCTAssertTrue(app.staticTexts["call-listen-preview"].exists, "word-count preview missing while Just listen is on")
+      // The iPhone bar has no text; the word count is on the iPad card only.
+      if UIDevice.current.userInterfaceIdiom == .pad { XCTAssertTrue(app.staticTexts["call-listen-preview"].exists, "word-count preview missing while Just listen is on") }
       shoot("3-listen-on")
       do { let png = XCUIScreen.main.screenshot().pngRepresentation; let dir = ProcessInfo.processInfo.environment["FREDDAI_CALL_DIR"] ?? "/tmp"; try? png.write(to: URL(fileURLWithPath: "\(dir)/ios-call3-\(UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone").png")) }
       listen.tap()
@@ -92,6 +96,56 @@ final class CallInPlaceUITests: XCTestCase {
     }
     if app.buttons["call-end"].exists { app.buttons["call-end"].tap(); sleep(2); shoot("4-after-end") }
   }
+  /// The iPhone's slim bar through real taps (just-listen-call fixture): one 44 pt line, the chevron's options, mute, ear and hang up.
+  func testSlimBarControlsOnPhone() throws {
+    try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "the slim bar is iPhone only")
+    let app = XCUIApplication(bundleIdentifier: appID)
+    app.terminate(); app.launch(); sleep(4)
+    XCTAssertTrue(app.showOverview())
+    app.buttons["Start call"].firstMatch.tap()
+    XCTAssertTrue(app.otherElements["call-controls"].waitForExistence(timeout: 20))
+    let ids = ["call-mute", "call-listen", "call-attach", "call-options", "call-end"]
+    for id in ids { XCTAssertTrue(app.buttons[id].waitForExistence(timeout: 8) && app.buttons[id].isHittable, id) }
+    let mids = ids.map { app.buttons[$0].frame.midY }
+    XCTAssertLessThanOrEqual(mids.max()! - mids.min()!, 1, "one line: \(mids)")
+    XCTAssertFalse(app.buttons["call-speak"].exists && app.buttons["call-speak"].isHittable, "options start closed")
+    shoot("slim-1-bar")
+    app.buttons["call-options"].tap()
+    XCTAssertTrue(app.buttons["call-speak"].waitForExistence(timeout: 4)); XCTAssertTrue(app.buttons["call-speak"].isHittable)
+    XCTAssertLessThan(app.buttons["call-speak"].frame.maxY, app.buttons["call-mute"].frame.minY)
+    shoot("slim-2-options")
+    app.buttons["call-options"].tap(); sleep(1)
+    XCTAssertFalse(app.buttons["call-speak"].exists && app.buttons["call-speak"].isHittable, "chevron closes the options")
+    let mute = app.buttons["call-mute"], before = mute.label
+    mute.tap(); sleep(1); XCTAssertNotEqual(mute.label, before, "mute did not toggle"); shoot("slim-3-muted")
+    mute.tap(); sleep(1); XCTAssertEqual(mute.label, before)
+    app.buttons["call-attach"].tap(); sleep(1); shoot("slim-4-plus")
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.2)).tap(); sleep(1)
+    app.buttons["call-end"].tap()
+    XCTAssertTrue(app.otherElements["call-controls"].waitForNonExistence(timeout: 8))
+  }
+
+  /// The end of the chat scrolls clear of the slim bar (any scripted call fixture; Master Chief's last item is a card with buttons).
+  func testChatEndClearsTheSlimBar() throws {
+    try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "the slim bar is iPhone only")
+    let app = XCUIApplication(bundleIdentifier: appID)
+    app.terminate(); app.launch(); sleep(4)
+    XCTAssertTrue(app.showOverview())
+    app.buttons["Start call"].firstMatch.tap()
+    let bar = app.buttons["call-mute"]
+    XCTAssertTrue(bar.waitForExistence(timeout: 20)); sleep(3)
+    func lowest() -> CGFloat { app.webViews.buttons.allElementsBoundByIndex.filter { $0.frame.height > 20 && !$0.label.hasPrefix("FX") }.map(\.frame.maxY).max() ?? -1 }
+    print("CALLFACT chat end on open: lowest=\(lowest()) barTop=\(bar.frame.minY)")
+    shoot("slim-5-open")
+    let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)), to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+    for _ in 0..<4 { from.press(forDuration: 0.05, thenDragTo: to) }
+    sleep(1)
+    print("CALLFACT chat end scrolled: lowest=\(lowest()) barTop=\(bar.frame.minY)")
+    shoot("slim-6-end")
+    XCTAssertGreaterThan(lowest(), 0); XCTAssertLessThanOrEqual(lowest(), bar.frame.minY, "the last buttons stay under the bar")
+    app.buttons["call-end"].tap()
+  }
+
   /// "Just listen" through the real native ear button, offline: needs the fixture built with VITE_COMPANION_FIXTURE_SCENARIO=just-listen-call
   /// (a scripted call engine: no microphone, no Mac, no audio). Reads the fixture's `FXSTATE` / `FXSENT` lines from the page.
   func testJustListenSendsOneMessageWhenSettled() {
@@ -278,15 +332,7 @@ final class CallInPlaceUITests: XCTestCase {
     let app = XCUIApplication(bundleIdentifier: appID)
     let f = startFixtureCall(app)
     let button = app.buttons["call-model"]
-    XCTAssertTrue(button.waitForExistence(timeout: 10))
-    button.tap()
-    let model = app.staticTexts["Haiku"].firstMatch
-    XCTAssertTrue(model.waitForExistence(timeout: 8))
-    model.tap()
-    let effort = app.staticTexts["High"].firstMatch
-    XCTAssertTrue(effort.waitForExistence(timeout: 8))
-    effort.tap()
-    XCTAssertTrue(app.buttons["FXNATURAL"].waitForExistence(timeout: 8))
+    pickCallModel(app, "Haiku", effort: "High")
     XCTAssertEqual(button.value as? String, "Haiku · High")
     let proof = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
     proof.name = "Selected call model"
@@ -310,25 +356,45 @@ final class CallInPlaceUITests: XCTestCase {
   private let longOpus = "Claude Opus 5.5 (extended thinking, 1M context)"
   private let longHaiku = "Claude Haiku 4.5 (extended thinking, fast)"
 
-  /// Picks a model (and thinking level) from the in-call model menu the way the owner does.
-  private func pickCallModel(_ app: XCUIApplication, _ name: String, effort: String? = nil) {
+  /// On iPhone the model, speak, standby and record buttons sit behind the bar's chevron.
+  private func showCallOptions(_ app: XCUIApplication) {
+    let options = app.buttons["call-options"]
+    if UIDevice.current.userInterfaceIdiom == .phone, options.waitForExistence(timeout: 10), options.label == "More options" { options.tap(); sleep(1) }
+  }
+
+  /// A choice in the agent picker. It carries a pressed state, which iOS exposes as a toggle instead of a button.
+  private func pickerChoice(_ app: XCUIApplication, _ start: String) -> XCUIElement {
+    app.descendants(matching: .any).matching(NSPredicate(format: "(elementType == %d OR elementType == %d OR elementType == %d) AND label BEGINSWITH %@", XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.toggle.rawValue, XCUIElement.ElementType.switch.rawValue, start)).firstMatch
+  }
+  /// Opens the shared agent picker from the call and shows its models (a hand-picked model opens on them already).
+  private func openCallModels(_ app: XCUIApplication) {
+    showCallOptions(app)
     let model = app.buttons["call-model"]
     XCTAssertTrue(model.waitForExistence(timeout: 10))
     model.tap()
-    let row = app.staticTexts[name].firstMatch
+    XCTAssertTrue(app.buttons["Done"].firstMatch.waitForExistence(timeout: 8), "the agent picker did not open")
+    let custom = pickerChoice(app, "Custom")
+    if custom.exists { custom.tap() }
+  }
+  /// Picks a model (and thinking level) in the call the way the owner does.
+  private func pickCallModel(_ app: XCUIApplication, _ name: String, effort: String? = nil) {
+    openCallModels(app)
+    let row = pickerChoice(app, name)
     if !row.waitForExistence(timeout: 8) { shotAs("menu-missing-\(name.prefix(12))") }
     XCTAssertTrue(row.exists, "model menu does not list \(name)")
     row.tap()
     if let effort {
-      let level = app.staticTexts[effort].firstMatch
+      let level = pickerChoice(app, effort)
       XCTAssertTrue(level.waitForExistence(timeout: 8), "thinking menu does not list \(effort)")
       level.tap()
     }
+    app.buttons["Done"].firstMatch.tap()
     XCTAssertTrue(app.buttons["FXNATURAL"].waitForExistence(timeout: 8), "the picker did not close")
   }
 
   /// The selected label during an active call, and the open model menu, with a long model name on a narrow phone.
   func testLongModelNameSelectedLabelAndMenuDuringCall() throws {
+    try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .phone, "the iPhone bar shows the model as an icon, not its name")
     let app = XCUIApplication(bundleIdentifier: appID)
     _ = startFixtureCall(app)
     pickCallModel(app, longOpus, effort: "High")
@@ -351,13 +417,13 @@ final class CallInPlaceUITests: XCTestCase {
       XCTAssertLessThanOrEqual(debug.frame.maxX, screen.width)
     }
     shotAs("\(shotPrefix)-selected")
-    model.tap()
-    let first = app.staticTexts[longOpus].firstMatch
+    openCallModels(app)
+    let first = pickerChoice(app, longOpus)
     XCTAssertTrue(first.waitForExistence(timeout: 8), "the menu does not show the full model name")
     XCTAssertGreaterThanOrEqual(first.frame.minX, 0); XCTAssertLessThanOrEqual(first.frame.maxX, screen.width, "menu text runs off screen: \(first.frame)")
     XCTAssertGreaterThan(first.frame.height, 0)
     shotAs("\(shotPrefix)-menu")
-    app.buttons["Cancel"].firstMatch.tap()
+    app.buttons["Done"].firstMatch.tap()
     XCTAssertTrue(app.buttons["call-end"].waitForExistence(timeout: 5), "the call must still be active after dismissing the menu")
     app.buttons["call-end"].tap()
   }
@@ -410,6 +476,7 @@ final class CallInPlaceUITests: XCTestCase {
 
   /// "Thinking…" after a spoken message is submitted: the caption sits beneath the animation (never over it) and the call UI keeps its layout.
   func testStatusCaptionSitsBeneathTheAnimationWhileThinking() throws {
+    try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .phone, "the iPhone bar has no caption")
     let app = XCUIApplication(bundleIdentifier: appID)
     let f = startFixtureCall(app)
     let caption = app.staticTexts["call-phase"]
@@ -442,8 +509,10 @@ final class CallInPlaceUITests: XCTestCase {
     let f = startFixtureCall(app)
     let plus = app.buttons["call-attach"], model = app.buttons["call-model"], debug = app.buttons["call-debug"]
     XCTAssertTrue(plus.waitForExistence(timeout: 10), "the + button is missing from the call controls")
+    showCallOptions(app)
     XCTAssertTrue(model.exists && debug.exists)
     XCTAssertEqual(plus.label, "Add attachment")
+    if UIDevice.current.userInterfaceIdiom == .pad {   // on iPhone + is in the bar and the other two are in the options row
     // Laid out at 44 x 44 pt (the layout unit tests pin that); the thread sheet is shown slightly scaled on a 375 pt phone, so compare with the debug button, which has the same size.
     XCTAssertEqual(plus.frame.width, debug.frame.width, accuracy: 0.5); XCTAssertEqual(plus.frame.height, debug.frame.height, accuracy: 0.5)
     XCTAssertGreaterThanOrEqual(plus.frame.width, 41.5); XCTAssertGreaterThanOrEqual(plus.frame.height, 41.5)
@@ -454,6 +523,7 @@ final class CallInPlaceUITests: XCTestCase {
     XCTAssertLessThan(model.frame.maxX, plus.frame.minX + 0.5, "order must be dropdown, +, debug")
     XCTAssertLessThan(plus.frame.maxX, debug.frame.minX + 0.5, "order must be dropdown, +, debug")
     XCTAssertGreaterThan(model.frame.width, 80, "the model name must stay readable: \(model.frame)")
+    }
     XCTAssertTrue(app.buttons["call-end"].isHittable)
     shotAs("plus-button")
 

@@ -718,7 +718,7 @@ describe("VoiceCallController with local voice", () => {
     expect(t.c.getSnapshot().notice).toBe("Didn't catch that");
   });
 
-  it("never speaks messages that existed before the call and sends nothing without a spoken block", async () => {
+  it("never speaks messages that existed before the call and reads the first two sentences of a finished reply without a spoken block", async () => {
     const t = setupLocal();
     await t.c.begin();
     const old = [{ id: "u0", role: "user", text: `old${VOICE_CALL_SUFFIX}` }, { id: "a0", role: "assistant", text: "<spoken>Old news.</spoken>" }];
@@ -726,10 +726,9 @@ describe("VoiceCallController with local voice", () => {
     t.c.observeThread({ busy: true, messages: [...old, user] });
     await vi.advanceTimersByTimeAsync(0);
     expect(t.local.speak).not.toHaveBeenCalled();
-    t.c.observeThread({ busy: false, messages: [...old, user, reply("A plain reply without the tag. It has sentences.")] });
+    t.c.observeThread({ busy: false, messages: [...old, user, reply("A plain reply without the tag. It has sentences. The third stays silent.")] });
     await vi.advanceTimersByTimeAsync(0);
-    expect(t.local.speak).not.toHaveBeenCalled();
-    expect(t.local.finish).not.toHaveBeenCalled();
+    expect(t.calls.filter(c => c.startsWith("speak") || c === "finish")).toEqual(["speak:0:A plain reply without the tag.", "speak:1:It has sentences.", "finish"]);
   });
 
   it("does nothing local when local voice is disabled and keeps today's speak-at-end path", async () => {

@@ -375,6 +375,9 @@ pub struct Claim {
     pub caller: Caller,
     pub destination: Destination,
     pub args_hash: String,
+    /// [`launch_hash`] of a task start; absent on other tools and on records written before December 26, 2026.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch_hash: Option<String>,
     pub policy: PolicyRef,
     pub state: ClaimState,
     pub created_at: String,
@@ -626,7 +629,7 @@ fn list_locked(root: &Path, limit: usize) -> Result<Vec<Claim>, String> {
 }
 /// Compare-and-set Failed/Incomplete -> Claimed under the claims lock, so two concurrent retries of
 /// one request_id cannot both run.
-fn reclaim_for_retry(root: &Path, id: &str) -> Result<(), String> {
+fn reclaim_for_retry(root: &Path, id: &str, corrected: Option<(String, Option<String>)>) -> Result<(), String> {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut c = read_claim(&claim_path(root, id))?;
     if !matches!(c.state, ClaimState::Failed | ClaimState::Incomplete) {
@@ -635,6 +638,10 @@ fn reclaim_for_retry(root: &Path, id: &str) -> Result<(), String> {
     c.state = ClaimState::Claimed;
     c.finished_at = None;
     c.error = None;
+    if let Some((hash, launch)) = corrected {
+        c.args_hash = hash;
+        c.launch_hash = launch;
+    }
     rewrite_claim(root, &c).map_err(|e| format!("Cannot record operation before running it: {e}"))
 }
 static CLAIMS_SEEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -813,6 +820,8 @@ pub fn is_pre_send_error(err: &str) -> bool {
     let e = err.to_lowercase();
     [
         "unknown freddai tool",
+        // `runtime::refused_start`: routing refused before any thread or turn existed.
+        "not started: ",
         "is not connected",
         "needs to be reconnected",
         "no google account is connected",
@@ -849,6 +858,11 @@ pub fn is_pre_send_error(err: &str) -> bool {
 /// answers with a definite error text, so a returned error is `Failed` and only a network-style failure (timeout, reset, EOF)
 /// is `Uncertain`.
 fn classify_error(class: WriteClass, tool: &str, err: &str) -> ClaimState {
+    // A schedule save is one local write that is undone when it fails (`Runtime::save_schedule_with`): an error means
+    // nothing was saved. Calling it uncertain made the retry replay this record as a success with no schedule behind it.
+    if tool == "freddai_save_schedule" {
+        return ClaimState::Failed;
+    }
     let uncertain = if class == WriteClass::Change && is_repeatable_tool(tool) {
         is_uncertain(err)
     } else if class == WriteClass::Change {
@@ -884,6 +898,73 @@ pub fn run(
 ) -> Result<Value, String> {
     run_with_scout(rt, tool, args, ctx, None, exec)
 }
+/// Refuses a request_id that [`run`] would refuse because it was already used for a different call.
+/// For calls that are held first: the owner must not approve something that is then refused.
+pub fn check_request_id(root: &Path, tool: &str, args: &Value) -> Result<(), String> {
+    let Some(rid) = args["request_id"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(());
+    };
+    match by_request_id(root, rid)? {
+        Some(c) if corrected_retry(&c, tool) => Ok(()),
+        Some(c) if c.tool != tool || c.args_hash != args_hash(tool, args) => Err(request_id_reused(rid)),
+        // [`run`] would not run it again either.
+        Some(c) if c.state != ClaimState::Executed => Err(unfinished_attempt(rid)),
+        _ => Ok(()),
+    }
+}
+/// A call that failed outright did nothing, so its request_id is not tied to the arguments that failed: the same
+/// tool may be retried under it with corrected arguments (another agent, a fixed field). The id still names one
+/// logical operation: once an attempt is running, held, executed or uncertain, different arguments are refused.
+fn corrected_retry(c: &Claim, tool: &str) -> bool {
+    c.tool == tool && c.state == ClaimState::Failed
+}
+fn unfinished_attempt(rid: &str) -> String {
+    format!("an earlier attempt with request_id {rid} has no known result, so it is not run again; check the current state, then use a new request_id")
+}
+/// [`run`] answered an approved call with the record of an earlier attempt whose result is unknown: nothing ran now,
+/// so it must not count as done.
+pub fn replay_without_result(result: &Value) -> Option<String> {
+    let unknown = result["replayed"] == true
+        && (result["held"] == true || result["state"].as_str().is_some_and(|s| s != "executed"));
+    unknown.then(|| "Not done: an earlier attempt with the same request_id has no known result, so it was not run again. Check the current state, then ask with a new request_id".into())
+}
+fn request_id_reused(rid: &str) -> String {
+    format!("request_id {rid} was already used with different arguments; use a new request_id")
+}
+/// What a task start asks for, whoever runs it and under whatever id: its project and wording.
+pub(crate) fn launch_hash(args: &Value) -> String {
+    let prompt = args["prompt"].as_str().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
+    args_hash("launch", &json!({"project":args["project"],"prompt":prompt}))
+}
+/// The id of the one retry of a task start. Derived from the arguments, so the same call sent again finds the thread
+/// its retry started.
+pub(crate) fn retry_start_id(args: &Value) -> Option<String> {
+    let rid = args["request_id"].as_str().map(str::trim).filter(|r| !r.is_empty())?;
+    Some(format!("{rid}-retry-{}", &args_hash("freddai_start_task", args)[..12]))
+}
+/// The thread that a finished start under `rid` recorded.
+pub(crate) fn started_thread(root: &Path, rid: &str) -> Result<Option<String>, String> {
+    Ok(by_request_id(root, rid)?
+        .and_then(|c| c.outcome.as_ref().and_then(|o| o["thread"].as_str().map(str::to_owned))))
+}
+/// May a start that was refused with `error` run once more under a fresh id? Only when that cannot do the same work
+/// twice: nothing ran under its request_id (`session`: the thread that carries it, if any), or the id names other work.
+pub(crate) fn check_start_retry(root: &Path, args: &Value, error: &str, session: Option<String>) -> Result<(), String> {
+    let Some(rid) = args["request_id"].as_str().map(str::trim) else { return Err(error.into()) };
+    let Some(c) = by_request_id(root, rid)? else { return Ok(()) };
+    if c.tool != "freddai_start_task" {
+        return Ok(());
+    }
+    if matches!(c.state, ClaimState::Claimed | ClaimState::Held | ClaimState::Rejected) {
+        return Err(format!("{error}. Not retried automatically: an earlier attempt with this request_id may still be running. Check freddai_list_threads first"));
+    }
+    let Some(t) = started_thread(root, rid)?.or(session) else { return Ok(()) };
+    match &c.launch_hash {
+        Some(l) if *l != launch_hash(args) => Ok(()),
+        Some(_) => Err(format!("{error}. This same task already started as thread {t} (freddai://thread/{t}), so no second one was started; use that thread")),
+        None => Err(format!("{error}. Not retried automatically: thread {t} (freddai://thread/{t}) already uses this request_id and may be the same task. Read it, then start this one with a new request_id if it is different work")),
+    }
+}
 /// [`run`] for a Scout host step: the claim also records the bucket mode and approval origin.
 pub fn run_with_scout(
     rt: &crate::runtime::Runtime,
@@ -904,10 +985,16 @@ pub fn run_with_scout(
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty());
     let mut retry_id: Option<String> = None;
+    let mut retry_hash: Option<String> = None;
     if let Some(rid) = &request_id {
         if let Some(c) = by_request_id(&root, rid)? {
-            if c.tool != tool || c.args_hash != hash {
-                return Err(format!("request_id {rid} was already used with different arguments; use a new request_id"));
+            let corrected = corrected_retry(&c, tool) && c.args_hash != hash;
+            if !corrected && (c.tool != tool || c.args_hash != hash) {
+                return Err(request_id_reused(rid));
+            }
+            if corrected {
+                eprintln!("{}", json!({"event": "operation.retry_with_corrected_arguments", "tool": tool, "request_id": rid, "operation": c.id, "previous_error": c.error.as_deref().map(|e| e.chars().take(200).collect::<String>())}));
+                retry_hash = Some(hash.clone());
             }
             match c.state {
                 ClaimState::Executed | ClaimState::Held | ClaimState::Uncertain => {
@@ -966,6 +1053,7 @@ pub fn run_with_scout(
         },
         destination: destination(tool, &args),
         args_hash: hash.clone(),
+        launch_hash: (tool == "freddai_start_task").then(|| launch_hash(&args)),
         policy: policy_ref(&policy, approved.as_ref(), scout.as_ref()),
         state,
         created_at: now(),
@@ -983,7 +1071,8 @@ pub fn run_with_scout(
     }
     let id = match retry_id {
         Some(id) => {
-            reclaim_for_retry(&root, &id)?;
+            let launch = (tool == "freddai_start_task").then(|| launch_hash(&args));
+            reclaim_for_retry(&root, &id, retry_hash.map(|h| (h, launch)))?;
             id
         }
         None => {
@@ -1017,7 +1106,15 @@ pub fn run_with_scout(
             })?;
         }
         Err(e) => {
-            let state = classify_error(class, tool, e);
+            // A thread carries the request_id it was started with, so whether a failed start left one behind is known:
+            // without a thread nothing ran, whatever the error says.
+            let state = if tool == "freddai_start_task"
+                && request_id.as_deref().is_some_and(|r| rt.session_of_request(r).is_none())
+            {
+                ClaimState::Failed
+            } else {
+                classify_error(class, tool, e)
+            };
             let _ = finish(
                 &root,
                 &id,
@@ -1172,6 +1269,71 @@ mod tests {
         assert_eq!(again["draft_id"], "d1");
         assert_eq!(again["replayed"], true);
         assert_eq!(env.server.count(DRAFTS), 1);
+        teardown();
+    }
+    /// December 24, 08:13: a task refused for usage was retried under the same request_id with an agent picked by hand,
+    /// and was refused again as "already used with different arguments".
+    #[test]
+    fn a_failed_call_is_retried_under_its_request_id_with_corrected_arguments_and_runs_once() {
+        let (_env, rt) = setup();
+        let ctx = Context::default();
+        let args = |account: Option<&str>| json!({"project": "p", "prompt": "Fix repeated history loading", "request_id": "history-scroll", "account": account});
+        let ran = std::sync::atomic::AtomicUsize::new(0);
+        let start = |a: Value, outcome: Result<Value, String>| {
+            run(&rt, "freddai_start_task", a, &ctx, |_| {
+                ran.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                outcome
+            })
+        };
+        let refused = start(args(None), Err("Not started: no allowed agent has a recent usage reading above its reserve".into())).unwrap_err();
+        assert!(refused.starts_with("Not started"), "{refused}");
+        // Same logical launch, corrected: it runs.
+        let started = start(args(Some("rs-luc")), Ok(json!({"thread": "t1"}))).unwrap();
+        assert_eq!(started["thread"], "t1");
+        // Sent again (a lost answer): the recorded result, nothing runs twice.
+        let again = start(args(Some("rs-luc")), Ok(json!({"thread": "t2"}))).unwrap();
+        assert_eq!((&again["thread"], &again["replayed"]), (&json!("t1"), &json!(true)));
+        // Once it ran, the id belongs to those arguments: a different task under it is refused.
+        let other = start(args(Some("someone-else")), Ok(json!({"thread": "t3"}))).unwrap_err();
+        assert!(other.contains("already used with different arguments"), "{other}");
+        assert_eq!(ran.load(std::sync::atomic::Ordering::SeqCst), 2, "the refusal and the one start");
+        // A distinct task has its own id and is untouched by all of this.
+        let distinct = run(&rt, "freddai_start_task", json!({"project": "p", "prompt": "Game update", "request_id": "game-update"}), &ctx, |_| Ok(json!({"thread": "t9"}))).unwrap();
+        assert_eq!(distinct["thread"], "t9");
+        teardown();
+    }
+    #[test]
+    fn two_retries_of_a_failed_call_at_the_same_moment_start_it_once() {
+        let (_env, rt) = setup();
+        let ctx = Context::default();
+        let args = |account: &str| json!({"project": "p", "prompt": "Fix repeated history loading", "request_id": "history-race", "account": account});
+        run(&rt, "freddai_start_task", json!({"project": "p", "prompt": "Fix repeated history loading", "request_id": "history-race"}), &ctx, |_| Err("Not started: usage".into())).unwrap_err();
+        let ran = std::sync::atomic::AtomicUsize::new(0);
+        let (entered_tx, entered) = std::sync::mpsc::channel();
+        let (release_tx, release) = std::sync::mpsc::channel::<()>();
+        let (first, second) = std::thread::scope(|scope| {
+            let (rt, ctx, ran, args) = (&rt, &ctx, &ran, &args);
+            let first = scope.spawn(move || {
+                run(rt, "freddai_start_task", args("rs-luc"), ctx, |_| {
+                    ran.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    entered_tx.send(()).unwrap();
+                    release.recv().unwrap();
+                    Ok(json!({"thread": "t1"}))
+                })
+            });
+            entered.recv().unwrap();
+            // The second retry arrives while the first is starting the task, with yet another agent.
+            let second = run(&rt, "freddai_start_task", args("lc"), &ctx, |_| {
+                ran.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(json!({"thread": "t2"}))
+            });
+            release_tx.send(()).unwrap();
+            (first.join().unwrap(), second)
+        });
+        assert_eq!(first.unwrap()["thread"], "t1");
+        let second = second.unwrap_err();
+        assert!(second.contains("history-race"), "{second}");
+        assert_eq!(ran.load(std::sync::atomic::Ordering::SeqCst), 1, "one thread was started");
         teardown();
     }
     #[test]
@@ -1339,6 +1501,7 @@ mod tests {
             caller: Caller::default(),
             destination: Destination::default(),
             args_hash: "h".into(),
+            launch_hash: None,
             policy: PolicyRef {
                 mode: "unrestricted".into(),
                 run_id: None,
@@ -1393,6 +1556,7 @@ mod tests {
                 caller: Caller::default(),
                 destination: Destination::default(),
                 args_hash: "h".into(),
+                launch_hash: None,
                 policy: PolicyRef {
                     mode: "unrestricted".into(),
                     run_id: None,
@@ -1547,6 +1711,7 @@ mod tests {
             caller: Caller::default(),
             destination: Destination::default(),
             args_hash: "h".into(),
+            launch_hash: None,
             policy: PolicyRef {
                 mode: "unrestricted".into(),
                 run_id: None,
@@ -1562,8 +1727,8 @@ mod tests {
             error: Some("x".into()),
         };
         claim(&root.0, &c).unwrap();
-        reclaim_for_retry(&root.0, &c.id).unwrap();
-        let second = reclaim_for_retry(&root.0, &c.id).unwrap_err();
+        reclaim_for_retry(&root.0, &c.id, None).unwrap();
+        let second = reclaim_for_retry(&root.0, &c.id, None).unwrap_err();
         assert!(second.contains("already being retried"), "{second}");
     }
     #[test]
@@ -1578,6 +1743,7 @@ mod tests {
                 caller: Caller::default(),
                 destination: Destination::default(),
                 args_hash: "h".into(),
+                launch_hash: None,
                 policy: PolicyRef {
                     mode: "unrestricted".into(),
                     run_id: None,

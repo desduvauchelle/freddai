@@ -1,0 +1,18 @@
+/* Settings tabs, shared by the Mac and the companion. */
+.settings-tab-strip { flex: 0 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; border-bottom: 1px solid var(--border); }
+.settings-tab-strip::-webkit-scrollbar { display: none; }
+.settings-tab-strip [data-slot="tabs-list"] { width: max-content; height: 44px; padding: 0 12px; gap: 4px; }
+.settings-tab-strip [data-slot="tabs-trigger"] { flex: none; height: 44px; padding: 0 12px; }
+.settings-tab-strip [data-slot="tabs-trigger"]::after { bottom: 0 !important; }
+.settings-tab-strip [data-slot="tabs-trigger"]:focus-visible { outline-offset: -3px; box-shadow: none; }
+
+/* Sections inside one tab (Mac). */
+.settings-section-row { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 16px; border-bottom: 1px solid var(--border); }
+
+/* Companion sheet: the row stays put while the panel under it scrolls. */
+.companion-settings-tabs { flex: 1; min-height: 0; gap: 0 !important; }
+.companion-settings-tabs [data-slot="tabs-trigger"] { font-size: 15px; }
+.companion-settings-sheet .companion-settings-tabs .companion-workspaces { padding-top: 14px; }
+.companion-settings-tabs [data-slot="tabs-content"][hidden] { display: none; }
+.companion-settings-tabs > .settings-tab-strip { flex-shrink: 0; }
+.settings-page .settings-tab-strip { border-bottom: 0; }

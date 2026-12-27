@@ -1,3 +1,5 @@
+import { CHIEF_START_MESSAGES, CHIEF_START_THREADS } from './fixture-chief-start';
+import { chiefSchedule, chiefScheduleScenario } from './fixture-chief-schedule';
 import { fixtureCallProbe, installFixtureCallScript, isFixtureCallScenario } from './fixture-call-script';
 import { sampleTokenMaxing } from '../desktop/commander/TokenMaxing.sample';
 import type { Attachment, Message } from '../desktop/types';
@@ -195,6 +197,16 @@ if (threadSheetStackScenario) {
     const thread = threads.find(thread => thread.id === from)!;
     thread.messages = [...thread.messages, msg('assistant', `[${label}](freddai://thread/${to})`)];
   }
+  // Workspace pane Threads cards (split view): one delegated thread per status colour, with a long "working on now" line that must truncate.
+  // Transcripts are not shipped for unopened threads in this scenario, so the line comes from the host's row summary, like on a real phone.
+  const delegated = { origin: { kind: 'commander', thread: 'cmd1' } };
+  const row = (replies: number, last: string, first: string) => ({ message_count: replies * 2, user_message_count: replies, first_user_text: first, last_assistant_text: last, last_message_at: now });
+  threads.push(
+    t('pc1', 'lucy-web', 'Redesign the pricing page', 'running', 20_000, { ...delegated, summary: row(3, 'Adding the annual billing toggle to all three plan cards and rechecking the contrast of the Pro card in dark mode before the copy review starts', 'Redesign the pricing page') }),
+    t('pc2', 'freddai', 'Ship the iOS build', 'waiting', 3 * min, { ...delegated, summary: row(2, 'Which signing team should the new device be registered under?', 'Ship the iOS build') }),
+    t('pc3', 'lucy-web', 'Import the old blog posts', 'failed', 12 * min, { ...delegated, error: 'The agent stopped: usage limit reached', summary: row(2, 'Stopped at post 41 of 120: the usage limit was reached.', 'Import the old blog posts') }),
+  );
+  threads.find(thread => thread.id === 'c1')!.summary = row(1, 'Done. Summary of the change is above.', 'Check the pricing page copy');
   // Keep the parent link mid-transcript so the swipe test can measure a real scroll offset.
   const parent = threads.find(thread => thread.id === 't1')!;
   parent.pinned = true;
@@ -202,6 +214,16 @@ if (threadSheetStackScenario) {
   // Master Chief gets enough history after its thread link that the chat must be scrolled up to reach it (RootThreadSheetDismissUITests).
   const chiefFx = threads.find(thread => thread.id === 'cmd1')!;
   for (let i = 1; i <= 24; i++) chiefFx.messages.push(msg(i % 2 ? 'user' : 'assistant', `Master Chief history line ${i}. ${'Lorem ipsum dolor sit amet. '.repeat(3)}`));
+}
+
+/** board-return (BoardReturnUITests): a board link in the middle of a long Master Chief chat and of thread t1, so closing the board must bring back a real scroll offset. */
+if (import.meta.env.VITE_COMPANION_FIXTURE_SCENARIO === 'board-return') {
+  for (const [id, label] of [['cmd1', 'Chief board link'], ['t1', 'Thread board link']]) {
+    const thread = threads.find(thread => thread.id === id)!;
+    thread.pinned = true;
+    thread.messages = [...thread.messages, msg('assistant', `[${label}](freddai://board/fx-board-global)`)];
+    for (let i = 1; i <= 24; i++) thread.messages.push(msg(i % 2 ? 'user' : 'assistant', `${label} history line ${i}. ${'Lorem ipsum dolor sit amet. '.repeat(3)}`));
+  }
 }
 
 /**
@@ -217,9 +239,39 @@ if (chiefHiddenBurstScenario) {
   for (let i = 1; i <= 120; i++) chief.messages.push(i % 2 ? { ...msg('user', `Burst history line ${i}, asked by the owner.`), origin: 'user' } : msg('assistant', `Burst history line ${i}. ${'The answer stays in the chat. '.repeat(3)}`));
   for (const target of ['c1', 't1', 't5']) chief.messages.push(...silentWake(target));
 }
-/** What the Mac sends for an open thread: everything, or (chief-hidden-burst) the newest window plus the cursor older pages start from. */
+/**
+ * long-history (repeated "Load older messages", 2026-12-24): Master Chief holds 25 blocks of 20 conversation lines and one silent wake turn (~100 rows the chat
+ * never draws), about 3,000 messages, and the project thread t1 holds 900 plain lines, so neither runs out while a test scrolls. Master Chief pages answer
+ * in 250 ms, t1 pages in 2.5 s (a slow relay). A one-line counter on screen carries what the UI test reads: requests, most in flight at once, scroll events.
+ */
+const longHistoryScenario = import.meta.env.VITE_COMPANION_FIXTURE_SCENARIO === 'long-history';
+if (longHistoryScenario) {
+  const line = (kind: string, i: number) => i % 2 ? { ...msg('user', `${kind} line ${i}, asked by the owner.`), origin: 'user' as const } : msg('assistant', `${kind} line ${i}. ${'The answer stays in the chat. '.repeat(3)}`);
+  const chief = threads.find(thread => thread.id === 'cmd1')!, plain = threads.find(thread => thread.id === 't1')!;
+  chief.messages = [];
+  for (let i = 1; i <= 500; i++) { chief.messages.push(line('Long history', i)); if (i % 20 === 0 && i < 500) chief.messages.push(...silentWake('c1')); }
+  plain.messages = Array.from({ length: 900 }, (_, i) => line('Thread history', i + 1));
+}
+const historyCount = { requests: 0, inFlight: 0, overlap: 0, scrolls: 0 };
+const showHistoryCount = () => {
+  let el = document.getElementById('fixture-history-count');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'fixture-history-count';
+    el.style.cssText = 'position:fixed;left:4px;top:45%;z-index:99999;font:9px monospace;pointer-events:none;background:#000;color:#fff';
+    document.body.append(el);
+    window.addEventListener('scroll', () => { historyCount.scrolls++; }, { capture: true, passive: true });
+    setInterval(showHistoryCount, 250);
+  }
+  // Distance from the end of the conversation: a page landing above the reader must not change it.
+  const view = [...document.querySelectorAll('[data-slot="scroll-area-viewport"], .thread-conversation-scroll')].find(v => v.querySelector('.companion-history-load'));
+  const text = `history requests=${historyCount.requests} overlap=${historyCount.overlap} scrolls=${historyCount.scrolls} bottom=${view ? Math.round(view.scrollHeight - view.scrollTop) : 0}`;
+  if (el.textContent !== text) el.textContent = text;
+};
+if (longHistoryScenario) { if (document.body) showHistoryCount(); else document.addEventListener('DOMContentLoaded', showHistoryCount); }
+const pagedScenario = chiefHiddenBurstScenario || longHistoryScenario;
+/** What the Mac sends for an open thread: everything, or (chief-hidden-burst, long-history) the newest window plus the cursor older pages start from. */
 const openWindow = (thread: CompanionThread): Pick<CompanionThread, 'messages' | 'historyBefore'> => {
-  if (!chiefHiddenBurstScenario || thread.messages.length <= OPEN_WINDOW) return { messages: [...thread.messages] };
+  if (!pagedScenario || thread.messages.length <= OPEN_WINDOW) return { messages: [...thread.messages] };
   const start = thread.messages.length - OPEN_WINDOW;
   return { messages: thread.messages.slice(start), historyBefore: thread.messages[start].id };
 };
@@ -252,18 +304,181 @@ if (connectorOutageScenario) {
 
 /**
  * chief-usage-reserve (iPhone, 2026-12-23 09:04): the owner's message to Master Chief sat in a paused queue ("Waiting for usage: every allowed
- * agent is below its reserve: LC has 24% left with 20 points held for other work") under a panel that pushed the queued message out of view.
+ * agent is below its reserve: LC has 23% left with 25 points held for other work") under a panel that pushed the queued message out of view.
  * The fake Mac answers like the host since the fix: a message goes out at once and the thread carries one line of advice (`queueNotice`).
  * A message containing "used up" plays the one case that still waits: every allowed agent at its real limit. Resume then sends it.
  */
 const usageReserveScenario = import.meta.env.VITE_COMPANION_FIXTURE_SCENARIO === 'chief-usage-reserve';
-export const USAGE_NOTICE = 'Low usage: LC has 24% left with 20 points held for other work. Sent anyway.';
+export const USAGE_NOTICE = 'Low usage: LC has 23% left with 25 points held for other work. Sent anyway.';
 export const USAGE_EXHAUSTED = "Waiting for usage: LC is used up until it resets in 3h. It is sent automatically once an allowed agent has room. Resume sends it now on this thread's own agent.";
 if (usageReserveScenario) {
   const chief = threads.find(thread => thread.id === 'cmd1')!;
   chief.messages.push({ ...msg('user', 'In Freddai, we added a better allocation of usage across agents. How does it decide where a message goes?'), origin: 'user' },
     msg('assistant', 'It reads each allowed agent\u2019s remaining usage and keeps a reserve for scheduled work. Your own messages to me go out anyway; the reserve only holds back automatic work.'));
   Object.assign(chief, { status: 'done', agent: 'codex-work', provider: 'codex', options: { model: 'freddai-level:fast', permission_mode: 'ask' }, queueNotice: USAGE_NOTICE });
+}
+
+/**
+ * chief-launch-retry (iPhone, 2026-12-24 08:57): one project launch that Master Chief had to try three times (a usage refusal, a
+ * request-id conflict, then the start) showed two "Task did not start" cards above the started one. Placeholder text only.
+ * The transcript also carries a different task that never started: that one must keep its card and reason.
+ */
+const launchRetryScenario = import.meta.env.VITE_COMPANION_FIXTURE_SCENARIO === 'chief-launch-retry';
+export const LAUNCH_REFUSED = 'Not started: no allowed agent has a recent usage reading above its reserve';
+if (launchRetryScenario) {
+  const chief = threads.find(thread => thread.id === 'cmd1')!;
+  const start = (id: string, input: Record<string, unknown>, payload: Record<string, unknown>) => [
+    { id: `fx-launch-${id}`, role: 'tool', text: JSON.stringify({ type: 'tool_use', id: `launch-${id}`, name: 'mcp__freddai__freddai_start_task', input }) },
+    { id: `fx-launch-${id}-result`, role: 'tool', text: JSON.stringify({ type: 'tool_result', tool_use_id: `launch-${id}`, is_error: payload.ok === false, content: [{ type: 'text', text: JSON.stringify(payload) }] }) },
+  ] as Message[];
+  const prompt = 'Keep the scroll position when older history loads in a thread.';
+  chief.messages.push({ ...msg('user', 'Start a task to fix history scrolling, and one to rebuild the docs site.'), origin: 'user' },
+    ...start('a', { project: 'p1', prompt, request_id: 'history-scroll' }, { ok: false, error: LAUNCH_REFUSED }),
+    msg('assistant', 'Automatic routing found no agent with room. Trying a named account.'),
+    ...start('b', { project: 'p1', prompt, request_id: 'history-scroll', account: 'codex-work' }, { ok: false, error: 'request_id was already used with different arguments' }),
+    msg('assistant', 'That request id was taken. Sending it once more.'),
+    ...start('c', { project: 'p1', prompt, request_id: 'history-scroll-2', account: 'codex-work' }, { thread: 't1', project: 'p1', title: 'Fix history scrolling' }),
+    ...start('d', { project: 'p1', prompt: 'Rebuild the docs site from the new landing design.' }, { ok: false, error: LAUNCH_REFUSED }),
+    msg('assistant', 'History scrolling is started: [Fix history scrolling](freddai://thread/t1). The docs rebuild did not start, because no allowed agent has room right now.'));
+  Object.assign(chief, { status: 'done' });
+}
+
+/**
+ * chief-start (2026-12-26): the recorded end-to-end run of scripts/tests/chief-start. A start without a project lands in Freddai on the
+ * first call, a reused request id is retried once by the host, and a start on a removed agent fails twice and keeps its card.
+ */
+if (import.meta.env.VITE_COMPANION_FIXTURE_SCENARIO === 'chief-start') {
+  const chief = threads.find(thread => thread.id === 'cmd1')!;
+  threads.push(...CHIEF_START_THREADS.map(started => t(started.id, 'freddai', started.title, 'running', 1000)));
+  Object.assign(chief, { status: 'done', messages: [...CHIEF_START_MESSAGES] });
+}
+
+/**
+ * chief-access-mode (iPhone, 2026-12-23): Full access the owner picked for Master Chief kept going back to "Ask for approval".
+ * The fake Mac answers like the host since the fix, and keeps its state in localStorage because the real Mac outlives a phone relaunch:
+ * a pick is stored at once (`setPermissionMode`); every message moves Master Chief to the other agent, as usage routing does
+ * (Claude, Codex, Claude, ...); on Codex a chief only asks, so Full access is held and comes back on Claude; an explicit Ask stays Ask.
+ * Each answer names the agent, the mode it ran in and the mode the reply carried ("no access mode" = the phone did not echo one).
+ * A message "reset access fixture" puts the Mac back on Claude with Ask.
+ */
+/**
+ * settings-usage: Settings > Usage with every kind of account reading the Mac can publish. Placeholder accounts only.
+ * The failing account's raw error carries a fake token on purpose: the section must never show raw provider errors.
+ */
+const settingsUsageScenario = import.meta.env.VITE_COMPANION_FIXTURE_SCENARIO === 'settings-usage';
+export const SETTINGS_USAGE_FAKE_SECRET = 'sk-fixture-NOT-A-REAL-TOKEN';
+export function settingsUsageFixture(now = Date.now()): Pick<CompanionSnapshot, 'accounts' | 'productUsage'> {
+  // The real Mac re-reads every 120 s; stepping the clock the same way keeps the snapshot revision still in between.
+  const checked = Math.floor(now / 120000) * 120000, hour = 3600, at = Math.floor(checked / 1000);
+  const rows: (NonNullable<CompanionSnapshot['productUsage']>[number] & { disabled?: boolean })[] = [
+    { id: 'claude-personal', name: 'Personal', provider: 'claude', color: '#d97757', usage: { checked_at: checked, windows: [
+      { label: 'Session', window: 'session', used_percent: 39, resets_at: at + 3 * hour },
+      { label: 'All models', window: 'weekly', used_percent: 12, resets_at: at + 4 * 24 * hour },
+      { label: 'Fable only', window: 'weekly', used_percent: 60, resets_at: at + 4 * 24 * hour }] } },
+    { id: 'codex-work', name: 'Work', provider: 'codex', color: '#10a37f', error: 'usage request timed out', usage: { checked_at: checked - 3 * hour * 1000, windows: [
+      { label: 'Session', window: 'session', used_percent: 77, resets_at: at + 2 * hour },
+      { label: 'Weekly', window: 'weekly', used_percent: 88, resets_at: at + 2 * 24 * hour }] } },
+    { id: 'claude-team', name: 'Team', provider: 'claude', color: '#b4543a', error: 'Sign-in expired. Sign in again on this Mac.', usage: null },
+    { id: 'copilot-side', name: 'Side projects', provider: 'copilot', color: '#6e7781', error: `usage request failed: HTTP 500 {"authorization":"Bearer ${SETTINGS_USAGE_FAKE_SECRET}"}`, usage: null },
+    { id: 'antigravity-lab', name: 'Lab', provider: 'antigravity', color: '#4285f4', usage: null, error: null },
+    { id: 'codex-old', name: 'Old plan', provider: 'codex', color: '#0b7a5e', disabled: true, usage: { checked_at: checked, windows: [
+      { label: 'Session', window: 'session', used_percent: 100, resets_at: at + hour },
+      { label: 'Weekly', window: 'weekly', used_percent: null as unknown as number, resets_at: null }] } },
+    { id: 'ollama-local', name: 'Local', provider: 'ollama', color: '#8a8a8a', usage: null },
+    { id: 'openrouter-main', name: 'Router', provider: 'openrouter', color: '#6467f2', usage: null },
+  ];
+  return { accounts: rows.map(({ id, name, provider, disabled }) => ({ id, name, provider, disabled })), productUsage: rows.map(({ disabled: _disabled, ...row }) => row) };
+}
+
+// finished-card: thread t2 is a finished thread whose card has no request line. As in a long turn, the user message is outside the window and the host sends it as `request`.
+if (import.meta.env.VITE_COMPANION_FIXTURE_SCENARIO === 'finished-card') Object.assign(threads.find(thread => thread.id === 't2')!, { status: 'done', messages: [
+  { ...msg('assistant', 'The badge now clears on both devices as soon as the thread is opened.\n\n- **Cause:** the Mac re-sent the old unread count after a reconnect.\n- **Fix:** the newest read time wins.\n\n---\n\n**STATUS: DONE**\n\n**RESULT:** Opening a thread on the phone clears its badge everywhere, and it stays cleared.'), request: 'Stop the read badge from coming back after I open a thread on my phone.' },
+] });
+if (chiefScheduleScenario) Object.assign(threads.find(thread => thread.id === 'cmd1')!, { status: 'done', messages: chiefSchedule.launch() });
+
+/** agent-picker: "Choose assistant" with every kind of row: current, 2h old, session used up, signed out, no reading yet, unlimited. Placeholder accounts only. */
+const agentPickerScenario = import.meta.env.VITE_COMPANION_FIXTURE_SCENARIO === 'agent-picker';
+export function agentPickerFixture(now = Date.now()): NonNullable<CompanionSnapshot['productUsage']> {
+  const checked = Math.floor(now / 120000) * 120000, hour = 3600, at = Math.floor(checked / 1000);
+  const week = (used: number, hours: number) => ({ label: 'All models', window: 'weekly' as const, used_percent: used, resets_at: at + hours * hour });
+  return [
+    { id: 'claude-personal', name: 'Personal', provider: 'claude', color: '#d97757', usage: { checked_at: checked, windows: [week(12, 98)] } },
+    { id: 'claude-studio', name: 'Studio', provider: 'claude', color: '#c2527a', error: 'usage request timed out', usage: { checked_at: checked - 2 * hour * 1000 - 60000, windows: [week(43, 50)] } },
+    { id: 'claude-team', name: 'Team', provider: 'claude', color: '#8a63d2', usage: { checked_at: checked, windows: [{ label: 'Session', window: 'session', used_percent: 100, resets_at: at + 2 * hour }, week(35, 74)] } },
+    { id: 'codex-work', name: 'Work', provider: 'codex', color: '#10a37f', usage: { checked_at: checked, windows: [week(94, 20)] } },
+    { id: 'codex-side', name: 'Side projects', provider: 'codex', color: '#3b82c4', error: 'Sign-in expired. Sign in again on this Mac.', usage: null },
+    { id: 'antigravity-lab', name: 'Lab', provider: 'antigravity', color: '#4285f4', usage: null, error: null },
+    { id: 'ollama-local', name: 'Local', provider: 'ollama', color: '#8a8a8a', usage: null },
+  ];
+}
+
+const accessScenario = import.meta.env.VITE_COMPANION_FIXTURE_SCENARIO === 'chief-access-mode';
+const ACCESS_KEY = 'freddai.fixture.chief-access';
+type AccessState = { agent: 'claude-personal' | 'codex-work'; mode: 'ask' | 'bypass'; held: boolean };
+export const accessFixture = {
+  load(): AccessState { try { const v = JSON.parse(localStorage.getItem(ACCESS_KEY) || 'null'); if (v && (v.agent === 'claude-personal' || v.agent === 'codex-work')) return v; } catch { /* fresh state */ } return { agent: 'claude-personal', mode: 'ask', held: false }; },
+  save(state: AccessState) { localStorage.setItem(ACCESS_KEY, JSON.stringify(state)); },
+  /** The host's rule (`settle_full_access_hold`): a held choice returns on Claude; Full access on a Codex chief is held and the thread asks. */
+  settle(state: AccessState): AccessState {
+    if (state.held && state.agent === 'claude-personal') return { ...state, mode: 'bypass', held: false };
+    if (state.agent === 'codex-work' && state.mode === 'bypass') return { ...state, mode: 'ask', held: true };
+    return state;
+  },
+  /** The owner's switch (`set_permission_mode`): Full access on Codex is held, not refused; any explicit pick replaces a held choice. */
+  pick(state: AccessState, mode: 'ask' | 'bypass'): AccessState { return accessFixture.settle({ ...state, mode, held: false }); },
+  /** A reply: a carried Full access replaces a held choice, a carried Ask while held is an echo and changes nothing; then the agent switches. */
+  reply(state: AccessState, carried: 'ask' | 'bypass' | null | undefined): AccessState {
+    const chosen = carried === 'bypass' ? { ...state, mode: 'bypass' as const, held: false } : carried === 'ask' && !state.held ? { ...state, mode: 'ask' as const } : state;
+    return accessFixture.settle({ ...chosen, agent: chosen.agent === 'claude-personal' ? 'codex-work' : 'claude-personal' });
+  },
+  apply(th: CompanionThread, state: AccessState) {
+    Object.assign(th, { agent: state.agent, provider: state.agent === 'codex-work' ? 'codex' : 'claude', options: { model: 'freddai-level:fast', permission_mode: state.mode, full_access_held: state.held } });
+  },
+};
+if (accessScenario) {
+  const chief = threads.find(thread => thread.id === 'cmd1')!;
+  Object.assign(chief, { status: 'done' });
+  accessFixture.apply(chief, accessFixture.load());
+}
+
+/**
+ * chief-context: a long Master Chief conversation whose context Freddai manages quietly. The stored history still holds the
+ * "Conversation compacted automatically." notices older hosts wrote (never shown) and one compaction that failed (shown). The fake Mac
+ * answers like the host since the change: every message goes out at once; every third turn starts a fresh provider session seeded with
+ * the open to-dos and the last messages, which shows as nothing at all. Each answer names the previous message (a recent reference) and
+ * the open to-do. Sent turns are kept in localStorage because the real Mac outlives a phone relaunch; "reset context fixture" clears them.
+ */
+const contextScenario = import.meta.env.VITE_COMPANION_FIXTURE_SCENARIO === 'chief-context';
+const CONTEXT_KEY = 'freddai.fixture.chief-context';
+export const ROUTINE_COMPACTION = 'Conversation compacted automatically.';
+export const FAILED_COMPACTION = 'Codex did not confirm automatic context compaction.';
+export const contextFixture = {
+  load(): string[] { try { const v = JSON.parse(localStorage.getItem(CONTEXT_KEY) || '[]'); return Array.isArray(v) ? v.filter(x => typeof x === 'string') : []; } catch { return []; } },
+  save(turns: string[]) { localStorage.setItem(CONTEXT_KEY, JSON.stringify(turns)); },
+  /** The answer to turn `n` (1-based): at once, on a fresh session every third turn, with the previous message and the open to-do carried over. */
+  answer(turns: readonly string[], n: number): string {
+    const previous = n > 1 ? `Before this you said "${turns[n - 2]}".` : 'This is the first new message.';
+    return `Turn ${n} answered at once${n % 3 === 0 ? ' on a fresh session' : ''}. ${previous} Still open: Plan the 2.4 release notes.`;
+  },
+  history(): Message[] {
+    const out: Message[] = [];
+    for (let i = 1; i <= 160; i++) {
+      // Stable ids: the phone's cached transcript and a relaunched fake Mac must agree on which message is which.
+      out.push(i % 2 ? { id: `fx-ctx-${i}`, role: 'user', text: `Context history line ${i}, asked by the owner.`, origin: 'user' } : { id: `fx-ctx-${i}`, role: 'assistant', text: `Context history line ${i}. ${'The answer stays in the chat. '.repeat(2)}` });
+      if (i % 30 === 0) out.push({ id: `fx-compact-${i}`, role: 'notice', text: ROUTINE_COMPACTION });
+    }
+    out.push({ id: 'fx-compact-failed', role: 'notice', text: FAILED_COMPACTION }, { id: 'fx-compact-last', role: 'notice', text: ROUTINE_COMPACTION });
+    return out;
+  },
+  turn(turns: readonly string[], n: number): Message[] {
+    return [{ id: `fx-ctx-turn-${n}-user`, role: 'user', text: turns[n - 1], origin: 'user' }, ...(n % 3 === 0 ? [{ id: `fx-compact-turn-${n}`, role: 'notice' as const, text: ROUTINE_COMPACTION }] : []), { id: `fx-ctx-turn-${n}-reply`, role: 'assistant', text: contextFixture.answer(turns, n) }];
+  },
+};
+if (contextScenario) {
+  const chief = threads.find(thread => thread.id === 'cmd1')!;
+  const turns = contextFixture.load();
+  chief.messages = [...contextFixture.history(), ...turns.flatMap((_, i) => contextFixture.turn(turns, i + 1))];
+  Object.assign(chief, { status: 'done', agent: 'codex-work', provider: 'codex', options: { model: 'freddai-level:fast', permission_mode: 'ask' } });
 }
 
 const longName = (m: Model, name: string, levels: Model['callLevels']): Model => LONG_MODEL_LABELS ? { ...m, displayName: name, callLevels: levels } : m;
@@ -311,6 +526,24 @@ function createCommanderFixture(getThreads: () => CompanionThread[], getProjects
       entry(day + hour, 'freddai_todo_add', 'Plan the 2.4 release notes', 'executed'),
     ],
   });
+  let chiefBoardRows: ((scope: string) => Todo[]) | undefined;
+  // VITE_COMPANION_FIXTURE_SCENARIO=chief-board: a full Master Chief Board for layout checks. Long prompts as descriptions, long and unbreakable titles, every state, and enough rows that the list must scroll under the composer.
+  if (import.meta.env.VITE_COMPANION_FIXTURE_SCENARIO === 'chief-board') {
+    const prompt = "Investigate and fix the selected permission mode repeatedly reverting from Full Access to Request for Approval. Trace actual persisted, displayed and effective modes on iPhone, Mac and host, including relaunch, reconnect, thread resume and usage-based agent switches. Prove cause first with redacted evidence. Persist and respect the explicit choice in both directions within its intended scope using existing permission mechanisms. Preserve provider constraints, explicit approval gates, pending prompts, and other threads and schedules. No hardcoded bypass. Verify with regression tests and the iPhone Simulator across restarts and switches. Report root cause, proof and installed versus tested status.";
+    const board = (scope: string) => [
+      baseTodo(`fx-board-${scope}1`, 'Keep the selected permission mode across sessions', 'freddai', 'commander', 'in_progress', { description: prompt, thread: 't8', updated_at: iso(4 * min) }),
+      baseTodo(`fx-board-${scope}2`, 'Connect Willowbend to all three towns in the main game', 'dormouse-rive', 'commander', 'in_progress', { description: 'Carry out the approved plan for bringing the three towns into the main game. Own the scene wiring, the travel map and the save migration.', updated_at: iso(22 * min) }),
+      baseTodo(`fx-board-${scope}3`, 'Polish Stormhaven in place for the Sky Lab update', 'lucy-web', 'commander', 'in_progress', { review_requested_at: iso(2 * min), updated_at: iso(2 * min) }),
+      baseTodo(`fx-board-${scope}4`, 'Supercalifragilisticexpialidocious_configuration_migration_for_the_international_onboarding_programme_v2', 'lucy-web', 'commander', 'in_progress', { description: 'https://example.test/a/very/long/url/that/cannot/wrap/anywhere/unless/the/card/lets/it/'.repeat(3), updated_at: iso(3 * hour) }),
+      baseTodo(`fx-board-${scope}5`, 'Plan the announcement post for the newsletter, the blog and the in-app banner', 'freddai', 'commander', 'open', { description: prompt, updated_at: iso(5 * hour) }),
+      baseTodo(`fx-board-${scope}6`, 'Call the bank', null, 'me', 'open', { updated_at: iso(2 * day) }),
+      baseTodo(`fx-board-${scope}7`, 'Rotate the staging API key', 'freddai', 'commander', 'done', { completion_note: 'Key rotated and the old one revoked; both services restarted cleanly.', completion_basis: 'user_confirmed', updated_at: iso(6 * hour) }),
+      baseTodo(`fx-board-${scope}8`, 'Write the January investor update from the metrics board', 'lucy-web', 'commander', 'done', { completion_note: 'Draft is in the thread; numbers match the board as of Monday.', auto_accepted: true, updated_at: iso(day) }),
+      baseTodo(`fx-board-${scope}9`, 'Confirm the unread badge fix on device, on the phone and on the small tablet', 'freddai', 'me', 'needs_review', { updated_at: iso(30 * min) }),
+    ];
+    stores.get('')!.todos.push(...board(''));
+    chiefBoardRows = board;
+  }
   stores.set('freddai', {
     proposals: [{
       id: 'fx-mprop-1', tool: 'freddai_start_task', summary: 'Install the latest build on the paired iPhone', project: 'freddai',
@@ -333,6 +566,8 @@ function createCommanderFixture(getThreads: () => CompanionThread[], getProjects
       entry(day + 2 * hour, 'wake', 'Heartbeat: nothing needed attention', 'auto_allowed'),
     ],
   });
+  // The same rows for the Freddai manager, whose Board opens inside the native thread sheet (nested panel).
+  if (chiefBoardRows) stores.get('freddai')!.todos.push(...chiefBoardRows('m').map(t => ({ ...t, project: 'freddai', thread: null })));
   if (chiefProposals) stores.get('')!.proposals = chiefProposals.map(p => ({ ...p }));
   const scopeKey = (project?: string | null) => project || '';
   const storeFor = (project?: string | null) => {
@@ -368,8 +603,9 @@ function createCommanderFixture(getThreads: () => CompanionThread[], getProjects
       return stateOf(project);
     },
     activity: async (input = {}) => storeFor(input.project).activity.slice(0, input.limit ?? 200).map(x => ({ ...x })),
-    proposals: async project => !project || stores.has(project) ? storeFor(project).proposals.map(p => ({ ...p })) : [],
+    proposals: async project => chiefScheduleScenario && !project ? chiefSchedule.proposals() : !project || stores.has(project) ? storeFor(project).proposals.map(p => ({ ...p })) : [],
     respond: async ({ id, approve, prompt, permission_mode, project }) => {
+      if (chiefScheduleScenario && !project) return chiefSchedule.respond(id, approve);
       const p = storeFor(project).proposals.find(x => x.id === id); if (!p) throw new Error('Proposal not found');
       Object.assign(p, approve ? { status: 'approved', result: `Started a task${prompt ? ' (edited)' : ''}${permission_mode === 'ask' ? ' with Ask for approval' : ''}.`, thread: project ? 'm1' : 't8' } : { status: 'declined' }, { decided_at: new Date().toISOString() });
       return { ...p };
@@ -516,8 +752,8 @@ function createFixtureClientNow(options: { many?: boolean; stallReplies?: boolea
     snapshot: async (_signal, activeThread, sync?: import('./companion-sync').SnapshotSyncRequest) => {
       // thread-sheet-stack: only the threads the phone says are open carry messages (like the real Mac); every other scenario ships every transcript.
       const open = new Set(sync?.openThreads ?? (activeThread ? [activeThread] : []));
-      const shaped = (thread: CompanionThread): CompanionThread => threadSheetStackScenario && !open.has(thread.id) ? { ...thread, messages: [], messagesLoaded: false, canReply: false } : { ...thread, ...openWindow(thread), messagesLoaded: true };
-      const ambient = () => ({ schedules: schedules.map(x => ({ ...x, runs: [...x.runs] })), hostCapabilities: { scout: true, boards: true, quotes: true, retry_failed: true }, workspaces: SCOUT_FIXTURE_WORKSPACES, vault_handoffs: handoffs, canReorderProjects: true, threadList: state.threadList, projects: state.projects });
+      const shaped = (thread: CompanionThread): CompanionThread => threadSheetStackScenario && !open.has(thread.id) ? { ...thread, messages: [], messagesLoaded: false, canReply: false } : { ...(agentPickerScenario && !thread.agent ? { agent: 'claude-personal' } : {}), ...thread, ...openWindow(thread), messagesLoaded: true };
+      const ambient = () => ({ schedules: schedules.map(x => ({ ...x, runs: [...x.runs] })), hostCapabilities: { scout: true, boards: true, quotes: true, retry_failed: true }, workspaces: SCOUT_FIXTURE_WORKSPACES, vault_handoffs: handoffs, canReorderProjects: true, threadList: state.threadList, projects: state.projects, ...(settingsUsageScenario ? settingsUsageFixture() : {}), ...(agentPickerScenario ? { productUsage: agentPickerFixture(), projects: state.projects.map(p => p.assistants ? { ...p, assistants: agentPickerFixture().map(({ id, name, provider, color }) => ({ id, name, provider, color })) } : p) } : {}) });
       const payload = { ...ambient(), threads: state.threads.map(shaped) };
       if (!sync) return payload;
       // The fixture is its own tiny host: one boot id, a revision that moves whenever the payload (or the open set) does, and a short history of per-thread digests
@@ -537,12 +773,17 @@ function createFixtureClientNow(options: { many?: boolean; stallReplies?: boolea
       });
       return { ...ambient(), threads: changed.map(shaped), threadIds: state.threads.map(t => t.id), sync: { ...envelope, kind: 'delta' as const } } as unknown as CompanionSnapshot;
     },
-    // Older pages, like the Mac's `thread_history`: the 60 messages before the cursor. Only the scenario that windows transcripts has anything to page.
-    ...(chiefHiddenBurstScenario ? { history: async (id: string, before: string) => {
+    // Older pages, like the Mac's `thread_history`: the 60 messages before the cursor. Only the scenarios that window transcripts have anything to page.
+    ...(pagedScenario ? { history: async (id: string, before: string) => {
       const all = state.threads.find(x => x.id === id)?.messages ?? [], end = all.findIndex(m => m.id === before);
       if (end < 0) throw new Error('History cursor is no longer available. Reopen the thread.');
       const start = Math.max(0, end - HISTORY_PAGE);
       console.info(`[fixture-scenario] history page before=${before} messages=${end - start}`);
+      if (longHistoryScenario) {
+        historyCount.requests++; historyCount.overlap = Math.max(historyCount.overlap, ++historyCount.inFlight); showHistoryCount();
+        await new Promise(resolve => setTimeout(resolve, id === 't1' ? 2500 : 250));
+        historyCount.inFlight--;
+      }
       return { messages: all.slice(start, end), before: start > 0 ? all[start].id : null };
     } } : {}),
     models: async target => {
@@ -649,6 +890,27 @@ function createFixtureClientNow(options: { many?: boolean; stallReplies?: boolea
         setTimeout(() => touch(thread, th => { fixtureCallProbe.recordReplyStart(); th.messages.push(msg('assistant', 'Looking at the pricing page now. First')); }), RESPOND_AFTER_MS);
         return Promise.resolve();
       }
+      if (chiefScheduleScenario && thread === 'cmd1') return touch(thread, th => { th.messages = chiefSchedule.send(prompt, requestId); });
+      if (accessScenario && thread === 'cmd1') {
+        const reset = /reset access fixture/i.test(prompt);
+        const next = reset ? { agent: 'claude-personal' as const, mode: 'ask' as const, held: false } : accessFixture.reply(accessFixture.load(), sent?.permission_mode);
+        accessFixture.save(next);
+        console.info(`[fixture-scenario] chief-access reply carried=${sent?.permission_mode ?? 'none'} agent=${next.agent} mode=${next.mode} held=${next.held}`);
+        return touch(thread, th => {
+          accessFixture.apply(th, next);
+          th.messages.push({ ...msg('user', prompt), origin: 'user' }, msg('assistant', reset ? 'Access fixture reset: Claude, Ask.' : `Answered on ${next.agent === 'codex-work' ? 'Codex' : 'Claude'} ${next.mode === 'bypass' ? 'with full access' : next.held ? 'asking for approval, full access on hold' : 'asking for approval'}. The reply carried ${sent?.permission_mode ? `the access mode ${sent.permission_mode}` : 'no access mode'}.`));
+        });
+      }
+      if (contextScenario && thread === 'cmd1') {
+        if (/reset context fixture/i.test(prompt)) {
+          contextFixture.save([]);
+          return touch(thread, th => { th.messages = [...contextFixture.history(), { ...msg('user', prompt), origin: 'user' }, msg('assistant', 'Context fixture reset.')]; });
+        }
+        const turns = [...contextFixture.load(), prompt];
+        contextFixture.save(turns);
+        console.info(`[fixture-scenario] chief-context turn=${turns.length} fresh_session=${turns.length % 3 === 0}`);
+        return touch(thread, th => { th.messages.push(...contextFixture.turn(turns, turns.length)); });
+      }
       if (usageReserveScenario && thread === 'cmd1') {
         if (/used up/i.test(prompt)) return touch(thread, th => {
           th.queue = [...(th.queue ?? []), { id: `phone:${requestId}`, prompt, attachments: 0 }]; th.queued = th.queue.length;
@@ -656,14 +918,20 @@ function createFixtureClientNow(options: { many?: boolean; stallReplies?: boolea
         });
         return touch(thread, th => { th.messages.push({ ...msg('user', prompt), origin: 'user' }, msg('assistant', 'Sent on LC. (Fixture mode: no agent is running.)')); th.queueNotice = USAGE_NOTICE; });
       }
-      return options.stallReplies ? new Promise<never>(() => {}) /* screenshot aid: keeps the message in the on-device queue strip */ : touch(thread, th => { fixtureCallProbe.recordReplyStart(); th.messages.push({ ...msg('user', prompt), ...(carried.length ? { attachments: carried } : {}) }, msg('assistant', 'Got it. (Fixture mode: no agent is running.)')); }); },
+      return options.stallReplies ? new Promise<never>(() => {}) /* screenshot aid: keeps the message in the on-device queue strip */ : touch(thread, th => { fixtureCallProbe.recordReplyStart(); th.messages.push({ ...msg('user', prompt), ...(carried.length ? { attachments: carried } : {}) }, msg('assistant', `${prompt.includes('<voice-call>') ? /* repeats the spoken part on purpose: the transcript must show it once */ '<spoken>The meeting is moved to Thursday. Everyone is free then.</spoken>\n\nThe meeting is moved to Thursday. Everyone is free then.\n\n' : ''}Got it. (Fixture mode: no agent is running.)`)); }); },
     respond: async ({ thread, allow }) => touch(thread, th => { th.pending = null; th.status = 'running'; th.messages.push(msg('assistant', allow ? 'Allowed. Continuing.' : 'Declined. Skipping that step.')); }),
     generatedFile: async (_thread, href, offset, length) => readFixturePdf(href, offset, length),
     message: async (thread, id) => {
       const found = state.threads.find(x => x.id === thread)?.messages?.find(m => m.id === id);
       return found ? { found: true as const, id: found.id, role: found.role, author: found.role, text: stripVoiceCall(found.text).text, at: found.at } : { found: false as const };
     },
-    setPermissionMode: async () => undefined,
+    setPermissionMode: async ({ thread, mode }) => {
+      if (!accessScenario || thread !== 'cmd1') return;
+      const next = accessFixture.pick(accessFixture.load(), mode);
+      accessFixture.save(next);
+      console.info(`[fixture-scenario] chief-access pick=${mode} agent=${next.agent} mode=${next.mode} held=${next.held}`);
+      touch(thread, th => accessFixture.apply(th, next));
+    },
     action: async ({ thread, action, title }) => { if (action === 'rename') { const next = (title ?? '').trim(); if (!next) throw new Error('Rename failed: title cannot be empty'); touch(thread, th => { th.title = next; }); } else if (action === 'pin' || action === 'unpin') touch(thread, th => { th.pinned = action === 'pin'; }); else if (action === 'clear_status') touch(thread, th => { th.status = 'idle'; }); else if (action === 'stop') touch(thread, th => { th.status = 'done'; }); else state.threads = state.threads.filter(x => x.id !== thread); },
     queue: async ({ thread, action, message }) => {
       if (!usageReserveScenario) return;

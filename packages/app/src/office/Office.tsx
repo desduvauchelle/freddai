@@ -17,6 +17,8 @@ import { OfficeMenu } from "../officeShared/OfficeMenu";
 export type OfficeProps = {
   /** The host sets the mini stage height and reserves side padding for overlays. */
   fitStage?: boolean;
+  /** Mini only: the office sits on the host's own surface instead of in a card: no sky, no outline, the page's background (phone Overview, split-view pane). */
+  flat?: boolean;
   projectNameUppercase?: boolean;
   sessions: readonly Session[];
   projects: readonly Project[];
@@ -506,7 +508,7 @@ function useViewportHeight(): number {
   return h;
 }
 
-export function Office({ sessions, projects: sourceProjects, projectNameUppercase = false, schedules, queuedThreadIds, now, variant, onOpenThread, onExpand, onClose, renderTaskControls, onOpenCommander }: OfficeProps) {
+export function Office({ flat, sessions, projects: sourceProjects, projectNameUppercase = false, schedules, queuedThreadIds, now, variant, onOpenThread, onExpand, onClose, renderTaskControls, onOpenCommander }: OfficeProps) {
   // Presentation copies only: ids, stored names and task routing remain unchanged.
   const allProjects = useMemo(() => sourceProjects.map(p => ({ ...p, name: formatProjectName(p.name, projectNameUppercase) })), [sourceProjects, projectNameUppercase]);
   const clock = now ?? Date.now();
@@ -546,7 +548,7 @@ export function Office({ sessions, projects: sourceProjects, projectNameUppercas
   const stageH = width > 0 ? Math.ceil((miniLayout.height * avail) / miniLayout.width) : 240;
 
   if (variant === "full") return <Overlay recent={recent} onOpenCommander={onOpenCommander} initialProject={selectedProject} renderTaskControls={renderTaskControls} model={model} plan={plan} now={clock} onOpen={openFromFull} onClose={closeFull} />;
-  return <section ref={card} className="office-mini" aria-label="Office" data-narrow={width > 0 && width < 560 ? "2" : width > 0 && width < 860 ? "1" : undefined}>
+  return <section ref={card} className="office-mini" aria-label="Office" data-flat={flat || undefined} data-narrow={width > 0 && width < 560 ? "2" : width > 0 && width < 860 ? "1" : undefined}>
     <Scene overview={overview} onOpenCommander={onOpenCommander} onSelectRoom={project => { setSelectedProject(project); expand(); }} renderTaskControls={renderTaskControls} model={model} layout={miniLayout} variant="mini" now={clock} height={stageH} onOpen={onOpenThread} onBackground={expand} />
     <span className="office-status-sr" role="status">{model.summary}</span>
     <OfficeMenu recentOnly={recentOnly} hidden={hiddenCount} onToggleRecent={toggleRecent} zoom={{ overview, onToggle: () => setOverview(v => !v) }} onFullscreen={expand} />

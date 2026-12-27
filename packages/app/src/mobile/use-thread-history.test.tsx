@@ -32,6 +32,18 @@ describe('paged companion history', () => {
     await act(async () => { resolve({ messages: [message('old')], before: null }); });
     expect(result.current.messages).toEqual([message('x')]);
   });
+  it('a page of the thread left meanwhile does not let the current thread ask twice', async () => {
+    const release: (() => void)[] = [];
+    const client = { history: vi.fn((id: string) => new Promise(r => { release.push(() => r({ messages: [message(`${id}-old`)], before: null })); })) } as unknown as CompanionClient;
+    const view = viewport();
+    const { result, rerender } = renderHook(({ task }) => useThreadHistory(task, client, view), { initialProps: { task: thread() } });
+    act(() => { void result.current.loadOlder(); });
+    rerender({ task: thread('other', [message('60')]) });
+    act(() => { void result.current.loadOlder(); });
+    await act(async () => { release[0](); });
+    act(() => { void result.current.loadOlder(); });
+    expect(client.history).toHaveBeenCalledTimes(2);
+  });
   it('allows retry after failure and resets disjoint snapshots instead of hiding gaps', async () => {
     const client = { history: vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ messages: [message('59')], before: null }) } as unknown as CompanionClient;
     const view = viewport();

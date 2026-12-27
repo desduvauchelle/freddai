@@ -30,6 +30,7 @@ it("Uppercase project names switch uppercases project headers and persists to Ru
   const view = render(<DesktopApp />);
   expect((await screen.findAllByText("Alpha project")).length).toBeGreaterThan(0);
   fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+  fireEvent.mouseDown(await screen.findByRole("tab", { name: "General" }));
   fireEvent.click(await screen.findByRole("button", { name: /Thread display/ }));
   fireEvent.click(await screen.findByRole("switch", { name: "Uppercase project names" }));
   expect((await screen.findAllByText("ALPHA PROJECT")).length).toBeGreaterThan(0);
@@ -40,6 +41,7 @@ it("Uppercase project names switch uppercases project headers and persists to Ru
   render(<DesktopApp />);
   expect((await screen.findAllByText("ALPHA PROJECT")).length).toBeGreaterThan(0);
   fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+  fireEvent.mouseDown(await screen.findByRole("tab", { name: "General" }));
   fireEvent.click(await screen.findByRole("button", { name: /Thread display/ }));
   fireEvent.click(await screen.findByRole("switch", { name: "Uppercase project names" }));
   expect((await screen.findAllByText("Alpha project")).length).toBeGreaterThan(0);

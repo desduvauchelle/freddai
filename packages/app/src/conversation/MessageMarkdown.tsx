@@ -2,7 +2,7 @@ import { Copy, ExternalLink, FolderOpen } from "lucide-react";
 import "./MessageMarkdown.css";
 import { BrowserContext } from "./browser-context";
 import { MarkdownPanelContext, isMarkdownFile } from "./markdown-panel-context";
-import { createContext, memo, useEffect, useMemo, useRef, useState, useContext } from "react";
+import { Fragment, createContext, memo, useEffect, useMemo, useRef, useState, useContext } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { useSatelliteMode } from "../desktop/satellite";
 import { openPath, openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -14,7 +14,7 @@ import { isHostedImageUrl, mediaBasename, remarkMediaPaths } from "./remark-medi
 import { ThreadChip, threadLinkId } from "./ThreadChip";
 import { BoardChip } from "./BoardChip";
 import { boardLinkId } from "../boards/board-links";
-import { renderSpoken } from "./voiceCallMarkup";
+import { renderSpoken, splitSpoken } from "./voiceCallMarkup";
 import { useSmoothStreamText } from "./useSmoothStreamText";
 import { AttachmentReference, attachmentRefName, isAttachmentUrl } from "./messageAttachments";
 import { LocalhostPreviewChips, PreviewConfirm, PreviewContext, PreviewErrorText, describePreviewError, PreviewExternalContext, normalizeLocalhostUrl, safeExternalUrl, useLocalhostPreview, type PreviewOpen } from "./localhostPreview";
@@ -144,9 +144,10 @@ function LocalPageLink({ href, openBrowser, resolve, children }: { href: string;
 // New words fade in (soft blur to sharp) while text streams; the pacing hook feeds them at a reading rate.
 const wordFade = { animation: "blurIn", duration: 420, easing: "cubic-bezier(.16, 1, .3, 1)", stagger: 14 } as const;
 const prefersReducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-export const MessageMarkdown = memo(function MessageMarkdown({ text, streaming = false }: { text: string; streaming?: boolean }) {
+export const MessageMarkdown = memo(function MessageMarkdown({ text, streaming = false, voiceBubble = false }: { text: string; streaming?: boolean; /** Draw the `<spoken>` part of a voice-call reply in a bubble. */ voiceBubble?: boolean }) {
   const paced = useSmoothStreamText(text, streaming);
-  const spoken = useMemo(() => renderSpoken(paced), [paced]);
+  const arriving = streaming || paced !== text;
+  const parts = useMemo(() => voiceBubble && paced.includes("<") ? splitSpoken(paced, arriving) : [{ spoken: false, text: renderSpoken(paced, arriving) }], [paced, voiceBubble, arriving]);
   // Code fences stay plain monospace until this message is near the viewport; shiki loads only then (see lazyCodePlugin).
   const host = useRef<HTMLSpanElement>(null);
   const codePlugin = useMemo(() => createLazyCodePlugin(typeof IntersectionObserver === "undefined"), []);
@@ -158,5 +159,6 @@ export const MessageMarkdown = memo(function MessageMarkdown({ text, streaming =
     observer.observe(root);
     return () => observer.disconnect();
   }, [codePlugin]);
-  return <MessageTextContext.Provider value={text}><span ref={host} hidden /><Streamdown className="message-markdown" urlTransform={urlTransform} remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components} plugins={plugins} controls={controls} linkSafety={linkSafety} isAnimating={streaming} animated={streaming && !prefersReducedMotion() ? wordFade : false} lineNumbers={false}>{spoken}</Streamdown><LocalhostPreviewChips text={text} /></MessageTextContext.Provider>;
+  const markdown = (value: string) => <Streamdown className="message-markdown" urlTransform={urlTransform} remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components} plugins={plugins} controls={controls} linkSafety={linkSafety} isAnimating={streaming} animated={streaming && !prefersReducedMotion() ? wordFade : false} lineNumbers={false}>{value}</Streamdown>;
+  return <MessageTextContext.Provider value={text}><span ref={host} hidden />{parts.map((part, i) => part.spoken ? <div key={i} className="voice-reply"><div className="voice-reply-bubble">{markdown(part.text)}</div></div> : <Fragment key={i}>{markdown(part.text)}</Fragment>)}<LocalhostPreviewChips text={text} /></MessageTextContext.Provider>;
 });

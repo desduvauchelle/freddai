@@ -18,8 +18,10 @@ html[data-native-footer] .companion-body [data-slot="scroll-area-viewport"] > di
 html[data-native-footer] .companion { position: relative; }
 html[data-native-footer] .companion > .companion-compose-area {
   position: absolute;
-  left: 0;
-  right: 0;
+  /* Inside the side safe area, like the native composer below it: absolute positioning ignores .companion's own safe-area padding, so
+     without this the strips ran under a vertical system bar or the split-view pane. */
+  left: env(safe-area-inset-left, 0px);
+  right: env(safe-area-inset-right, 0px);
   bottom: var(--native-footer-inset, 0px);
   z-index: 3;
   background: transparent;
@@ -46,6 +48,11 @@ html[data-native-footer] .companion .companion-latest { bottom: calc(12px + var(
 }
 .companion:is([data-screen="conversation"], [data-screen="new"]) > .companion-compose-area {
   padding-inline: calc(var(--chat-margin) + 16px);
+}
+/* Above the native composer the strips take the composer's own side inset (the shell publishes it), so the queued-message bar has the
+   composer's left edge, right edge and width. */
+.companion:is([data-screen="conversation"], [data-screen="new"]) > .companion-compose-area[data-native-composer] {
+  padding-inline: var(--native-composer-gutter, calc(var(--chat-margin) + 16px));
 }
 .companion-header {
   display: flex;
@@ -1395,6 +1402,29 @@ html[data-native-footer] .companion .companion-latest { bottom: calc(12px + var(
 .companion-settings-group > summary span { display: block; margin: 4px 0 0; color: var(--muted-foreground); font-size: 13px; font-weight: 400; }
 .companion-settings-group > div { padding: 0 16px 20px; }
 .companion-settings-group .workspace-settings > form { padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+/* Settings > Usage: one card per assistant account. Text carries every state; colour is only a second cue. */
+.settings-usage { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+@media (min-width: 700px) { .settings-usage { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.settings-usage-account { min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--card, var(--background)); }
+.settings-usage-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.settings-usage-head i { flex: none; width: 10px; height: 10px; border-radius: 5px; background: var(--muted-foreground); }
+.settings-usage-head strong { min-width: 0; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.settings-usage-head span { color: var(--muted-foreground); font-size: 13px; }
+.settings-usage-head em { margin-left: auto; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted-foreground); font-size: 12px; font-style: normal; font-weight: 600; white-space: nowrap; }
+.settings-usage-head em + em { margin-left: 0; }
+.settings-usage-head em[data-tone="signed-out"], .settings-usage-head em[data-tone="unavailable"] { border-color: currentColor; color: var(--destructive, #d92d20); }
+.settings-usage-window { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: baseline; margin-top: 12px; }
+.settings-usage-label { min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+.settings-usage-percent { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.settings-usage-percent[data-unknown] { color: var(--muted-foreground); font-weight: 400; }
+.settings-usage-bar { grid-column: 1 / -1; height: 6px; margin: 4px 0 2px; border-radius: 3px; background: var(--muted); overflow: hidden; }
+.settings-usage-bar b { display: block; height: 100%; border-radius: 3px; background: var(--primary); }
+.settings-usage-bar b[data-low] { background: var(--destructive, #d92d20); }
+.settings-usage-account[data-state="stale"] .settings-usage-bar b { opacity: .45; }
+.settings-usage-reset { grid-column: 1 / -1; color: var(--muted-foreground); font-size: 13px; }
+.settings-usage-status, .settings-usage-fresh, .settings-usage-note { margin: 10px 0 0; color: var(--muted-foreground); font-size: 13px; line-height: 1.4; }
+.settings-usage-account[data-state="signed-out"] .settings-usage-status, .settings-usage-account[data-state="unavailable"] .settings-usage-status { color: var(--foreground); }
+.settings-usage-note { margin: 0 0 12px; }
 .companion-settings-group .workspace-settings > section[aria-label="Available projects"] { display: none; }
 @media (min-width: 768px) { .companion-settings-sheet { max-width: 800px; margin-inline: auto; } }
 @media (max-width: 600px) {
@@ -1649,6 +1679,19 @@ html[data-native-footer] .companion .companion-latest { bottom: calc(12px + var(
 html.native-web-overlay, html.native-web-overlay body { background: transparent !important; }
 html.native-web-overlay #root { visibility: hidden; }
 html.native-web-overlay [data-slot="sheet-content"][data-side="bottom"] { max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 12px); }
+/* A companion sheet inside a real iOS sheet: UIKit draws the sheet, its corners, its grabber, the dimming and the motion; the page only fills it.
+   It is not painted until the webview is in the sheet, and its closing "animation" only keeps it mounted while the native sheet slides away. */
+.companion-native-sheet-overlay { display: none; }
+.companion-settings-sheet[data-sheet-role="host"] { inset: 0; height: auto; max-height: none !important; max-width: none; border: 0; border-radius: 0; box-shadow: none; padding-top: 20px; opacity: 0; transition: none; animation: none !important; }
+.companion-settings-sheet[data-sheet-role="host"][data-state="closed"] { animation: companion-native-sheet-hold 900ms linear !important; }
+html[data-native-sheet] .companion-settings-sheet[data-sheet-role="host"] { opacity: 1; }
+html:not([data-native-sheet]) .companion-settings-sheet[data-sheet-role="host"][data-state="closed"] { display: none; }
+html[data-native-sheet="closing"] [data-slot^="dialog-"] { visibility: hidden; }
+.companion-settings-sheet[data-sheet-role="host"] > .companion-settings-grabber { display: none; }
+.companion-settings-sheet:not([data-sheet-role="web"]) > [data-slot="sheet-header"] { padding-right: 16px; }
+/* Without "contain" a pull down at the top of the content reaches the iOS sheet. */
+html[data-native-sheet] .companion-settings-sheet :is(.companion-workspaces, .scout-sheet-body, .companion-scout-sheet-body) { overscroll-behavior: auto; }
+@keyframes companion-native-sheet-hold { from { visibility: visible; } to { visibility: visible; } }
 html.native-web-overlay [data-slot="dialog-content"] { max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 32px); overflow-y: auto; }
 .companion-sync-avatar { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 6px 12px; font-size: 0.8125rem; color: var(--muted-foreground, #a29ba9); }
 .companion-sync-avatar[data-state="stale"] { color: var(--foreground); }
@@ -1683,3 +1726,7 @@ html.native-web-overlay [data-slot="dialog-content"] { max-height: calc(100dvh -
 .companion-private-note { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 0 0 8px; padding: 8px 12px; border: 1px dashed var(--adaptive-border, #484853); border-radius: 12px; font-size: 13px; color: var(--muted-foreground, #a8a4b4); }
 .companion-private-note p { margin: 0; color: var(--destructive, #e5484d); }
 .companion-private-badge { margin-left: 4px; }
+
+/* The Overview's and the split-view pane's office sit on the page itself (OfficeProps.flat). The creative styles already use the page's
+   background; they only lose the card outline here. */
+:is(.companion-dashboard[data-native-content="true"], .companion-split-pane-office) .office-creative-mini { border: 0; border-radius: 0; }

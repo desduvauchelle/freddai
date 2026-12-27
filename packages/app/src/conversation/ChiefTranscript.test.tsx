@@ -184,18 +184,31 @@ describe('dismissal', () => {
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(warns).toHaveBeenCalledWith('chief.dismissal_save_failed', expect.objectContaining({ id: 'wake-1' }));
   });
-  it.each([true, false])('a compaction notice inside a card row (carrying the callback: %s) stays out of the card and keeps it one card', carries => {
+  it.each([true, false])('a failed-compaction notice inside a card row (carrying the callback: %s) stays out of the card and keeps it one card', carries => {
+    const failed = 'Codex did not confirm automatic context compaction.';
     const row = wakeRow({ targets: [{ thread: THREAD.ivey }], review: [{ outcome: 'needs_user', question: 'Deploy?' }], text: 'The Ivey exclusion passed local tests.' });
     const callback = row[0].callback;
-    const notice: Message = { id: 'compact-1', role: 'notice', text: 'Conversation compacted automatically.', at: 1, ...(carries ? { callback } : {}) };
+    const notice: Message = { id: 'compact-1', role: 'notice', text: failed, at: 1, ...(carries ? { callback } : {}) };
     const { container } = render(view([...row.slice(0, -1), notice, row.at(-1)!]));
     const cards = [...container.querySelectorAll('section.chief-callback')];
     expect(cards).toHaveLength(1);
-    expect(cards[0].textContent).not.toContain('Conversation compacted automatically.');
+    expect(cards[0].textContent).not.toContain(failed);
     expect(cards[0].textContent).not.toContain('Freddai notice');
     expect(cards[0].querySelector('strong')?.textContent).not.toBe('Freddai');
-    expect(container.textContent!.split('Conversation compacted automatically.')).toHaveLength(2);
+    expect(container.textContent!.split(failed)).toHaveLength(2);
     expect(cards[0].textContent).toContain('The Ivey exclusion passed local tests.');
+    expect(keyProblems()).toEqual([]);
+  });
+  it.each([true, false])('routine compaction notices from older hosts are never shown (inside a card row: %s); a failed compaction still is', inCard => {
+    const routine = (id: string): Message => ({ id, role: 'notice', text: 'Conversation compacted automatically.', at: 1 });
+    const failed: Message = { id: 'compact-failed', role: 'notice', text: 'Claude Code did not confirm context compaction.', at: 2 };
+    const row = wakeRow({ targets: [{ thread: THREAD.ivey }], review: [{ outcome: 'needs_user', question: 'Deploy?' }], text: 'The Ivey exclusion passed local tests.' });
+    const messages = inCard ? [routine('c0'), ...row.slice(0, -1), routine('c1'), row.at(-1)!, failed] : [routine('c0'), ...row, routine('c1'), failed, routine('c2')];
+    const { container } = render(view(messages));
+    expect(container.textContent).not.toContain('Conversation compacted automatically.');
+    expect(container.textContent).toContain('Claude Code did not confirm context compaction.');
+    expect(container.querySelectorAll('section.chief-callback')).toHaveLength(1);
+    expect(container.textContent).toContain('The Ivey exclusion passed local tests.');
     expect(keyProblems()).toEqual([]);
   });
 });
@@ -214,5 +227,23 @@ describe('a window of silent wake turns', () => {
     rerender(view(stored));
     expect([...container.querySelectorAll('article')].map(a => a.textContent)).toEqual(['How is the reinstall going?', 'Two threads are on it.', '', '']);
     expect(container.textContent).not.toContain('Delegated notice');
+  });
+});
+
+describe('a status card in a reply', () => {
+  const reply = 'Sent to the split-screen thread.\n\n---\n\n**STATUS: DONE**\n\n**RESULT:** The rail update is queued.';
+  it('Master Chief shows and copies plain chat; an ordinary thread keeps its card', async () => {
+    const writeText = vi.fn(async (_text: string) => {});
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const chief = render(view([owner('o', 'Send it'), chiefSays('c', reply)], { onQuote: () => {} }));
+    expect(chief.container.textContent).toContain('Sent to the split-screen thread.');
+    expect(chief.container.textContent).not.toMatch(/STATUS|RESULT|rail update is queued/);
+    expect(chief.container.querySelector('hr')).toBeNull();
+    fireEvent.contextMenu(chief.container.querySelector('[data-role="assistant"]')!);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy' }));
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith('Sent to the split-screen thread.'));
+    cleanup();
+    const thread = render(<ThreadTranscript threadId="t" messages={[owner('o', 'Send it'), chiefSays('c', reply)]} />);
+    expect(thread.container.textContent).toMatch(/STATUS: DONE[\s\S]*RESULT:[\s\S]*rail update is queued/);
   });
 });

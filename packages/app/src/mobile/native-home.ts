@@ -1,9 +1,10 @@
+import { FULL_ACCESS_ON_HOLD } from '../permission-picks';
 import { hasNoLevels, noLevelModelLabel } from '@freddai/shared/agent/model-display';
 import { assistantColor } from '../desktop/ComposerAgentPicker';
 import { providerName } from '../desktop/types';
-import { levelLabel, levelMapping, levelName, levels, levelValue, selectionLevel, type ModelConfiguration } from "../desktop/model-levels";
+import { levelLabel, levelMapping, levelName, levels, levelValue, selectionLevel, type Level, type ModelConfiguration } from "../desktop/model-levels";
 import { agentDisplayName, type PermissionMode } from '../desktop/types';
-import { advancedModelChoices, effortChoices, effortLabel, speedChoices, type AgentSelection, type Model } from '../desktop/agent-selection';
+import { advancedModelChoices, agentRowName, assistantSelection, effortChoices, effortLabel, hasModelCatalog, levelSelection, modelSelection, speedChoices, type AgentSelection, type Model } from '../desktop/agent-selection';
 import { productUsageCards } from './product-usage';
 import type { CompanionProductUsage, CompanionProject } from './companion';
 import { formatProjectName } from '../projectName';
@@ -48,66 +49,15 @@ export function pickNewProject(projects: CompanionProject[], ...preferred: strin
 export const assistantLabel = (assistant: { name: string; provider: string }) => agentDisplayName(assistant);
 export const projectOptions = (projects: CompanionProject[], uppercase?: boolean): PickerOption[] =>
   projects.map(p => ({ id: p.id, label: formatProjectName(p.name, uppercase), detail: p.canStart ? undefined : 'Not ready on your Mac', disabled: !p.canStart }));
-export const assistantOptions = (project?: CompanionProject): PickerOption[] =>
-  (project?.assistants ?? []).map(a => ({ id: a.id, label: assistantLabel(a) }));
-
-const familyLabel = (family: string) => family ? family[0].toUpperCase() + family.slice(1) : 'Provider default';
-/** Whether a provider offers concrete models behind the presets (Claude aliases, Codex catalog). */
-export const hasConcreteModels = (provider: string | undefined, models: Model[]) => advancedModelChoices(provider, models).length > 0;
-const presetDetail = (provider: string | undefined, level: typeof levels[number], configuration: ModelConfiguration) => {
-  const mapping = levelMapping(provider || '', level, configuration);
-  return `${familyLabel(mapping.family)} · ${mapping.effort === 'default' ? 'Default' : effortLabel(mapping.effort)} thinking`;
-};
 /** Usage comes from the paired Mac snapshot, never a local provider login. */
 export const assistantUsageViews = (products: CompanionProductUsage[] = []) => new Map(productUsageCards(products).map(card => [card.id, {
   remaining: card.remaining, stale: card.stale,
-  text: card.summary,
+  text: card.summary, columns: card.columns,
   isError: !!card.status, exhausted: card.exhausted,
 }]));
-/** Smart/Normal/Fast with the family each resolves to; "Custom" only when concrete models exist. `custom` overrides that check when the catalog is not loaded yet. */
-export const modelOptions = (provider: string | undefined, models: Model[], configuration: ModelConfiguration = {}, custom = hasConcreteModels(provider, models)): PickerOption[] => provider === "ollama" ? (models.length ? concreteModelOptions(provider, models) : [{ id: "__custom", label: "Choose model…" }]) : [
-  ...levels.map(level => ({ id: levelValue(provider, level), label: levelLabel(level), detail: presetDetail(provider, level, configuration) })),
-  ...(custom ? [{ id: '__custom', label: 'Custom', detail: 'Pick a model and thinking' }] : []),
-];
-export const concreteModelOptions = (provider: string | undefined, models: Model[]): PickerOption[] =>
-  advancedModelChoices(provider, models).map(c => ({ id: c.value, label: c.label }));
-export const effortOptions = (provider: string | undefined, model: string, models: Model[]): PickerOption[] =>
-  [{ id: 'default', label: 'Default' }, ...effortChoices(provider || '', model, models).map(e => ({ id: e, label: effortLabel(e) }))];
-
-type Choose = (title: string, options: PickerOption[], selected: string) => Promise<string | null>;
-/** Difficulty, then (for Custom) Model and Thinking sheets; every step is a tap, never typed. Null when dismissed. */
-export async function chooseSelection(choose: Choose, provider: string | undefined, models: Model[], current: AgentSelection, configuration: ModelConfiguration = {}, startCustom = false, inCall = false): Promise<{ model: string; effort: string; speed?: string } | null> {
-  if (provider === "ollama") {
-    const model = await choose("Model", concreteModelOptions(provider, models), current.model);
-    return model ? { model, effort: "default" } : null;
-  }
-  const currentLevel = selectionLevel(current.model);
-  const picked = startCustom ? '__custom' : await choose('Difficulty', modelOptions(provider, models, configuration), currentLevel === 'custom' ? '__custom' : `freddai-level:${currentLevel}`);
-  if (picked === null) return null;
-  if (picked !== '__custom') return { model: picked, effort: 'default', speed: undefined };
-  const concrete = concreteModelOptions(provider, models);
-  const options = inCall ? [...concrete, { id: '__preset', label: 'Use a difficulty preset…' }] : concrete;
-  const model = await choose('Model', options, currentLevel === 'custom' ? current.model : '');
-  if (inCall && model === '__preset') {
-    const level = await choose('Difficulty', modelOptions(provider, models, configuration, false), current.model);
-    return level ? { model: level, effort: 'default' } : null;
-  }
-  if (model === null) return null;
-  let effort = 'default';
-  const efforts = effortOptions(provider, model, models);
-  if (efforts.length > 1) {
-    const previousEffort = currentLevel === 'custom' ? current.effort : levelMapping(provider || '', currentLevel, configuration).effort;
-    const chosen = await choose('Thinking', efforts, efforts.some(e => e.id === previousEffort) ? previousEffort : 'default');
-    if (chosen === null) return null;
-    effort = chosen;
-  }
-  const speeds = speedChoices(provider || '', model, models);
-  if (!speeds.length) return { model, effort, speed: undefined };
-  const speed = await choose('Speed', [{ id: 'standard', label: 'Standard' }, ...speeds.map(s => ({ id: s.value, label: s.label, detail: s.description }))], model === current.model && current.speed === 'fast' ? 'fast' : 'standard');
-  return speed === null ? null : { model, effort, speed: speed === 'fast' ? 'fast' : undefined };
-}
 export const PERMISSION_OPTIONS: PickerOption[] = [{ id: 'ask', label: 'Ask for approval' }, { id: 'bypass', label: 'Full access' }];
-export const permissionLabel = (mode: PermissionMode) => (mode === 'bypass' ? 'Full access' : 'Ask for approval');
+/** `held`: Full access is chosen but the thread's agent cannot give it now (see `permission-picks`). */
+export const permissionLabel = (mode: PermissionMode, held = false) => (mode === 'bypass' ? (held ? FULL_ACCESS_ON_HOLD : 'Full access') : 'Ask for approval');
 export const supportsPermissions = (provider?: string) => provider === 'codex' || provider === 'claude' || provider === 'antigravity';
 
 /** Presets show their level; custom selections show effort. */
@@ -118,26 +68,16 @@ export function modelPillLabel(provider: string | undefined, selection: AgentSel
   return `${selection.effort && selection.effort !== 'default' ? effortLabel(selection.effort) : 'Default'}${selection.speed === 'fast' ? ' · Fast' : ''}`;
 }
 
+/** The label of the picker's own button: a hand-picked model is named, so a tap on another model always shows. */
+export function pickerLabel(provider: string | undefined, selection: AgentSelection, models: Model[], dispatchedModel?: string | null): string {
+  const label = modelPillLabel(provider, selection, models, dispatchedModel);
+  if (hasNoLevels(provider) || selectionLevel(selection.model) !== 'custom') return label;
+  return `${advancedModelChoices(provider, models).find(m => m.value === selection.model)?.label ?? selection.model} · ${label}`;
+}
 
 /** Client-side mirror of the native limits so the web layer never uploads what the native alert would have refused. */
 export const MAX_FILES = 20, MAX_FILE_BYTES = 25 * 1024 * 1024, MAX_TOTAL_BYTES = 100 * 1024 * 1024;
 export function attachmentLimitError(files: Pick<NativeFile, 'bytes'>[]): string {
   return files.length > MAX_FILES || files.some(f => f.bytes > MAX_FILE_BYTES) || files.reduce((sum, f) => sum + f.bytes, 0) > MAX_TOTAL_BYTES
     ? 'Attach at most 20 files, 25 MB per file and 100 MB per message.' : '';
-}
-
-/** Native shells navigate children in the same modal, returning only a completed pair. */
-export async function chooseAssistantSettings(choose: (title: string, options: PickerOption[], selected: string) => Promise<string | null>, assistants: NonNullable<CompanionProject['assistants']>, current: string, defaults = false, configuration: ModelConfiguration = {}, products: CompanionProductUsage[] = [], currentModel = ''): Promise<{ agent: string; model: string } | null> {
-  const usage = assistantUsageViews(products);
-  const options: PickerOption[] = [...assistants].sort((a, b) => a.provider.localeCompare(b.provider) || assistantLabel(a).localeCompare(assistantLabel(b))).map(a => ({ id: a.id, label: assistantLabel(a), detail: usage.get(a.id)?.text || 'Retrieving usage', exhausted: usage.get(a.id)?.exhausted || undefined, group: providerName(a.provider), color: a.color || assistantColor(a.provider) }));
-  if (defaults) options.unshift({ id: '', label: 'Automatic' });
-  for (const option of options.filter(option => option.id === current)) option.children = modelOptions(assistants.find(a => a.id === option.id)?.provider, [], configuration, ['claude', 'codex'].includes(assistants.find(a => a.id === option.id)?.provider ?? '')).map(m => ({ ...m, id: JSON.stringify({ agent: option.id, model: m.id }) }));
-  const picked = await choose('Choose assistant', options, current);
-  if (picked === null) return null;
-  if (options.some(option => option.id === picked && picked !== current)) {
-    if (assistants.find(a => a.id === picked)?.provider === 'ollama') return { agent: picked, model: '__custom' };
-    const level = selectionLevel(currentModel);
-    return { agent: picked, model: levelValue(undefined, level === 'custom' ? 'normal' : level) };
-  }
-  try { const value = JSON.parse(picked); return typeof value.agent === 'string' && typeof value.model === 'string' ? value : null; } catch { return null; }
 }

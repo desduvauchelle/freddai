@@ -19,11 +19,13 @@ try {
   const a = await first.boundingBox(), b = await second.boundingBox();
   assert.ok(Math.abs(a.y - b.y) < 1 && b.x > a.x, 'first two cards share a row');
   const defaults = page.getByRole('group', { name: 'Dashboard task agent' });
-  // The composer picker is a click-only dialog; at 813px it is the wide three-column layout (Assistant / Model / Thinking) closed with Done.
+  // The composer picker is a click-only dialog; at 813px agents are left and levels right; Custom swaps the levels for Model and Thinking.
   const picker = defaults.getByRole('button', { name: 'Assistant and difficulty' });
   await picker.click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Codex · Second', exact: true }).click();
+  await dialog.getByRole('button', { name: /^Custom/ }).click();
+  await dialog.getByRole('button', { name: 'GPT X', exact: true }).click();
   await dialog.getByRole('group', { name: 'Thinking' }).getByRole('button', { name: 'High', exact: true }).click();
   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });

@@ -95,3 +95,43 @@ it('keeps calling thread X while another conversation is open and returns to X',
   fireEvent.click(within(controls).getByRole('button', { name: 'End call' }));
   await waitFor(() => expect(bridge.invoke.mock.calls.filter(([command]) => command === 'voice_call_stop')).toHaveLength(1));
 });
+
+it('the call shows the composer\'s own agent picker: same markup, same options, and a choice made in the call is what the composer shows after it', async () => {
+  localStorage.clear(); resetDrafts();
+  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  const accounts = [...base.accounts, { id: 'cl', name: 'Studio', provider: 'claude', color: '#d99573' }];
+  bridge.invoke.mockReset().mockImplementation(async (command: string) => {
+    if (command === 'snapshot_since') return { ...base, accounts, preferences: { ...base.preferences, last: 'cx' }, revision: 1, hostId: 'unit-host', full: true };
+    if (command === 'commander_state') return { project: { id: 'mc', name: 'Master Chief', path: '/mc', objective: null, account: 'cx', model: null }, thread_id: null, status: 'idle' };
+    if (command === 'commander_proposals') return [];
+    if (command === 'account_models') return [{ model: 'gpt-x', displayName: 'GPT X', isDefault: true, supportedReasoningEfforts: [{ reasoningEffort: 'high' }] }];
+    return null;
+  });
+  render(<DesktopApp />);
+  await openThreadFromHome('Thread X');
+  const composer = (await screen.findByRole('textbox', { name: 'Message agent' })).closest('form') ?? document.body;
+  const clean = (html: string) => html.replace(/(id|for|aria-[a-z]+by|aria-controls)="[^"]*"/g, '');
+  const surface = async (root: HTMLElement) => {
+    const trigger = within(root).getByRole('button', { name: 'Assistant and difficulty' }), label = trigger.textContent;
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole('dialog');
+    const customButton = await within(dialog).findByRole('button', { name: /^Custom/ }), levels = clean(dialog.innerHTML);
+    fireEvent.click(customButton);
+    await within(dialog).findByRole('button', { name: 'GPT X' });
+    const models = clean(dialog.innerHTML);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+    return { label, levels, models };
+  };
+  const before = await surface(composer as HTMLElement);
+  fireEvent.click(screen.getByRole('button', { name: 'Start voice call' }));
+  const controls = await screen.findByRole('region', { name: /^Call with / });
+  expect(await surface(controls)).toEqual(before);
+
+  fireEvent.click(within(controls).getByRole('button', { name: 'Assistant and difficulty' }));
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Smart' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Done' }));
+  fireEvent.click(within(controls).getByRole('button', { name: 'End call' }));
+  await screen.findByRole('textbox', { name: 'Message agent' });
+  expect(screen.getAllByRole('button', { name: 'Assistant and difficulty' }).some(button => button.textContent?.includes('Smart'))).toBe(true);
+});

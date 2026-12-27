@@ -90,8 +90,6 @@
   min-width: 0;
   padding: 9px 14px;
   border-radius: 18px 18px 5px 18px;
-  background: var(--adaptive-surface);
-  color: var(--foreground);
 }
 .thread-transcript[data-density="compact"] .chat-user > .native-message > :first-child { margin-top: 0; }
 .thread-transcript[data-density="compact"] .chat-user > .native-message > :last-child { margin-bottom: 0; }
@@ -302,3 +300,36 @@
   .thread-transcript :is(.quote-block-region, .chief-callback-request-region)[hidden] { display: block; block-size: 0; opacity: 0; visibility: hidden; }
   @media (prefers-reduced-motion: reduce) { .thread-transcript :is(.quote-block-region, .chief-callback-request-region) { transition: none; } }
 }
+
+/* The user's bubble: colour from Settings > Appearance (use-bubble-color.ts). Everything drawn inside takes its tones from the bubble's own text colour. */
+.thread-transcript .chat-user {
+  --bubble-fg: var(--user-bubble-foreground, #fff);
+  --adaptive-text: var(--bubble-fg);
+  --adaptive-muted: color-mix(in srgb, var(--bubble-fg) 85%, transparent);
+  --adaptive-surface: color-mix(in srgb, var(--bubble-fg) 14%, transparent);
+  --adaptive-background: color-mix(in srgb, var(--bubble-fg) 14%, transparent);
+  --adaptive-card: color-mix(in srgb, var(--bubble-fg) 14%, transparent);
+  --adaptive-border: color-mix(in srgb, var(--bubble-fg) 35%, transparent);
+  --foreground: var(--bubble-fg);
+  --muted-foreground: var(--adaptive-muted);
+  --destructive: var(--bubble-fg);
+  --ring: var(--bubble-fg);
+  background: var(--user-bubble, #2563eb);
+  color: var(--bubble-fg);
+}
+
+/* Assistant text has no bubble, except what the voice says in a call (the `<spoken>` part of the reply). */
+.voice-reply { width: 100%; max-width: 800px; margin-inline: auto; }
+.voice-reply-bubble {
+  width: fit-content;
+  max-width: 90%;
+  margin-block: 2px 10px;
+  padding: 8px 12px;
+  border-radius: 13px 13px 13px 3px;
+  background: var(--adaptive-surface, #2b2c35);
+  overflow-wrap: anywhere;
+}
+.voice-reply:last-child > .voice-reply-bubble { margin-bottom: 0; }
+.voice-reply-bubble > .message-markdown > :first-child { margin-top: 0; }
+.voice-reply-bubble > .message-markdown > :last-child { margin-bottom: 0; }
+.thread-transcript[data-density="compact"] .voice-reply-bubble { max-width: 85%; padding: 9px 14px; border-radius: 18px 18px 18px 5px; }

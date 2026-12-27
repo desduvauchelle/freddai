@@ -1,10 +1,11 @@
 #!/bin/bash
 # pnpm ios:install: build the companion once through the build queue, then install + launch it on the
-# paired physical iPad mini and iPhone in parallel. The iPad Pro is excluded by policy.
+# owner's current iPhone. iPads and retired phones are not updated unless the owner asks (2026-12-26); the iPad Pro never.
 #   bash scripts/install-ios.sh                      build (queued) and install on every allowed device
 #   bash scripts/install-ios.sh --list-targets       print the resolved targets and exit
 # Internal modes: --buildq-build (runs inside the queue), --device-install (runs inside a device lease).
 # Env: FREDDAI_IOS_DEVICES=<udid|name>,... narrows the targets; FREDDAI_IOS_DEVICE=<udid|name> (legacy, single);
+#      FREDDAI_IOS_OWNER_ASKED=1 (only when the owner asked for it in this request) also allows a named iPad mini or retired iPhone;
 #      FREDDAI_IOS_SIGNED_BUNDLE=<path> installs an existing signed bundle; FREDDAI_IOS_USE_INSTALLED_MAC=1;
 #      FREDDAI_NO_RELAUNCH=1 never quits/relaunches the Mac app (inherited by `pnpm native:install`) and skips the listener restart with a warning;
 #      FREDDAI_IOS_CLOUDKIT=1 adds the iCloud/CloudKit entitlements (FREDDAI_CLOUDKIT_CONTAINER, FREDDAI_IOS_CLOUDKIT_ENV=Production|Development); part of the build-queue keys.
@@ -48,6 +49,10 @@ def problem(d):
     if d['tunnel'] == 'unavailable': return 'device unavailable (tunnel state unavailable)'
     if d['devmode'] not in (None, 'enabled'): return 'developer mode is ' + str(d['devmode'])
     return ''
+# Not updated unless the owner asks (2026-12-26): every iPad, and phones the owner no longer uses.
+RETIRED = {'00008140-00144DE80A7B001C'}  # iPhone 16 Pro Max; it shares the name "DiPhone" with the current phone
+asked = os.environ.get('FREDDAI_IOS_OWNER_ASKED') == '1'
+def held(d): return d['rank'] != 2 or d['udid'] in RETIRED
 tokens = [t.strip() for t in (os.environ.get('FREDDAI_IOS_DEVICES', '') + ',' + os.environ.get('FREDDAI_IOS_DEVICE', '')).split(',') if t.strip()]
 rows, seen = [], set()
 def add(d, reason=None):
@@ -64,16 +69,18 @@ for t in tokens:
     for d in m:
         if d['pro']:
             print(f"SKIPPING {d['name']} ({d['udid']}): iPad Pro is excluded from installs by policy", file=sys.stderr)
+        elif held(d) and not asked:
+            print(f"SKIPPING {d['name']} ({d['market']}, {d['udid']}): the owner stopped updates on this device; it needs FREDDAI_IOS_OWNER_ASKED=1, only when the owner asked for it", file=sys.stderr)
         else:
             add(d)
 if not rows:
     if tokens:
-        print('No allowed device left in FREDDAI_IOS_DEVICE(S); falling back to every paired iPad mini and iPhone.', file=sys.stderr)
+        print('No allowed device left in FREDDAI_IOS_DEVICE(S); falling back to the current iPhone.', file=sys.stderr)
     for d in devs:
-        if d['paired'] and not d['pro']:
+        if d['paired'] and not d['pro'] and not held(d):
             add(d)
 if not rows:
-    print('ERROR: no allowed target device: need a paired physical iPad mini or iPhone (iPad Pro is excluded by policy).', file=sys.stderr)
+    print('ERROR: no allowed target device: need the current iPhone, paired (iPads and retired phones are not updated unless the owner asks).', file=sys.stderr)
     sys.exit(4)
 for r in sorted(rows, key=lambda r: r[0]):
     print('\t'.join(str(x) for x in r[1:]))

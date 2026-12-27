@@ -29,6 +29,7 @@ export type CardFields = {
   found: boolean;
 };
 
+export const isStatusLine = (line: string) => STATUS_LINE.test(line) || STATUS_INLINE.test(line);
 const isFieldLine = (line: string) => STATUS_LINE.test(line) || FIELD_LINE.test(line) || STATUS_INLINE.test(line) || BOLD_HEAD.test(line);
 /** One line of inline markdown (links, `code`, bold kept). */
 const mdLine = (lines: string[]) => lines.join(' ').replace(/\s+/g, ' ').trim() || null;
@@ -178,4 +179,26 @@ export function shortRequest({ reply, subject, title, header, raw }: {
     if (s && !isRaw(s)) return s;
   }
   return null;
+}
+
+const PARTIAL_LABEL = new RegExp(`^[ \\t]*\\*\\*(${LABEL})\\b[^*]*\\*?$`);
+/**
+ * Master Chief is a plain chat: the thread status card at the end of one of its own replies is never shown. The STATUS line goes, and so does the
+ * RESULT of finished work (the reply above already says it). Whatever only the card says stays as plain text without its label: a RESULT with no
+ * reply above it or on unfinished work, the proof, and last the question for the owner. Text without a card is returned unchanged.
+ * `live`: the reply is still streaming, so a half-written label or the rule that introduces the card stays hidden too.
+ */
+export function plainChiefReply(text: string, live = false): string {
+  let source = text;
+  if (live) {
+    source = hidePartialLabel(source);
+    const cut = source.lastIndexOf('\n') + 1;
+    if (PARTIAL_LABEL.test(source.slice(cut)) || source.slice(cut).trim() === '*') source = source.slice(0, cut);
+  }
+  const f = extractCardFields(source);
+  if (!f.status && !f.result && !f.decide && !f.youCheck) return live && source.includes('\n') ? source.replace(/\n[ \t]*-{1,}[ \t]*\n*$/, '\n').trimEnd() : source;
+  const finished = !f.status || /^(DONE|RESEARCH ONLY)\b/i.test(f.status);
+  const parts = [f.rest, finished && f.rest ? null : f.result, f.proof, ...f.proofImages, f.decide, f.youCheck, f.next].filter(Boolean);
+  // A reply that was nothing but a status still says something.
+  return parts.join('\n\n') || (live ? '' : f.status ?? '');
 }

@@ -1,3 +1,4 @@
+import type { UsageColumns } from '../desktop/useAccountUsage';
 import { isAlwaysLight } from "../desktop/themes";
 import { useEffect, useState } from 'react';
 import { addPluginListener } from '@tauri-apps/api/core';
@@ -119,13 +120,18 @@ export function appendComposerText(text: string, submit = false): Promise<void> 
   return invoke<void>(`plugin:${PLUGIN}|append_composer_text`, { text, submit });
 }
 
-/** Lifts the webview to a full-screen layer above all native chrome (true) or returns it to the thread sheet (false). Resolves once native has reparented. No-ops without the native shell. */
-export function setWebOverlay(open: boolean): Promise<void> {
+export type WebOverlayOptions = { /** Host the page in a real iOS sheet (swipe down closes it) instead of a full-screen layer. */ sheet: true; /** The swipe may not close the sheet; it is reported as `swipe-attempt`. */ locked: boolean };
+/**
+ * Lifts the webview above all native chrome (true) or returns it to the shell (false). Resolves once native has reparented. No-ops without the native shell.
+ * With `sheet`, the first call presents the sheet with the page still hidden and a repeated call reveals it / updates `locked`; the first `false` slides the
+ * sheet away and leaves a picture of the previous screen up, the second `false` removes that picture.
+ */
+export function setWebOverlay(open: boolean, options?: WebOverlayOptions): Promise<void> {
   if (!available) return Promise.resolve();
-  return invoke<void>(`plugin:${PLUGIN}|set_web_overlay`, { open });
+  return invoke<void>(`plugin:${PLUGIN}|set_web_overlay`, { open, sheet: options?.sheet ?? false, locked: options?.locked ?? false });
 }
 
-/** Fires when native closes the web overlay on its own (not in response to `setWebOverlay(false)`), e.g. thread expand/collapse. */
+/** Fires when native closes the web overlay on its own (not in response to `setWebOverlay(false)`), e.g. thread expand/collapse. For a sheet, `swipe`: the user swiped it away; `swipe-attempt`: they tried while it was locked (still open). */
 export const onWebOverlayClosed = (handler: (reason: string) => void) => listen<{ reason?: unknown }>('webOverlayClosed', payload => handler(typeof payload?.reason === 'string' ? payload.reason : 'unknown'));
 
 /** Deletes tmp copies of attachments once their message was sent. Only files in the native attachment folder are removed. */
@@ -134,7 +140,7 @@ export function discardFiles(paths: string[]): Promise<void> {
   return invoke<void>(`plugin:${PLUGIN}|discard_files`, { paths });
 }
 
-export type PickerOption = { id: string; label: string; detail?: string; disabled?: boolean; /** Provider usage limit reached: shown faded but still selectable. */ exhausted?: boolean; color?: string; group?: string; children?: PickerOption[] };
+export type PickerOption = { id: string; label: string; detail?: string; disabled?: boolean; /** Provider usage limit reached: shown faded but still selectable. */ exhausted?: boolean; color?: string; group?: string; };
 /** Presents a native selection dialog. Resolves to the chosen option id, or null when dismissed. */
 export async function pickOption(input: { title: string; options: PickerOption[]; selected?: string }): Promise<string | null> {
   if (!available) return null;

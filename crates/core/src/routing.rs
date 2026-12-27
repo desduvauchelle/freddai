@@ -26,6 +26,14 @@ pub const LAST_GOOD_MAX_AGE_SECS: u64 = 24 * 3_600;
 /// A picked run counts as in flight this long even before its thread is running, so simultaneous picks see each other.
 pub const PENDING_PICK_SECS: u64 = 30;
 
+/// A last good reading (the provider refused a newer usage check) still proves capacity for this long...
+pub const LAST_GOOD_TRUST_SECS: u64 = 3 * 3_600;
+/// ...at the price of this many extra held points per started hour of age, on top of every other reserve.
+pub const LAST_GOOD_HOURLY_MARGIN: f64 = 15.0;
+/// Extra points to hold on a last good reading of this age, or `None` when it is too old to prove anything.
+pub fn last_good_margin(age_secs: u64) -> Option<f64> {
+    (age_secs <= LAST_GOOD_TRUST_SECS).then(|| LAST_GOOD_HOURLY_MARGIN * (age_secs as f64 / 3_600.0).ceil().max(1.0))
+}
 /// Only a reading this recent shows that an account has capacity. `None` means it was just read live.
 pub fn is_verified(age_secs: Option<u64>) -> bool {
     age_secs.is_none_or(|age| age <= STALE_AFTER_SECS)

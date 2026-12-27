@@ -1,6 +1,6 @@
 use crate::runtime::{LaunchOptions, Session};
 use crate::usage::UsageWindow;
-use chrono::{TimeZone, Utc};
+use chrono::{TimeZone, Timelike, Utc};
 use serde::{Deserialize, Serialize};
 use std::str::FromStr;
 #[derive(Clone, Serialize, Deserialize)]
@@ -468,14 +468,56 @@ impl Schedule {
     /// Keep uncertain post-crash dispatches reserved rather than risk exceeding the cap.
     /// `:unlock` retries do not count: the blocked original already consumed the slot.
     pub fn run_limit_reached(&self) -> bool {
-        self.max_runs.is_some_and(|limit| {
-            self.runs
-                .iter()
-                .filter(|r| !r.id.ends_with(UNLOCK_SUFFIX))
-                .filter(|r| r.session.is_some() || r.state == "uncertain")
-                .count()
-                >= limit as usize
-        })
+        self.max_runs
+            .is_some_and(|limit| self.counted_runs() >= limit as usize)
+    }
+    /// Runs that already used up part of `max_runs`.
+    fn counted_runs(&self) -> usize {
+        self.runs
+            .iter()
+            .filter(|r| !r.id.ends_with(UNLOCK_SUFFIX))
+            .filter(|r| r.session.is_some() || r.state == "uncertain")
+            .count()
+    }
+    /// The valid arguments that stop this schedule at the instant wrongly given as `end_date` (a date with a time).
+    /// `None` when `end_date` is not such an instant, it has passed, no run is left before it, or it is too many runs away.
+    /// Prefers a hard stop (`end_date` for the day, with the hours narrowed when that is what it takes), which holds
+    /// however late the owner approves; otherwise a run count from `now`, which only holds while no run time passes first.
+    pub fn stop_at_instant(&self, now: u64) -> Option<StopFix> {
+        const CAP: usize = 1000;
+        let tz = chrono_tz::Tz::from_str(&self.timezone).ok()?;
+        let end = self.end_date.as_deref()?.trim();
+        let cutoff = chrono::DateTime::parse_from_rfc3339(end)
+            .map(|t| t.with_timezone(&tz))
+            .ok()
+            .or_else(|| {
+                ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%d %H:%M"]
+                    .iter()
+                    .find_map(|f| chrono::NaiveDateTime::parse_from_str(end, f).ok())
+                    .and_then(|t| tz.from_local_datetime(&t).single())
+            })?;
+        let cutoff_ms = u64::try_from(cutoff.timestamp_millis()).ok()?;
+        let open = Schedule { end_date: None, max_runs: None, ..self.clone() };
+        let left = open.occurrences_between(now, cutoff_ms, CAP);
+        if left == 0 || left == CAP {
+            return None;
+        }
+        let day = cutoff.format("%Y-%m-%d").to_string();
+        let start = Utc.timestamp_millis_opt(now as i64).single()?.with_timezone(&tz);
+        let fields: Vec<&str> = self.cron.split_whitespace().collect();
+        let narrowed = (fields.len() == 5 && fields[1] == "*" && start.hour() <= cutoff.hour()).then(|| {
+            format!("{} {}-{} {} {} {}", fields[0], start.hour(), cutoff.hour(), fields[2], fields[3], fields[4])
+        });
+        for cron in std::iter::once(self.cron.clone()).chain(narrowed) {
+            let candidate = Schedule { cron: cron.clone(), end_date: Some(day.clone()), max_runs: None, ..self.clone() };
+            // Exactly the wanted runs: the same number before the cutoff, and none after it.
+            if candidate.occurrences_between(now, cutoff_ms, CAP) == left
+                && candidate.next_automatic(cutoff_ms) == Ok(None)
+            {
+                return Some(StopFix::Day { cron: (cron != self.cron).then_some(cron), end_date: day });
+            }
+        }
+        Some(StopFix::Runs((left + self.counted_runs()) as u32))
     }
     pub fn validate_stop(&self) -> Result<(), String> {
         if self.max_runs == Some(0) {
@@ -527,6 +569,14 @@ impl Schedule {
         }
         count
     }
+}
+/// See [`Schedule::stop_at_instant`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum StopFix {
+    /// `end_date`, plus the cron to use when the given one would run on after the cutoff that day.
+    Day { cron: Option<String>, end_date: String },
+    /// `max_runs`, including the runs already made.
+    Runs(u32),
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Run {
@@ -858,6 +908,32 @@ mod tests {
         assert!(!spring
             .allows_automatic_at(stamp("2026-03-09T07:00:00Z"))
             .unwrap());
+    }
+    #[test]
+    fn a_cutoff_time_given_as_end_date_becomes_limits_that_stop_exactly_there() {
+        let fix = |cron: &str, end: &str, now: &str| {
+            let s: Schedule = serde_json::from_value(serde_json::json!({
+                "id":"", "name":"n", "project":"p", "account":"a", "routing":"fixed", "cron":cron,
+                "timezone":"America/Los_Angeles", "prompt":"x", "enabled":true, "end_date":end
+            }))
+            .unwrap();
+            s.stop_at_instant(stamp(now))
+        };
+        let day = |cron: Option<&str>| Some(StopFix::Day { cron: cron.map(str::to_owned), end_date: "2026-12-24".into() });
+        // Proposal 40de6727: every ten minutes until 10:59:05. A hard stop, however late it is approved.
+        assert_eq!(fix("*/10 * * * *", "2026-12-24T10:59:05-08:00", "2026-12-24T16:59:26Z"), day(Some("*/10 8-10 * * *")));
+        // Already bounded by its hours: only the date was wrong. The same instant in UTC, or without an offset, is the same day.
+        for end in ["2026-12-24T10:59:05-08:00", "2026-12-24T18:59:05Z", "2026-12-24T10:59:05", "2026-12-24 10:59"] {
+            assert_eq!(fix("*/10 9,10 * * *", end, "2026-12-24T17:01:59Z"), day(None), "{end}");
+        }
+        // Proposal 11d5aed2: 10:16 is inside an hour that would run on, so only a count can stop there (07:26 to 10:16).
+        assert_eq!(fix("6,16,26,36,46,56 * * * *", "2026-12-24T10:16:59-08:00", "2026-12-24T15:17:28Z"), Some(StopFix::Runs(18)));
+        // Across midnight the hours cannot be narrowed either.
+        assert_eq!(fix("0 * * * *", "2026-12-25T01:30:00-08:00", "2026-12-25T06:30:00Z"), Some(StopFix::Runs(3)));
+        // Nothing to suggest: passed, no run before it, a plain date, nonsense.
+        for (end, now) in [("2026-12-24T08:00:00-08:00", "2026-12-24T17:00:00Z"), ("2026-12-24T09:05:00-08:00", "2026-12-24T17:01:00Z"), ("2026-12-24", "2026-12-24T17:00:00Z"), ("soon", "2026-12-24T17:00:00Z")] {
+            assert_eq!(fix("*/10 * * * *", end, now), None, "{end}");
+        }
     }
     #[test]
     fn schedule_end_date_validation_clear_extension_and_persistence() {

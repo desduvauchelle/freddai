@@ -63,14 +63,14 @@ it('a dashboard call opens the Master Chief thread and swaps only its composer f
   expect(within(chief).getByText('Streaming reply text')).toBeTruthy();
 });
 
-function setup(status = "done") {
+function setup(status = "done", over: { accounts?: Database['accounts']; preferences?: Partial<Database['preferences']> } = {}) {
   localStorage.clear(); resetDrafts();
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   HTMLElement.prototype.scrollIntoView ??= () => {};
   bridge.invoke.mockReset().mockImplementation(async (command: string) => {
     if (command === 'account_models') return [{ model: 'gpt-6.2-sol', displayName: 'GPT 6.2 Sol', supportedReasoningEfforts: [{ reasoningEffort: 'high' }] }];
-    if (command === 'snapshot_since') return { ...base, sessions: [{ ...thread, status }, otherThread], preferences: { ...base.preferences, last: 'cx' }, revision: 1, hostId: 'unit-host', full: true };
+    if (command === 'snapshot_since') return { ...base, ...(over.accounts && { accounts: over.accounts }), sessions: [{ ...thread, status }, otherThread], preferences: { ...base.preferences, last: 'cx', ...over.preferences }, revision: 1, hostId: 'unit-host', full: true };
     if (command === 'commander_state') return { project: { id: 'mc', name: 'Master Chief', path: '/mc', objective: null, account: 'cx', model: null }, thread_id: 'chief-thread', status: 'idle' };
     if (command === 'commander_proposals') return [];
     return null;
@@ -131,8 +131,10 @@ it('submits a call utterance to the selected concrete Codex model and effort', a
   fireEvent.click(await within(sideChat()).findByRole('button', { name: 'Start voice call' }));
   const controls = await expectCallInSideChat();
   fireEvent.click(within(controls).getByRole('button', { name: 'Assistant and difficulty' }));
+  fireEvent.click(await screen.findByRole('button', { name: /^Custom/ }));
   fireEvent.click(await screen.findByRole('button', { name: 'GPT 6.2 Sol' }));
   fireEvent.click(await screen.findByRole('button', { name: 'High' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Done' }));
   await waitFor(() => expect(controls.textContent).toContain('GPT 6.2 Sol'));
   await act(async () => { bridge.segment!({ payload: { text: 'Use this next thought.', turnComplete: 1 } }); });
   await waitFor(() => expect(bridge.invoke).toHaveBeenCalledWith('queue_message', expect.objectContaining({
@@ -161,4 +163,38 @@ it('the Master Chief conversation header carries the history button left of its 
   expect(history.compareDocumentPosition(phone) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(history.closest('.native-titlebar')).toBeNull();
   expect(screen.getAllByRole('button', { name: 'Master Chief history' })).toHaveLength(1);
+});
+
+const claude = [{ id: 'cx', name: 'Claude', provider: 'claude', color: '#777' }] as Database['accounts'];
+const fixedChief = { task_routing: { chief: { accounts: [], level: 'fast' } } } as unknown as Partial<Database['preferences']>;
+const sent = (options: Record<string, unknown>) => waitFor(() => expect(bridge.invoke.mock.calls.some(([command, args]) => ['queue_message', 'launch'].includes(command) && args.session === 'chief-thread'
+  && Object.entries(options).every(([key, value]) => args.options[key] === value))).toBe(true), { timeout: 7000 });
+
+it.each(['Fable', 'Opus', 'Sonnet', 'Haiku'])('call picker: one click on %s is what the next spoken message runs on', async label => {
+  setup('done', { accounts: claude, preferences: fixedChief });
+  await waitFor(() => expect(sideChat()).toBeTruthy());
+  fireEvent.click(await within(sideChat()).findByRole('button', { name: 'Start voice call' }));
+  const controls = await expectCallInSideChat();
+  fireEvent.click(within(controls).getByRole('button', { name: 'Assistant and difficulty' }));
+  fireEvent.click(await screen.findByRole('button', { name: /^Custom/ }));
+  fireEvent.click(await screen.findByRole('button', { name: label }));
+  fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+  await waitFor(() => expect(controls.textContent).toContain(label));
+  await act(async () => { bridge.segment!({ payload: { text: 'Next thought.', turnComplete: 1 } }); });
+  await sent({ model: label.toLowerCase(), call_model_override: true });
+});
+
+it.each([['Smart', 'smart'], ['Normal', 'normal'], ['Fast', 'fast']])('composer picker: the %s preset is what the next typed message runs on, over a fixed Chief level', async (label, level) => {
+  setup('done', { accounts: claude, preferences: fixedChief });
+  await waitFor(() => expect(sideChat()).toBeTruthy());
+  const trigger = await within(sideChat()).findByRole('button', { name: 'Assistant and difficulty' });
+  expect(trigger.textContent).toContain('Fast');
+  fireEvent.click(trigger);
+  fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: label }));
+  fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+  await waitFor(() => expect(trigger.textContent).toContain(label));
+  const box = within(sideChat()).getByRole('textbox', { name: 'Message agent' });
+  fireEvent.change(box, { target: { value: `Typed on ${level}` } });
+  fireEvent.submit(box.closest('form')!);
+  await sent({ model: `freddai-level:${level}`, call_model_override: true });
 });

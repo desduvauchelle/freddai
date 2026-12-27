@@ -26,19 +26,47 @@ export function writeScope(scope: HomeScope) {
   try { localStorage.setItem(HOME_SCOPE_KEY, serializeScope(scope)); } catch { /* storage unavailable: the choice lasts for this session */ }
 }
 
-export type ScopeOption = { id: string; label: string; kind: 'all' | 'workspace' | 'project' };
+/** `group` (project options only): the heading the project is listed under, its workspace's name, or '' for a project in no workspace. */
+export type ScopeOption = { id: string; label: string; kind: 'all' | 'workspace' | 'project'; group?: string };
+/** Heading of the last project group in the picker: projects that are in no workspace. */
+export const UNGROUPED_SCOPE_LABEL = 'Other projects';
 
 /** The projects the dashboard can show at all (no Master Chief or managers); callers pass them already filtered for hidden ones. */
 const selectable = <P extends ScopeProject>(projects: readonly P[]) => projects.filter(p => !p.kind);
 
-/** "All projects", then each workspace that has at least one of `projects`, then each project. */
+/**
+ * "All projects", then each workspace that has at least one of `projects`, then each project. The projects come grouped by workspace, in workspace
+ * order (`group` = the workspace's name), each project once (under the first workspace that lists it); projects in no workspace come last
+ * (`group: ''`), so none is missing. Every picker draws its Projects section from this order.
+ */
 export function scopeOptions(projects: readonly ScopeProject[], workspaces: readonly Pick<Workspace, 'id' | 'name' | 'projects'>[] = []): ScopeOption[] {
   const list = selectable(projects), ids = new Set(list.map(p => p.id));
+  const shown = workspaces.filter(w => w.projects.some(id => ids.has(id)));
+  const placed = new Set<string>();
+  const grouped: ScopeOption[] = [];
+  for (const w of shown) for (const p of list) {
+    if (placed.has(p.id) || !w.projects.includes(p.id)) continue;
+    placed.add(p.id);
+    grouped.push({ id: `project:${p.id}`, label: p.name, kind: 'project', group: w.name });
+  }
+  for (const p of list) if (!placed.has(p.id)) grouped.push({ id: `project:${p.id}`, label: p.name, kind: 'project', group: '' });
   return [
     { id: 'all', label: 'All projects', kind: 'all' },
-    ...workspaces.filter(w => w.projects.some(id => ids.has(id))).map(w => ({ id: `ws:${w.id}`, label: w.name, kind: 'workspace' as const })),
-    ...list.map(p => ({ id: `project:${p.id}`, label: p.name, kind: 'project' as const })),
+    ...shown.map(w => ({ id: `ws:${w.id}`, label: w.name, kind: 'workspace' as const })),
+    ...grouped,
   ];
+}
+/** The picker's Projects section: one entry per heading, in order. With no workspaces at all it is a single group headed "Projects". */
+export function scopeProjectGroups<O extends ScopeOption>(options: readonly O[]): { heading: string; options: O[] }[] {
+  const groups: { heading: string; options: O[] }[] = [];
+  const projects = options.filter(o => o.kind === 'project');
+  const flat = projects.every(o => !o.group);
+  for (const o of projects) {
+    const heading = flat ? 'Projects' : o.group || UNGROUPED_SCOPE_LABEL;
+    const last = groups[groups.length - 1];
+    if (last?.heading === heading) last.options.push(o); else groups.push({ heading, options: [o] });
+  }
+  return groups;
 }
 
 /** The scope itself when it names a known workspace/project, All otherwise (deleted or hidden ids fall back). */

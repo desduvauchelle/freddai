@@ -9,6 +9,10 @@ final class ShellContainerViewController: UIViewController {
     self.content = content
     super.init(nibName: nil, bundle: nil)
   }
+
+  /// The shell decides whether the system's vertical bar is used (it turns it off while split view is on).
+  @available(iOS 27.1, *)
+  override var childForPreferredVerticalBarBehavior: UIViewController? { content }
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
   override func viewDidLoad() {

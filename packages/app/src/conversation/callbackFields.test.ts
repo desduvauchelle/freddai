@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clipSentence, extractCardFields, hidePartialLabel, shortRequest, splitImages } from './callbackFields';
+import { clipSentence, extractCardFields, plainChiefReply, hidePartialLabel, shortRequest, splitImages } from './callbackFields';
 
 describe('extractCardFields', () => {
   it('reads the new one-line format and leaves the debrief as rest', () => {
@@ -129,4 +129,26 @@ it('drops the word fragment a host clip leaves behind', () => {
   expect(shortRequest({ subject: 'Improve the Scout feature in the Freddai app so that every one of the failed bucket actions s...', title: 'Scout failed bucket actions' }))
     .toMatch(/^Improve the Scout feature .*[a-z]…$/);
   expect(shortRequest({ subject: 'Improve the Scout feature in the Freddai app so that every one of the failed bucket actions s...', title: 'x' })).not.toMatch(/ s…?$/);
+});
+
+describe('plainChiefReply', () => {
+  const body = '<spoken>Sent.</spoken>\n\nSent to [Split screen](freddai://thread/8a643aa8).';
+  it('drops the card of a finished reply', () => {
+    for (const card of ['\n\n---\n\n**STATUS: DONE**\n\n**RESULT:** The update is queued.', '\n\n---\n\n**STATUS: DONE**\n**RESULT:** The update is queued.', '\n\n**STATUS:** DONE\n\n**RESULT:** The update is queued.'])
+      expect(plainChiefReply(body + card)).toBe(body);
+  });
+  it('keeps what only the card says, without labels, the question last', () => {
+    expect(plainChiefReply('Which one?\n\n---\n\n**STATUS: DECISION NEEDED**\n\n**DECIDE:** A or B? I recommend A.\n\n**RESULT:** Waiting on your pick.')).toBe('Which one?\n\nWaiting on your pick.\n\nA or B? I recommend A.');
+    expect(plainChiefReply('**STATUS: NEEDS YOUR CHECK**\n\n**RESULT:** Installed.\n\n**YOU CHECK:** Does it open?')).toBe('Installed.\n\nDoes it open?');
+    expect(plainChiefReply('---\n\n**STATUS: DONE**\n\n**RESULT:** Queued.')).toBe('Queued.');
+    expect(plainChiefReply('Built.\n\n---\n\n**STATUS: DONE**\n\n**RESULT:** Built.\n\n**PROOF:** iPad not checked yet.')).toBe('Built.\n\niPad not checked yet.');
+    expect(plainChiefReply('**STATUS: DONE**')).toBe('DONE');
+  });
+  it('leaves replies without a card and fenced examples alone', () => {
+    for (const text of ['Hello\n\n---\n\nmore', '```\n**STATUS: DONE**\n**RESULT:** x\n```', '**Note:** fine']) expect(plainChiefReply(text)).toBe(text);
+  });
+  it('never flashes the card while it streams in', () => {
+    const full = body + '\n\n---\n\n**STATUS: DONE**\n\n**RESULT:** The update is queued.';
+    for (let i = body.length; i <= full.length; i++) expect(plainChiefReply(full.slice(0, i), true), full.slice(body.length, i)).toBe(body);
+  });
 });

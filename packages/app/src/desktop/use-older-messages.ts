@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import type { Message } from './types';
 import { mergeHistory } from '../mobile/use-thread-history';
 
@@ -48,9 +49,9 @@ export function useOlderMessages(
   const before = own.before === undefined ? thread.historyBefore ?? null : own.before;
   const latest = useRef({ id: thread.id, before, fetchPage });
   latest.current = { id: thread.id, before, fetchPage };
-  const inflight = useRef<Promise<boolean> | null>(null);
+  const inflight = useRef<Promise<boolean> | null>(null), request = useRef(0);
   const anchor = useRef<{ height: number; top: number } | null>(null);
-  useEffect(() => { inflight.current = null; setLoading(false); setError(''); setOlder({ id: thread.id, messages: [], before: undefined }); }, [thread.id]);
+  useEffect(() => { request.current++; inflight.current = null; setLoading(false); setError(''); setOlder({ id: thread.id, messages: [], before: undefined }); }, [thread.id]);
   useLayoutEffect(() => {
     const el = viewport.current;
     if (anchor.current && el) { el.scrollTop = anchor.current.top + el.scrollHeight - anchor.current.height; anchor.current = null; }
@@ -59,6 +60,7 @@ export function useOlderMessages(
     if (inflight.current) return inflight.current;
     const { id, before, fetchPage } = latest.current;
     if (!before) return Promise.resolve(false);
+    const token = ++request.current;
     setLoading(true); setError('');
     const run = (async () => {
       try {
@@ -66,10 +68,11 @@ export function useOlderMessages(
         if (latest.current.id !== id || latest.current.before !== before) return false;
         const el = viewport.current;
         if (el) anchor.current = { height: el.scrollHeight, top: el.scrollTop };
-        setOlder(previous => {
+        // Committed at once, so the cursor has moved before the next request can read it.
+        flushSync(() => setOlder(previous => {
           const base = previous.id === id ? previous : { id, messages: [] as Message[], before: undefined };
           return { id, messages: mergeHistory(page.messages, base.messages), before: page.before ?? null };
-        });
+        }));
         return page.messages.length > 0;
       } catch (reason) {
         // A failed page is shown, never mistaken for the start of the conversation.
@@ -77,8 +80,8 @@ export function useOlderMessages(
         if (latest.current.id === id) setError(reason instanceof Error ? reason.message : String(reason));
         return false;
       } finally {
-        inflight.current = null;
-        setLoading(false);
+        // A load of a thread left meanwhile must not release the current thread's.
+        if (token === request.current) { inflight.current = null; setLoading(false); }
       }
     })();
     inflight.current = run;

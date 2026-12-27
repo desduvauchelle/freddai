@@ -131,13 +131,13 @@ it("a rejected host command is shown in the pane, never replaced by fixture data
   expect(within(pane).queryByText(/Sample data/)).toBeNull();
 });
 
-it("Settings has a Scout group with Sources and Scout model", async () => {
+it("Settings has Scout sources and Scout model under Agents and models", async () => {
   render(<DesktopApp />);
   fireEvent.keyDown(window, { key: ",", ctrlKey: true });
   const nav = await screen.findByRole("navigation", { name: "Settings sections" });
-  const group = within(nav).getByRole("group", { name: "Scout" });
-  fireEvent.click(within(group).getByRole("button", { name: "Sources" }));
-  expect(await screen.findByRole("heading", { level: 1, name: "Sources" })).toBeTruthy();
+  const group = within(nav).getByRole("group", { name: "Agents and models" });
+  fireEvent.click(within(group).getByRole("button", { name: "Scout sources" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Scout sources" })).toBeTruthy();
   expect(await screen.findAllByTestId("scout-app")).not.toHaveLength(0);
   fireEvent.click(within(screen.getByRole("navigation", { name: "Settings sections" })).getByRole("button", { name: "Scout model" }));
   expect(await screen.findByRole("heading", { level: 1, name: "Scout model" })).toBeTruthy();

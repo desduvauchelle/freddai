@@ -44,3 +44,9 @@ it('hides the Master Chief report-check notices like every other host notice', (
   expect(parseSystemNotice(text)).toEqual({ kind: 'other', summary: 'Report check' });
   expect(isBackgroundWake({ id: 'commander-report-check-todo1-waiting-5', prompt: text })).toBe(true);
 });
+
+it('hides the notice that tells the AI an approved request failed', () => {
+  const text = 'Approval notice (not a user message): the user approved this request, but it failed when Freddai ran it.\n- Save the schedule "Sprint" (proposal p1): Choose a valid end date (YYYY-MM-DD)';
+  expect(parseSystemNotice(text)).toEqual({ kind: 'other', summary: 'Approval notice' });
+  expect(isBackgroundWake({ id: 'commander-approval-failed-p1', prompt: text })).toBe(true);
+});

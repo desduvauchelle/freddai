@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react';
 import { McpCatalog } from "../McpCatalog";
 import { useLatestFn } from '../hooks/use-latest-fn';
 import { navflash, navflashDom, navflashOn } from './navflash'; // navflash: temporary diagnostics
@@ -10,11 +11,12 @@ import { noteSend } from "../motion/sendFlight";
 import { usePresence } from "../motion/usePresence";
 import { markVoice, consumeVoice, clearVoice } from "../desktop/voiceOrigin";
 import { GlobalSearch } from "../search/GlobalSearch";
+import { useHistoryPager } from '../conversation/use-history-pager';
 import { useThreadHistory, type ThreadHistoryWindow } from "./use-thread-history";
 import { FailedTurnRecovery } from "../conversation/FailedTurnRecovery";
 import { describeTurnError } from "../conversation/turnError";
 import { selectionLevel } from '../desktop/model-levels';
-import { assistantUsageViews, chooseAssistantSettings } from './native-home';
+import { assistantUsageViews } from './native-home';
 import { ComposerAgentPicker } from "../desktop/ComposerAgentPicker";
 import { ModelConfigurationSettings } from "../desktop/ModelConfigurationSettings";
 import { CompanionCommandCard } from './CompanionCommandCard';
@@ -28,6 +30,9 @@ import { CompanionFreddyVoice } from "../conversation/FreddyVoicePicker";
 import { RecordingReview, ReviewContext } from "../RecordingReview";
 import { OrganizationSettings } from "./OrganizationSettings";
 import { ProductUsageFooter } from "./ProductUsageFooter";
+import { SettingsUsage } from './SettingsUsage';
+import { CompanionSettingsTabs } from './CompanionSettingsTabs';
+import { CompanionSheet } from './CompanionSheet';
 import { isCommanderThread } from "../commanderThreads";
 import { countUnreflected, logClassified, logMisclassified, sendDisposition } from './send-disposition';
 import { readOutbox, saveOutbox, retryableDelivery, retryDelayMs, queuedStatus, type Outgoing } from './outbox';
@@ -76,7 +81,7 @@ import type { ViewCacheInvoke } from '../cache';
 import { Dormouse } from '../desktop/Dormouse';
 import { navDirection, type NavDir } from './nav-motion';
 import { MascotCoverContext } from '../desktop/mascot-visibility';
-import { CommanderPanel, CommanderSheet, ProposalQuestions, tabsFor, type CommanderTab } from './commander/CommanderChrome';
+import { CommanderPanel, CommanderSheet, ProposalQuestions, chiefLabel, tabsFor, type CommanderTab } from './commander/CommanderChrome';
 import { DecisionNotesContext } from '../conversation/decisions';
 import { decisionNotesOf } from '../conversation/decisionNotes';
 import type { Proposal } from '../desktop/commander/api';
@@ -106,6 +111,8 @@ import { QuoteChip } from '../conversation/QuoteBlock';
 import { buildQuote, useQuoteDrafts } from '../conversation/quote';
 import { ThreadHandoffCard } from '../conversation/ThreadHandoffCard';
 import { ThreadConversation, type ThreadConversationServices } from './ThreadConversation';
+import { SplitPane } from './SplitPane';
+import { chromeRailShowing, railRetapTogglesSections, opensInPane, postSplit, paneStackFor, pushPane, useSplitState, type PaneItem } from './split-pane';
 import { MobileComposer } from './MobileComposer';
 import { composerOptions, deriveThreadTask, nextOrdinal, outgoingPreview as previewOutgoing, respondToRequest, threadAgentMissing, threadCanReply, threadNotLive, threadPermission, threadReplyState, threadQueue, threadSelection } from './thread-conversation-logic';
 import { useWideLayout } from './use-wide-layout';
@@ -121,6 +128,8 @@ import { describeRequest, Permission } from '../desktop/AgentRequest';
 import { ApprovalContext, approvalThreadContext } from '../desktop/ApprovalContext';
 import { isAlwaysLight, isTheme } from "../desktop/themes";
 import { useTheme } from '../desktop/use-theme';
+import { useBubbleColor } from '../appearance/use-bubble-color';
+import { BubbleColorSetting } from '../appearance/BubbleColorSetting';
 import { MascotHero } from '../desktop/MascotScenes';
 import { ManagerAvatar } from '../avatar/ManagerAvatar';
 import { ThreadActivity, companionActivity } from './ThreadActivity';
@@ -132,12 +141,12 @@ import { UsageNotice } from '../conversation/UsageNotice';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@freddai/ui/components/dropdown-menu';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@freddai/ui/components/dialog';
 import { useWebOverlay } from './use-web-overlay';
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@freddai/ui/components/sheet';
 import { ConversationUsage } from '../desktop/ConversationUsage';
 import { PermissionSelect } from '../desktop/PermissionSelect';
-import { defaultSelection, type AgentSelection, type Model } from '../desktop/agent-selection';
+import { chiefDefaultSelection, defaultSelection, hasModelCatalog, pickOverridesChiefLevel, type AgentSelection, type Model } from '../desktop/agent-selection';
 import { providerName } from '../desktop/types';
 import type { Attachment, Message, PermissionMode } from '../desktop/types';
+import { addPick, deliverPick, fullAccessOnHold, replyPermission, settlePicks, shownPermission, PICK_GRACE_MS, type HostPermission, type PermissionPicks } from '../permission-picks';
 import './mobile.css';
 import './mobile-wide.css';
 import { useConnectionStatus } from './use-connection-status';
@@ -157,7 +166,7 @@ import { readDrafts, writeDrafts, applyNativeDraft } from './drafts-store';
 import { PRIVATE_THREAD_HINT, supportsPrivateThread } from '@freddai/shared/agent/types';
 import { Badge } from '@freddai/ui/components/badge';
 import { applyPublishedShowRoutine } from '../conversation/chiefDisplay';
-import { assistantOptions, assistantLabel, attachmentLimitError, chooseSelection, hasConcreteModels, modelPillLabel, pickNewProject, PERMISSION_OPTIONS, permissionLabel, projectOptions, saveLastProject, savedLastProject, saveLastAssistant, lastAssistantFor, savedControls, saveControls, supportsPermissions } from './native-home';
+import { assistantLabel, attachmentLimitError, modelPillLabel, pickerLabel, pickNewProject, PERMISSION_OPTIONS, permissionLabel, projectOptions, saveLastProject, savedLastProject, saveLastAssistant, lastAssistantFor, savedControls, saveControls, supportsPermissions } from './native-home';
 /** How long a left private thread survives before it is purged; reopening it inside this window cancels the purge. */
 export const PRIVATE_PURGE_GRACE_MS = 1000;
 const PRIVATE_THREAD_UNSUPPORTED = 'Private threads are available on Claude, Ollama, OpenRouter and Codex accounts.';
@@ -198,6 +207,8 @@ const BOOT_READ_TIMEOUT_MS = 1500;
 type MobileAppProps = { client?: CompanionClient; onPairAgain?: () => void; desktop?: boolean; deviceSettings?: ReactNode; /** The encrypted view cache's command bridge (Tauri by default; tests pass the in-memory fake). */ viewCacheInvoke?: ViewCacheInvoke };
 /** A dashboard call's controls belong to the Master Chief conversation (they replace its composer); on the dashboard itself only the header indicator shows. */
 
+const NO_PROPOSALS: readonly Proposal[] = [];
+
 /** Phones and tablets speak through the paired Mac's local voice (device voice as fallback); one output per client. */
 export function MobileApp(props: MobileAppProps) {
   const nativeShell = useNativeShell();
@@ -207,6 +218,7 @@ export function MobileApp(props: MobileAppProps) {
 function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = false, deviceSettings, viewCacheInvoke = nativeViewCacheInvoke }: MobileAppProps) {
   navDiagnostics.render();
   const { theme, setTheme, saved: themeSaved } = useTheme();
+  const bubble = useBubbleColor();
   const [navigatorOpen, setNavigatorOpen] = useState(true);
   // One sync engine for the life of this mount: every snapshot fetch goes through it (single flight, cursor, delta). `rawData` is its raw snapshot
   // (it still holds manager projects and their conversations, needed to open a manager chat) with the last on-disk view laid under it until the Mac answers.
@@ -325,7 +337,22 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
     history?: ThreadHistoryWindow;
     /** The entry is the non-sheet conversation underneath the first sheet (e.g. Master Chief); popping it leaves sheet mode. */
     root?: boolean;
+    /** The entry is a board a thread was opened from (id `board:<id>`), not a thread. */
+    board?: OpenBoards;
   };
+  /** The board open on the Boards screen (null = the hub), and whether the hub sits behind it (false when a link opened the board directly). */
+  type OpenBoards = { id: string | null; hub: boolean; filter?: { kind: 'workspace' | 'project'; id: string } };
+  /** Everything needed to put back the page a board was opened from. */
+  type BoardReturn = {
+    screen: typeof screen; selected: string; sheet: boolean; sheetReturn: { screen: typeof screen; selected: string } | null;
+    project: typeof projectSheet; projectTab: ProjectSheetTab; managerNew: string | null; managerFromDashboard: boolean;
+    covered: CoveredThread[]; conversation?: CoveredThread; scroll: number | null;
+    /** The board page underneath, when this board was opened from a thread that was itself opened from a board. */
+    outer: BoardReturn | null;
+  };
+  const boardReturn = useRef<BoardReturn | null>(null);
+  /** Scroll offset to put back on a non-conversation page (conversations restore theirs through `returningThread`). */
+  const boardReturnScroll = useRef<number | null>(null);
   /** The new-thread composer will start a private (incognito) thread. */
   const [newPrivate, setNewPrivate] = useState(false);
   const [coveredThreads, setCoveredThreads] = useState<CoveredThread[]>([]);
@@ -346,6 +373,11 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
   function openThreadSheet(id: string) {
     navflash('nav.openThreadSheet', { id, screen, selected, sheet: threadSheet, covered: coveredThreads.length }); // navflash
     if (desktop) { setSelected(id); setScreen('conversation'); return; }
+    // From a board that is itself a sheet, the thread goes on top of it and closing the thread shows the board again.
+    if (screen === 'boards' && threadSheet) {
+      returningThread.current = undefined;
+      setCoveredThreads([...coveredThreads, { id: `board:${boardsOpen.id ?? ''}`, board: boardsOpen, project: null, commander: { open: false, tab: commanderTab }, transcript: null, scroll: null }]);
+    }
     if (!sheetReturn.current) sheetReturn.current = { screen, selected };
     setSelected(id);
     setScreenState('conversation');
@@ -379,7 +411,7 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
   function sheetBack() {
     // Swiping the native review sheet away reports navBack, which cancels the review exactly like the X button.
     if (dashboardReviewingRef.current) { window.dispatchEvent(new Event(DISMISS_REVIEW_EVENT)); return; }
-    if (coveredThreads.length) { closeThreadSheet(); return; }
+    if (screen === 'boards' || coveredThreads.length) { closeThreadSheet(); return; }
     if (projectSheet?.thread || managerNew) backToProjectList(); else closeThreadSheet();
   }
   function closeThreadSheet() {
@@ -387,6 +419,20 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
     if (sheetExiting) return;
     const parent = coveredThreads.at(-1);
     jsTrace(`sheet.close covered=${coveredThreads.length} parent=${parent ? `${parent.id} root=${!!parent.root} held=${parent.thread && parent.thread.messagesLoaded !== false ? parent.thread.messages.length : 'no'}` : 'none'} selected=${selected}`);
+    const canAnimate = threadSheet && !nativeShell && typeof matchMedia === 'function' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (screen === 'boards' && boardReturn.current) {
+      // The web sheet slides away only when the page underneath is not a sheet itself.
+      if (canAnimate && !boardReturn.current.sheet) { setSheetExiting(true); sheetExitTimer.current = setTimeout(closeBoard, 200); }
+      else closeBoard();
+      return;
+    }
+    if (parent?.board) {
+      setCoveredThreads(coveredThreads.slice(0, -1));
+      setBoardsOpen(parent.board);
+      setProjectSheet(null);
+      setScreenState('boards');
+      return;
+    }
     if (parent) {
       returningThread.current = { ...parent };
       setCoveredThreads(coveredThreads.slice(0, -1));
@@ -397,7 +443,6 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
       setSheetOpen(parent.commander.open);
       return;
     }
-    const canAnimate = threadSheet && !nativeShell && typeof matchMedia === 'function' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (canAnimate) { setSheetExiting(true); sheetExitTimer.current = setTimeout(finishCloseThreadSheet, 200); return; }
     finishCloseThreadSheet();
   }
@@ -416,7 +461,7 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
     setScreenState('new');
     setThreadSheet(true);
   }
-  const dashboardRetained = screen === 'dashboard' || (threadSheet && sheetReturn.current?.screen === 'dashboard');
+  const dashboardRetained = screen === 'dashboard' || (threadSheet && sheetReturn.current?.screen === 'dashboard') || (screen === 'boards' && boardReturn.current?.screen === 'dashboard');
   const sheetBackRef = useRef(sheetBack);
   sheetBackRef.current = sheetBack;
   /** The native sheet's swipe-down waits for a new mode from us (it keeps a full-screen cover up until then). If navBack changed nothing, say so loudly and send the dashboard mode ourselves. */
@@ -507,21 +552,72 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
   const [scoutTab, setScoutTab] = useState<ScoutTabId>('inflow');
   const openScout = (tab: ScoutTabId = 'inflow') => { scoutFrom.current = screen === 'dashboard' ? 'dashboard' : 'threads'; setScoutTab(tab); setWorkspacesOpen(false); setScreen('scout'); };
   const openSchedules = () => { schedulesFrom.current = screen === 'dashboard' ? 'dashboard' : 'threads'; setScreen('schedules'); };
-  const boardsFrom = useRef<'threads' | 'dashboard'>('threads');
-  /** The board open on the Boards screen (null = the hub), and whether the hub sits behind it (false when a link opened the board directly). */
-  const [boardsOpen, setBoardsOpen] = useState<{ id: string | null; hub: boolean; filter?: { kind: 'workspace' | 'project'; id: string } }>({ id: null, hub: true });
-  const openBoards = (id?: string, filter?: { kind: 'workspace' | 'project'; id: string }) => { if (screen !== 'boards') boardsFrom.current = screen === 'dashboard' ? 'dashboard' : 'threads'; setBoardsOpen({ id: id ?? null, hub: !id, filter }); setWorkspacesOpen(false); setScreen('boards'); };
-  /** Opens one board as a near-full-height sheet over the retained dashboard (the home board row). Swiping down or Close returns to the dashboard. */
-  function openBoardSheet(id: string) {
-    if (desktop) { openBoards(id); return; }
+  const [boardsOpen, setBoardsOpen] = useState<OpenBoards>({ id: null, hub: true });
+  /**
+   * The one way onto the Boards screen: remembers the page it leaves (thread, sheets, project, scroll), and `closeBoard` puts exactly that back.
+   * Every entry point (chat link, home row, All boards, widget) goes through here, so none of them decides where closing leads.
+   */
+  function showBoards(open: OpenBoards, asSheet: boolean) {
+    const scroll = viewport.current?.scrollTop ?? null;
+    const conversation: CoveredThread | undefined = screen === 'conversation' && selected ? {
+      id: selected, project: projectSheet, commander: { open: sheetOpen, tab: commanderTab },
+      transcript, thread: task, scroll: scroll ?? 0, history: history.window, root: !threadSheet,
+    } : undefined;
+    if (screen !== 'boards') {
+      const overBoard = coveredThreads.some(entry => entry.board) || sheetReturn.current?.screen === 'boards';
+      boardReturn.current = {
+        screen, selected, sheet: threadSheet, sheetReturn: sheetReturn.current, project: projectSheet, projectTab, managerNew, managerFromDashboard: managerFromDashboard.current,
+        covered: coveredThreads, conversation, scroll, outer: overBoard ? boardReturn.current : null,
+      };
+    }
+    jsTrace(`board.open id=${open.id ?? 'hub'} from=${screen} sheet=${threadSheet} covered=${coveredThreads.length} asSheet=${asSheet}`);
+    setBoardsOpen(open);
+    setWorkspacesOpen(false);
+    if (!asSheet) { setScreen('boards'); return; }
+    if (conversation) { returningThread.current = undefined; setCoveredThreads([...coveredThreads, conversation]); }
     if (!sheetReturn.current) sheetReturn.current = { screen, selected };
+    managerFromDashboard.current = false;
     setProjectSheet(null);
-    setBoardsOpen({ id, hub: false });
+    setSheetOpen(false);
     setScreenState('boards');
     setThreadSheet(true);
   }
+  /** Leaves the Boards screen for the page it was opened from. */
+  function closeBoard() {
+    const back = boardReturn.current;
+    jsTrace(`board.close to=${back?.screen ?? 'none'} sheet=${back?.sheet ?? false} covered=${back?.covered.length ?? 0}`);
+    if (!back) { setScreen('dashboard'); return; }
+    boardReturn.current = back.outer;
+    sheetReturn.current = back.sheetReturn;
+    managerFromDashboard.current = back.managerFromDashboard;
+    returningThread.current = back.conversation && { ...back.conversation };
+    boardReturnScroll.current = back.conversation ? null : back.scroll;
+    setCoveredThreads(back.covered);
+    setSelected(back.selected);
+    setProjectSheet(back.project);
+    setProjectTab(back.projectTab);
+    setManagerNew(back.managerNew);
+    if (back.conversation) { setCommanderTab(back.conversation.commander.tab); setSheetOpen(back.conversation.commander.open); }
+    setThreadSheet(back.sheet);
+    setScreenState(back.screen);
+  }
+  /** The Boards list, full screen. */
+  const openBoards = (filter?: OpenBoards['filter']) => showBoards({ id: null, hub: true, filter }, false);
+  /** One board: in the workspace pane while split view shows one, otherwise as a sheet over the page (the Mac-width layout and the browser's chat use the full screen). */
+  function openBoard(id: string) {
+    if (opensInPane(split, { kind: 'board', id }, undefined)) { jsTrace(`split.pane.open kind=board id=${id}`); setPaneOpen({ kind: 'board', id }); return; }
+    showBoards({ id, hub: false }, !desktop && (iosThreadSheets || screen !== 'conversation'));
+  }
   const boardsAvailable = companionBoardsAvailable(client, data);
-  const boardsState = useBoards(boardsAvailable ? client.boards : undefined, { active: screen === 'boards' || (screen === 'project' && projectTab === 'boards'), log: client.log ? (event, detail) => client.log!(event, detail) : undefined });
+  // Split view (folding iPhone, unfolded): what was opened from the chat into the workspace pane. Kept while folded, so unfolding shows it again.
+  const split = useSplitState();
+  // What was opened in the workspace pane, oldest first: the last one shows, closing it shows the one before (or the pane's home view).
+  const [paneStack, setPaneStack] = useState<PaneItem[]>([]);
+  const paneShown = split.active ? paneStackFor(paneStack, screen === 'conversation' ? selected : undefined, id => rawData.threads.some(t => t.id === id)) : [];
+  const paneItem = paneShown.length ? paneShown[paneShown.length - 1] : null;
+  const setPaneOpen = (item: PaneItem | null) => setPaneStack(stack => item ? pushPane(stack, item) : []);
+  const closePane = () => setPaneStack(stack => { const top = paneShown[paneShown.length - 1]; return top ? stack.filter(x => !(x.kind === top.kind && x.id === top.id)) : []; });
+  const boardsState = useBoards(boardsAvailable ? client.boards : undefined, { active: screen === 'boards' || (screen === 'project' && projectTab === 'boards') || paneItem?.kind === 'board', log: client.log ? (event, detail) => client.log!(event, detail) : undefined });
   const loggedDashboardScope = useRef('');
   useWidgetBoardsSync(boardsAvailable ? client.boards : undefined, boardsState, { log: client.log ? (event, detail) => client.log!(event, detail) : undefined, hostLacksBoards: data.hostCapabilities !== undefined && data.hostCapabilities.boards !== true });
   useEffect(() => {
@@ -535,6 +631,8 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
   }, [boardsAvailable, boardsState.boards, boardsState.unavailable]);
   const [googleOpen,setGoogleOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Access modes picked on this device for existing threads, kept only until the Mac's snapshot shows them (see permission-picks).
+  const [permissionPicks, setPermissionPicks] = useState<PermissionPicks>({});
   const [controls, setControls] = useState<Record<string, { selection: AgentSelection; permission: PermissionMode }>>(() => Object.fromEntries(Object.entries(savedControls()).map(([key, selection]) => [key, { selection, permission: 'bypass' as PermissionMode }])));
   useEffect(() => { saveControls(controls); }, [controls]);
   const [attachments, setAttachments] = useState<Record<string, Attachment[]>>({});
@@ -616,6 +714,8 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
   // Native attachments already uploaded to the Mac, by tmp path, so a retried send does not upload twice.
   const uploaded = useRef<Record<string, Attachment>>({});
   const [models, setModels] = useState<{ key: string; list: Model[] }>({ key: '', list: [] });
+  /** The agent picker a native button opened: the open composer or call's, the dashboard's default for all projects, or one project's. */
+  const [agentPicker, setAgentPicker] = useState<{ for: 'thread' } | { for: 'dashboard' } | { for: 'project'; project: string; assistant: string } | null>(null);
   const { pendingMessages, task: fetchedTask } = deriveThreadTask(rawData.threads, outgoing, selected);
   const returning = returningThread.current?.id === selected ? returningThread.current : undefined;
   // The engine keeps every open thread's transcript (covered threads included) plus the 8 most recently closed, and the disk copy fills in below that,
@@ -688,21 +788,27 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
   const managerFirstRun = screen === 'new' && !!managerScope;
   const isManagerChat = !!managerScope && screen === 'conversation';
   const isChiefChat = isCommander || isManagerChat;
+  // Split Screen's right pane is the Office view while the pane is on its home; the shell shows it (see `setPaneOffice` in the native shell).
+  const paneOfficeHome = split.active && !paneItem && isChiefChat && !!client.commander;
+  useEffect(() => { postSplit(paneOfficeHome ? 'office-on' : 'office-off'); }, [paneOfficeHome]);
   /** Full-screen Master Chief inside the native shell (no sheet, no back): the native Master Chief | Overview bar already names it, so the web header drops its title pill. Mirrors the native `homeCommander` state. */
   const nativeHomeChief = nativeShell && isCommander && !threadSheet && !projectSheet?.thread;
   const compactCommander = isChiefChat && !desktop;
   const [commanderTab, setCommanderTab] = useState<CommanderTab>('board'), [sheetOpen, setSheetOpen] = useState(false);
   const chiefScope = managerScope ?? COMMANDER_SCOPE;
   const sheetTab = tabsFor(chiefScope).some(t => t.id === commanderTab) ? commanderTab : tabsFor(chiefScope)[0].id;
+  /** The workspace pane's own view (split view): the sections above plus the Virtual Office, opening on Threads. Kept apart from the sheet's tab. */
   const commanderOnDashboard = nativeShell && dashboardRetained && !!commanderProject;
-  const commanderData = useCommanderData(client, (isCommander || commanderOnDashboard || dashboardCallActive) && connected, { lists: isCommander, activity: isCommander && sheetOpen && sheetTab === 'activity', seed: boot?.commander });
+  const commanderData = useCommanderData(client, (isCommander || commanderOnDashboard || dashboardCallActive) && connected, { lists: isCommander, activity: isCommander && ((sheetOpen && sheetTab === 'activity')), seed: boot?.commander });
   // The open manager chat (or its first run): polled like Master Chief's, scoped to the managed project. Activity only while that tab is showing.
-  const managerData = useCommanderData(client, !!managerScope && connected && !!client.commander, { scope: chiefScope, lists: true, activity: isManagerChat && sheetOpen && sheetTab === 'activity' });
+  const managerData = useCommanderData(client, !!managerScope && connected && !!client.commander, { scope: chiefScope, lists: true, activity: isManagerChat && ((sheetOpen && sheetTab === 'activity')) });
   const chiefData = managerScope ? managerData : commanderData;
   const chiefRespond = useMemo(() => client.commander ? bindCommander(client.commander, managerScope?.projectId).respond : (() => Promise.reject(new Error('Your Mac does not support Master Chief.'))) as CommanderClient['respond'], [client.commander, managerScope?.projectId]);
   // The one conversation per chief that mobile shows is its main one; when the Mac names the chief's thread, only that thread counts (a proposal with no originating conversation is asked there).
   const isChiefMain = isChiefChat && (!chiefData.state?.thread_id || chiefData.state.thread_id === task?.id);
   // Answered proposals live on as one-line notes in the transcript, like on the Mac: from the host's stored proposals, plus what was just answered here (ahead of the next poll).
+  // After a relaunch the disk copy may still say "pending" for a question answered since: ask only what the Mac has confirmed.
+  const chiefQuestions = chiefData.loaded ? chiefData.proposals : NO_PROPOSALS;
   const [chiefDecided, setChiefDecided] = useState<Record<string, Proposal>>({});
   const chiefDecisionNotes = useMemo(() => decisionNotesOf([...chiefData.proposals.filter(p => p.status !== 'pending'), ...Object.values(chiefDecided)], isChiefChat ? task?.id ?? null : null), [chiefData.proposals, chiefDecided, isChiefChat, task?.id]);
   const onChiefDecided = (r: Proposal) => { setChiefDecided(d => ({ ...d, [r.id]: r })); void chiefData.refresh(); };
@@ -739,7 +845,7 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
     // The conversation a native sheet is covering (Master Chief under a project thread) stays open while the sheet is up: left out of the set, the Mac answers it
     // unloaded and the transcript, the live updates and an active call under the sheet would all be gone by the time the sheet closes.
     const underSheet = threadSheet && sheetReturn.current?.screen === 'conversation' ? sheetReturn.current.selected : undefined;
-    return openThreadIds({ screen, selected, embedded: embeddedThread, callThread: callTarget?.thread, covered: coveredThreads.map(c => c.id), underSheet, backgroundCall: backgroundCallId, callCommander: callCommanderId });
+    return openThreadIds({ screen, selected, embedded: embeddedThread, callThread: callTarget?.thread, covered: coveredThreads.filter(c => !c.board).map(c => c.id), underSheet, backgroundCall: backgroundCallId, callCommander: callCommanderId });
   }, [screen, selected, embeddedThread, callTarget?.thread, coveredThreads, backgroundCallId, callCommanderId, threadSheet]);
   const openKey = openIds.join('|');
   // Opening or closing a thread only changes this set: the engine keeps its cursor and state, never aborts a fetch in flight, and fetches the new transcript.
@@ -934,6 +1040,20 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
       if (!guess) setError(`Couldn't open Master Chief: ${message}`);
     }
   }
+  /**
+   * The one place a model/agent pick is stored on this device, for every picker (native sheet or web dialog, call or composer); every send reads it back.
+   * A Mac too old to let a pick win over its fixed Chief level refuses here, before anything looks picked.
+   */
+  function pickSelection(key: string, value: AgentSelection, permission: PermissionMode, chief = false) {
+    const level = data.taskRouting?.chief?.level;
+    if (chief && level && level !== 'auto' && value.model !== `freddai-level:${level}` && !data.hostCapabilities?.call_model_override) {
+      console.warn(JSON.stringify({ event: 'mobile.call_model_host_outdated', chiefLevel: level, requested: value.model }));
+      setError('Your Mac is using the configured Chief model. Reopen the updated Freddai on your Mac to enable this switch.');
+      return;
+    }
+    console.debug(JSON.stringify({ event: 'mobile.agent_picked', key, agent: value.agent, model: value.model, effort: value.effort, speed: value.speed }));
+    setControls(old => ({ ...old, [key]: { permission, selection: value } }));
+  }
   const controlsRef = useRef(controls);
   controlsRef.current = controls;
   async function sendToCommander(text: string, call = false, sendOptions?: CallSendOptions) {
@@ -942,8 +1062,8 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
     if (call) logCall('transport_start', { at: Date.now(), route: id ? 'reply' : 'start', via: 'commander' });
     if (id) {
       // The composer's current pick travels with every call turn (read at send time), so switching model mid-call takes effect.
-      const picked = callOverride ?? controlsRef.current[id]?.selection;
-      const options = picked ? { call_model_override: !!callOverride, agent: picked.agent, model: picked.model.trim() || null, effort: picked.effort === 'default' ? null : picked.effort, speed: picked.speed === 'fast' ? 'fast' : null, update_agent_controls: true } : undefined;
+      const picked = controlsRef.current[id]?.selection;
+      const options = picked ? { ...(pickOverridesChiefLevel(true, picked) && { call_model_override: true }), agent: picked.agent, model: picked.model.trim() || null, effort: picked.effort === 'default' ? null : picked.effort, speed: picked.speed === 'fast' ? 'fast' : null, update_agent_controls: true } : undefined;
       console.debug(JSON.stringify({ event: 'mobile.commander_send', thread: id, picked: !!picked, ...options }));
       await client.reply({ thread: id, prompt: text, requestId, options: call ? { ...options, steer: true, ...focusSendOptions(call, sendOptions) } : options });
       // A failed turn pauses a queue that still holds messages, and a paused queue never drains: the next thing the user says must run.
@@ -1001,11 +1121,33 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
   const linkedThreadModelParts = useCallback((t: CompanionThread) => threadModelParts({ accountId: t.agent, provider: t.provider, options: t.options }, labelAccounts), [labelAccounts]);
   const provider = screen === 'new' ? selectedAssistant?.provider || newProjectData?.provider : conversationAssistant?.provider || task?.provider;
   const controlKey = screen === 'new' ? `new:${newProject}:${assistant}:${provider || ''}` : selected;
-  const selection = controls[controlKey]?.selection || (screen === 'new' ? defaultSelection : threadSelection(task));
-  const permission = controls[controlKey]?.permission || (screen === 'new' ? 'bypass' : threadPermission(task));
+  // Master Chief and manager chats run on the level fixed in Settings until a model is picked here; the pick then wins (`ownerPick`).
+  const selectionForChief = isChiefProject(screen === 'new' ? newProjectData : conversationProject);
+  const selection = controls[controlKey]?.selection || chiefDefaultSelection(selectionForChief, data.taskRouting?.chief?.level, screen === 'new' ? defaultSelection : threadSelection(task));
+  const ownerPick = pickOverridesChiefLevel(selectionForChief, controls[controlKey]?.selection);
+  // A new thread's mode is this device's choice. An existing thread's mode is the Mac's: a pick here is stored there at once.
+  const threadPick = screen === 'new' ? undefined : permissionPicks[selected];
+  const permission = screen === 'new' ? controls[controlKey]?.permission || 'bypass' : shownPermission(threadPick, task?.options);
+  const permissionHeld = screen !== 'new' && fullAccessOnHold(threadPick, task?.options);
+  /** What a send carries: the new thread's mode, or on a reply only a pick the Mac has not received. Never the mode merely displayed. */
+  const sendPermission = screen === 'new' ? permission : replyPermission(threadPick);
+  const permissionSent = (id: string) => setPermissionPicks(old => deliverPick(old, id, Date.now()));
+  useEffect(() => { setPermissionPicks(old => settlePicks(old, id => rawData.threads.find(t => t.id === id)?.options, Date.now())); }, [rawData.threads]);
+  /** Stores the owner's pick on the Mac now, running thread or not, so it survives a relaunch and every device shows it. If the Mac refuses, the pick stays here and rides on the next reply (how a restricted thread is released). */
+  function pickThreadPermission(id: string, mode: PermissionMode, host: HostPermission, onError: (message: string) => void) {
+    setPermissionPicks(old => addPick(old, id, mode, host));
+    client.setPermissionMode({ thread: id, mode }).then(() => {
+      setPermissionPicks(old => deliverPick(old, id, Date.now(), mode));
+      setRetry(v => v + 1);
+      setTimeout(() => setPermissionPicks(old => settlePicks(old, () => undefined, Date.now())), PICK_GRACE_MS + 50);
+    }).catch(e => {
+      console.error(JSON.stringify({ event: 'mobile.permission_mode_live_failed', thread: id, mode, error: String(e) }));
+      onError(`Could not switch access mode: ${e instanceof Error ? e.message : String(e)}`);
+    });
+  }
   const files = attachments[key] || [];
   /** The composer's agent picker rows (with each account's usage ring) for a project. */
-  const pickerOptions = (project?: CompanionProject) => project?.assistants?.map(a => ({ id: a.id, label: assistantLabel(a), provider: a.provider, color: a.color, usage: assistantUsageViews(data.productUsage).get(a.id) })) || [];
+  const pickerOptions = (project?: Pick<CompanionProject, 'assistants'>) => project?.assistants?.map(a => ({ id: a.id, label: assistantLabel(a), provider: a.provider, color: a.color, usage: assistantUsageViews(data.productUsage).get(a.id) })) || [];
   const loadModels = useCallback(() => client.models!(screen === 'new' ? { project: newProject, assistant: assistant || undefined } : { thread: selected, assistant: conversationAgent || undefined }), [client, screen, newProject, assistant, selected, conversationAgent]);
   useEffect(() => {
     const el = textarea.current;
@@ -1076,6 +1218,7 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
   const homeReading = useRef<{ id: string; top: number; history?: ThreadHistoryWindow } | null>(null);
   const resumeHome = nativeHomeChief && homeReading.current?.id === selected ? homeReading.current : null;
   const history = useThreadHistory(screen === 'conversation' ? task : undefined, client, viewport, returning?.history ?? resumeHome?.history, { fill: !taskNotLive });
+  const pager = useHistoryPager(viewport, screen === 'conversation' ? task?.id : undefined, history), loadingOlder = history.loading || pager.paging;
   const showOverview = useRef<() => void>(() => {});
   showOverview.current = () => {
     const el = viewport.current;
@@ -1118,6 +1261,12 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
     if (screen !== 'project' || saved === null || !el) return;
     projectListScroll.current = null;
     el.scrollTop = saved; historyScrollTop.current = saved;
+  }, [screen]);
+  useLayoutEffect(() => {
+    const el = viewport.current, saved = boardReturnScroll.current;
+    if (screen === 'boards' || saved === null) return;
+    boardReturnScroll.current = null;
+    if (el && screen !== 'conversation') { el.scrollTop = saved; historyScrollTop.current = saved; }
   }, [screen]);
   // The docked chip shrinks the transcript: keep the latest message in view when it appears.
   useEffect(() => { const el = viewport.current; if (quote && el && nearBottom.current) el.scrollTop = el.scrollHeight; }, [quote?.id]);
@@ -1288,7 +1437,8 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
     const requestId = requestIds.current[sentKey] ||= crypto.randomUUID();
     // Native files show in the pending bubble right away; their real ids come from the upload below.
     const sentFiles: Attachment[] = fromNative ? nativeFiles.map(file => ({ id: file.path, name: file.name, bytes: file.bytes, mime: file.mime, sha256: '' })) : files;
-    const baseOptions = { ...composerOptions(selection, permission, provider), ...(startsPrivate && { private: true }) };
+    const baseOptions = { ...composerOptions(selection, sendPermission, provider, ownerPick), ...(startsPrivate && { private: true }) };
+    if (screen !== 'new' && sendPermission) permissionSent(selected);
     const ordinal = isNew ? 1 : nextOrdinal(task, outgoing, selected, prompt);
     const targetThread = managerTarget ? managerTarget.thread : isNew ? '' : selected;
     const message: Outgoing = { id: requestId, thread: targetThread, project: managerTarget ? managerTarget.project : isNew ? newProject : task!.project, prompt, ordinal, startsTurn: steer || classifySend(targetThread, requestId, { isNew: isNew && !targetThread }), acknowledged: false, attachments: sentFiles, nativeFiles,
@@ -1480,10 +1630,10 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
   const floatingHeader = isChiefChat || nativeConversation || (nativeNew && managerFirstRun);
   useEffect(() => { if (!isChiefChat) setSheetOpen(false); }, [isChiefChat]);
 
-  // Model catalog for the native pills (only Codex has one; Claude uses fixed aliases, like AgentControls).
+  // Model catalog for the native pills (Claude uses fixed aliases).
   const modelKey = `${screen === 'new' ? `new:${newProject}:${assistant}` : `${selected}:${conversationAgent}`}:${provider || ''}`;
   useEffect(() => {
-    if (!(nativeNew || nativeConversation) || !['codex', 'ollama', 'antigravity', 'openrouter'].includes(provider || '') || !client.models || !connected) return;
+    if (!(nativeNew || nativeConversation) || !hasModelCatalog(provider) || !client.models || !connected) return;
     let live = true;
     loadModels().then(list => { if (live) setModels({ key: modelKey, list }); })
       .catch(e => { if (live) setError(`Couldn’t load models: ${e instanceof Error ? e.message : String(e)}`); });
@@ -1499,57 +1649,68 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
     const id = await choose('Project', projectOptions(scopedData.projects, data.threadList?.projectNameUppercase), newProject);
     if (id && id !== newProject) { setNewProject(id); delete requestIds.current.new; }
   }
-  async function pickAssistant() { await pickComposerSettings(); }
-  async function pickComposerSettings() {
-    const project = screen === 'new' ? newProjectData : conversationProject;
-    const current = screen === 'new' ? assistant : conversationAgent;
-    const picked = await chooseAssistantSettings(choose, project?.assistants || [], current, false, data.modelConfiguration, data.productUsage, selection.model);
-    if (!picked) return;
-    const nextProvider = project?.assistants?.find(a => a.id === picked.agent)?.provider || provider;
-    const catalog = picked.model === '__custom' && client.models ? await client.models(screen === 'new' ? { project: newProject, assistant: picked.agent } : { thread: selected, assistant: picked.agent }) : [];
-    const result = picked.model === '__custom' ? await chooseSelection(choose, nextProvider, catalog, selection, data.modelConfiguration, true) : { model: picked.model, effort: 'default' };
-    if (!result) return;
-    const { model, effort, speed } = result;
-    const key = screen === 'new' ? `new:${newProject}:${picked.agent}:${nextProvider || ''}` : controlKey;
-    if (screen === 'new') { rememberAssistant(newProject, picked.agent); delete requestIds.current.new; }
-    setControls(old => ({ ...old, [key]: { permission, selection: { agent: picked.agent, model, effort, speed } } }));
+  /** The one agent/model picker of the open composer or call, with its stored choice. The web composer, the call and every native button render exactly this. */
+  const threadPicker: ComponentProps<typeof ComposerAgentPicker> = {
+    options: pickerOptions(screen === 'new' ? newProjectData : conversationProject), agent: screen === 'new' ? assistant : conversationAgent, missing: screen === 'conversation' && agentMissing,
+    provider, dispatchedModel: screen === 'conversation' ? task?.requestModel : undefined, modelConfiguration: data.modelConfiguration, native: !!client.models, loadModels: client.models ? loadModels : undefined,
+    onAgentChange: (id, model) => {
+      let key = controlKey;
+      if (screen === 'new') {
+        rememberAssistant(newProject, id);
+        delete requestIds.current.new;
+        key = dashboardControlKey(newProjectData!, id);
+      }
+      pickSelection(key, { agent: id, model, effort: 'default' }, permission, selectionForChief);
+    },
+    value: selection, onChange: value => pickSelection(controlKey, value, permission, selectionForChief),
+  };
+  /** The same picker for the native dashboard: `automatic` is its default for all projects, otherwise one project's own choice. */
+  function dashboardPicker(): ComponentProps<typeof ComposerAgentPicker> {
+    const projectFor = (id: string) => data.projects.find(p => p.kind !== 'commander' && (!id || p.assistants?.some(a => a.id === id)));
+    const providerFor = (id: string) => { const project = projectFor(id); return project && (dashboardAssistantFor(project, id)?.provider || project.provider); };
+    const source = projectFor(dashboardAssistant);
+    const assistants = [...new Map(data.projects.flatMap(p => p.assistants ?? []).map(a => [a.id, a])).values()];
+    const pick = (agent: string, { model, effort, speed }: AgentSelection) => {
+      setDashboardAssistant(agent);
+      const provider = providerFor(agent);
+      if (!provider) return;
+      setControls(old => {
+        const next = { ...old };
+        for (const project of data.projects) {
+          if ((dashboardAssistantFor(project, agent)?.provider || project.provider) !== provider) continue;
+          const key = dashboardControlKey(project, agent);
+          next[key] = { permission: old[key]?.permission ?? 'bypass', selection: { model, effort, speed } };
+        }
+        return next;
+      });
+    };
+    return {
+      options: [{ id: '', label: 'Automatic' }, ...pickerOptions({ assistants })], agent: dashboardAssistant, provider: providerFor(dashboardAssistant), modelConfiguration: data.modelConfiguration,
+      native: !!client.models, loadModels: client.models && source ? () => client.models!({ project: source.id, assistant: dashboardAssistantFor(source, dashboardAssistant)?.id }) : undefined,
+      value: (source && controls[dashboardControlKey(source, dashboardAssistant)]?.selection) ?? defaultSelection,
+      onAgentChange: (id, model) => pick(id, { model, effort: 'default' }), onChange: value => pick(dashboardAssistant, value),
+    };
   }
-  const callStartedAt = threadCallState?.startedAt ?? (dashboardCall.active ? dashboardCall.startedAt : null);
-  const [callPick, setCallPick] = useState<{ startedAt: number; selection: AgentSelection } | null>(null);
-  const chiefCall = isCommander || (screen === 'new' && !!commanderProject && newProject === commanderProject.id);
-  const callOverride = chiefCall && callPick?.startedAt === callStartedAt ? callPick?.selection : undefined;
-  const chiefLevel = data.taskRouting?.chief?.level;
-  const callSelection = callOverride ?? (chiefCall && chiefLevel && chiefLevel !== 'auto' ? { ...selection, model: `freddai-level:${chiefLevel}` } : selection);
-  const callLabel = chiefCall && provider ? modelPillLabel(provider, callSelection, modelList) : undefined;
-  async function pickCallModel() {
-    if (!chiefCall || !provider || callStartedAt == null) return;
-    let catalog = modelList;
-    if (!hasConcreteModels(provider, catalog) && client.models) {
-      try { catalog = await loadModels(); setModels({ key: modelKey, list: catalog }); }
-      catch (error) { setError(`Couldn’t load call models: ${String(error)}`); return; }
-    }
-    if (!hasConcreteModels(provider, catalog)) { setError('No models available for this call connection.'); return; }
-    const result = await chooseSelection(choose, provider, catalog, callSelection, data.modelConfiguration, true, true);
-    if (!result) return;
-    if (chiefLevel && chiefLevel !== 'auto' && result.model !== `freddai-level:${chiefLevel}` && !data.hostCapabilities?.call_model_override) {
-      const message = 'Your Mac is using the configured Chief model. Reopen the updated Freddai on your Mac after the call to enable this switch.';
-      console.warn(JSON.stringify({ event: 'mobile.call_model_host_outdated', chiefLevel, requested: result.model }));
-      setError(message);
-      return;
-    }
-    setCallPick({ startedAt: callStartedAt, selection: { ...selection, ...result } });
+  function projectPicker(projectId: string, assistantId: string): ComponentProps<typeof ComposerAgentPicker> | null {
+    const target = data.projects.find(p => p.id === projectId);
+    if (!target) return null;
+    const chosen = target.assistants?.find(a => a.id === assistantId), key = dashboardControlKey(target, assistantId);
+    // The card already names its agent; only that agent's level or model is chosen here.
+    return {
+      options: pickerOptions({ assistants: target.assistants?.filter(a => a.id === assistantId) }), agent: assistantId, provider: chosen?.provider || target.provider, modelConfiguration: data.modelConfiguration,
+      native: !!client.models, loadModels: client.models ? () => client.models!({ project: target.id, assistant: chosen?.id }) : undefined,
+      value: controls[key]?.selection ?? defaultSelection, onAgentChange: () => {}, onChange: value => pickSelection(key, value, controls[key]?.permission ?? 'bypass'),
+    };
   }
-  /** Records the choice, and on a live thread applies it to the running turn now (mirrors desktop). Failures show in the error banner. */
+  const openPicker = agentPicker && (agentPicker.for === 'thread' ? threadPicker : agentPicker.for === 'dashboard' ? dashboardPicker() : projectPicker(agentPicker.project, agentPicker.assistant));
+  const callLabel = callInView && (screen === 'conversation' || screen === 'new') && provider ? pickerLabel(provider, selection, modelList) : undefined;
+  /** A new thread keeps the choice here; an existing thread stores it on the Mac at once (mirrors desktop). Failures show in the error banner. */
   function changePermission(mode: PermissionMode) {
-    setControls(old => ({ ...old, [controlKey]: { selection, permission: mode } }));
-    if (screen === 'new' || !task || !busyThread) return;
-    client.setPermissionMode({ thread: task.id, mode }).then(() => setRetry(v => v + 1)).catch(e => {
-      console.error(JSON.stringify({ event: 'mobile.permission_mode_live_failed', thread: task.id, mode, error: String(e) }));
-      setError(`Could not switch access mode on the running thread: ${e instanceof Error ? e.message : String(e)}`);
-    });
+    if (screen === 'new' || !task) { setControls(old => ({ ...old, [controlKey]: { selection, permission: mode } })); return; }
+    pickThreadPermission(task.id, mode, task.options, setError);
   }
   async function pickPermission() {
-    const mode = await choose('Permissions', PERMISSION_OPTIONS, permission);
+    const mode = await choose('Permissions', permissionHeld ? PERMISSION_OPTIONS.map(o => o.id === 'bypass' ? { ...o, label: permissionLabel('bypass', true) } : o) : PERMISSION_OPTIONS, permission);
     if (mode === 'ask' || mode === 'bypass') changePermission(mode);
   }
   const rememberAssistant = (project: string, id: string) => { setNewAssistants(old => ({ ...old, [project]: id })); saveLastAssistant(project, id); };
@@ -1565,7 +1726,7 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
     {!ready ? <ConnectionLoading down={connection.state === 'down'} /> : <MascotHero line="What should we work on today?" size={112}/> }
     {ready && <div className="companion-pills" role="group" aria-label="New thread options">
       <Pill icon={<FolderGit2 size={14}/>} label="Project" value={projectName(newProjectData?.name) || (loaded ? 'Choose a project' : connection.state === 'down' ? 'Waiting for your Mac' : 'Loading…')} disabled={pickerBusy || !data.projects.length} onClick={() => void pickProject()}/>
-      {(provider || newProjectData?.assistants) && <Pill icon={<Bot size={14}/>} label="Coding agent" value={selectedAssistant ? assistantLabel(selectedAssistant) : provider ? providerName(provider) : 'Choose a coding agent'} disabled={pickerBusy || !newProjectData?.assistants?.length} onClick={() => void pickAssistant()}/>}
+      {(provider || newProjectData?.assistants) && <Pill icon={<Bot size={14}/>} label="Coding agent" value={selectedAssistant ? assistantLabel(selectedAssistant) : provider ? providerName(provider) : 'Choose a coding agent'} disabled={pickerBusy || !newProjectData?.assistants?.length} onClick={() => setAgentPicker({ for: 'thread' })}/>}
     </div>}
     {loaded && !newProjectData && <p className="new-thread-project-required" role="status">Choose a project above to send your message.</p>}
     {loaded && !data.projects.some(p => p.canStart) && <p className="companion-home-note">Projects must be ready to run on your Mac.</p>}
@@ -1590,7 +1751,7 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
     void (dashboardReviewing ? setNativeMode('callReview', { title: 'Review command', threadSheet: true }) : dashboardLoading || screen === 'schedules' || screen === 'showandtell' || screen === 'scout' || (screen === 'boards' && !threadSheet) || officeExpanded && screen === 'dashboard' ? setNativeMode('other') : screen === 'conversation'
       ? setNativeMode(isChiefChat ? 'commander' : 'conversation', { title: isCommander ? commanderProject!.name : managerScope ? `${managerScope.projectName} manager` : nativeTitle, placeholder: busyThread ? 'Draft your next message…' : 'Message', threadSheet, ...(iosThreadSheets && threadSheet ? { threadSheetDepth: coveredThreads.filter(entry => !entry.root).length + 1, threadSheetKey: selected } : {}), ...(projectSheet?.thread ? { back: true } : {}) })
       : screen === 'project' ? setNativeMode('project', { title: projectSheetName, threadSheet: true })
-      : screen === 'boards' ? setNativeMode('board', { title: 'Board', threadSheet: true })
+      : screen === 'boards' ? setNativeMode('board', { title: 'Board', threadSheet: true, ...(iosThreadSheets ? { threadSheetDepth: coveredThreads.filter(entry => !entry.root).length + 1 } : {}) })
       : screen === 'new' && managerScope ? setNativeMode('commander', { title: `${managerScope.projectName} manager`, placeholder: 'Message the manager', threadSheet, back: true })
       : screen === 'new' && !threadSheet && !!commanderProject && newProject === commanderProject.id ? setNativeMode('commander', { title: commanderProject.name, placeholder: 'Message', threadSheet })
       : screen === 'new' ? setNativeMode('new', { title: newPrivate ? 'New private thread' : 'New thread', placeholder: 'What should we work on?', threadSheet })
@@ -1720,8 +1881,8 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
       if (dictationSequence.current === sequence && dictationView.current === destinationView) await setNativeComposerText(capturedDraft.text, capturedDraft.files);
       else setDrafts(old => ({ ...old, [targetKey]: [capturedDraft.text.trim(), old[targetKey]].filter(Boolean).join(' ') }));
     };
-    const options = { agent: selection.agent, model: selection.model.trim() || null, effort: selection.effort === 'default' ? null : selection.effort, speed: selection.speed === 'fast' ? 'fast' : null,
-      permission_mode: supportsPermissions(provider) ? permission : undefined, update_agent_controls: true, ...(sendQuote && !draftOnly ? { quote: sendQuote } : {}) };
+    const options = { ...composerOptions(selection, sendPermission, provider, ownerPick), ...(sendQuote && !draftOnly ? { quote: sendQuote } : {}) };
+    if (screen !== 'new' && sendPermission && !draftOnly) permissionSent(selected);
     const group = `${revision}:${targetProject}:${assistant}`;
     let newDestination = screen === 'new' ? dictationDestinations.current.get(group) : undefined;
     if (screen === 'new' && !newDestination) {
@@ -1842,41 +2003,12 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
     if (event.action === 'organization') { setWorkspacesOpen(true); return; }
     if (event.action === 'schedules') { openSchedules(); return; }
     if (event.action === 'scout') { openScout(); return; }
-    if (event.action === 'boards') { openBoards(undefined, event.project ? { kind: 'project', id: event.project } : event.workspace ? { kind: 'workspace', id: event.workspace } : undefined); return; }
-    if (event.action === 'board' && event.project) { openBoardSheet(event.project); return; }
+    if (event.action === 'boards') { openBoards(event.project ? { kind: 'project', id: event.project } : event.workspace ? { kind: 'workspace', id: event.workspace } : undefined); return; }
+    if (event.action === 'board' && event.project) { openBoard(event.project); return; }
     if (event.action === 'showandtell') { openShowAndTell(); return; }
     if (event.action === 'commander') { void openCommander(true); return; }
-    let pickedDashboard: { agent: string; model: string } | null = null;
     if ((event.action === 'agent' || event.action === 'dashboard-model' || event.action === 'dashboard-effort') && connected) {
-      const assistants = [...new Map(data.projects.flatMap(p => p.assistants ?? []).map(a => [a.id, a])).values()];
-      const source = data.projects.find(p => p.kind !== 'commander' && (!dashboardAssistant || p.assistants?.some(a => a.id === dashboardAssistant)));
-      const currentModel = source && controls[dashboardControlKey(source, dashboardAssistant)]?.selection.model;
-      pickedDashboard = await chooseAssistantSettings(choose, assistants, dashboardAssistant, true, data.modelConfiguration, data.productUsage, currentModel);
-      if (!pickedDashboard) return;
-      setDashboardAssistant(pickedDashboard.agent);
-    }
-    if (pickedDashboard && connected) {
-      const dashboardAssistant = pickedDashboard.agent;
-      const target = data.projects.find(p => p.kind !== 'commander' && (!dashboardAssistant || p.assistants?.some(a => a.id === dashboardAssistant)));
-      if (!target) return;
-      const chosen = dashboardAssistantFor(target, dashboardAssistant);
-      const provider = chosen?.provider || target.provider;
-      if (!provider) return;
-      const current = controls[dashboardControlKey(target, dashboardAssistant)]?.selection ?? defaultSelection;
-      const catalog = pickedDashboard.model === '__custom' && (provider === 'codex' || provider === 'ollama') && client.models ? await client.models({ project: target.id, assistant: chosen?.id }) : [];
-      const result = pickedDashboard.model === '__custom' ? await chooseSelection(choose, provider, catalog, current, data.modelConfiguration, true) : { model: pickedDashboard.model, effort: 'default' };
-      if (!result) return;
-      const { model, effort, speed } = result;
-      setControls(old => {
-        const next = { ...old };
-        for (const project of data.projects) {
-          const assistant = dashboardAssistantFor(project, dashboardAssistant);
-          if ((assistant?.provider || project.provider) !== provider) continue;
-          const key = dashboardControlKey(project, dashboardAssistant);
-          next[key] = { permission: old[key]?.permission ?? 'bypass', selection: { model, effort, speed } };
-        }
-        return next;
-      });
+      setAgentPicker({ for: 'dashboard' });
       return;
     }
     const target = data.projects.find(p => p.id === event.project);
@@ -1915,12 +2047,7 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
     }
     if (event.action === 'new') { startDashboard(target.id, chosen?.id); return; }
     if (event.action === 'model') {
-      const provider = chosen?.provider || target.provider;
-      const key = dashboardControlKey(target, chosen?.id || '');
-      const current = controls[key]?.selection ?? defaultSelection;
-      const catalog = (provider === 'codex' || provider === 'ollama') && client.models ? await client.models({ project: target.id, assistant: chosen?.id }) : [];
-      const result = await chooseSelection(choose, provider, catalog, current, data.modelConfiguration);
-      if (result) setControls(old => ({ ...old, [key]: { permission: old[key]?.permission ?? 'bypass', selection: result } }));
+      setAgentPicker({ for: 'project', project: target.id, assistant: chosen?.id || '' });
       return;
     }
     if (event.action !== 'voice' || !event.path) return;
@@ -1973,6 +2100,13 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
   // Voice recordings still being transcribed show up as pending rows too, under the id their outbox item will take.
   const pendingItems: Outgoing[] = [...outgoing, ...Object.entries(transcribing).filter(([id]) => !outgoing.some(m => m.id === id))
     .map(([id, entry]): Outgoing => ({ id, thread: '', project: entry.project, prompt: entry.status, ordinal: 1, startsTurn: true, acknowledged: false, attachments: [] }))];
+  /**
+   * The Office page (the Overview): one definition for the standalone view and for split view's right pane, so the pane shows the same page, not a
+   * copy of it. `over` carries only what differs where it is hosted.
+   */
+  const officePage = (over: Partial<ComponentProps<typeof CompanionDashboard>> = {}) => <CompanionDashboard scope={homeScope} onScopeChange={setHomeScope} boardsUnavailable={boardsAvailable && boardsState.unavailable} boards={boardsAvailable && !boardsState.unavailable ? boardsState.boards : undefined} boardsError={boardsAvailable && !boardsState.unavailable ? boardsState.error ?? undefined : undefined} onOpenBoard={openBoard} onShowBoards={openBoards} justCompleted={justCompleted} onMoveProjectWorkspace={connected && client.saveWorkspaces && data.workspaces ? (project, source, target) => { void moveProjectWorkspace(project, source, target); } : undefined} showHiddenProjects={showHiddenProjects} threadsPerProject={threadsPerProject} onShowHiddenProjects={setShowHiddenProjects} onSetProjectHidden={connected && client.setProjectHidden ? (project, hidden) => { void setProjectHidden(project, hidden); } : undefined} onSetProjectPinned={connected && client.setProjectPinned ? (project, pinned) => { void setProjectPinned(project, pinned); } : undefined} outbox={pendingItems} onOfficeHeightChange={setOfficeHeight} onOfficeExpandedChange={setOfficeExpanded} nativeCards={nativeShell} nativeContent={nativeDashboardContent} read={read} globalAssistant={dashboardAssistant} onGlobalAssistantChange={setDashboardAssistant} client={client} assistantSelections={newAssistants} onAssistantChange={(project, assistant) => setNewAssistants(old => ({ ...old, [project]: assistant }))}
+        controls={controls} onSelectionChange={(key, selection) => setControls(old => ({ ...old, [key]: { selection, permission: old[key]?.permission || 'bypass' } }))}
+        onDictation={(project, text, assistant) => { setDrafts(old => ({ ...old, new: [old.new, text].filter(Boolean).join('\n') })); startDashboard(project, assistant); void setNativeComposerText([drafts.new, text].filter(Boolean).join('\n')); }} onOpenCommander={commanderProject ? () => void openCommander(true) : undefined} onSendCommander={commanderProject ? sendToCommander : undefined} snapshot={generalData} connected={connected} onOpen={id => { if (id.startsWith('outbox:')) { const item = pendingItems.find(m => `outbox:${m.id}` === id); if (item) openPending(id); return; } openThreadSheet(id); }} onProject={desktop ? undefined : openProjectSheet} onNew={startDashboard} {...over} />;
   const dashboardModel = nativeShell ? buildDashboardModel(data, connected, dashboardAssistant, controls, dashboardBusy, Date.now(), officeExpanded, actualRead, pendingItems, showHiddenProjects, boardsAvailable && !boardsState.unavailable ? boardsState.boards : [], threadsPerProject, homeScope) : null;
   if (dashboardModel?.commander && commanderData.state) dashboardModel.commander = withCommanderState(dashboardModel, commanderData.state.status);
   if (dashboardModel && client.log) { // Diagnostics: log what the dashboard model got for boards, once per change.
@@ -2034,11 +2168,11 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
         window.dispatchEvent(new Event(target)); return;
       }
       if (p.action === 'callModel') {
-        if (connected) void pickCallModel();
+        if (connected && callLabel) setAgentPicker({ for: 'thread' });
         return;
       }
-      if (p.action === 'agent') { if (!pickerBusy) void pickComposerSettings(); return; }
-      if (p.action === 'model') { if (!pickerBusy && provider) void pickComposerSettings(); return; }
+      if (p.action === 'agent') { if (!pickerBusy) setAgentPicker({ for: 'thread' }); return; }
+      if (p.action === 'model') { if (!pickerBusy && provider) setAgentPicker({ for: 'thread' }); return; }
       if (p.action === 'permissions') { if (!pickerBusy && supportsPermissions(provider)) void pickPermission(); return; }
       if (p.action === 'clear_status') { void threadAction('clear_status'); return; }
       if (p.action === 'closeSheet') { closeThreadSheet(); return; }
@@ -2058,6 +2192,9 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
   };
   const openCommanderRef = useRef<(fromDashboard?: boolean, fresh?: boolean) => void | Promise<void>>(() => {});
   openCommanderRef.current = openCommander;
+  /** The rail's Master Chief button tapped again on Master Chief: opens its sections instead of reopening the conversation (see split-pane.ts). */
+  const chiefRetapRef = useRef<() => boolean>(() => false);
+  chiefRetapRef.current = () => { if (!railRetapTogglesSections({ rail: chromeRailShowing(), homeChief: nativeHomeChief && !!client.commander })) return false; setSheetOpen(open => !open); return true; };
   const openThreadSheetRef = useRef(openThreadSheet);
   openThreadSheetRef.current = openThreadSheet;
   const closeThreadSheetRef = useRef(closeThreadSheet);
@@ -2093,12 +2230,12 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
     onBoard: id => { client.log?.('deep_link.board_set', { id }); boardLinkRetried.current = false; setPendingBoardLink(id); },
     onRejected: () => setError(LINK_NOT_VALID),
   });
-  // freddai://board/<id> (the Home Screen widget): held until the board list has loaded (cold start), then opened through the same openBoardSheet a Home board row tap uses.
+  // freddai://board/<id> (the Home Screen widget): held until the board list has loaded (cold start), then opened through the same openBoard a Home board row tap uses.
   const [pendingBoardLink, setPendingBoardLink] = useState<string | null>(null);
   const [boardLinkRecheck, setBoardLinkRecheck] = useState(0);
   const boardLinkRetried = useRef(false);
-  const openBoardSheetRef = useRef(openBoardSheet);
-  openBoardSheetRef.current = openBoardSheet;
+  const openBoardRef = useRef(openBoard);
+  openBoardRef.current = openBoard;
   useEffect(() => {
     if (!pendingBoardLink) return;
     const fail = (message: string, event: string, detail: Record<string, unknown> = {}) => {
@@ -2109,7 +2246,7 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
     if (!boardsAvailable) { fail('Boards are not available on this device', 'deep_link.board_unavailable'); return; }
     if (!boardsState.loaded) return; // cold start: the list is still loading; this effect re-runs when it lands
     if (boardsState.unavailable) { fail(BOARDS_UNAVAILABLE_NOTICE, 'deep_link.board_host_unavailable'); return; }
-    if (boardsState.boards.some(b => b.id === pendingBoardLink)) { setPendingBoardLink(null); openBoardSheetRef.current(pendingBoardLink); return; }
+    if (boardsState.boards.some(b => b.id === pendingBoardLink)) { setPendingBoardLink(null); openBoardRef.current(pendingBoardLink); return; }
     if (!boardLinkRetried.current) { // the list may predate a board created since the last poll: look once more before giving up
       boardLinkRetried.current = true;
       void boardsState.reload().finally(() => setBoardLinkRecheck(n => n + 1));
@@ -2120,7 +2257,7 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
   }, [pendingBoardLink, boardsAvailable, boardsState.loaded, boardsState.unavailable, boardsState.boards, boardsState.error, boardLinkRecheck]); // eslint-disable-line react-hooks/exhaustive-deps
   const threadEvents = useRef(createThreadEventHandlers({ selectThread() {}, newThread() {} }));
   threadEvents.current = createThreadEventHandlers({
-    selectThread: id => { if (id === 'search:open') { setGlobalSearchOpen(true); return; } if (id.startsWith('outbox:')) { openPending(id); return; } if (id === 'commander:open') { openCommanderRef.current(); return; } if (id === 'commander:new') { void openCommanderRef.current(false, true); return; } openThreadSheetRef.current(id); },
+    selectThread: id => { if (id === 'search:open') { setGlobalSearchOpen(true); return; } if (id.startsWith('outbox:')) { openPending(id); return; } if (id === 'commander:open') { if (!chiefRetapRef.current()) openCommanderRef.current(); return; } if (id === 'commander:new') { void openCommanderRef.current(false, true); return; } openThreadSheetRef.current(id); },
     newThread: destination => { if (destination === 'freddai:add-project') setProjectBrowserOpen(true); else start(destination || undefined); },
   });
   useEffect(() => {
@@ -2286,7 +2423,16 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
       void appendNativeComposerText(saved, false); setError('');
     }
   }
+  /** A thread tapped in the conversation: beside it in the workspace pane while split view shows one, otherwise the usual sheet over it. */
   function openLinkedThread(id: string) {
+    if (opensInPane(split, { kind: 'thread', id }, screen === 'conversation' ? selected : undefined) && rawData.threads.some(t => t.id === id)) {
+      jsTrace(`split.pane.open kind=thread from=${selected} to=${id}`);
+      setPaneOpen({ kind: 'thread', id });
+      return;
+    }
+    openLinkedThreadSheet(id);
+  }
+  function openLinkedThreadSheet(id: string) {
     navflash('nav.openLinkedThread', { id, screen, selected, sheet: threadSheet, covered: coveredThreads.length, heldMessages: task?.messages.length ?? null, scrollTop: viewport.current?.scrollTop ?? null, historyBefore: history.window?.before ?? null }); // navflash
     jsTrace(`sheet.open path=linked screen=${screen} chief=${isChiefChat} ios=${iosThreadSheets} sheet=${threadSheet} covered=${coveredThreads.length} from=${selected} to=${id} held=${task && task.messagesLoaded !== false ? task.messages.length : 'no'}`);
     if (iosThreadSheets && screen === 'conversation') {
@@ -2326,23 +2472,17 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
       const embeddedAssistant = project?.assistants?.find(a => a.id === agent);
       const provider = embeddedAssistant?.provider || embeddedTask?.provider;
       const embeddedRemoved = threadAgentMissing(embeddedTask, project?.assistants);
-      const embeddedSelection = controls[id]?.selection || threadSelection(embeddedTask), embeddedPermission = controls[id]?.permission || threadPermission(embeddedTask);
+      const embeddedChief = isChiefProject(project), embeddedSelection = controls[id]?.selection || chiefDefaultSelection(embeddedChief, data.taskRouting?.chief?.level, threadSelection(embeddedTask)), embeddedPick = permissionPicks[id], embeddedPermission = shownPermission(embeddedPick, embeddedTask?.options);
       const live = !!embeddedTask && ['starting', 'running', 'waiting'].includes(embeddedTask.status), stopping = pendingFor(id) === 'stop';
       return {
-        provider, permission: embeddedPermission, selection: embeddedSelection, agent, agentOptions: pickerOptions(project),
+        provider, permission: embeddedPermission, permissionHeld: fullAccessOnHold(embeddedPick, embeddedTask?.options), sendPermission: replyPermission(embeddedPick), onPermissionSent: () => permissionSent(id),
+        selection: embeddedSelection, ownerPick: pickOverridesChiefLevel(embeddedChief, controls[id]?.selection), agent, agentOptions: pickerOptions(project),
         agentMissing: embeddedRemoved && !embeddedAssistant, canReply: threadReplyState(embeddedTask) === 'unknown' && !!embeddedTask ? true : threadCanReply(embeddedTask, embeddedRemoved && !!embeddedAssistant),
         modelConfiguration: data.modelConfiguration, nativeModels: !!client.models,
         loadModels: client.models ? () => client.models!({ thread: id, assistant: agent || undefined }) : undefined,
-        onPermissionChange: mode => {
-          setControls(old => ({ ...old, [id]: { selection: embeddedSelection, permission: mode } }));
-          if (!live) return;
-          client.setPermissionMode({ thread: id, mode }).then(() => setRetry(v => v + 1)).catch(e => {
-            console.error(JSON.stringify({ event: 'mobile.permission_mode_live_failed', thread: id, mode, error: String(e) }));
-            onError(`Could not switch access mode on the running thread: ${e instanceof Error ? e.message : String(e)}`);
-          });
-        },
-        onAgentChange: (agentId, model) => setControls(old => ({ ...old, [id]: { permission: embeddedPermission, selection: { agent: agentId, model, effort: 'default' } } })),
-        onSelectionChange: value => setControls(old => ({ ...old, [id]: { selection: value, permission: embeddedPermission } })),
+        onPermissionChange: mode => pickThreadPermission(id, mode, embeddedTask?.options, onError),
+        onAgentChange: (agentId, model) => pickSelection(id, { agent: agentId, model, effort: 'default' }, embeddedPermission, embeddedChief),
+        onSelectionChange: value => pickSelection(id, value, embeddedPermission, embeddedChief),
         files: attachments[id] || [], onRemoveFile: fileId => setAttachments(old => ({ ...old, [id]: (old[id] || []).filter(item => item.id !== fileId) })),
         onAttach: list => attachFiles(list, id, onError),
         onPasteFiles: pasted => {
@@ -2382,7 +2522,8 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
         if (!connected) throw new Error('Connect to your Mac to chat about this board.');
         if (!project) throw new Error('No project is available for this board\'s chat.');
         if (!ready) throw new Error(`${project.name} is not ready to start a chat on your Mac.`);
-        const options = commander ? { board: board.id } : { board: board.id, ...composerOptions(chatSelection, chatPermission, chatProvider), attachments: chatFiles.map(file => file.id) };
+        // A chief board chat carries only what was picked for it; otherwise the Mac's own Chief settings apply.
+        const options = commander ? { board: board.id, ...(controls[chatKey] && composerOptions(chatSelection, undefined, chatProvider, true)) } : { board: board.id, ...composerOptions(chatSelection, chatPermission, chatProvider), attachments: chatFiles.map(file => file.id) };
         const id = await client.start({ project: project.id, assistant: account?.id, prompt: chatDraft, requestId: crypto.randomUUID(), options });
         setRetry(value => value + 1);
         return id;
@@ -2397,8 +2538,8 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
           else void attachFiles(pasted, chatKey);
         }} attachDisabled={!connected || busy || working || staging || !client.attach} staging={staging}
         provider={chatProvider} permission={chatPermission} onPermissionChange={mode => setControls(old => ({ ...old, [chatKey]: { selection: chatSelection, permission: mode } }))} controlsDisabled={!connected || busy || working}
-        agentOptions={pickerOptions(project)} agent={account?.id || ''} onAgentChange={(id, model) => setControls(old => ({ ...old, [chatKey]: { permission: chatPermission, selection: { agent: id, model, effort: 'default' } } }))}
-        selection={chatSelection} onSelectionChange={value => setControls(old => ({ ...old, [chatKey]: { selection: value, permission: chatPermission } }))}
+        agentOptions={pickerOptions(project)} agent={account?.id || ''} onAgentChange={(id, model) => pickSelection(chatKey, { agent: id, model, effort: 'default' }, chatPermission, commander)}
+        selection={chatSelection} onSelectionChange={value => pickSelection(chatKey, value, chatPermission, commander)}
         modelConfiguration={data.modelConfiguration} nativeModels={!!client.models}
         loadModels={client.models && project ? () => client.models!({ project: project.id, assistant: account?.id }) : undefined} />;
     },
@@ -2414,7 +2555,7 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
       const account = !commander ? (project.assistants?.find(a => a.id === chosen) ?? dashboardAssistantFor(project, newAssistants[project.id] || '')) : undefined;
       if (!project.canStart || (!commander && project.assistants && !account)) throw new Error(`${project.name} is not ready to start a chat on your Mac.`);
       const selection = controls[chatKey]?.selection || controls[dashboardControlKey(project, account?.id || '')]?.selection || defaultSelection;
-      const options = commander ? { board: board.id } : { board: board.id, ...composerOptions(selection, controls[chatKey]?.permission || 'bypass', account?.provider || project.provider) };
+      const options = commander ? { board: board.id, ...(controls[chatKey] && composerOptions(selection, undefined, project.provider, true)) } : { board: board.id, ...composerOptions(selection, controls[chatKey]?.permission || 'bypass', account?.provider || project.provider) };
       const id = await client.start({ project: project.id, assistant: account?.id, prompt: 'Let\'s talk about this board by voice.', requestId: crypto.randomUUID(), options });
       setRetry(value => value + 1);
       return id;
@@ -2422,7 +2563,7 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
     renderThread: id => <ThreadConversation key={id} threadId={id} client={client} data={rawData} connected={connected} services={embeddedServices} onVisible={setEmbeddedThread} projectName={projectName} />,
   };
   // One identity each, so the ThreadLinks context value (and every card reading it) is not rebuilt on every history chunk or poll commit.
-  const openLinkedBoard = useLatestFn((id: string) => openBoards(id));
+  const openLinkedBoard = useLatestFn((id: string) => openBoard(id));
   const openLinkedThreadStable = useLatestFn((id: string) => openLinkedThread(id));
   const setLinkedPinned = useLatestFn((id: string, pinned: boolean) => { void setThreadPinned(id, pinned); });
   useEffect(() => { if (screen !== 'new') setNewPrivate(false); }, [screen]);
@@ -2446,8 +2587,8 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
       agent: screen === 'new' ? selectedAssistant ? assistantLabel(selectedAssistant) : providerName(provider || '') : conversationAssistant ? assistantLabel(conversationAssistant) : conversation && agentMissing ? 'Choose connection' : providerName(provider || ''),
       agentMissing: conversation && agentMissing,
       project: screen === 'dashboard' ? '' : nativeProjectName,
-      model: screen !== 'dashboard' && provider ? modelPillLabel(provider, selection, modelList, conversation ? task?.requestModel : undefined) : null,
-      access: screen !== 'dashboard' && supportsPermissions(provider) ? permissionLabel(permission) : null,
+      model: screen !== 'dashboard' && provider ? pickerLabel(provider, selection, modelList, conversation ? task?.requestModel : undefined) : null,
+      access: screen !== 'dashboard' && supportsPermissions(provider) ? permissionLabel(permission, permissionHeld) : null,
       controlsDisabled: pickerBusy,
       runState: conversation ? nativeRunState(task) : '',
       attention: conversation ? attention : '',
@@ -2518,9 +2659,7 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
   // row until the host snapshot owns it, without a transient transcript bubble.
   const { queueMessages, pendingQueueIds } = threadQueue(task, pendingMessages);
   const outgoingPreview = (messages: Outgoing[]): PendingOutgoing[] => previewOutgoing(messages, task, connected);
-  const callOptions: ComposerOptions = {
-    ...composerOptions(callSelection, permission, provider), call_model_override: !!callOverride,
-  };
+  const callOptions: ComposerOptions = composerOptions(selection, sendPermission, provider, ownerPick);
   const lastCallOptions = useRef(callOptions);
   if (callInView) lastCallOptions.current = callOptions;
   const callCandidate: CompanionCallTarget | null = screen === 'new' && newReady && !newPrivate
@@ -2633,7 +2772,7 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
           try {
             await client.reply({ thread: task.id, prompt: message.text, requestId,
               options: { agent: choice.agent, model: choice.model || null, effort: choice.effort === 'default' ? null : choice.effort, speed: choice.speed === 'fast' ? 'fast' : null,
-                permission_mode: permission, attachments: (message.attachments || []).map(file => file.id), update_agent_controls: true, retry_failed: true } });
+                permission_mode: sendPermission, attachments: (message.attachments || []).map(file => file.id), update_agent_controls: true, retry_failed: true } });
           } catch (e) {
             console.error(JSON.stringify({ event: 'mobile.retry_failed_error', thread: task.id, agent: choice.agent, model: choice.model, error: String(e) }));
             throw e;
@@ -2647,7 +2786,7 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
             options: { model: choice.model || null, effort: choice.effort === 'default' ? null : choice.effort, speed: choice.speed || null,
               permission_mode: permission, attachments: (message.attachments || []).map(file => file.id) } });
           openThreadSheet(id); setRetry(value => value + 1);
-        }}/>}{task?.pending && <fieldset disabled={!connected || working} key={JSON.stringify(task.pending.request_id ?? task.pending.id)}><Permission pending={task.pending} provider={task.provider || ''} context={(() => { const t = approvalThreadContext(task, describeRequest(task.pending, task.provider || '').why); return <ApprovalContext title={task.title} projectName={projectName(conversationProject?.name)} doingNow={t.doingNow} why={t.why} />; })()} onReply={respond} /></fieldset>}{isChiefChat && client.commander && task && <ProposalQuestions key={task.id} proposals={chiefData.proposals} thread={task.id} isChiefMain={isChiefMain} projects={data.projects} respond={chiefRespond} onDecided={onChiefDecided} onOpenThread={openChiefThread} />}{task?.queueError && !task.queue?.length && <p role="alert">{task.queueError}</p>}{task && replyState === 'closed' && task.status !== 'failed' && !canReply && !agentMissing && !task.pending && !busyThread && !pendingMessages.length && <p>This thread cannot take replies. Start a new thread to continue.</p>}</ThreadTranscript></PreviewExternalContext.Provider></PreviewContext.Provider></ThreadLinksProvider></ReviewContext.Provider></DecisionNotesContext.Provider>;
+        }}/>}{task?.pending && <fieldset disabled={!connected || working} key={JSON.stringify(task.pending.request_id ?? task.pending.id)}><Permission pending={task.pending} provider={task.provider || ''} context={(() => { const t = approvalThreadContext(task, describeRequest(task.pending, task.provider || '').why); return <ApprovalContext title={task.title} projectName={projectName(conversationProject?.name)} doingNow={t.doingNow} why={t.why} />; })()} onReply={respond} /></fieldset>}{isChiefChat && client.commander && task && <ProposalQuestions key={task.id} proposals={chiefQuestions} thread={task.id} isChiefMain={isChiefMain} projects={data.projects} respond={chiefRespond} onDecided={onChiefDecided} onOpenThread={openChiefThread} />}{task?.queueError && !task.queue?.length && <p role="alert">{task.queueError}</p>}{task && replyState === 'closed' && task.status !== 'failed' && !canReply && !agentMissing && !task.pending && !busyThread && !pendingMessages.length && <p>This thread cannot take replies. Start a new thread to continue.</p>}</ThreadTranscript></PreviewExternalContext.Provider></PreviewContext.Provider></ThreadLinksProvider></ReviewContext.Provider></DecisionNotesContext.Provider>;
   // Neutral launch frame (the app background, no content): see `bootGate`.
   if (bootGate) return <div className={desktop ? "companion-desktop" : "companion-container"} data-boot-pending="true" aria-busy="true" />;
   return <div className={desktop ? "companion-desktop" : "companion-container"} data-navigator={navigatorOpen}>
@@ -2757,15 +2896,16 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
     {!desktop && scoutAvailable(client, data) && (screen === 'threads' || (screen === 'dashboard' && !dashboardLoading && !nativeDashboardContent)) && <Button variant="ghost" onClick={() => openScout()}>Scout</Button>}
     {!desktop && boardsAvailable && !boardsState.unavailable && screen === 'threads' && <Button variant="ghost" onClick={() => openBoards()}>Boards</Button>}
     {!desktop && client.showAndTellSend && (screen === 'threads' || (screen === 'dashboard' && !dashboardLoading && !nativeDashboardContent)) && <Button variant="ghost" onClick={openShowAndTell}>Show and tell{waitingWalks > 0 ? ` · ${waitingWalks} waiting` : ''}</Button>}
-    <Sheet open={workspacesOpen} onOpenChange={setWorkspacesOpen}><SheetContent side="bottom" className="companion-settings-sheet"><div className="companion-settings-grabber" aria-hidden="true" /><SheetHeader><SheetTitle>Settings</SheetTitle><SheetDescription>Organize your projects and customize Freddai.</SheetDescription></SheetHeader><div className="companion-workspaces"><details className="companion-settings-group"><summary>Appearance<span>Workspace theme</span></summary><div><label>Theme <select value={isAlwaysLight(theme) ? theme : "freddai"} onChange={event => isTheme(event.target.value) && setTheme(event.target.value)}><option value="freddai">Device appearance</option><option value="porcelain">Porcelain (always light)</option><option value="parchment">Parchment (always light)</option></select></label>{!themeSaved && <p role="status">Theme could not be saved on this device.</p>}</div></details>{deviceSettings && <details className="companion-settings-group"><summary>This device<span>Connection and device preferences</span></summary><div>{deviceSettings}</div></details>}
-
-
-      <details className="companion-settings-group"><summary>MCP connections<span>Browse integrations for your Mac</span></summary><div><McpCatalog /></div></details>
+    <CompanionSheet open={workspacesOpen} onOpenChange={setWorkspacesOpen} title="Settings" description="Organize your projects and customize Freddai."><CompanionSettingsTabs footer={visibleError && <p role="alert">{visibleError}</p>} panels={{
+      agents: <>
+      <SettingsUsage products={data.productUsage} accounts={data.accounts} connected={connected} loaded={ready} />
+      <details className="companion-settings-group"><summary>Models<span>Default models and reasoning preferences</span></summary><div><ModelConfigurationSettings loadModels={client.models ? id => client.models!({ assistant: id, project: data.projects[0]?.id }) : undefined} configuration={data.modelConfiguration} providers={data.projects.flatMap(p => p.assistants?.map(a => a.provider) ?? (p.provider ? [p.provider] : []))} disabled={!connected || !client.saveModelConfiguration} taskRouting={data.taskRouting} accounts={data.accounts ?? []} multiAgentRouting={(data.hostCapabilities?.task_routing ?? 1) >= 2} onSaveTaskRouting={client.saveTaskRouting ? async routing => { await client.saveTaskRouting!(routing); await refreshNow(); } : undefined} onSave={async configuration => { if (!client.saveModelConfiguration) throw new Error('Update the companion to save model configuration.'); await client.saveModelConfiguration(configuration); await refreshNow(); }}/></div></details>
       <CompanionSkills projects={data.projects} client={connected ? client.skillCatalog : undefined} />
-      {client.localSpeech && <details className="companion-settings-group"><summary>Voice</summary><div>
-        {connected && client.recordingReview && <RecordingReview request={client.recordingReview} />}
-        {connected ? <CompanionFreddyVoice request={client.localSpeech} /> : <p>Connect to your Mac to change Freddy’s voice.</p>}
+      {scoutAvailable(client, data) && <details className="companion-settings-group"><summary>Scout<span>Mail triage on your Mac</span></summary><div>
+        <ScoutSettingsGroup client={client} snapshot={data} onOpenScout={() => openScout('sources')} />
       </div></details>}
+      </>,
+      general: <>
       {!connected && <p>Connect to your Mac to edit organization settings.</p>}
       <details className="companion-settings-group" open><summary>Workspaces<span>Group projects for easy navigation</span></summary><div>
       <WorkspaceSettings googleCommand={connected ? client.googleCommand : undefined} onOpenAccounts={() => { setWorkspacesOpen(false); setGoogleOpen(true); }} projects={data.projects} workspaces={data.workspaces || []} disabled={!connected || working || !client.saveWorkspaces || !data.workspaces} onSave={async next => {
@@ -2776,7 +2916,6 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
         finally { setWorking(false); }
       }}/>
       </div></details>
-      {data.whatsapp && <details className="companion-settings-group"><summary>WhatsApp<span>{data.whatsapp.state}{data.whatsapp.number && " as +" + data.whatsapp.number}</span></summary><p>Manage this connection on your Mac.</p>{data.whatsapp.error && <p role="alert">{data.whatsapp.error}</p>}</details>}
       <details className="companion-settings-group"><summary>Projects<span>Add folders, edit names and colors, change order</span></summary><div>
       {client.addProject && <Button disabled={!connected} onClick={() => setProjectBrowserOpen(true)}>Add project folder</Button>}
       <OrganizationSettings projectEditor={client.projectEditor} snapshot={data} disabled={!connected || working}
@@ -2802,23 +2941,29 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
           finally { setWorking(false); }
         } : undefined}/>
       </div></details>
-      <details className="companion-settings-group"><summary>Models<span>Default models and reasoning preferences</span></summary><div><ModelConfigurationSettings loadModels={client.models ? id => client.models!({ assistant: id, project: data.projects[0]?.id }) : undefined} configuration={data.modelConfiguration} providers={data.projects.flatMap(p => p.assistants?.map(a => a.provider) ?? (p.provider ? [p.provider] : []))} disabled={!connected || !client.saveModelConfiguration} taskRouting={data.taskRouting} accounts={data.accounts ?? []} multiAgentRouting={(data.hostCapabilities?.task_routing ?? 1) >= 2} onSaveTaskRouting={client.saveTaskRouting ? async routing => { await client.saveTaskRouting!(routing); await refreshNow(); } : undefined} onSave={async configuration => { if (!client.saveModelConfiguration) throw new Error('Update the companion to save model configuration.'); await client.saveModelConfiguration(configuration); await refreshNow(); }}/></div></details>
-      {scoutAvailable(client, data) && <details className="companion-settings-group"><summary>Scout<span>Mail triage on your Mac</span></summary><div>
-        <ScoutSettingsGroup client={client} snapshot={data} onOpenScout={() => openScout('sources')} />
-      </div></details>}
+      </>,
+      voice: client.localSpeech && <details className="companion-settings-group" open><summary>Voice</summary><div>
+        {connected && client.recordingReview && <RecordingReview request={client.recordingReview} />}
+        {connected ? <CompanionFreddyVoice request={client.localSpeech} /> : <p>Connect to your Mac to change Freddy’s voice.</p>}
+      </div></details>,
+      connections: <>
       {client.googleCommand && <details className="companion-settings-group"><summary>Connected accounts<span>Google accounts and automatic triggers</span></summary><div>
         <p>Google accounts and the triggers that start agent work from Gmail, Calendar and Drive.</p>
         <Button variant="outline" onClick={() => setGoogleOpen(true)}>Manage connected accounts</Button>
       </div></details>}
-      {visibleError && <p role="alert">{visibleError}</p>}
-    </div></SheetContent></Sheet>
-    <Sheet open={projectBrowserOpen} onOpenChange={setProjectBrowserOpen}><SheetContent side="bottom" className="companion-settings-sheet"><SheetHeader><SheetTitle>Add project</SheetTitle><SheetDescription>Folders on your Mac</SheetDescription></SheetHeader>
+      <details className="companion-settings-group"><summary>MCP connections<span>Browse integrations for your Mac</span></summary><div><McpCatalog /></div></details>
+      {data.whatsapp && <details className="companion-settings-group"><summary>WhatsApp<span>{data.whatsapp.state}{data.whatsapp.number && " as +" + data.whatsapp.number}</span></summary><p>Manage this connection on your Mac.</p>{data.whatsapp.error && <p role="alert">{data.whatsapp.error}</p>}</details>}
+      </>,
+      appearance: <details className="companion-settings-group" open><summary>Appearance<span>Theme and message color</span></summary><div><label>Theme <select value={isAlwaysLight(theme) ? theme : "freddai"} onChange={event => isTheme(event.target.value) && setTheme(event.target.value)}><option value="freddai">Device appearance</option><option value="porcelain">Porcelain (always light)</option><option value="parchment">Parchment (always light)</option></select></label>{!themeSaved && <p role="status">Theme could not be saved on this device.</p>}<h3>Your message bubble</h3><BubbleColorSetting bubble={bubble} /></div></details>,
+      advanced: deviceSettings && <details className="companion-settings-group" open><summary>This device<span>Connection and device preferences</span></summary><div>{deviceSettings}</div></details>,
+    }} /></CompanionSheet>
+    <CompanionSheet open={projectBrowserOpen} onOpenChange={setProjectBrowserOpen} title="Add project" description="Folders on your Mac">
       {projectBrowserOpen && client.projectFolders && client.addProject && <ProjectBrowser client={client} connected={connected} onAdded={async id => {
         await refreshNow();
         setNewProject(id); setProjectBrowserOpen(false);
       }}/>}
       {projectBrowserOpen && !(client.projectFolders && client.addProject) && <p className="companion-project-browser-unavailable" role="status">This connection cannot browse folders. Add the project from Freddai on your Mac.</p>}
-    </SheetContent></Sheet>
+    </CompanionSheet>
     {client.googleCommand && <Dialog open={googleOpen} onOpenChange={setGoogleOpen}><DialogContent className="companion-schedules companion-google-dialog"><DialogHeader><DialogTitle>Connected accounts</DialogTitle><DialogDescription>Google accounts and triggers on your Mac.</DialogDescription></DialogHeader><ConnectedAccounts command={client.googleCommand} connected={connected} db={{projects:data.projects,accounts:data.projects[0]?.assistants||[]}}/></DialogContent></Dialog>}
     {errorPresence.shown && !(nativeDashboardContent && screen === 'dashboard') && !(managerFirstRun && !(nativeNew && launchingNew.length) && errorPresence.shown === error) && <p className="companion-error" role="alert" data-leaving={errorPresence.leaving || undefined}>{errorPresence.shown}</p>}
     {!desktop && !detail && screen !== 'dashboard' && screen !== 'project' && screen !== 'schedules' && screen !== 'scout' && screen !== 'boards' && screen !== 'showandtell' && navigation}
@@ -2842,7 +2987,7 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
       onRefresh={async () => { await refreshNow(); }}
       onOpenThread={openThreadSheet} onBack={() => setScreen(schedulesFrom.current)} />}
     {screen === 'boards' && client.boards && <ThreadLinksContext.Provider value={{ openThread: id => { if (rawData.threads.some(t => t.id === id)) openThreadSheet(id); else { console.warn('[boards] board link to an unknown thread', id); setError(THREAD_NOT_FOUND); } }, threadInfo: () => undefined, openBoard: id => setBoardsOpen(old => ({ ...old, id, hub: old.hub })), boardInfo: id => { const p = boardsState.boards.find(x => x.id === id); return p && { title: p.title, status: p.status }; } }}>
-      <div className="companion-boards-screen"><BoardsSurface state={boardsState} client={client.boards} filter={boardsOpen.filter} projectName={id => rawData.projects.find(p => p.id === id)?.name} boardId={boardsOpen.id} hub={boardsOpen.hub} chat={boardChat} chatWideAt={wideLayout ? 700 : undefined} onOpenBoard={id => setBoardsOpen(old => ({ ...old, id, hub: id === null ? true : old.hub }))} onClose={() => threadSheet ? closeThreadSheet() : setScreen(boardsFrom.current)} desktop={desktop} sheet={threadSheet} /></div>
+      <div className="companion-boards-screen"><BoardsSurface state={boardsState} client={client.boards} filter={boardsOpen.filter} projectName={id => rawData.projects.find(p => p.id === id)?.name} boardId={boardsOpen.id} hub={boardsOpen.hub} chat={boardChat} chatWideAt={wideLayout ? 700 : undefined} onOpenBoard={id => setBoardsOpen(old => ({ ...old, id, hub: id === null ? true : old.hub }))} onClose={closeThreadSheet} desktop={desktop} sheet={threadSheet} /></div>
     </ThreadLinksContext.Provider>}
     {screen === 'scout' && <ScoutScreen desktop={desktop} client={client} snapshot={data} initialTab={scoutTab} onBack={() => setScreen(scoutFrom.current)} />}
     {(screen === 'showandtell' || keepRecorder) && <ShowAndTellScreen hidden={screen !== 'showandtell'} keepRecorder={setKeepRecorder} reveal={() => setScreen('showandtell')} desktop={desktop} client={client} projects={data.projects} defaultProject={data.projects.find(p => p.kind !== 'commander')?.id}
@@ -2866,23 +3011,22 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
         historyScrollHeight.current = el.scrollHeight;
         historyScrollTop.current = el.scrollTop;
         const gap = el.scrollHeight - el.scrollTop - el.clientHeight; nearBottom.current = gap < 80; setShowLatest(gap > 200); if (screen === 'conversation' && selected && !pendingScroll.current) rememberScroll(selected, gap < 80 ? null : el.scrollTop);
-        if (screen === 'conversation' && shouldAutoLoadOlder({ upward, scrollTop: el.scrollTop, error: !!history.error, notLive: taskNotLive, loaded: task?.messagesLoaded !== false })) void history.loadOlder();
+        if (screen === 'conversation' && shouldAutoLoadOlder({ upward, scrollTop: el.scrollTop, error: !!history.error, notLive: taskNotLive, loaded: task?.messagesLoaded !== false })) pager.reachedTop();
       }
     } }}>
       {floatingHeader && <div className="companion-fh-spacer" aria-hidden="true" />}
       {(screen === 'dashboard' || screen === 'threads') && (syncing || staleDown) && <div className="companion-sync-avatar" data-state={staleDown ? 'stale' : 'syncing'} role="status"><Dormouse size={48} priority={4} mood={staleDown ? 1 : 2} label={staleDown ? 'Showing saved data' : 'Syncing with your Mac'} /><span>{staleDown ? 'Showing saved data · waiting for your Mac' : 'Syncing…'}</span></div>}
       {dashboardLoading && <div className="companion-dashboard-sync" aria-busy="true"><ConnectionLoading down={connection.state === 'down'} />{connection.state !== 'down' && <div className="companion-project-skeleton" aria-hidden="true"><i/><i/><i/></div>}</div>}
-      {dashboardRetained && !dashboardLoading && !bootGate && <div hidden={screen !== 'dashboard'} className="companion-dashboard-preserved"><MascotCoverContext.Provider value={nativeShell && threadSheet}><CompanionDashboard scope={homeScope} onScopeChange={setHomeScope} boardsUnavailable={boardsAvailable && boardsState.unavailable} boards={boardsAvailable && !boardsState.unavailable ? boardsState.boards : undefined} boardsError={boardsAvailable && !boardsState.unavailable ? boardsState.error ?? undefined : undefined} onOpenBoard={id => openBoards(id)} onShowBoards={filter => openBoards(undefined, filter)} justCompleted={justCompleted} onMoveProjectWorkspace={connected && client.saveWorkspaces && data.workspaces ? (project, source, target) => { void moveProjectWorkspace(project, source, target); } : undefined} showHiddenProjects={showHiddenProjects} threadsPerProject={threadsPerProject} onShowHiddenProjects={setShowHiddenProjects} onSetProjectHidden={connected && client.setProjectHidden ? (project, hidden) => { void setProjectHidden(project, hidden); } : undefined} onSetProjectPinned={connected && client.setProjectPinned ? (project, pinned) => { void setProjectPinned(project, pinned); } : undefined} outbox={pendingItems} onOfficeHeightChange={setOfficeHeight} onOfficeExpandedChange={setOfficeExpanded} nativeCards={nativeShell} nativeContent={nativeDashboardContent} read={read} globalAssistant={dashboardAssistant} onGlobalAssistantChange={setDashboardAssistant} client={client} assistantSelections={newAssistants} onAssistantChange={(project, assistant) => setNewAssistants(old => ({ ...old, [project]: assistant }))}
-        controls={controls} onSelectionChange={(key, selection) => setControls(old => ({ ...old, [key]: { selection, permission: old[key]?.permission || 'bypass' } }))}
-        onDictation={(project, text, assistant) => { setDrafts(old => ({ ...old, new: [old.new, text].filter(Boolean).join('\n') })); startDashboard(project, assistant); void setNativeComposerText([drafts.new, text].filter(Boolean).join('\n')); }} onOpenCommander={commanderProject ? () => void openCommander(true) : undefined} onSendCommander={commanderProject ? sendToCommander : undefined} snapshot={generalData} connected={connected} onOpen={id => { if (id.startsWith('outbox:')) { const item = pendingItems.find(m => `outbox:${m.id}` === id); if (item) openPending(id); return; } openThreadSheet(id); }} onProject={desktop ? undefined : openProjectSheet} onNew={startDashboard} /></MascotCoverContext.Provider></div>}
+      {dashboardRetained && !dashboardLoading && !bootGate && <div hidden={screen !== 'dashboard'} className="companion-dashboard-preserved"><MascotCoverContext.Provider value={nativeShell && (threadSheet || screen === 'boards')}>{officePage()}</MascotCoverContext.Provider></div>}
       {screen === 'conversation' && history.hasOlder && <div className="companion-history-pages">
         {history.error && <p role="alert">{history.error}</p>}
-        <button type="button" className="companion-history-load" disabled={history.loading} aria-busy={history.loading} onClick={() => { nearBottom.current = false; void history.loadOlder(); }}>{history.loading ? <Loader2 size={16} className="companion-spin" aria-hidden /> : <ArrowUp size={16} aria-hidden />}{history.loading ? 'Loading older messages…' : history.error ? 'Try again' : 'Load older messages'}</button>
+        <button type="button" className="companion-history-load" disabled={loadingOlder} aria-busy={loadingOlder} onClick={() => { nearBottom.current = false; void pager.load(); }}>{loadingOlder ? <Loader2 size={16} className="companion-spin" aria-hidden /> : <ArrowUp size={16} aria-hidden />}{loadingOlder ? 'Loading older messages…' : history.error ? 'Try again' : 'Load older messages'}</button>
       </div>}
       {screen === 'conversation' && task && <ThreadHandoffCard threadId={task.id} handoffs={data.vault_handoffs} disabled={!connected} resolve={client.handoffResolve ?? unsupportedHandoffResolve} />}
       {screen === 'dashboard' ? null : screen === 'project' ? (projectSheet && <ProjectThreadList justCompleted={justCompleted} key={projectSheet.project} project={projectSheet.project} snapshot={scopedData} outbox={pendingItems} read={read} connected={connected} onOpen={openProjectSheetThread} onTogglePin={client.action ? (id, pinned) => void setThreadPinned(id, pinned) : undefined} onNew={() => startDashboard(projectSheet.project)} />) : screen === 'threads' ? threadListing : screen === 'new' ? (nativeNew ? null : managerFirstRun ? firstRun : <div className="companion-new">{privateMarker}<h2>What would you like to work on?</h2><p>Choose a coding assistant configured on your Mac.</p><label>Project<select aria-label="New thread project" value={newProject} disabled={working} onChange={e => { setNewProject(e.target.value); delete requestIds.current.new; }}><option value="">Choose a project</option>{scopedData.projects.map(p => <option key={p.id} value={p.id} disabled={!p.canStart}>{projectName(p.name)}</option>)}</select></label>{!data.projects.some(p => p.canStart) && <p>Projects must be ready to run on your Mac.</p>}</div>) : [
         ...coveredThreads.map((parent, depth) => <div key={`${depth}:${parent.id}`} hidden>{parent.transcript}</div>),
-        <div key={`${coveredThreads.length}:${selected}`}>{transcript}</div>,
+        // Under a board sheet the conversation is already the last covered entry.
+        screen === 'boards' && coveredThreads.length ? null : <div key={`${coveredThreads.length}:${selected}`}>{transcript}</div>,
       ]}
       {screen === 'conversation' && showThreadActivity && threadActivity}
       {compactCommander && <>{todoPanel}{usage}</>}
@@ -2938,10 +3082,10 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
         else toDraft();
         return true;
       }}
-      modelLabel={callLabel}
+      modelLabel={callLabel} modelPicker={callLabel ? <ComposerAgentPicker {...threadPicker} disabled={!connected} /> : undefined}
       agent={{ name: isChiefChat ? (commanderProject?.name ?? nativeTitle) : managerScope ? `${managerScope.projectName} manager` : (screen === 'new' ? selectedAssistant ? assistantLabel(selectedAssistant) : providerName(provider || '') : conversationAssistant ? assistantLabel(conversationAssistant) : providerName(provider || '')), ...(() => { const act = companionActivity(task, connection.state); return { mood: act.mood, label: act.label }; })() }}
       messages={callInView && screen === 'conversation' ? history.messages : undefined} pending={callInView ? outgoingPreview(screen === 'new' ? launchingNew : pendingMessages) : undefined}
-      transcriptExtra={callInView && screen === 'conversation' && isChiefChat && client.commander && task ? <ProposalQuestions key={task.id} proposals={chiefData.proposals} thread={task.id} isChiefMain={isChiefMain} projects={data.projects} respond={chiefRespond} onDecided={onChiefDecided} onOpenThread={openChiefThread} /> : undefined}
+      transcriptExtra={callInView && screen === 'conversation' && isChiefChat && client.commander && task ? <ProposalQuestions key={task.id} proposals={chiefQuestions} thread={task.id} isChiefMain={isChiefMain} projects={data.projects} respond={chiefRespond} onDecided={onChiefDecided} onOpenThread={openChiefThread} /> : undefined}
       sendText={sendThreadCall} /></DecisionNotesContext.Provider>
     {detail && !nativeNew && <div ref={composeAreaRef} className="companion-compose-area" data-native-composer={nativeBar || undefined}>
       {!compactCommander && <>{todoPanel}{usage}</>}
@@ -2963,21 +3107,38 @@ function MobileAppBody({ client = disconnectedClient, onPairAgain, desktop = fal
           else if (working || staging) setError('Wait for the current action to finish, then paste again.');
           else void attachFiles(files);
         }} attachDisabled={!connected || working || staging || !client.attach} staging={staging}
-        dispatchedModel={screen === 'conversation' ? task?.requestModel : undefined} provider={provider} permission={permission} onPermissionChange={changePermission} controlsDisabled={!connected || working}
-        agentOptions={pickerOptions(screen === 'new' ? newProjectData : conversationProject)} agent={screen === 'new' ? assistant : conversationAgent} agentMissing={screen === 'conversation' && agentMissing}
-        onAgentChange={(id, model) => {
-          let key = controlKey;
-          if (screen === 'new') {
-            rememberAssistant(newProject, id);
-            delete requestIds.current.new;
-            key = dashboardControlKey(newProjectData!, id);
-          }
-          setControls(old => ({ ...old, [key]: { permission, selection: { agent: id, model, effort: 'default' } } }));
-        }}
-        selection={selection} onSelectionChange={value => setControls(old => ({ ...old, [controlKey]: { selection: value, permission } }))}
-        modelConfiguration={data.modelConfiguration} nativeModels={!!client.models} loadModels={client.models ? loadModels : undefined}
+        agentOptions={threadPicker.options} agent={threadPicker.agent} agentMissing={threadPicker.missing} onAgentChange={threadPicker.onAgentChange} selection={threadPicker.value} onSelectionChange={threadPicker.onChange}
+        modelConfiguration={threadPicker.modelConfiguration} nativeModels={threadPicker.native} loadModels={threadPicker.loadModels} dispatchedModel={threadPicker.dispatchedModel} provider={provider} permission={permission} permissionHeld={permissionHeld} onPermissionChange={changePermission} controlsDisabled={!connected || working}
         stop={!compactCommander && screen === 'conversation' && (busyThread || pendingAction === 'stop') ? { pending: pendingAction === 'stop', disabled: actionsDisabled, onStop: () => void threadAction('stop') } : undefined} />}
     </div>}
+    {openPicker && <ComposerAgentPicker {...openPicker} open onOpenChange={open => { if (!open) setAgentPicker(null); }} disabled={!connected} />}
     <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}><DialogContent><DialogHeader><DialogTitle>Delete thread?</DialogTitle><DialogDescription>Move “{task?.title}” to Deleted on your Mac. Deleting an active thread also stops its work. You can restore it from Deleted on your Mac.</DialogDescription></DialogHeader><DialogFooter><Button variant="ghost" disabled={working} onClick={() => setConfirmDelete(false)}>Cancel</Button><Button variant="destructive" disabled={actionsDisabled} onClick={() => void threadAction('delete')}>Move to Deleted</Button></DialogFooter></DialogContent></Dialog>
+    {split.active && (() => {
+      const paneThread = paneItem?.kind === 'thread' ? rawData.threads.find(t => t.id === paneItem.id) : undefined;
+      const paneBoard = paneItem?.kind === 'board' ? boardsState.boards.find(b => b.id === paneItem.id) : undefined;
+      const chiefHome = !paneItem && isChiefChat && !!client.commander;
+      const siblings = !paneItem && !chiefHome && task ? data.threads.filter(t => t.project === task.project && t.id !== task.id).slice(0, 20) : [];
+      const openInPane = (id: string) => { setPaneOpen({ kind: 'thread', id }); };
+      return <SplitPane title={paneThread ? paneThread.title || 'Thread' : paneItem?.kind === 'board' ? paneBoard?.title || 'Board' : chiefHome ? chiefLabel(chiefScope, commanderProject?.name || undefined) : 'Workspace'} detail={!!paneItem} depth={paneShown.length}
+        onClose={closePane}
+        onOpenFull={paneItem?.kind === 'thread' ? () => { const id = paneItem.id; setPaneOpen(null); openLinkedThreadSheet(id); } : undefined}>
+        {paneItem?.kind === 'thread' ? <ThreadLinksProvider threads={data.threads} projects={data.projects} onOpen={openLinkedThreadStable} setPinned={client.action ? setLinkedPinned : undefined} boards={boardsAvailable ? boardsState.boards : undefined} onOpenBoard={boardsAvailable && !boardsState.unavailable ? openLinkedBoard : undefined}>
+            <ThreadConversation key={paneItem.id} threadId={paneItem.id} client={client} data={rawData} connected={connected} services={embeddedServices} onVisible={setEmbeddedThread} projectName={projectName} />
+          </ThreadLinksProvider>
+        : paneItem?.kind === 'board' && client.boards ? <ThreadLinksContext.Provider value={{ openThread: id => { if (rawData.threads.some(t => t.id === id)) openInPane(id); else { console.warn('[boards] board link to an unknown thread', id); setError(THREAD_NOT_FOUND); } }, threadInfo: () => undefined, openBoard: id => setPaneOpen({ kind: 'board', id }), boardInfo: id => { const p = boardsState.boards.find(x => x.id === id); return p && { title: p.title, status: p.status }; } }}>
+            <div className="companion-boards-screen"><BoardsSurface state={boardsState} client={client.boards} projectName={id => rawData.projects.find(p => p.id === id)?.name} boardId={paneItem.id} hub={false} onOpenBoard={id => { if (id) setPaneOpen({ kind: 'board', id }); else closePane(); }} onClose={closePane} sheet /></div>
+          </ThreadLinksContext.Provider>
+        : chiefHome ? <div className="companion-split-pane-office" data-testid="split-pane-office">
+            {/* The pane is the native Office view itself (the shell lays the same view the full-screen Office uses over this pane). As in the full
+                view, the page only draws the office, in the slot the native view leaves for it (split-pane.css). */}
+            {officePage()}
+          </div>
+        : <div className="companion-split-pane-scroll">
+            {!!siblings.length && <><h3 className="companion-split-pane-section">Other threads in this project</h3>
+              <ul className="companion-split-pane-list">{siblings.map(t => <li key={t.id}><button type="button" className="companion-split-pane-row" onClick={() => openInPane(t.id)}><span>{t.title || 'Untitled thread'}</span>{['starting', 'running', 'waiting'].includes(t.status) && <small>Working</small>}</button></li>)}</ul></>}
+            <p className="companion-split-pane-empty">Threads, boards and previews you open from the chat show here, beside the conversation.</p>
+          </div>}
+      </SplitPane>;
+    })()}
   </main></div>;
 }

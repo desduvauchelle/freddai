@@ -181,7 +181,7 @@ pub fn dispatch(rt: &Runtime, method: &str, p: Value) -> Result<Value, String> {
             Value::Null
         }
         "hello" => {
-            json!({"version":VERSION,"schedule_end_dates":true,"schedule_run_limits":true,"schedule_delivery":true,"schedule_model_sequence":true,"schedule_permission_mode":true,"mcp_bridge":1,"google_accounts":1,"gmail_cards":1,"model_configuration":1,"thread_todo_card":1,"task_routing":2,"call_model_override":true,"scout_phone":1,"boards":true,"pages":true,"quotes":true,"retry_failed":true,"wait_change":1,"private_threads":1,"build":std::env::current_exe().ok().map(|p|p.to_string_lossy().into_owned())})
+            json!({"version":VERSION,"chief_direct":true,"approval_failure_notices":true,"schedule_end_dates":true,"schedule_run_limits":true,"schedule_delivery":true,"schedule_model_sequence":true,"schedule_permission_mode":true,"mcp_bridge":1,"google_accounts":1,"gmail_cards":1,"model_configuration":1,"thread_todo_card":1,"task_routing":2,"call_model_override":true,"scout_phone":1,"boards":true,"pages":true,"quotes":true,"retry_failed":true,"wait_change":1,"private_threads":1,"build":std::env::current_exe().ok().map(|p|p.to_string_lossy().into_owned())})
         }
         // Long poll behind the desktop's change push: returns as soon as the runtime revision moves past `revision`
         // (or at once for another host id), else after `timeoutMs` (clamped) with `changed:false`.
@@ -840,6 +840,7 @@ pub fn serve(root: PathBuf) -> Result<(), String> {
             scheduler.scheduler_tick();
             scheduler.queue_tick();
             scheduler.usage_notice_tick();
+            scheduler.chief_usage_refresh_tick();
             crate::commander_autonomy::tick(&scheduler);
             crate::token_maxing::tick(&scheduler);
             crate::day_summary::auto_tick(&scheduler);

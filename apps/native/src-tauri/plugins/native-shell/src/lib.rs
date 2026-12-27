@@ -306,14 +306,20 @@ async fn consume_pending_notification<R: Runtime>(
 }
 /// Lifts the WebView into a full-screen native overlay above every native presentation (so web sheets/dialogs are not clipped
 /// by the thread sheet, nav bar or composer) and puts it back on `open: false`. Idempotent; resolves `{}` once laid out.
+/// `sheet` hosts it in a real iOS sheet instead (WebSheetViewController.swift); `locked` keeps a swipe from closing that sheet.
 #[tauri::command]
 async fn set_web_overlay<R: Runtime>(
     app: AppHandle<R>,
     open: bool,
+    sheet: Option<bool>,
+    locked: Option<bool>,
 ) -> Result<serde_json::Value, String> {
     app.state::<NativeShell<R>>()
         .0
-        .run_mobile_plugin("setWebOverlay", serde_json::json!({"open": open}))
+        .run_mobile_plugin(
+            "setWebOverlay",
+            serde_json::json!({"open": open, "sheet": sheet.unwrap_or(false), "locked": locked.unwrap_or(false)}),
+        )
         .map_err(|e| e.to_string())
 }
 /// Writes the Boards widget snapshot (a JSON string) into the App Group container and reloads the widget timelines when the

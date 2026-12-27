@@ -96,6 +96,21 @@ describe('the inline approval question in the Master Chief chat', () => {
   });
 });
 
+it('a question cached as pending is not asked after a relaunch until the Mac confirms it', async () => {
+  const cached = proposal('mine', { caller_thread: 'cmd1', summary: 'Fixture: answered while away' });
+  const client = createFixtureClient({ commanderProposals: [cached] });
+  let answer!: (p: Proposal[]) => void;
+  client.commander!.proposals = () => new Promise<Proposal[]>(resolve => { answer = resolve; });
+  render(<MobileApp client={client} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Dashboard' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Open Master Chief' }));
+  await screen.findByText(/Two things need you/);
+  expect(screen.queryByRole('group', { name: 'Needs your answer' })).toBeNull();
+  answer([{ ...cached, status: 'failed', error: 'Work is disabled.', decided_at: new Date().toISOString() }]);
+  expect((await screen.findByRole('alert', { name: /Failed: Fixture: answered while away/ })).textContent).toContain('Work is disabled.');
+  expect(screen.queryByRole('group', { name: 'Needs your answer' })).toBeNull();
+});
+
 describe('ProposalQuestions', () => {
   const render1 = (respond: CommanderClient['respond'], proposals = [proposal('p', { caller_thread: 't' })]) =>
     render(<ProposalQuestions proposals={proposals} thread="t" isChiefMain={false} projects={[]} respond={respond} />);

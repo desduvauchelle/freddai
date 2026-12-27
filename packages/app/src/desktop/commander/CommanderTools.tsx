@@ -12,7 +12,7 @@ import { CommanderSettings } from "./CommanderSettings";
 import { TokenMaxing } from "./TokenMaxing";
 import { CommanderProfile } from "./CommanderProfile";
 import { COMMANDER_SCOPE, scopeProjectId, type ChiefScope } from "./scope";
-import { BoardTab, type BoardActions } from "../manager/BoardTab";
+import { BoardTab, ReviewRows, type BoardActions } from "../manager/BoardTab";
 import { reviewTodos } from "./reviewGroups";
 import { ActivityTab } from "../manager/ActivityTab";
 import { buildChiefBoard, type ManagerThread } from "../manager/buildManagerBoard";
@@ -39,29 +39,6 @@ export function groupTodos(todos: readonly Todo[], projects: readonly Project[])
   const known = new Set(projects.map(p => p.id)), rest = todos.filter(t => !t.project || !known.has(t.project));
   if (rest.length) groups.push({ key: "none", name: "No project", todos: rest });
   return groups;
-}
-
-/** To-dos whose thread finished: plain rows at the very end of the Board, under no heading and in no count. Mark done / Dismiss / Open thread, newest first. */
-function ReviewRows({ todos, actions, onOpenThread }: { todos: readonly Todo[]; actions: BoardActions; onOpenThread: (id: string) => void }) {
-  const [busy, setBusy] = useState<string | null>(null), [error, setError] = useState("");
-  const rows = [...reviewTodos(todos)].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
-  if (!rows.length) return null;
-  async function run(todo: Todo, fn: (id: string) => Promise<void>, verb: string) {
-    setBusy(todo.id); setError("");
-    try { await fn(todo.id); } catch (e) { setError(`Couldn't ${verb} "${todo.title}": ${msg(e)}`); } finally { setBusy(null); }
-  }
-  return <>
-    {error && <p className="commander-error" role="alert"><CircleAlert size={13} aria-hidden="true" />{error}</p>}
-    <ul className="commander-list chief-rows chief-review-rows">{rows.map(t => <li key={t.id}><div className="chief-row" data-busy={busy === t.id || undefined}>
-      <span className="chief-row-icon"><Check size={13} aria-hidden="true" /></span>
-      <span className="chief-row-main">
-        {t.thread ? <button type="button" className="chief-row-title chief-row-open" aria-label={`Open thread: ${t.title}`} onClick={() => onOpenThread(t.thread!)}>{t.title}</button> : <span className="chief-row-title">{t.title}</span>}
-        <span className="chief-row-meta"><span className="commander-chip" data-muted>Not reviewed</span></span>
-      </span>
-      <button type="button" className="chief-row-dismiss" aria-label="Mark done" title="Mark done" disabled={busy === t.id} onClick={() => void run(t, actions.done, "mark done")}><Check size={12} aria-hidden="true" /></button>
-      <button type="button" className="chief-row-dismiss" aria-label="Dismiss" title="Dismiss" disabled={busy === t.id} onClick={() => void run(t, actions.drop, "dismiss")}><X size={12} aria-hidden="true" /></button>
-    </div></li>)}</ul>
-  </>;
 }
 
 function NotesTab({ project }: { project?: string }) {
@@ -164,7 +141,7 @@ export function CommanderTools({ data, projects, schedules = [], threads = [], a
     </div> : <>
     <div id="cmd-tabpanel" role="tabpanel" aria-labelledby={`cmd-tab-${activeTab}`} className="commander-tools-body">
       {activeTab === "settings" && <><CommanderSettings projects={projects} /><TokenMaxing /></>}
-      {activeTab === "board" && <><BoardTab board={board} onOpenThread={onOpenThread} actions={boardActions} /><ReviewRows todos={data.todos} actions={boardActions} onOpenThread={onOpenThread} /></>}
+      {activeTab === "board" && <><BoardTab board={board} onOpenThread={onOpenThread} actions={boardActions} /><ReviewRows todos={data.todos} actions={boardActions} onOpenThread={onOpenThread} projects={manager ? undefined : projects} /></>}
       {activeTab === "activity" && <ActivityTab entries={data.activity} error={data.activityError} threads={allThreads ?? threads} projects={projects} todos={data.todos} />}
       {activeTab === "threads" && (manager
         ? <ProjectThreads threads={projectThreadList((allThreads ?? threads) as readonly SubThread[], threads, scope.projectId)} projectName={scope.projectName} onOpenThread={onOpenThread} />

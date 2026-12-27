@@ -18,16 +18,18 @@
 .composer-agent-label > strong { font-weight: 600; }
 .composer-agent-menu .dashboard-agent-controls { display: grid; width: 100%; }
 .composer-agent-menu .agent-controls-panel { position: static; width: auto; box-shadow: none; }
-.composer-agent-menu small { display: block; font-size: 11px; opacity: .75; }
+/* A colour, not `opacity`: iOS reports a wrong frame for a choice whose text is in an opacity layer, which misplaces the VoiceOver outline. */
+.composer-agent-menu small { display: block; font-size: 11px; color: color-mix(in srgb, currentColor 75%, transparent); }
 .composer-agent-menu select, .composer-agent-menu input { width: 100%; min-height: 44px; padding: 8px; color: inherit; background: var(--adaptive-surface, #25262c); border: 1px solid var(--adaptive-border, #55515f); border-radius: 6px; }
 .composer-agent-modal [data-slot=dialog-description] { color: inherit; opacity: .72; }
-.composer-agent-modal.is-wide { width: min(760px, calc(100vw - 24px)); max-width: min(760px, calc(100vw - 24px)); }
-.composer-agent-modal.is-wide[data-columns="2"] { width: min(540px, calc(100vw - 24px)); max-width: min(540px, calc(100vw - 24px)); }
-.composer-agent-modal.is-wide[data-columns="1"] { width: min(300px, calc(100vw - 24px)); max-width: min(300px, calc(100vw - 24px)); }
+.composer-agent-modal[data-columns] { width: min(860px, calc(100vw - 24px)); max-width: min(860px, calc(100vw - 24px)); }
+.composer-agent-modal[data-columns="2"] { width: min(660px, calc(100vw - 24px)); max-width: min(660px, calc(100vw - 24px)); }
+.composer-agent-modal[data-columns="1"] { width: min(300px, calc(100vw - 24px)); max-width: min(300px, calc(100vw - 24px)); }
 .composer-agent-columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; min-width: 0; }
-.composer-agent-columns[data-columns="3"] { grid-template-columns: minmax(0, 1.5fr) minmax(0, .8fr) minmax(0, 1fr); }
+.composer-agent-columns[data-columns="3"] { grid-template-columns: minmax(0, 2.2fr) minmax(0, .8fr) minmax(0, 1fr); }
 .composer-agent-columns[data-columns="1"] { grid-template-columns: minmax(0, 1fr); }
-.composer-agent-columns[data-columns="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.composer-agent-columns[data-columns="2"] { grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); }
+.composer-agent-custom { display: contents; }
 .composer-agent-column { align-content: start; gap: 4px; max-height: min(60dvh, 440px); overflow-y: auto; padding-right: 2px; }
 .composer-agent-column h2 { margin: 0 8px 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; opacity: .65; }
 .composer-agent-column h3 { margin: 8px 8px 4px; }
@@ -40,7 +42,6 @@
 .composer-agent-footer > span { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 .composer-agent-done { flex: 0 0 auto; padding: 7px 16px; border-radius: 9px; border: 1px solid var(--adaptive-border, #8886); background: #8882; color: inherit; cursor: pointer; font: inherit; }
 .composer-agent-done:focus-visible { outline: 2px solid var(--ring, #b59ae9); outline-offset: 2px; }
-.composer-agent-menu button > .usage-ring { flex: 0 0 auto; align-self: center; }
 .composer-agent-menu button.composer-agent-back { min-height: 28px; width: auto; justify-self: start; padding: 4px 8px; font-size: 12px; opacity: .8; }
 .composer-agent-menu button[data-exhausted=true] { opacity: .45; }
 .composer-agent-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin: 0; padding-top: 10px; font-size: 11px; color: inherit; }
@@ -48,6 +49,33 @@
 .composer-agent-hint kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--adaptive-border, #8886); border-radius: 5px; background: #8881; font: 11px ui-monospace, monospace; letter-spacing: .08em; color: var(--adaptive-text, #cbd0de); }
 .composer-agent-hint kbd + kbd { margin-left: 0; }
 .composer-agent-hint > span > kbd:last-of-type { margin-right: 2px; }
-.composer-agent-menu small.composer-agent-usage em { font-style: normal; opacity: .8; }
-.composer-agent-menu small.is-error { color: var(--warning, #e0a43c); opacity: 1; }
+/* Agent rows: name | usage bar, amount and reset | check. The head row shares the grid, so the labels sit over their columns. */
+.composer-agent-menu .composer-agent-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) 16px; align-items: center; column-gap: 12px; }
+.composer-agent-row-head { padding: 0 12px; font-size: 11px; opacity: .6; }
+.composer-agent-column .composer-agent-row-head { padding: 0 10px; }
+.composer-agent-name { min-width: 0; overflow-wrap: anywhere; font-size: 14px; font-weight: 600; }
+.composer-agent-usage { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; min-width: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+.composer-agent-bar { flex: 0 0 100%; height: 6px; border-radius: 3px; overflow: hidden; background: #8884; }
+.composer-agent-bar > span { display: block; height: 100%; border-radius: 3px; }
+.composer-agent-bar[data-stale=true] > span { opacity: .45; }
+.composer-agent-amount { font-weight: 600; }
+.composer-agent-amount[data-error=true] { color: var(--warning, #e0a43c); font-weight: 400; }
+.composer-agent-menu small.composer-agent-age { padding: 0 6px; border: 1px solid currentColor; border-radius: 999px; color: var(--warning, #e0a43c); white-space: nowrap; }
+.composer-agent-check { display: inline-flex; }
 .composer-agent-trigger > .usage-ring { flex: 0 0 auto; }
+/* Phones keep the two columns: agents left, levels right. Custom stacks Thinking under Model on the right; each side scrolls on its own. */
+@media (max-width: 719px) {
+  .composer-agent-modal[data-columns] { padding: 16px 12px; gap: 10px; }
+  .composer-agent-columns[data-columns="2"], .composer-agent-columns[data-columns="3"] { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 10px; }
+  .composer-agent-column { max-height: min(62dvh, 520px); }
+  .composer-agent-custom { display: flex; flex-direction: column; gap: 14px; min-width: 0; max-height: min(62dvh, 520px); overflow-y: auto; }
+  .composer-agent-custom > .composer-agent-column { flex: 0 0 auto; max-height: none; overflow: visible; }
+  .composer-agent-menu .composer-agent-row { grid-template-columns: minmax(0, 1fr) 16px; row-gap: 5px; }
+  .composer-agent-menu .composer-agent-row-head { display: none; }
+  .composer-agent-row > .composer-agent-check { grid-area: 1 / 2; }
+  .composer-agent-row > .composer-agent-usage { grid-area: 2 / 1 / auto / 3; }
+  .composer-agent-usage:empty { display: none; }
+  .composer-agent-column button, .composer-agent-menu [role=group] > button, .composer-agent-efforts > button { min-height: 44px; }
+  .composer-agent-menu button.composer-agent-back { min-height: 36px; }
+  .composer-agent-done { min-height: 44px; }
+}

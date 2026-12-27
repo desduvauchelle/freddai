@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import type { Model } from './agent-selection';
+import { hasModelCatalog, type Model } from './agent-selection';
 
 /** Codex model catalog for one account (Claude uses fixed aliases, others have none). Errors are returned, never swallowed. */
 export function useModelCatalog({ enabled, native, provider, accountId, loadModels }: { enabled: boolean; native: boolean; provider?: string; accountId?: string; loadModels?: () => Promise<Model[]> }) {
@@ -9,7 +9,7 @@ export function useModelCatalog({ enabled, native, provider, accountId, loadMode
   const key = accountId || provider || '';
   const hasLoader = !!loadModels;
   useEffect(() => {
-    if (!enabled || (!native && !hasLoader) || !['codex', 'ollama', 'antigravity', 'openrouter'].includes(provider || '') || (!hasLoader && !accountId)) return;
+    if (!enabled || (!native && !hasLoader) || !hasModelCatalog(provider) || (!hasLoader && !accountId)) return;
     let cancelled = false;
     setError('');
     Promise.resolve(loader.current ? loader.current() : invoke<Model[]>("account_models", { account: accountId })).then(models => {

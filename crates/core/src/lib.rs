@@ -37,6 +37,7 @@ mod stderr_macro_tests {
 
 pub mod background_tasks;
 pub mod carried_request;
+pub mod chief_hold_release;
 mod claude_stream;
 mod process_health;
 mod auth_diagnostics;
@@ -93,6 +94,7 @@ pub mod commander_autonomy;
 pub mod token_maxing;
 pub mod commander_profile;
 pub mod report_back;
+mod start_guard;
 mod computer_use;
 pub mod mcp;
 pub mod preview_grants;
@@ -122,6 +124,9 @@ pub mod task_agents;
 pub mod routing;
 
 mod agent_handoff;
+mod chief_context;
+#[cfg(test)]
+mod chief_reply_check;
 
 pub mod apple_calendar;
 pub mod apple_mail;

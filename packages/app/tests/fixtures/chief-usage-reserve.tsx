@@ -9,9 +9,9 @@ import '@freddai/ui/styles.css';
 //   exhausted every allowed agent is at its real limit: the one case that still waits.
 // Synthetic data only: no accounts, no host, no provider.
 const state = new URLSearchParams(location.search).get('state') ?? 'notice';
-const NOTICE = 'Low usage: LC has 24% left with 20 points held for other work. Sent anyway.';
+const NOTICE = 'Low usage: LC has 23% left with 25 points held for other work. Sent anyway.';
 const TAIL = " It is sent automatically once an allowed agent has room. Resume sends it now on this thread's own agent.";
-const LEGACY = `Waiting for usage: every allowed agent is below its reserve: LC has 24% left with 20 points held for other work.${TAIL}`;
+const LEGACY = `Waiting for usage: every allowed agent is below its reserve: LC has 23% left with 25 points held for other work.${TAIL}`;
 const EXHAUSTED = `Waiting for usage: LC is used up until it resets in 3h.${TAIL}`;
 const HELD = 'In Freddai, we added a better allocation of usage across agents. How does it decide where a message goes?';
 const project: CompanionProject = {

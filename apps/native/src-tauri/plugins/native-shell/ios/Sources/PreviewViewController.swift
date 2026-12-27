@@ -167,10 +167,16 @@ final class PreviewViewController: UIViewController, WKNavigationDelegate, WKUID
     if let url = pendingURL { pendingURL = nil; webView.load(URLRequest(url: url)) }
   }
 
+  /// True while the preview lives in the shell's workspace pane (split view) instead of being presented full screen. The shell removes it; there is no
+  /// presentation to dismiss, and leaving the pane (moving to full screen when the phone folds) is not a close.
+  var embedded = false
+  /// Embedded only: take the preview out of the pane.
+  var onCloseEmbedded: (() -> Void)?
+
   override func viewDidDisappear(_ animated: Bool) {
     super.viewDidDisappear(animated)
     // Interactive or system dismissal (not a replacement): the Rust side must tear the tunnel down.
-    if isBeingDismissed || presentingViewController == nil { notifyDismissed() }
+    if !embedded && (isBeingDismissed || presentingViewController == nil) { notifyDismissed() }
   }
 
   private func notifyDismissed() {
@@ -184,6 +190,7 @@ final class PreviewViewController: UIViewController, WKNavigationDelegate, WKUID
   func dismissSilently(completion: (() -> Void)? = nil) {
     notified = true
     webView.stopLoading()
+    if embedded { onCloseEmbedded?(); completion?(); return }
     dismiss(animated: true, completion: completion)
   }
 
@@ -199,6 +206,7 @@ final class PreviewViewController: UIViewController, WKNavigationDelegate, WKUID
 
   @objc private func closeTapped() {
     notifyDismissed()
+    if embedded { onCloseEmbedded?(); return }
     dismiss(animated: true)
   }
   @objc private func backTapped() { webView.goBack() }

@@ -27,3 +27,7 @@
 .office7-mini > .office7-order { margin: 6px 8px; }
 .office7-order-float { position: absolute; left: 8px; right: 8px; bottom: 8px; max-width: 520px; z-index: 3; box-shadow: 0 6px 18px #0006; }
 .office7-order strong { font-size: 13px; }
+
+/* Flat mini (OfficeProps.flat): the campus sits on the host's own surface. No sky (the canvas is clear there), no card outline or corners. */
+.office7-mini[data-flat] { border: 0; border-radius: 0; background: var(--background, var(--o-bg)); }
+.office7-mini[data-flat] > .office7-stage { background: var(--background, var(--o-bg)); }

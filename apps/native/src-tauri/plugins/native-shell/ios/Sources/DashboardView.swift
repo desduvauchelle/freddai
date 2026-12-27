@@ -65,7 +65,8 @@ struct DashboardModel: Decodable, Equatable {
   struct ViewOptions: Decodable, Equatable { var threadsPerProject: Int? = nil; var showHidden: Bool? = nil }
   var viewOptions: ViewOptions?
   /// The page's workspace/project filter. `selected` is an option id (`all`, `ws:<id>`, `project:<id>`); absent from older web bundles (no menu is drawn).
-  struct ScopeOption: Decodable, Equatable { let id: String; let label: String; let kind: String }
+  /// `group` (project options): the workspace name the project is listed under in the picker, "" for none; absent from older web bundles.
+  struct ScopeOption: Decodable, Equatable { let id: String; let label: String; let kind: String; var group: String? = nil }
   struct Scope: Decodable, Equatable { let selected: String; let options: [ScopeOption] }
   var scope: Scope?
   var workspaceName: String?
@@ -603,10 +604,29 @@ final class DashboardView: UIScrollView {
     bringSubviewToFront(tray)
     bringSubviewToFront(bar)
   }
+  /// Split view's pane: this view sits over the web view instead of containing it, and the office is drawn by the page underneath the (empty,
+  /// see-through) `workspace`. Touches there go through to the page.
+  var workspacePassthrough = false
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    let hit = super.hitTest(point, with: event)
+    guard workspacePassthrough, let hit, workspace.window != nil else { return hit }
+    if hit === workspace || hit === workspace.superview || hit === self || hit === stack, workspace.convert(workspace.bounds, to: self).contains(point) { return nil }
+    return hit
+  }
   override func touchesShouldCancel(in view: UIView) -> Bool {
     // Let vertical drags that begin on a plain button scroll the dashboard.
     // Active microphone holds explicitly disable the pan recognizer instead.
     view is UIControl || super.touchesShouldCancel(in: view)
+  }
+  /// The picker's Projects section, one entry per heading in the order the options arrive (mirrors `scopeProjectGroups` in home-scope.ts).
+  static func scopeProjectGroups(_ projects: [DashboardModel.ScopeOption]) -> [(heading: String, options: [DashboardModel.ScopeOption])] {
+    let flat = projects.allSatisfy { ($0.group ?? "").isEmpty }
+    var groups: [(heading: String, options: [DashboardModel.ScopeOption])] = []
+    for option in projects {
+      let heading = flat ? "Projects" : (option.group ?? "").isEmpty ? "Other projects" : option.group!
+      if groups.last?.heading == heading { groups[groups.count - 1].options.append(option) } else { groups.append((heading, [option])) }
+    }
+    return groups
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) unsupported") }
   deinit { observers.forEach(NotificationCenter.default.removeObserver); recorder.cancel() }
@@ -1105,7 +1125,8 @@ final class DashboardView: UIScrollView {
       var sections: [UIMenuElement] = scope.options.filter { $0.kind == "all" }.map(choose)
       let workspaceOptions = scope.options.filter { $0.kind == "workspace" }, projectOptions = scope.options.filter { $0.kind == "project" }
       if !workspaceOptions.isEmpty { sections.append(UIMenu(title: "Workspaces", options: .displayInline, children: workspaceOptions.map(choose))) }
-      if !projectOptions.isEmpty { sections.append(UIMenu(title: "Projects", options: .displayInline, children: projectOptions.map(choose))) }
+      // Projects come already grouped by workspace (web `scopeOptions`): one heading per workspace, projects in none under a last heading.
+      for group in Self.scopeProjectGroups(projectOptions) { sections.append(UIMenu(title: group.heading, options: .displayInline, children: group.options.map(choose))) }
       let scopeButton = UIButton(configuration: chipConfiguration(selected.label))
       scopeButton.menu = UIMenu(children: sections); scopeButton.showsMenuAsPrimaryAction = true
       scopeButton.setContentHuggingPriority(.required, for: .horizontal)

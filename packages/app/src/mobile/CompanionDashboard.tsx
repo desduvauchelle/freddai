@@ -1,7 +1,7 @@
 import { orderHomeRecent } from '../desktop/home-state';
 import { VanityStats } from "../desktop/VanityStats";
 import { Eye, EyeOff } from 'lucide-react';
-import { type HomeScope, parseScope, resolveScope, scopeHomeSnapshot, scopeOptions, serializeScope, useHomeScope } from './home-scope';
+import { type HomeScope, parseScope, resolveScope, scopeHomeSnapshot, scopeOptions, scopeProjectGroups, serializeScope, useHomeScope } from './home-scope';
 import { ProjectThreadList } from './ProjectThreadList';
 import { orderProjectThreads } from '../projectThreads';
 import { ComposerAgentPicker } from '../desktop/ComposerAgentPicker';
@@ -165,7 +165,8 @@ export function CompanionDashboard(props: Props) {
   const controlAssistant = controlProject ? dashboardAssistantFor(controlProject, globalAssistant) : undefined;
   const controlProvider = controlAssistant?.provider ?? controlProject?.provider;
   const controlKey = controlProject ? dashboardControlKey(controlProject, globalAssistant) : '';
-  const globalSelection = globalSelections[globalAssistant] ?? props.controls?.[controlKey]?.selection ?? defaultSelection;
+  // The app's stored choice is the source; the local copy only serves a dashboard rendered without one.
+  const globalSelection = props.controls?.[controlKey]?.selection ?? globalSelections[globalAssistant] ?? defaultSelection;
   const loadDashboardModels = useCallback(() => client!.models!({ project: controlProject!.id, assistant: controlAssistant?.id }), [client, controlProject?.id, controlAssistant?.id]);
   const activeProject = snapshot.projects.find(p => p.id === openProject);
   const commanderProject = everything.projects.find(p => p.kind === 'commander');
@@ -184,7 +185,7 @@ export function CompanionDashboard(props: Props) {
       <select aria-label="Scope" value={serializeScope(scope)} onChange={e => setScope(parseScope(e.target.value))}>
         {scopeChoices.filter(o => o.kind === 'all').map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
         {scopeChoices.some(o => o.kind === 'workspace') && <optgroup label="Workspaces">{scopeChoices.filter(o => o.kind === 'workspace').map(o => <option key={o.id} value={o.id}>{o.label}</option>)}</optgroup>}
-        {scopeChoices.some(o => o.kind === 'project') && <optgroup label="Projects">{scopeChoices.filter(o => o.kind === 'project').map(o => <option key={o.id} value={o.id}>{formatProjectName(o.label, snapshot.threadList?.projectNameUppercase)}</option>)}</optgroup>}
+        {scopeProjectGroups(scopeChoices).map(g => <optgroup key={g.heading} label={g.heading}>{g.options.map(o => <option key={o.id} value={o.id}>{formatProjectName(o.label, snapshot.threadList?.projectNameUppercase)}</option>)}</optgroup>)}
       </select>
     </label>
     <Button variant="ghost" size="icon" aria-label={props.showHiddenProjects ? 'Hide hidden projects' : 'Show hidden projects'} title={props.showHiddenProjects ? 'Hide hidden projects' : 'Show hidden projects'} aria-pressed={!!props.showHiddenProjects} onClick={() => props.onShowHiddenProjects?.(!props.showHiddenProjects)}>{props.showHiddenProjects ? <EyeOff size={16}/> : <Eye size={16}/>}</Button>
@@ -228,7 +229,7 @@ export function CompanionDashboard(props: Props) {
         onSend={(prompt, requestId) => client.start({ project: projectId, assistant: assistant?.id, prompt, requestId,
           options: { model: selection.model.trim() || null, effort: selection.effort === 'default' ? null : selection.effort, speed: selection.speed === 'fast' ? 'fast' : null, permission_mode: 'bypass', update_agent_controls: true } })}
         renderMic={(onText, disabled) => <DashboardMic client={client} project={project.name} disabled={!connected || disabled} onText={onText} onListening={onListening} />} />;
-    } : undefined} variant="mini" onExpand={() => props.onOfficeExpandedChange?.(true)} onClose={() => props.onOfficeExpandedChange?.(false)} now={now} onOpenThread={onOpen}
+    } : undefined} variant="mini" flat={props.nativeContent || undefined} onExpand={() => props.onOfficeExpandedChange?.(true)} onClose={() => props.onOfficeExpandedChange?.(false)} now={now} onOpenThread={onOpen}
       projects={snapshot.projects.map(p => ({ ...p, path: '', policy: 'inherit', account: null, last: null }))}
       workspaces={snapshot.workspaces}
       sessions={snapshot.threads.map(t => ({ ...t, account: '', provider_id: null, pending: t.pending ?? null }))}
